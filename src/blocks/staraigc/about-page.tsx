@@ -1,53 +1,347 @@
-import { ArrowUpRight } from 'lucide-react';
+import { useState } from 'react';
 
 import { Link } from '@/core/i18n/navigation';
+import { OrbBackground } from '@/components/visuals/orb-background';
 import { capabilities } from '@/content/staraigc/site';
+import { teamMembers } from '@/content/staraigc/team';
 
-import { StarPublicShell } from './public-shell';
+import { ContactCTA, StarAIGCFooter } from './conversion';
+import { StarEcosystemMarquee } from './ecosystem-marquee';
+import { StarNavigation } from './navigation-hero';
+
+const milestones = [
+  {
+    year: '2018',
+    eyebrow: 'THE GENESIS',
+    title: '从一个真实问题出发',
+    copy: '我们开始探索如何把生成式 AI 从演示工具变成真正参与内容、营销与业务交付的生产力。',
+  },
+  {
+    year: '2021',
+    eyebrow: 'THE PRACTICE',
+    title: '进入业务现场',
+    copy: '从单点内容制作走向完整工作流，持续验证 AI 在品牌传播、商业影像和团队协作中的实际价值。',
+  },
+  {
+    year: '2024',
+    eyebrow: 'THE SYSTEM',
+    title: '沉淀可复用方法',
+    copy: '将项目经验整理为提示词、工具链、课程与 SOP，让个人和团队都能稳定复用并持续优化。',
+  },
+  {
+    year: '2026',
+    eyebrow: 'THE FUTURE',
+    title: '让 AI 成为基础能力',
+    copy: '我们继续连接创作、培训与企业落地，让技术回到人的目标，并成为每个团队可掌握的长期资产。',
+  },
+] as const;
+
+const impactCards = [
+  {
+    index: '/ 01',
+    tag: 'WORKFLOW',
+    value: 'AI',
+    suffix: '×',
+    title: '工作流定制',
+    copy: capabilities[0]?.description ?? '',
+  },
+  {
+    index: '/ 02',
+    tag: 'CREATIVE',
+    value: '全链路',
+    suffix: '',
+    title: '商业影像制作',
+    copy: capabilities[2]?.description ?? '',
+  },
+  {
+    index: '/ 03',
+    tag: 'TRAINING',
+    value: '实战',
+    suffix: '+',
+    title: 'AIGC 培训',
+    copy: capabilities[3]?.description ?? '',
+  },
+] as const;
+
+const awards = [
+  {
+    year: '2026',
+    label: 'BUSINESS AI',
+    eyebrow: '核心能力',
+    title: 'AI 应用落地',
+    source: '— 业务工作流',
+    copy: '围绕真实目标拆解流程，把模型、工具与人的判断组合成可执行、可交付、可复用的解决方案。',
+    badge: 'WORKFLOW READY',
+  },
+  {
+    year: '2025',
+    label: 'CREATIVE SYSTEM',
+    eyebrow: '内容生产',
+    title: '商业影像创作',
+    source: '— AIGC 制作',
+    copy: '覆盖策划、脚本、分镜、生成、剪辑与包装，以完整制作流程服务品牌内容与商业传播。',
+    badge: 'CREATIVE READY',
+  },
+  {
+    year: '2024',
+    label: 'TEAM ENABLEMENT',
+    eyebrow: '能力建设',
+    title: '团队实战培训',
+    source: '— 方法与 SOP',
+    copy: '把复杂工具转化为清晰的学习路径，让团队能够在课程之后继续独立应用和迭代。',
+    badge: 'TEAM READY',
+  },
+] as const;
+
+const teamImages = [
+  '/meeai-index2/team/img-1.jpg',
+  '/meeai-index2/team/img-2.jpg',
+  '/meeai-index2/team/img-3.jpg',
+] as const;
 
 export function AboutPageBlock() {
+  const [activeAward, setActiveAward] = useState(0);
+  const award = awards[activeAward];
+
   return (
-    <StarPublicShell
-      eyebrow="关于星枢"
-      title={
-        <>
-          让 AI 成为<span className="staraigc-accent">可复用的生产力</span>
-        </>
-      }
-      intro="星枢 AI 是一家根植南京的 AI 应用落地团队。"
-    >
-      <div className="staraigc-story">
-        <div>
-          <h2>从业务目标，而不是工具清单出发。</h2>
-          <p>
-            我们以业务诊断、内容制作与课程交付能力，帮助企业和个人把 AI
-            变成可执行、可交付、可复用的业务解决方案。
-          </p>
-          <p>
-            先看业务目标，再拆工作流程，最后把 AI 能力沉淀为工具、提示词、SOP
-            与可复用素材。服务可以从单个项目切入，也能帮助团队建立长期流程资产。
-          </p>
-          <Link href="/portfolio" className="staraigc-primary">
-            案例中心
-            <ArrowUpRight />
-          </Link>
-        </div>
-        <div className="staraigc-orbit-mark" aria-hidden="true">
-          <span>AI</span>
-        </div>
-      </div>
-      <section className="staraigc-subsection">
-        <h2>核心能力</h2>
-        <div className="staraigc-capabilities">
-          {capabilities.map((item, index) => (
-            <article key={item.title}>
-              <span>{String(index + 1).padStart(2, '0')}</span>
-              <h3>{item.title}</h3>
-              <p>{item.description}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-    </StarPublicShell>
+    <div className="staraigc-page mee-about isolate min-h-screen">
+      <OrbBackground
+        position="fixed"
+        className="mee-about-orb"
+        speed={0.42}
+        rotationSpeed={0.32}
+        starCount={125}
+        starSpeed={0.35}
+      />
+      <StarNavigation />
+
+      <main className="relative z-10">
+        <section data-section="about-hero" className="mee-about-hero">
+          <div className="staraigc-container mee-about-hero-inner">
+            <div className="mee-about-pill">
+              <span />
+              扎根南京 · 服务全国
+            </div>
+            <h1>
+              架构属于人的
+              <span>智能生产力。</span>
+            </h1>
+            <p className="mee-about-hero-copy">
+              我们不只使用 AI 工具，更把人的判断、创意与
+              <strong>机器智能</strong>组织成真正可用的业务体验。
+            </p>
+            <a href="#manifesto" className="mee-about-light-button">
+              探索我们的方式
+            </a>
+            <div className="mee-about-scroll-cue" aria-hidden="true">
+              <span />
+              <small>SCROLL TO DISCOVER</small>
+            </div>
+          </div>
+          <div className="mee-about-hero-cloud" />
+        </section>
+
+        <section
+          id="manifesto"
+          data-section="about-manifesto"
+          className="mee-about-section mee-about-manifesto"
+        >
+          <div className="staraigc-container mee-about-manifesto-grid">
+            <div className="mee-about-image-column">
+              <div className="mee-about-image-card">
+                <img
+                  src="/meeai-index2/about-img.jpg"
+                  alt="抽象建筑与未来城市视觉"
+                />
+              </div>
+              <div className="mee-about-image-note">
+                <strong>02</strong>
+                <span>
+                  ELEGANCE IN
+                  <br />
+                  EXECUTION
+                </span>
+              </div>
+            </div>
+            <div className="mee-about-manifesto-copy">
+              <div className="mee-about-kicker">
+                <span /> OUR MANIFESTO
+              </div>
+              <h2>
+                简单很<span className="mee-about-outline">难。</span>
+                <br />
+                但我们<span className="mee-about-gradient">仍然坚持。</span>
+              </h2>
+              <p>
+                复杂很容易堆出来，简单才是最终的精妙。我们层层剥开技术噪音，找到每个项目真正需要解决的
+                <strong>核心问题</strong>。
+              </p>
+              <blockquote>
+                “设计不只关乎它看起来如何。”
+                <br />
+                “设计决定它如何工作。”
+              </blockquote>
+            </div>
+          </div>
+        </section>
+
+        <section
+          data-section="about-impact"
+          className="mee-about-section mee-about-impact"
+        >
+          <div className="staraigc-container mee-about-impact-grid">
+            {impactCards.map((item) => (
+              <article key={item.index}>
+                <header>
+                  <span>{item.index}</span>
+                  <b>{item.tag}</b>
+                </header>
+                <div className="mee-about-impact-value">
+                  {item.value}
+                  {item.suffix ? <small>{item.suffix}</small> : null}
+                </div>
+                <h3>{item.title}</h3>
+                <p>{item.copy}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section
+          data-section="about-milestones"
+          className="mee-about-section mee-about-milestones"
+        >
+          <div className="staraigc-container">
+            <SectionHeading
+              badge="Milestone"
+              title="星枢的"
+              accent="实践路径。"
+              copy="从第一轮工具实验，到真实业务中的系统化应用。每一步都围绕同一件事：让 AI 变得可用、可靠并且可持续。"
+            />
+            <div className="mee-about-timeline">
+              {milestones.map((item) => (
+                <article key={item.year}>
+                  <div className="mee-about-year">{item.year}</div>
+                  <div className="mee-about-milestone-content">
+                    <span className="mee-about-timeline-dot" />
+                    <div className="mee-about-milestone-card">
+                      <span>{item.eyebrow}</span>
+                      <h3>{item.title}</h3>
+                      <p>{item.copy}</p>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section
+          data-section="about-leadership"
+          className="mee-about-section mee-about-leadership"
+        >
+          <div className="staraigc-container">
+            <SectionHeading
+              badge="The Leadership"
+              title="一群长期主义的"
+              accent="实践者。"
+              copy="来自营销、影像、内容与教育现场的专业成员，共同把技术能力转化为清晰、有质感的交付。"
+            />
+            <div className="mee-about-team-grid">
+              {teamMembers.slice(0, 3).map((member, index) => (
+                <Link key={member.id} href={`/team/${member.id}`}>
+                  <div className="mee-about-team-image">
+                    <img src={teamImages[index]} alt={member.name} />
+                    <span>VIEW PROFILE</span>
+                  </div>
+                  <small>{member.role}</small>
+                  <h3>{member.name}</h3>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section
+          data-section="about-network"
+          className="mee-about-section mee-about-network"
+        >
+          <div className="staraigc-container mee-about-network-heading">
+            <div>
+              <span>NETWORK</span>
+              <h2>
+                熟悉主流
+                <strong>创作生态。</strong>
+              </h2>
+            </div>
+            <p>
+              连接模型、平台与内容工具，在不断变化的技术生态里选择适合业务的组合。
+            </p>
+          </div>
+          <StarEcosystemMarquee />
+        </section>
+
+        <section
+          data-section="about-awards"
+          className="mee-about-section mee-about-awards"
+        >
+          <div className="staraigc-container">
+            <div className="mee-about-award-card">
+              <div className="mee-about-award-tabs" role="tablist">
+                {awards.map((item, index) => (
+                  <button
+                    key={item.year}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeAward === index}
+                    className={activeAward === index ? 'is-active' : ''}
+                    onClick={() => setActiveAward(index)}
+                  >
+                    <strong>{item.year}</strong>
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mee-about-award-content" role="tabpanel">
+                <span>{award.eyebrow}</span>
+                <h2>
+                  {award.title}
+                  <small>{award.source}</small>
+                </h2>
+                <p>{award.copy}</p>
+                <b>{award.badge}</b>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <ContactCTA />
+      </main>
+
+      <StarAIGCFooter />
+    </div>
+  );
+}
+
+function SectionHeading({
+  badge,
+  title,
+  accent,
+  copy,
+}: {
+  badge: string;
+  title: string;
+  accent: string;
+  copy: string;
+}) {
+  return (
+    <div className="mee-about-section-heading">
+      <span>{badge}</span>
+      <h2>
+        {title}
+        <strong>{accent}</strong>
+      </h2>
+      <p>{copy}</p>
+    </div>
   );
 }

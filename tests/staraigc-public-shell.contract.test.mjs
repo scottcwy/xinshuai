@@ -13,7 +13,7 @@ async function read(relativePath) {
   }
 }
 
-test('public shell contract defines grouped navigation and official footer boundaries', async () => {
+test('public shell contract defines direct navigation and official footer boundaries', async () => {
   const [content, navigation, footer, shell] = await Promise.all([
     read('src/blocks/staraigc/content.ts'),
     read('src/blocks/staraigc/navigation-hero.tsx'),
@@ -25,15 +25,17 @@ test('public shell contract defines grouped navigation and official footer bound
     assert.match(content, new RegExp(label));
   }
 
-  assert.match(content, /公司/);
   assert.match(content, /\/about/);
-  assert.match(content, /团队/);
-  assert.match(content, /\/team/);
   assert.match(content, /\/contact/);
 
-  assert.match(navigation, /aria-expanded/);
-  assert.match(navigation, /aria-controls/);
+  assert.doesNotMatch(
+    navigation,
+    /aboutNavItems|desktopAboutOpen|mobileAboutOpen/
+  );
+  assert.doesNotMatch(navigation, /ChevronDown/);
 
   assert.match(shell, /export function PublicPageShell/);
   assert.doesNotMatch(footer, /BuiltWithShipAny/);
+  assert.match(footer, /业务咨询/);
+  assert.doesNotMatch(footer, /课程咨询现已开放|AIGC 实战培训品牌站/);
 });

@@ -38,27 +38,86 @@ test('landing content is layered above its fixed background', async () => {
   assert.match(landing, /<main\s+className=["']relative z-10["']>/);
 });
 
-test('landing content keeps the approved navigation and conversion destination', async () => {
-  const content = await read('src/blocks/staraigc/content.ts');
+test('homepage presents the approved company positioning and four core businesses', async () => {
+  const [route, content, sections] = await Promise.all([
+    read('src/routes/index.tsx'),
+    read('src/blocks/staraigc/content.ts'),
+    read('src/blocks/staraigc/company-sections.tsx'),
+  ]);
 
   for (const label of ['首页', '关于', '案例', 'AIGC学院', '联系我们']) {
     assert.match(content, new RegExp(label));
   }
 
-  assert.match(content, /让 AI 进入真实业务现场/);
+  for (const phrase of [
+    '立足南京',
+    '专注于 AI 应用落地',
+    '机构化的专业思维',
+    '可执行、可见效',
+  ]) {
+    assert.match(content, new RegExp(phrase));
+  }
+
+  for (const business of [
+    '企业 AI 工作流',
+    '企业商业化影像',
+    '企业 AI 技能培训',
+    'AI 知识学院',
+  ]) {
+    assert.match(content, new RegExp(business));
+  }
+
+  assert.match(sections, /export function CompanyPositioning/);
+  assert.match(sections, /export function CoreBusinessSection/);
+  assert.match(sections, /export function StrengthSection/);
+  assert.match(sections, /export function FeaturedCasesSection/);
+  assert.match(route, /星枢 AI｜企业 AI 应用落地/);
   assert.match(content, /\/contact/);
 });
 
-test('the clone is split into independently styled section groups', async () => {
-  const files = [
-    'src/blocks/staraigc/navigation-hero.tsx',
-    'src/blocks/staraigc/training-showcase.tsx',
-    'src/blocks/staraigc/academy-proof.tsx',
-    'src/blocks/staraigc/conversion.tsx',
+test('homepage assembly is company-first and excludes course-landing sections', async () => {
+  const landing = await read('src/blocks/staraigc/landing.tsx');
+  const orderedSections = [
+    '<StarHero',
+    '<StarEcosystemMarquee',
+    '<CompanyPositioning',
+    '<CoreBusinessSection',
+    '<StrengthSection',
+    '<FeaturedCasesSection',
+    '<ContactCTA',
+    '<StarAIGCFooter',
   ];
 
-  for (const file of files) {
-    const source = await read(file);
-    assert.match(source, /export function/);
+  let cursor = -1;
+  for (const section of orderedSections) {
+    const next = landing.indexOf(section);
+    assert.ok(next > cursor, `${section} must follow the previous section`);
+    cursor = next;
   }
+
+  assert.doesNotMatch(
+    landing,
+    /StarCourseFamilies|StarLearningPaths|StarAcademyResources|CoursePlans|TrainingFAQ/
+  );
+});
+
+test('strength section omits itself when no verified metrics are configured', async () => {
+  const [content, sections] = await Promise.all([
+    read('src/blocks/staraigc/content.ts'),
+    read('src/blocks/staraigc/company-sections.tsx'),
+  ]);
+
+  assert.match(content, /export const strengthMetrics[^=]*= \[\]/);
+  assert.match(sections, /if \(strengthMetrics\.length === 0\) return null/);
+  assert.doesNotMatch(content, /4k\+|91\+|42\+|24\+/);
+});
+
+test('company principles end without a trailing rule below result validation', async () => {
+  const sections = await read('src/blocks/staraigc/company-sections.tsx');
+
+  assert.match(sections, /divide-y divide-white\/10 border-t border-white\/10/);
+  assert.doesNotMatch(
+    sections,
+    /divide-y divide-white\/10 border-y border-white\/10/
+  );
 });

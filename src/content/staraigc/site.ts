@@ -1,8 +1,13 @@
 export const siteContent = {
   email: 'hello@staraigc.cn',
   sidePanelCopy:
-    '我们专注于企业 AI 工作流、商业影像与 AIGC 培训，让 AI 进入真实业务现场。',
-  services: ['企业 AI 工作流', 'AI 商业化影像', 'AI 技能培训', 'AIGC 学院'],
+    '星枢 AI 立足南京，专注 AI 应用落地，以机构化的专业思维将 AI 转化为可执行、可见效的解决方案。',
+  services: [
+    '企业 AI 工作流',
+    '企业商业化影像',
+    '企业 AI 技能培训',
+    'AI 知识学院',
+  ],
   xiaohongshu: 'https://www.xiaohongshu.com/',
   academy: 'https://academy.staraigc.cn/',
 } as const;

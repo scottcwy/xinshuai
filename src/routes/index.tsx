@@ -12,11 +12,11 @@ export const Route = createFileRoute('/')({
       localizeUrl(`${envConfigs.app_url}/`, { locale: loc as any }).href;
     return {
       meta: [
-        { title: '星枢 AI｜AIGC 实战课程培训与企业内训' },
+        { title: '星枢 AI｜企业 AI 应用落地' },
         {
           name: 'description',
           content:
-            '星枢 AI 提供面向创作者与企业团队的 AIGC 实战课程培训，让 AI 进入真实业务现场。',
+            '星枢 AI 立足南京，专注 AI 应用落地，帮助企业客户与内容团队将 AI 转化为可执行、可见效的解决方案。',
         },
       ],
       links: [
