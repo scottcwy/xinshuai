@@ -1,11 +1,12 @@
-import { StarAcademyResources, StarOutcomes, StarProof } from './academy-proof';
-import { ConversionSections } from './conversion';
 import {
-  StarEcosystemMarquee,
-  StarHero,
-  StarNavigation,
-} from './navigation-hero';
-import { StarCourseFamilies, StarLearningPaths } from './training-showcase';
+  CompanyPositioning,
+  CoreBusinessSection,
+  FeaturedCasesSection,
+  StrengthSection,
+} from './company-sections';
+import { ContactCTA, StarAIGCFooter } from './conversion';
+import { StarEcosystemMarquee } from './ecosystem-marquee';
+import { StarHero, StarNavigation } from './navigation-hero';
 
 export function StarAIGCLanding() {
   return (
@@ -14,12 +15,12 @@ export function StarAIGCLanding() {
       <main className="relative z-10">
         <StarHero />
         <StarEcosystemMarquee />
-        <StarCourseFamilies />
-        <StarLearningPaths />
-        <StarAcademyResources />
-        <StarOutcomes />
-        <StarProof />
-        <ConversionSections />
+        <CompanyPositioning />
+        <CoreBusinessSection />
+        <StrengthSection />
+        <FeaturedCasesSection />
+        <ContactCTA />
+        <StarAIGCFooter />
       </main>
     </div>
   );

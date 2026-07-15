@@ -4,6 +4,10 @@ import { dirname, join } from 'node:path';
 const origin = 'https://meeai.mantrakshdevs.com';
 const outputRoot = join(process.cwd(), 'public', 'meeai-index2');
 const assets = [
+  'images/about-img.jpg',
+  'images/team/img-1.jpg',
+  'images/team/img-2.jpg',
+  'images/team/img-3.jpg',
   'images/logos/amazon.png',
   'images/logos/google.png',
   'images/logos/netflix.png',

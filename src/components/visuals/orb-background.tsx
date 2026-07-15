@@ -17,6 +17,7 @@ export type OrbBackgroundProps = Partial<
 > & {
   className?: string;
   position?: 'fixed' | 'absolute';
+  fixedTime?: number;
 };
 
 export type OrbStar = {
@@ -50,6 +51,30 @@ export function advanceOrbTime(
   reducedMotion: boolean
 ) {
   return reducedMotion ? currentTime : currentTime + elapsedSeconds;
+}
+
+export function resolveOrbTime(
+  currentTime: number,
+  elapsedSeconds: number,
+  reducedMotion: boolean,
+  fixedTime?: number
+) {
+  return Number.isFinite(fixedTime)
+    ? Math.max(0, fixedTime as number)
+    : advanceOrbTime(currentTime, elapsedSeconds, reducedMotion);
+}
+
+export function resolveOrbRotation(
+  currentRotation: number,
+  elapsedSeconds: number,
+  reducedMotion: boolean,
+  rotationSpeed: number,
+  fixedTime?: number
+) {
+  if (Number.isFinite(fixedTime)) return Math.max(0, fixedTime as number) * 0.3;
+  return reducedMotion
+    ? currentRotation
+    : currentRotation + 0.3 * elapsedSeconds * rotationSpeed;
 }
 
 export function createStars(
@@ -268,6 +293,7 @@ function drawStars(
 export function OrbBackground({
   className,
   position = 'fixed',
+  fixedTime,
   speed = DEFAULT_ORB_BACKGROUND_PROPS.speed,
   rotationSpeed = DEFAULT_ORB_BACKGROUND_PROPS.rotationSpeed,
   hoverIntensity = DEFAULT_ORB_BACKGROUND_PROPS.hoverIntensity,
@@ -389,14 +415,22 @@ export function OrbBackground({
       const isReducedMotion = reducedMotion || prefersReducedMotion;
       const movementScale = elapsedSeconds * 60;
 
-      shaderTime = advanceOrbTime(
+      shaderTime = resolveOrbTime(
         shaderTime,
         elapsedSeconds * speed,
-        isReducedMotion
+        isReducedMotion,
+        fixedTime
+      );
+
+      rotation = resolveOrbRotation(
+        rotation,
+        elapsedSeconds,
+        isReducedMotion,
+        rotationSpeed,
+        fixedTime
       );
 
       if (!isReducedMotion) {
-        rotation += 0.3 * elapsedSeconds * rotationSpeed;
         starPhase += 0.012 * movementScale;
       }
 
@@ -450,6 +484,7 @@ export function OrbBackground({
       if (gl && program) gl.deleteProgram(program);
     };
   }, [
+    fixedTime,
     hoverIntensity,
     interactive,
     reducedMotion,

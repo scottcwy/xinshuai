@@ -14,6 +14,9 @@
 - 静态业务数据集中于 `src/content/staraigc/`；组件不读取业务内容；内部导航使用 locale-aware Link。
 - 不修改后台、认证、支付、数据库、学院学习端或 `src/routeTree.gen.ts`。
 - About 隐藏占位数字；瓦拉职位为“AIGC 讲师”；联系表单只打开预填 mailto 并使用准确成功文案。
+- 首页首先建立“立足南京、专注 AI 应用落地”的公司认知；不展开团队、模板来源故事、课程价格或课程 FAQ。
+- 首页四项核心业务固定为企业 AI 工作流、企业商业化影像、企业 AI 技能培训、AI 知识学院。
+- 实力数据必须有经确认的口径；无有效数据时整段不渲染，不显示占位数字。
 - 所有 P0 页面具备媒体失败、空数据、键盘、ARIA、响应式与 reduced-motion 状态。
 
 ---
@@ -71,18 +74,22 @@
 - [ ] 实现课程目录、地点与完整联系表单状态。
 - [ ] 运行全部自动化测试至通过。
 
-### Task 5: 首页 Hero WebGL 局部挂载与视觉收敛
+### Task 5: 首页公司定位、核心业务与 Hero WebGL
 
 **Files:**
 
-- Modify: `src/components/visuals/orb-background.tsx`, `src/blocks/staraigc/landing.tsx`, `src/blocks/staraigc/navigation-hero.tsx`, `src/styles/globals.css`
+- Create: `src/blocks/staraigc/company-sections.tsx`
+- Modify: `src/components/visuals/orb-background.tsx`, `src/blocks/staraigc/landing.tsx`, `src/blocks/staraigc/navigation-hero.tsx`, `src/blocks/staraigc/content.ts`, `src/blocks/staraigc/conversion.tsx`, `src/content/staraigc/site.ts`, `src/routes/index.tsx`, `src/styles/globals.css`
+- Delete after removing imports: `src/blocks/staraigc/training-showcase.tsx`, `src/blocks/staraigc/academy-proof.tsx`
 - Test: `src/components/visuals/orb-background.test.ts`, `tests/staraigc-landing.contract.test.mjs`
 
-**Interfaces:** 新增可选局部定位 class/variant，默认 fixed 行为不变；Hero canvas 在内容下方且不遮挡导航/CTA。
+**Interfaces:** `companyContent` 承载公司定位与 CTA；`coreBusinesses` 承载四项核心业务；`strengthMetrics` 为 `readonly { value: string; label: string; source: string }[]`；`CompanySections` 组装公司立场、业务、数据与精选案例。Hero canvas 在内容下方且不遮挡导航/CTA。
 
-- [ ] 先写局部挂载契约失败测试并验证 RED。
-- [ ] 最小扩展定位契约并调整 Hero 分层。
-- [ ] 运行 WebGL 与首页契约测试至通过。
+- [x] 先写首页契约失败测试：断言核心定位、四项业务、案例/CTA，并排除 `CoursePlans`、`TrainingFAQ` 与课程单页文案。
+- [x] 将首页重组为“公司定位 → 四大业务 → 实力数据 → 精选案例 → 业务咨询 CTA”，并将 SEO、导航 CTA、页脚统一为公司/业务咨询口径。
+- [x] 数据区仅在 `strengthMetrics` 非空时渲染；未经确认的 `4k+ / 91+ / 42+ / 24+` 不上线。
+- [x] 保留并收敛 Hero WebGL 局部挂载、响应式导航与 reduced-motion 降级。
+- [x] 运行 WebGL、首页契约、公共壳测试、格式检查与生产构建至通过。
 
 ### Task 6: 全量验证与浏览器验收
 
