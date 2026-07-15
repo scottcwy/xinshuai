@@ -43,6 +43,14 @@ function randomBetween(random: () => number, min: number, max: number) {
   return min + random() * (max - min);
 }
 
+export function advanceOrbTime(
+  currentTime: number,
+  elapsedSeconds: number,
+  reducedMotion: boolean
+) {
+  return reducedMotion ? currentTime : currentTime + elapsedSeconds;
+}
+
 export function createStars(
   count: number,
   width: number,
@@ -286,6 +294,7 @@ export function OrbBackground({
     let prefersReducedMotion = mediaQuery.matches;
     let animationFrame = 0;
     let previousTimestamp = 0;
+    let shaderTime = 0;
     let rotation = 0;
     let starPhase = 0;
     let width = window.innerWidth;
@@ -378,6 +387,12 @@ export function OrbBackground({
       const isReducedMotion = reducedMotion || prefersReducedMotion;
       const movementScale = elapsedSeconds * 60;
 
+      shaderTime = advanceOrbTime(
+        shaderTime,
+        elapsedSeconds * speed,
+        isReducedMotion
+      );
+
       if (!isReducedMotion) {
         rotation += 0.3 * elapsedSeconds * rotationSpeed;
         starPhase += 0.012 * movementScale;
@@ -394,7 +409,7 @@ export function OrbBackground({
       if (gl && program && buffer && positionLocation >= 0) {
         gl.useProgram(program);
         gl.clear(gl.COLOR_BUFFER_BIT);
-        if (timeLocation) gl.uniform1f(timeLocation, timestamp * 0.001 * speed);
+        if (timeLocation) gl.uniform1f(timeLocation, shaderTime);
         if (resolutionLocation)
           gl.uniform2f(resolutionLocation, orbCanvas.width, orbCanvas.height);
         if (hoverLocation) gl.uniform1f(hoverLocation, 1 + pointerY * 0.35);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  advanceOrbTime,
   createSeededRandom,
   createStars,
   DEFAULT_ORB_BACKGROUND_PROPS,
@@ -44,5 +45,15 @@ describe('createSeededRandom', () => {
     const b = createSeededRandom(12);
 
     assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
+  });
+});
+
+describe('advanceOrbTime', () => {
+  it('advances elapsed shader time while motion is enabled', () => {
+    assert.equal(advanceOrbTime(1.2, 0.3, false), 1.5);
+  });
+
+  it('freezes elapsed shader time while reduced motion is enabled', () => {
+    assert.equal(advanceOrbTime(1.2, 0.3, true), 1.2);
   });
 });
