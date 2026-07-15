@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { ArrowUpRight, ChevronDown, Menu, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronDown, Mail, Menu, X } from 'lucide-react';
 
 import { Link, usePathname } from '@/core/i18n/navigation';
+import { OrbBackground } from '@/components/visuals/orb-background';
+import { siteContent } from '@/content/staraigc/site';
 
 import {
   aboutNavItems,
@@ -49,6 +51,8 @@ export function StarNavigation() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopAboutOpen, setDesktopAboutOpen] = useState(false);
   const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
+  const [sideOpen, setSideOpen] = useState(false);
+  const sideButtonRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
 
   const aboutActive = aboutNavItems.some((item) => pathname === item.href);
@@ -69,11 +73,29 @@ export function StarNavigation() {
     setMobileOpen(false);
     setMobileAboutOpen(false);
     setDesktopAboutOpen(false);
+    setSideOpen(false);
   };
+
+  useEffect(() => {
+    if (!mobileOpen && !sideOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeMenus();
+        sideButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileOpen, sideOpen]);
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[rgba(14,14,33,0.6)] backdrop-blur-[30px]">
-      <div className="staraigc-container flex h-[72px] items-center justify-between gap-3 min-[1200px]:h-20">
+      <div className="staraigc-container flex h-[72px] items-center justify-between gap-3">
         <Link
           href="/"
           aria-label={navItems[0].label}
@@ -159,6 +181,17 @@ export function StarNavigation() {
             咨询课程
           </Link>
           <button
+            ref={sideButtonRef}
+            type="button"
+            aria-label="打开品牌信息侧边菜单"
+            aria-controls="staraigc-side-panel"
+            aria-expanded={sideOpen}
+            className="hidden size-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white hover:bg-white/10 min-[1200px]:inline-flex"
+            onClick={() => setSideOpen(true)}
+          >
+            <Menu aria-hidden="true" className="size-5" />
+          </button>
+          <button
             type="button"
             aria-label={mobileOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-controls="staraigc-mobile-navigation"
@@ -243,6 +276,53 @@ export function StarNavigation() {
           </nav>
         </div>
       )}
+      {sideOpen ? (
+        <div
+          className="staraigc-side-overlay"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeMenus();
+          }}
+        >
+          <aside
+            id="staraigc-side-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="品牌信息"
+          >
+            <button
+              type="button"
+              aria-label="关闭品牌信息侧边菜单"
+              onClick={() => {
+                setSideOpen(false);
+                sideButtonRef.current?.focus();
+              }}
+            >
+              <X />
+            </button>
+            <img src="/staraigc-logo.png" alt="星枢 AI" />
+            <p>{siteContent.sidePanelCopy}</p>
+            <div>
+              <Link href="/about" onClick={closeMenus}>
+                了解我们
+                <ArrowUpRight />
+              </Link>
+              <Link href="/portfolio" onClick={closeMenus}>
+                案例中心
+                <ArrowUpRight />
+              </Link>
+              <Link href="/team" onClick={closeMenus}>
+                团队
+                <ArrowUpRight />
+              </Link>
+            </div>
+            <a href={`mailto:${siteContent.email}`}>
+              <Mail />
+              {siteContent.email}
+            </a>
+          </aside>
+        </div>
+      ) : null}
     </header>
   );
 }
@@ -250,6 +330,7 @@ export function StarNavigation() {
 export function StarHero() {
   return (
     <section className="relative flex min-h-screen w-full items-center overflow-hidden px-4 pt-[150px] pb-[72px] min-[1200px]:pt-[180px] min-[1200px]:pb-[100px] sm:px-6">
+      <OrbBackground position="absolute" />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -274,7 +355,7 @@ export function StarHero() {
 
         <h1
           aria-label={`${heroContent.positioning}，${heroContent.outline}`}
-          className="mt-7 max-w-5xl text-5xl leading-[1.04] font-bold tracking-normal text-white min-[1200px]:text-[80px] sm:text-6xl lg:text-7xl"
+          className="staraigc-hero-title mt-7 max-w-5xl leading-[1.04] font-bold tracking-normal text-white"
         >
           <span className="block">{heroContent.title}</span>
           <span className="staraigc-gradient-text">{heroContent.accent}</span>

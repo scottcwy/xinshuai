@@ -1,12 +1,12 @@
 import type { PropsWithChildren, ReactNode } from 'react';
 
-import { ContactCTA, StarAIGCFooter } from '@/blocks/staraigc/conversion';
-import { StarNavigation } from '@/blocks/staraigc/navigation-hero';
-
-type SectionProps = PropsWithChildren<{
+export type PublicPageShellProps = PropsWithChildren<{
   eyebrow?: ReactNode;
   title: ReactNode;
   intro?: ReactNode;
+  navigation?: ReactNode;
+  cta?: ReactNode;
+  footer?: ReactNode;
 }>;
 
 export function PublicPageSection({
@@ -14,7 +14,7 @@ export function PublicPageSection({
   title,
   intro,
   children,
-}: SectionProps) {
+}: PublicPageShellProps) {
   return (
     <section className="staraigc-section pt-[144px] md:pt-[168px]">
       <div className="staraigc-container">
@@ -39,17 +39,20 @@ export function PublicPageShell({
   title,
   intro,
   children,
-}: SectionProps) {
+  navigation,
+  cta,
+  footer,
+}: PublicPageShellProps) {
   return (
     <div className="staraigc-page min-h-screen">
-      <StarNavigation />
+      {navigation}
       <main>
         <PublicPageSection eyebrow={eyebrow} title={title} intro={intro}>
           {children}
         </PublicPageSection>
-        <ContactCTA />
+        {cta}
       </main>
-      <StarAIGCFooter />
+      {footer}
     </div>
   );
 }

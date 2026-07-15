@@ -1,49 +1,56 @@
+export type MediaKind = 'image' | 'video' | 'placeholder';
+
 export type Media = {
-  src: string;
+  src?: string;
   alt: string;
-  width?: number;
-  height?: number;
+  kind: MediaKind;
+  width: number;
+  height: number;
+  sortOrder?: number;
 };
 
-export type PageShellContent = {
-  eyebrow?: string;
+export type Work = {
   title: string;
-  intro?: string;
+  kind: MediaKind;
+  media?: Media;
+  href?: string;
 };
 
 export type TeamMember = {
+  id: string;
   name: string;
   role: string;
+  location: string;
+  experience: string;
+  education?: string;
+  honors?: string;
   bio: string;
-  avatar?: Media;
+  experienceText: string[];
+  portrait: Media;
+  works?: Work[];
 };
 
+export type PortfolioCategory = '全部' | 'AI 工作流' | '商业影像' | 'AIGC 培训';
+
 export type PortfolioCase = {
-  slug: string;
+  id: string;
+  category: Exclude<PortfolioCategory, '全部'>;
+  classification: string;
   title: string;
-  summary: string;
+  client: string;
+  completedAt: string;
+  lead: string;
   cover: Media;
-  tags?: string[];
-  href?: string;
+  overview?: string;
+  sections?: { title: string; body?: string; items?: string[] }[];
 };
 
 export type AcademyCourse = {
-  slug: string;
+  id: string;
+  category: string;
+  lessons: number;
+  duration: string;
   title: string;
-  summary: string;
-  duration?: string;
-  cover?: Media;
-  href?: string;
-};
-
-export type ContactServiceOption = {
-  title: string;
-  description: string;
-  href?: string;
-};
-
-export type OfficeLocation = {
-  city: string;
-  address: string;
-  note?: string;
+  href: string;
+  cover: Media;
 };

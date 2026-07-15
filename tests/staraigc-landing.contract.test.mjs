@@ -20,15 +20,15 @@ test('homepage assembles the StarAIGC landing experience', async () => {
   assert.doesNotMatch(route, /<Pricing\s*\/>/);
 });
 
-test('landing mounts exactly one WebGL orb background', async () => {
-  const landing = await read('src/blocks/staraigc/landing.tsx');
-  const orbInstances = landing.match(/<OrbBackground\b/g) ?? [];
-
-  assert.match(
-    landing,
-    /import\s+\{\s*OrbBackground\s*\}\s+from\s+['"]@\/components\/visuals\/orb-background['"]/
-  );
-  assert.equal(orbInstances.length, 1);
+test('hero mounts exactly one locally positioned WebGL orb background', async () => {
+  const [landing, hero] = await Promise.all([
+    read('src/blocks/staraigc/landing.tsx'),
+    read('src/blocks/staraigc/navigation-hero.tsx'),
+  ]);
+  assert.doesNotMatch(landing, /<OrbBackground\b/);
+  assert.match(hero, /<OrbBackground\s+position=["']absolute["']/);
+  assert.equal((hero.match(/<OrbBackground\b/g) ?? []).length, 1);
+  assert.match(hero, /relative z-10/);
 });
 
 test('landing content is layered above its fixed background', async () => {

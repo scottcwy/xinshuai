@@ -16,6 +16,7 @@ export type OrbBackgroundProps = Partial<
   typeof DEFAULT_ORB_BACKGROUND_PROPS
 > & {
   className?: string;
+  position?: 'fixed' | 'absolute';
 };
 
 export type OrbStar = {
@@ -266,6 +267,7 @@ function drawStars(
 
 export function OrbBackground({
   className,
+  position = 'fixed',
   speed = DEFAULT_ORB_BACKGROUND_PROPS.speed,
   rotationSpeed = DEFAULT_ORB_BACKGROUND_PROPS.rotationSpeed,
   hoverIntensity = DEFAULT_ORB_BACKGROUND_PROPS.hoverIntensity,
@@ -461,7 +463,13 @@ export function OrbBackground({
   const style = {
     '--orb-blur-strength': `${Math.max(0, blurStrength)}px`,
   } as CSSProperties;
-  const rootClassName = ['orb-background', className].filter(Boolean).join(' ');
+  const rootClassName = [
+    'orb-background',
+    position === 'absolute' ? 'orb-background--absolute' : '',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className={rootClassName} style={style} aria-hidden="true">

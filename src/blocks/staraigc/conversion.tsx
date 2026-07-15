@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import { BackToTop } from '@/components/staraigc/back-to-top';
 
 import { coursePlans, ctaContent, faqItems, footerColumns } from './content';
 
@@ -209,81 +210,84 @@ export function ContactCTA() {
 
 export function StarAIGCFooter() {
   return (
-    <footer className="border-t border-white/8 pt-16 pb-8">
-      <div className="staraigc-container">
-        <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.7fr_1fr]">
-          <div>
-            <img
-              src="/staraigc-logo.png"
-              alt="星枢 AI"
-              className="h-12 w-auto object-contain"
-            />
-            <p className="staraigc-muted mt-6 max-w-sm leading-7">
-              面向创作者与企业团队的 AIGC 实战培训，让 AI 进入真实业务现场。
-            </p>
-            <a
-              href="mailto:hello@staraigc.cn"
-              className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-white transition hover:text-indigo-300"
-            >
-              <Mail className="size-4" />
-              hello@staraigc.cn
-            </a>
-          </div>
-
-          {footerColumns.map((column) => (
-            <div key={column.title}>
-              <h3 className="mb-5 font-bold text-white">{column.title}</h3>
-              <ul className="space-y-3">
-                {column.links.map((link) => (
-                  <li key={`${column.title}-${link.href}`}>
-                    {link.href.startsWith('http') ? (
-                      <a
-                        href={link.href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="staraigc-muted text-sm transition hover:text-white"
-                      >
-                        {link.label}
-                      </a>
-                    ) : (
-                      <Link
-                        href={link.href}
-                        className="staraigc-muted text-sm transition hover:text-white"
-                      >
-                        {link.label}
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
+    <>
+      <BackToTop label="回到页面顶部" />
+      <footer className="border-t border-white/8 pt-16 pb-8">
+        <div className="staraigc-container">
+          <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.7fr_1fr]">
+            <div>
+              <img
+                src="/staraigc-logo.png"
+                alt="星枢 AI"
+                className="h-12 w-auto object-contain"
+              />
+              <p className="staraigc-muted mt-6 max-w-sm leading-7">
+                面向创作者与企业团队的 AIGC 实战培训，让 AI 进入真实业务现场。
+              </p>
+              <a
+                href="mailto:hello@staraigc.cn"
+                className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-white transition hover:text-indigo-300"
+              >
+                <Mail className="size-4" />
+                hello@staraigc.cn
+              </a>
             </div>
-          ))}
 
-          <div>
-            <h3 className="mb-5 font-bold text-white">联系我们</h3>
-            <p className="staraigc-muted text-sm leading-6">
-              南京 · 远程服务全国客户
-              <br />
-              课程培训与企业内训均可咨询
+            {footerColumns.map((column) => (
+              <div key={column.title}>
+                <h3 className="mb-5 font-bold text-white">{column.title}</h3>
+                <ul className="space-y-3">
+                  {column.links.map((link) => (
+                    <li key={`${column.title}-${link.href}`}>
+                      {link.href.startsWith('http') ? (
+                        <a
+                          href={link.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="staraigc-muted text-sm transition hover:text-white"
+                        >
+                          {link.label}
+                        </a>
+                      ) : (
+                        <Link
+                          href={link.href}
+                          className="staraigc-muted text-sm transition hover:text-white"
+                        >
+                          {link.label}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+
+            <div>
+              <h3 className="mb-5 font-bold text-white">联系我们</h3>
+              <p className="staraigc-muted text-sm leading-6">
+                南京 · 远程服务全国客户
+                <br />
+                课程培训与企业内训均可咨询
+              </p>
+              <Link
+                href="/contact"
+                className="mt-5 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/6 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/10"
+              >
+                <MenuSquare className="size-4" />
+                打开联系页面
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-14 flex flex-col items-center justify-between gap-5 border-t border-white/8 pt-7 text-center md:flex-row md:text-left">
+            <p className="staraigc-muted text-sm">© 2026 星枢 AI，版权所有。</p>
+            <p className="staraigc-muted text-sm">
+              面向创作者与企业团队的 AIGC 实战培训品牌站
             </p>
-            <Link
-              href="/contact"
-              className="mt-5 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/6 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/10"
-            >
-              <MenuSquare className="size-4" />
-              打开联系页面
-            </Link>
           </div>
         </div>
-
-        <div className="mt-14 flex flex-col items-center justify-between gap-5 border-t border-white/8 pt-7 text-center md:flex-row md:text-left">
-          <p className="staraigc-muted text-sm">© 2026 星枢 AI，版权所有。</p>
-          <p className="staraigc-muted text-sm">
-            面向创作者与企业团队的 AIGC 实战培训品牌站
-          </p>
-        </div>
-      </div>
-    </footer>
+      </footer>
+    </>
   );
 }
 
