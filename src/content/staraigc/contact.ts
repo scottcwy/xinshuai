@@ -42,7 +42,7 @@ export function buildContactMailto(values: ContactFormValues) {
 export const officeLocations = [
   {
     city: '南京',
-    address: '南京市建邺区，星枢 AI 总部',
+    address: '南京市建邺区，浮光AIGC总部',
     email: 'nanjing@staraigc.cn',
   },
   {

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Mail, Menu, X } from 'lucide-react';
 
 import { Link, usePathname } from '@/core/i18n/navigation';
-import { OrbBackground } from '@/components/visuals/orb-background';
 import { siteContent } from '@/content/staraigc/site';
 
 import { heroContent, navItems } from './content';
@@ -81,14 +80,10 @@ export function StarNavigation() {
         <Link
           href="/"
           aria-label={navItems[0].label}
-          className="flex min-w-0 shrink items-center"
+          className="flex size-14 shrink-0 items-center justify-center min-[1200px]:size-16"
           onClick={closeMenus}
         >
-          <img
-            src="/staraigc-logo.png"
-            alt=""
-            className="h-7 w-auto max-w-24 object-contain min-[380px]:h-8 min-[1200px]:h-10 min-[1200px]:max-w-[190px]"
-          />
+          <img src="/logo.png" alt="" className="size-full object-contain" />
         </Link>
 
         <nav
@@ -190,7 +185,7 @@ export function StarNavigation() {
             >
               <X />
             </button>
-            <img src="/staraigc-logo.png" alt="星枢 AI" />
+            <img src="/logo.png" alt="浮光AIGC" />
             <p>{siteContent.sidePanelCopy}</p>
             <div>
               <Link href="/about" onClick={closeMenus}>
@@ -220,7 +215,6 @@ export function StarNavigation() {
 export function StarHero() {
   return (
     <section className="relative flex min-h-screen w-full items-center overflow-hidden px-4 pt-[150px] pb-[72px] min-[1200px]:pt-[180px] min-[1200px]:pb-[100px] sm:px-6">
-      <OrbBackground position="absolute" fixedTime={2.1} />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"

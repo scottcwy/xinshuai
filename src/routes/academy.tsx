@@ -7,7 +7,7 @@ export const Route = createFileRoute('/academy')({
   head: () =>
     staraigcHead(
       '/academy',
-      'AIGC 学院｜星枢 AI',
+      'AIGC 学院｜浮光AIGC',
       '掌握最新 AI 技能，洞察行业前沿动态。'
     ),
   component: AcademyPageBlock,

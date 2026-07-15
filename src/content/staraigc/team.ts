@@ -1,7 +1,7 @@
 import type { TeamMember } from './types';
 
 const portrait = (name: string): TeamMember['portrait'] => ({
-  alt: `${name}，星枢 AI 团队成员`,
+  alt: `${name}，浮光AIGC团队成员`,
   kind: 'placeholder',
   width: 900,
   height: 1120,

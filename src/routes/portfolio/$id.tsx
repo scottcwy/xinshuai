@@ -13,8 +13,8 @@ export const Route = createFileRoute('/portfolio/$id')({
   head: ({ loaderData }) =>
     staraigcHead(
       `/portfolio/${loaderData?.id ?? ''}`,
-      loaderData ? `${loaderData.title}｜星枢 AI` : '案例详情｜星枢 AI',
-      loaderData?.overview ?? '星枢 AI 商业落地案例详情。'
+      loaderData ? `${loaderData.title}｜浮光AIGC` : '案例详情｜浮光AIGC',
+      loaderData?.overview ?? '浮光AIGC商业落地案例详情。'
     ),
   component: () => <PortfolioDetailBlock item={Route.useLoaderData()} />,
 });

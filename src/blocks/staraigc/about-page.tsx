@@ -214,7 +214,7 @@ export function AboutPageBlock() {
           <div className="staraigc-container">
             <SectionHeading
               badge="Milestone"
-              title="星枢的"
+              title="浮光AIGC的"
               accent="实践路径。"
               copy="从第一轮工具实验，到真实业务中的系统化应用。每一步都围绕同一件事：让 AI 变得可用、可靠并且可持续。"
             />

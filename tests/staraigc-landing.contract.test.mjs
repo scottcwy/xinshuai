@@ -20,14 +20,14 @@ test('homepage assembles the StarAIGC landing experience', async () => {
   assert.doesNotMatch(route, /<Pricing\s*\/>/);
 });
 
-test('hero mounts exactly one locally positioned WebGL orb background', async () => {
+test('homepage mounts exactly one globally fixed WebGL orb background', async () => {
   const [landing, hero] = await Promise.all([
     read('src/blocks/staraigc/landing.tsx'),
     read('src/blocks/staraigc/navigation-hero.tsx'),
   ]);
-  assert.doesNotMatch(landing, /<OrbBackground\b/);
-  assert.match(hero, /<OrbBackground\s+position=["']absolute["']/);
-  assert.equal((hero.match(/<OrbBackground\b/g) ?? []).length, 1);
+  assert.match(landing, /<OrbBackground\s+position=["']fixed["']/);
+  assert.equal((landing.match(/<OrbBackground\b/g) ?? []).length, 1);
+  assert.doesNotMatch(hero, /<OrbBackground\b/);
   assert.match(hero, /relative z-10/);
 });
 
@@ -71,7 +71,7 @@ test('homepage presents the approved company positioning and four core businesse
   assert.match(sections, /export function CoreBusinessSection/);
   assert.match(sections, /export function StrengthSection/);
   assert.match(sections, /export function FeaturedCasesSection/);
-  assert.match(route, /星枢 AI｜企业 AI 应用落地/);
+  assert.match(route, /浮光AIGC｜企业 AI 应用落地/);
   assert.match(content, /\/contact/);
 });
 

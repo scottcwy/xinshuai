@@ -20,7 +20,7 @@ export const heroContent = {
   accent: '真实业务现场。',
   outline: '从概念到落地',
   description:
-    '星枢 AI 立足南京，专注于 AI 应用落地。我们以机构化的专业思维，帮助企业客户与内容团队，将 AI 真正转化为可执行、可见效的解决方案。',
+    '浮光AIGC立足南京，专注于 AI 应用落地。我们以机构化的专业思维，帮助企业客户与内容团队，将 AI 真正转化为可执行、可见效的解决方案。',
   primaryAction: { label: '预约业务咨询', href: '/contact' },
   secondaryAction: { label: '查看项目案例', href: '/portfolio' },
   note: '企业客户 · 内容团队 · AI 应用落地',
@@ -39,7 +39,7 @@ export const ecosystemTools = [
 ] as const;
 
 export const companyContent = {
-  label: '星枢 AI 的工作方式',
+  label: '浮光AIGC的工作方式',
   title: '不只交付一组工具，而是让 AI 成为可运行的业务能力。',
   description:
     '我们从业务目标出发，将复杂需求拆解为清晰的流程、角色与交付标准，再选择合适的模型、工具和实施方式。技术是手段，最终标准是方案能否被团队使用，并在真实交付中产生结果。',

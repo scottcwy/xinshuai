@@ -62,9 +62,9 @@ export function StarAIGCFooter() {
           <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.8fr_1fr]">
             <div>
               <img
-                src="/staraigc-logo.png"
-                alt="星枢 AI"
-                className="h-12 w-auto object-contain"
+                src="/logo.png"
+                alt="浮光AIGC"
+                className="size-36 object-contain"
               />
               <p className="mt-6 max-w-sm leading-7 text-[#b9b9cc]">
                 立足南京，专注 AI 应用落地，帮助企业客户与内容团队将 AI
@@ -117,7 +117,9 @@ export function StarAIGCFooter() {
           </div>
 
           <div className="mt-14 flex flex-col items-center justify-between gap-5 border-t border-white/8 pt-7 text-center md:flex-row md:text-left">
-            <p className="text-sm text-[#b9b9cc]">© 2026 星枢 AI，版权所有。</p>
+            <p className="text-sm text-[#b9b9cc]">
+              © 2026 浮光AIGC，版权所有。
+            </p>
             <p className="text-sm text-[#b9b9cc]">让 AI 进入真实业务现场</p>
           </div>
         </div>
