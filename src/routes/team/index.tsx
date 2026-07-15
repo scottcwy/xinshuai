@@ -7,8 +7,8 @@ export const Route = createFileRoute('/team/')({
   head: () =>
     staraigcHead(
       '/team',
-      '我们的团队｜星枢 AI',
-      '认识星枢 AI 的 AIGC 导演、讲师与创作团队。'
+      '我们的团队｜浮光AIGC',
+      '认识浮光AIGC的 AIGC 导演、讲师与创作团队。'
     ),
   component: TeamPageBlock,
 });

@@ -15,7 +15,7 @@ const toneClasses = {
 export function CompanyPositioning() {
   return (
     <section
-      className="staraigc-section border-y border-white/8 bg-[#0c0913]/78"
+      className="staraigc-section border-y border-white/8 bg-transparent"
       aria-labelledby="company-positioning-title"
     >
       <div className="staraigc-container grid gap-14 lg:grid-cols-[1.15fr_.85fr] lg:gap-24">
@@ -67,7 +67,7 @@ export function CoreBusinessSection() {
             <span className="mt-2 block text-[#a7a9ff]">AI 真正进入交付。</span>
           </h2>
           <p className="max-w-md text-base leading-8 text-[#b9b9cc]">
-            从系统、影像到组织能力与知识体系，星枢 AI 以一致的专业标准推进实施。
+            从系统、影像到组织能力与知识体系，浮光AIGC以一致的专业标准推进实施。
           </p>
         </div>
 
@@ -78,7 +78,7 @@ export function CoreBusinessSection() {
             return (
               <article
                 key={business.title}
-                className={`group flex min-h-[360px] flex-col rounded-2xl border border-white/10 bg-[#100d18] p-7 transition-colors duration-300 hover:border-white/25 sm:p-9 ${
+                className={`group flex min-h-[360px] flex-col rounded-2xl border border-white/10 bg-transparent p-7 transition-colors duration-300 hover:border-white/25 sm:p-9 ${
                   wide ? 'lg:col-span-7' : 'lg:col-span-5'
                 }`}
               >
@@ -124,7 +124,7 @@ export function StrengthSection() {
   return (
     <section
       className="border-y border-white/10 bg-[#0c0913] py-16"
-      aria-label="星枢 AI 实力数据"
+      aria-label="浮光AIGC实力数据"
     >
       <div className="staraigc-container grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
         {strengthMetrics.map((metric) => (

@@ -1,8 +1,8 @@
-# 星枢 AI 官网全站 Implementation Plan
+# 浮光AIGC官网全站 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use minipowers:subagent-driven-development (recommended) or minipowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 在现有 TanStack Start 项目中完成星枢 AI 全部 P0 官网路由的高保真实现、自动化测试和三档浏览器验收。
+**Goal:** 在现有 TanStack Start 项目中完成浮光AIGC全部 P0 官网路由的高保真实现、自动化测试和三档浏览器验收。
 
 **Architecture:** 路由只处理 loader/head/参数/404并挂载零配置 blocks；`src/blocks/staraigc/` 从 `src/content/staraigc/` 取数并组装纯 props 组件；`src/components/staraigc/` 提供公共壳、媒体、筛选、详情和表单。首页继续复用现有 `OrbBackground`，只扩展局部定位契约。
 
