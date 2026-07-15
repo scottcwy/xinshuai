@@ -24,6 +24,11 @@ export const navItems = [
   { label: '联系我们', href: '/contact' },
 ] as const;
 
+export const aboutNavItems = [
+  { label: '公司', href: '/about' },
+  { label: '团队', href: '/team' },
+] as const;
+
 export const heroContent = {
   eyebrow: '2026 课程体系全面升级',
   positioning: '让 AI 进入真实业务现场',
@@ -274,7 +279,13 @@ export const ctaContent = {
 export const footerColumns = [
   {
     title: '网站导航',
-    links: navItems,
+    links: [
+      navItems[0],
+      ...aboutNavItems,
+      navItems[2],
+      navItems[3],
+      navItems[4],
+    ],
   },
   {
     title: '学习入口',

@@ -1,11 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowUpRight, Menu, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Menu, X } from 'lucide-react';
 
-import { Link } from '@/core/i18n/navigation';
+import { Link, usePathname } from '@/core/i18n/navigation';
 
-import { ecosystemTools, heroContent, navItems } from './content';
+import {
+  aboutNavItems,
+  ecosystemTools,
+  heroContent,
+  navItems,
+} from './content';
 
 const heroGlows = [
   {
@@ -42,6 +47,29 @@ const heroGlows = [
 
 export function StarNavigation() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [desktopAboutOpen, setDesktopAboutOpen] = useState(false);
+  const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
+  const pathname = usePathname();
+
+  const aboutActive = aboutNavItems.some((item) => pathname === item.href);
+  const primaryNavItems = [
+    navItems[0],
+    { label: '关于', href: '/about', children: aboutNavItems },
+    navItems[2],
+    navItems[3],
+    navItems[4],
+  ] as const;
+
+  const linkClassName = (active: boolean) =>
+    `text-sm font-medium transition-colors duration-300 ${
+      active ? 'text-white' : 'text-white/65 hover:text-white'
+    }`;
+
+  const closeMenus = () => {
+    setMobileOpen(false);
+    setMobileAboutOpen(false);
+    setDesktopAboutOpen(false);
+  };
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[rgba(14,14,33,0.6)] backdrop-blur-[30px]">
@@ -50,7 +78,7 @@ export function StarNavigation() {
           href="/"
           aria-label={navItems[0].label}
           className="flex min-w-0 shrink items-center"
-          onClick={() => setMobileOpen(false)}
+          onClick={closeMenus}
         >
           <img
             src="/staraigc-logo.png"
@@ -63,15 +91,64 @@ export function StarNavigation() {
           aria-label="主导航"
           className="hidden items-center gap-8 min-[1200px]:flex"
         >
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="text-sm font-medium text-white/65 transition-colors duration-300 hover:text-white"
-            >
-              {item.label}
-            </Link>
-          ))}
+          {primaryNavItems.map((item) =>
+            'children' in item ? (
+              <div
+                key={item.label}
+                className="relative"
+                onMouseEnter={() => setDesktopAboutOpen(true)}
+                onMouseLeave={() => setDesktopAboutOpen(false)}
+              >
+                <button
+                  type="button"
+                  aria-expanded={desktopAboutOpen}
+                  aria-controls="staraigc-about-desktop-menu"
+                  className={`inline-flex items-center gap-1 ${linkClassName(aboutActive)}`}
+                  onClick={() => setDesktopAboutOpen((open) => !open)}
+                >
+                  {item.label}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`size-4 transition-transform duration-300 ${
+                      desktopAboutOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                <div
+                  id="staraigc-about-desktop-menu"
+                  className={`staraigc-glass absolute top-full left-1/2 mt-4 min-w-40 -translate-x-1/2 p-2 transition-all duration-200 ${
+                    desktopAboutOpen
+                      ? 'pointer-events-auto translate-y-0 opacity-100'
+                      : 'pointer-events-none -translate-y-2 opacity-0'
+                  }`}
+                >
+                  {item.children.map((child) => (
+                    <Link
+                      key={child.href}
+                      href={child.href}
+                      className={`block rounded-xl px-4 py-3 text-sm transition ${
+                        pathname === child.href
+                          ? 'bg-white/10 text-white'
+                          : 'text-white/70 hover:bg-white/5 hover:text-white'
+                      }`}
+                      onClick={() => setDesktopAboutOpen(false)}
+                    >
+                      {child.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={linkClassName(pathname === item.href)}
+                onClick={() => setDesktopAboutOpen(false)}
+              >
+                {item.label}
+              </Link>
+            )
+          )}
         </nav>
 
         <div className="flex shrink-0 items-center gap-2 min-[1200px]:gap-3">
@@ -107,16 +184,62 @@ export function StarNavigation() {
             aria-label="移动端导航"
             className="mx-auto flex max-w-[1320px] flex-col"
           >
-            {navItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="border-b border-white/[0.06] px-3 py-3 text-sm font-medium text-white/70 transition-colors last:border-0 hover:bg-white/5 hover:text-white"
-                onClick={() => setMobileOpen(false)}
-              >
-                {item.label}
-              </Link>
-            ))}
+            {primaryNavItems.map((item) =>
+              'children' in item ? (
+                <div
+                  key={item.label}
+                  className="border-b border-white/[0.06] last:border-0"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={mobileAboutOpen}
+                    aria-controls="staraigc-mobile-about-menu"
+                    className={`flex w-full items-center justify-between px-3 py-3 text-left ${linkClassName(aboutActive)}`}
+                    onClick={() => setMobileAboutOpen((open) => !open)}
+                  >
+                    {item.label}
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`size-4 transition-transform duration-300 ${
+                        mobileAboutOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {mobileAboutOpen ? (
+                    <div
+                      id="staraigc-mobile-about-menu"
+                      className="space-y-1 px-3 pb-3"
+                    >
+                      {item.children.map((child) => (
+                        <Link
+                          key={child.href}
+                          href={child.href}
+                          className={`block rounded-xl px-4 py-3 text-sm transition ${
+                            pathname === child.href
+                              ? 'bg-white/10 text-white'
+                              : 'text-white/70 hover:bg-white/5 hover:text-white'
+                          }`}
+                          onClick={closeMenus}
+                        >
+                          {child.label}
+                        </Link>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`border-b border-white/[0.06] px-3 py-3 last:border-0 ${linkClassName(
+                    pathname === item.href
+                  )}`}
+                  onClick={closeMenus}
+                >
+                  {item.label}
+                </Link>
+              )
+            )}
           </nav>
         </div>
       )}

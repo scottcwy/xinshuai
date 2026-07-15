@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
-import { BuiltWithShipAny } from '@/components/built-with-shipany';
 
 import { coursePlans, ctaContent, faqItems, footerColumns } from './content';
 
@@ -279,7 +278,9 @@ export function StarAIGCFooter() {
 
         <div className="mt-14 flex flex-col items-center justify-between gap-5 border-t border-white/8 pt-7 text-center md:flex-row md:text-left">
           <p className="staraigc-muted text-sm">© 2026 星枢 AI，版权所有。</p>
-          <BuiltWithShipAny className="border-white/10 bg-white/5 hover:border-white/20 hover:bg-white/10" />
+          <p className="staraigc-muted text-sm">
+            面向创作者与企业团队的 AIGC 实战培训品牌站
+          </p>
         </div>
       </div>
     </footer>
