@@ -117,6 +117,73 @@
 }
 
 @layer components {
+  .orb-background {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    isolation: isolate;
+  }
+
+  .orb-background__canvas,
+  .orb-background__blur,
+  .orb-background__fallback {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .orb-background__fallback {
+    z-index: 1;
+    opacity: 0;
+    background: radial-gradient(
+      circle at 50% 50%,
+      rgba(99, 102, 241, 0.2),
+      rgba(16, 20, 153, 0.1) 36%,
+      transparent 68%
+    );
+    transition: opacity 180ms ease-out;
+  }
+
+  .orb-background__fallback[data-visible='true'] {
+    opacity: 1;
+  }
+
+  .orb-background__orb {
+    z-index: 2;
+    display: block;
+  }
+
+  .orb-background__blur {
+    z-index: 3;
+    background:
+      radial-gradient(
+        ellipse 60% 50% at 50% 40%,
+        rgba(99, 102, 241, 0.18) 0,
+        transparent 70%
+      ),
+      radial-gradient(
+        ellipse 40% 35% at 70% 30%,
+        rgba(245, 158, 11, 0.1) 0,
+        transparent 65%
+      ),
+      radial-gradient(
+        ellipse 35% 30% at 30% 60%,
+        rgba(26, 151, 111, 0.12) 0,
+        transparent 65%
+      );
+    backdrop-filter: blur(var(--orb-blur-strength, 32px));
+    -webkit-backdrop-filter: blur(var(--orb-blur-strength, 32px));
+  }
+
+  .orb-background__stars {
+    z-index: 4;
+    display: block;
+  }
+
   .staraigc-page {
     --staraigc-bg: #09060e;
     --staraigc-surface: rgba(255, 255, 255, 0.05);
@@ -277,6 +344,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .orb-background__orb,
+  .orb-background__stars {
+    animation: none;
+  }
+
   .staraigc-page *,
   .staraigc-page *::before,
   .staraigc-page *::after {

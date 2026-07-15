@@ -90,9 +90,21 @@ The implementation uses a seeded generator for stable playground comparisons whi
 
 ```css
 background:
-  radial-gradient(ellipse 60% 50% at 50% 40%, rgba(99,102,241,.18) 0, transparent 70%),
-  radial-gradient(ellipse 40% 35% at 70% 30%, rgba(245,158,11,.1) 0, transparent 65%),
-  radial-gradient(ellipse 35% 30% at 30% 60%, rgba(26,151,111,.12) 0, transparent 65%);
+  radial-gradient(
+    ellipse 60% 50% at 50% 40%,
+    rgba(99, 102, 241, 0.18) 0,
+    transparent 70%
+  ),
+  radial-gradient(
+    ellipse 40% 35% at 70% 30%,
+    rgba(245, 158, 11, 0.1) 0,
+    transparent 65%
+  ),
+  radial-gradient(
+    ellipse 35% 30% at 30% 60%,
+    rgba(26, 151, 111, 0.12) 0,
+    transparent 65%
+  );
 backdrop-filter: blur(32px);
 -webkit-backdrop-filter: blur(32px);
 ```

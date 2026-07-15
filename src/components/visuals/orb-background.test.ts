@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-  DEFAULT_ORB_BACKGROUND_PROPS,
   createSeededRandom,
   createStars,
+  DEFAULT_ORB_BACKGROUND_PROPS,
 } from './orb-background';
 
 describe('OrbBackground defaults', () => {
