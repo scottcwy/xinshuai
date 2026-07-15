@@ -13,7 +13,7 @@ import { StarHero, StarNavigation } from './navigation-hero';
 export function StarAIGCLanding() {
   return (
     <div className="staraigc-page isolate min-h-screen">
-      <OrbBackground position="fixed" fixedTime={2.1} />
+      <OrbBackground position="fixed" />
       <StarNavigation />
       <main className="relative z-10">
         <StarHero />
