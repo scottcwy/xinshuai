@@ -1,6 +1,7 @@
 import { Clock3, Mail, MapPin, Radio } from 'lucide-react';
 
 import { ContactForm } from '@/components/staraigc/contact-form';
+import { OrbBackground } from '@/components/visuals/orb-background';
 import {
   buildContactMailto,
   emptyContactValues,
@@ -14,6 +15,7 @@ import { StarPublicShell } from './public-shell';
 export function ContactPageBlock() {
   return (
     <StarPublicShell
+      background={<OrbBackground position="fixed" />}
       eyebrow="开始合作"
       title="联系我们"
       intro="告诉我们你想解决的问题，我们会从真实业务目标开始。"
@@ -49,7 +51,7 @@ export function ContactPageBlock() {
       </div>
       <section className="staraigc-subsection">
         <h2>我们的位置</h2>
-        <div className="staraigc-offices">
+        <div className="staraigc-glass staraigc-offices">
           {officeLocations.map((office) => (
             <article key={office.city}>
               <span>{office.city}</span>

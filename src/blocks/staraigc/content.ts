@@ -13,6 +13,13 @@ export const navItems = [
   { label: '联系我们', href: '/contact' },
 ] as const;
 
+export const headerMenuItems = [
+  { label: '案例', href: '/portfolio' },
+  { label: 'AIGC', href: '/academy' },
+  { label: '学员', href: '/team' },
+  { label: '联系我们', href: '/contact' },
+] as const;
+
 export const heroContent = {
   eyebrow: '南京 · 服务全国',
   positioning: '让 AI 进入真实业务现场',

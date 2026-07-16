@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Mail, Menu, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowUpRight, Menu, X } from 'lucide-react';
 
 import { Link, usePathname } from '@/core/i18n/navigation';
-import { siteContent } from '@/content/staraigc/site';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
-import { heroContent, navItems } from './content';
+import { headerMenuItems, heroContent, navItems } from './content';
 
 const heroGlows = [
   {
@@ -43,8 +48,6 @@ const heroGlows = [
 
 export function StarNavigation() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sideOpen, setSideOpen] = useState(false);
-  const sideButtonRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
 
   const linkClassName = (active: boolean) =>
@@ -54,17 +57,15 @@ export function StarNavigation() {
 
   const closeMenus = () => {
     setMobileOpen(false);
-    setSideOpen(false);
   };
 
   useEffect(() => {
-    if (!mobileOpen && !sideOpen) return;
+    if (!mobileOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         closeMenus();
-        sideButtonRef.current?.focus();
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -72,7 +73,7 @@ export function StarNavigation() {
       document.body.style.overflow = previous;
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [mobileOpen, sideOpen]);
+  }, [mobileOpen]);
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[rgba(14,14,33,0.6)] backdrop-blur-[30px]">
@@ -109,17 +110,33 @@ export function StarNavigation() {
           >
             业务咨询
           </Link>
-          <button
-            ref={sideButtonRef}
-            type="button"
-            aria-label="打开品牌信息侧边菜单"
-            aria-controls="staraigc-side-panel"
-            aria-expanded={sideOpen}
-            className="hidden size-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white hover:bg-white/10 min-[1200px]:inline-flex"
-            onClick={() => setSideOpen(true)}
-          >
-            <Menu aria-hidden="true" className="size-5" />
-          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="打开快捷导航菜单"
+              className="hidden size-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white transition-colors outline-none hover:bg-white/10 min-[1200px]:inline-flex"
+            >
+              <Menu aria-hidden="true" className="size-5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={10}
+              className="min-w-52 rounded-lg bg-[#0e0b18] p-2 text-white shadow-[0_8px_8px_rgba(0,0,0,0.28)] ring-white/12"
+            >
+              {headerMenuItems.map((item) => (
+                <DropdownMenuItem
+                  key={item.href}
+                  render={<Link href={item.href} />}
+                  className="cursor-pointer justify-between rounded-md px-3 py-3 text-sm text-white/75 focus:bg-white/8 focus:text-white"
+                >
+                  {item.label}
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="size-4 text-white/40 transition-colors group-focus/dropdown-menu-item:text-white/80"
+                  />
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <button
             type="button"
             aria-label={mobileOpen ? '关闭导航菜单' : '打开导航菜单'}
@@ -161,53 +178,6 @@ export function StarNavigation() {
           </nav>
         </div>
       )}
-      {sideOpen ? (
-        <div
-          className="staraigc-side-overlay"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeMenus();
-          }}
-        >
-          <aside
-            id="staraigc-side-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-label="品牌信息"
-          >
-            <button
-              type="button"
-              aria-label="关闭品牌信息侧边菜单"
-              onClick={() => {
-                setSideOpen(false);
-                sideButtonRef.current?.focus();
-              }}
-            >
-              <X />
-            </button>
-            <img src="/logo.png" alt="浮光AIGC" />
-            <p>{siteContent.sidePanelCopy}</p>
-            <div>
-              <Link href="/about" onClick={closeMenus}>
-                了解我们
-                <ArrowUpRight />
-              </Link>
-              <Link href="/portfolio" onClick={closeMenus}>
-                案例中心
-                <ArrowUpRight />
-              </Link>
-              <Link href="/team" onClick={closeMenus}>
-                团队
-                <ArrowUpRight />
-              </Link>
-            </div>
-            <a href={`mailto:${siteContent.email}`}>
-              <Mail />
-              {siteContent.email}
-            </a>
-          </aside>
-        </div>
-      ) : null}
     </header>
   );
 }

@@ -14,3 +14,15 @@ test('homepage lets the orb animate without presentation overrides', async () =>
   assert.doesNotMatch(landing, /rotationSpeed=\{0\.35\}/);
   assert.doesNotMatch(landing, /blurStrength=\{48\}/);
 });
+
+test('academy and contact pages mount the fixed WebGL orb background', async () => {
+  const pages = await Promise.all([
+    read('src/blocks/staraigc/academy-page.tsx'),
+    read('src/blocks/staraigc/contact-page.tsx'),
+  ]);
+
+  for (const page of pages) {
+    assert.match(page, /<OrbBackground\s+position=["']fixed["']\s*\/>/);
+    assert.equal((page.match(/<OrbBackground\b/g) ?? []).length, 1);
+  }
+});

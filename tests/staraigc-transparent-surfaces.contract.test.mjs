@@ -44,6 +44,19 @@ test('homepage FAQ reuses the shared glass material instead of a parallel blur r
   assert.doesNotMatch(styles, /\.staraigc-faq-item\s*\{[^}]*backdrop-filter:/s);
 });
 
+test('contact office locations reuse the shared glass material', async () => {
+  const [contactPage, styles] = await Promise.all([
+    read('src/blocks/staraigc/contact-page.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(contactPage, /className="staraigc-glass staraigc-offices"/);
+  assert.doesNotMatch(
+    styles,
+    /\.staraigc-offices article\s*\{[^}]*background:\s*#0d0a14/s
+  );
+});
+
 test('the globally reused contact CTA uses the shared glass material', async () => {
   const [styles, conversion, publicShell] = await Promise.all([
     read('src/styles/globals.css'),
