@@ -126,7 +126,7 @@ export function StarAIGCFooter() {
   return (
     <>
       <BackToTop label="回到页面顶部" />
-      <footer className="border-t border-white/8 pt-16 pb-8">
+      <footer className="pt-16 pb-8">
         <div className="staraigc-container">
           <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.8fr_1fr]">
             <div>
@@ -185,7 +185,7 @@ export function StarAIGCFooter() {
             </div>
           </div>
 
-          <div className="mt-14 flex flex-col items-center justify-between gap-5 border-t border-white/8 pt-7 text-center md:flex-row md:text-left">
+          <div className="mt-14 flex flex-col items-center justify-between gap-5 pt-7 text-center md:flex-row md:text-left">
             <p className="text-sm text-[#b9b9cc]">
               © 2026 浮光AIGC，版权所有。
             </p>

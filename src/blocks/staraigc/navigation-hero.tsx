@@ -76,7 +76,7 @@ export function StarNavigation() {
   }, [mobileOpen]);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[rgba(14,14,33,0.6)] backdrop-blur-[30px]">
+    <header className="fixed inset-x-0 top-0 z-50 bg-[rgba(14,14,33,0.6)] backdrop-blur-[30px]">
       <div className="staraigc-container flex h-[72px] items-center justify-between gap-3">
         <Link
           href="/"
@@ -106,7 +106,7 @@ export function StarNavigation() {
         <div className="flex shrink-0 items-center gap-2 min-[1200px]:gap-3">
           <Link
             href="/contact"
-            className="staraigc-gradient-button staraigc-nav-consultation h-10 text-sm min-[1200px]:h-11"
+            className="staraigc-gradient-button staraigc-nav-consultation h-10 text-sm max-[479px]:hidden min-[1200px]:h-11"
           >
             业务咨询
           </Link>
@@ -157,7 +157,7 @@ export function StarNavigation() {
       {mobileOpen && (
         <div
           id="staraigc-mobile-navigation"
-          className="border-t border-white/10 bg-[rgba(14,14,33,0.82)] px-4 py-3 backdrop-blur-[30px] min-[1200px]:hidden"
+          className="bg-[rgba(14,14,33,0.82)] px-4 py-3 backdrop-blur-[30px] min-[1200px]:hidden"
         >
           <nav
             aria-label="移动端导航"
@@ -167,9 +167,7 @@ export function StarNavigation() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`border-b border-white/[0.06] px-3 py-3 last:border-0 ${linkClassName(
-                  pathname === item.href
-                )}`}
+                className={`px-3 py-3 ${linkClassName(pathname === item.href)}`}
                 onClick={closeMenus}
               >
                 {item.label}
@@ -212,11 +210,10 @@ export function StarHero() {
           className="staraigc-hero-title mt-7 max-w-5xl leading-[1.04] font-bold tracking-normal text-white"
         >
           <span className="block">{heroContent.title}</span>
-          <span className="block text-[#a7a9ff]">{heroContent.accent}</span>
-          <span
-            className="mt-1 block font-medium text-transparent italic"
-            style={{ WebkitTextStroke: '1.5px rgba(255, 255, 255, 0.4)' }}
-          >
+          <span className="staraigc-hero-gradient block">
+            {heroContent.accent}
+          </span>
+          <span className="staraigc-hero-gradient mt-1 block font-medium italic">
             {heroContent.outline}
           </span>
         </h1>

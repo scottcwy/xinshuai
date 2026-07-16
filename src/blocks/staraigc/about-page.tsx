@@ -121,31 +121,29 @@ export function AboutPageBlock() {
 
       <main className="relative z-10">
         <section data-section="about-hero" className="mee-about-hero">
-          <Reveal
-            className="staraigc-container mee-about-hero-inner"
-            distance={32}
-            duration={0.8}
-          >
-            <div className="mee-about-pill">
+          <div className="staraigc-container mee-about-hero-inner">
+            <div className="mee-about-pill mee-about-hero-support-reveal">
               <span />
               扎根南京 · 服务全国
             </div>
-            <h1>
+            <h1 className="mee-about-hero-title-reveal">
               架构属于人的
               <span>智能生产力。</span>
             </h1>
-            <p className="mee-about-hero-copy">
-              我们不只使用 AI 工具，更把人的判断、创意与
-              <strong>机器智能</strong>组织成真正可用的业务体验。
-            </p>
-            <a href="#manifesto" className="mee-about-light-button">
-              探索我们的方式
-            </a>
-            <div className="mee-about-scroll-cue" aria-hidden="true">
-              <span />
-              <small>SCROLL TO DISCOVER</small>
+            <div className="mee-about-hero-support-reveal flex flex-col items-center">
+              <p className="mee-about-hero-copy">
+                我们不只使用 AI 工具，更把人的判断、创意与
+                <strong>机器智能</strong>组织成真正可用的业务体验。
+              </p>
+              <a href="#manifesto" className="mee-about-light-button">
+                探索我们的方式
+              </a>
+              <div className="mee-about-scroll-cue" aria-hidden="true">
+                <span />
+                <small>SCROLL TO DISCOVER</small>
+              </div>
             </div>
-          </Reveal>
+          </div>
           <CloudDrift />
         </section>
 

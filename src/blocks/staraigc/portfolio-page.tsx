@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { Link } from '@/core/i18n/navigation';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { PortfolioFilter } from '@/components/staraigc/portfolio-filter';
+import { PortfolioIntro } from '@/components/staraigc/portfolio-intro';
 import { PortfolioList } from '@/components/staraigc/portfolio-list';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import {
@@ -32,7 +33,18 @@ export function PortfolioPageBlock() {
 
   return (
     <StarPublicShell
-      background={<OrbBackground position="fixed" />}
+      background={
+        <OrbBackground
+          position="fixed"
+          className="mee-about-orb"
+          speed={0.42}
+          rotationSpeed={0.32}
+          starCount={125}
+          starSpeed={0.35}
+        />
+      }
+      lead={<PortfolioIntro />}
+      contentId="portfolio-cases"
       eyebrow="真实业务成果"
       title="案例中心"
       intro="探索我们的 AI 影像创作与商业落地案例"

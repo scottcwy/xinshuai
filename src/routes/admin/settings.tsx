@@ -395,6 +395,8 @@ function SettingField({
               : 'text'
         }
         value={value}
+        min={setting.min}
+        step={setting.step}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
       />

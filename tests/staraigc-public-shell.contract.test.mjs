@@ -33,6 +33,10 @@ test('public shell contract defines direct navigation and official footer bounda
     /aboutNavItems|desktopAboutOpen|mobileAboutOpen/
   );
   assert.doesNotMatch(navigation, /ChevronDown/);
+  assert.match(
+    navigation,
+    /staraigc-nav-consultation[^"']*max-\[479px\]:hidden/
+  );
 
   assert.match(shell, /export function PublicPageShell/);
   assert.doesNotMatch(footer, /BuiltWithShipAny/);

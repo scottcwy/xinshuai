@@ -27,3 +27,19 @@ test('academy courses use a responsive horizontal grid', async () => {
     /\.staraigc-course-list article\s*\{[^}]*grid-template-columns:\s*1fr/s
   );
 });
+
+test('academy content does not use decorative bottom separators', async () => {
+  const styles = await readFile(
+    new URL('src/styles/globals.css', root),
+    'utf8'
+  );
+
+  assert.doesNotMatch(
+    styles,
+    /\.staraigc-academy-intro\s*\{[^}]*border-bottom:/s
+  );
+  assert.doesNotMatch(
+    styles,
+    /\.staraigc-course-list article\s*\{[^}]*border-bottom:/s
+  );
+});

@@ -4,6 +4,8 @@ export type PublicPageShellProps = PropsWithChildren<{
   eyebrow?: ReactNode;
   title: ReactNode;
   intro?: ReactNode;
+  lead?: ReactNode;
+  contentId?: string;
   navigation?: ReactNode;
   cta?: ReactNode;
   footer?: ReactNode;
@@ -14,10 +16,14 @@ export function PublicPageSection({
   eyebrow,
   title,
   intro,
+  contentId,
   children,
 }: PublicPageShellProps) {
   return (
-    <section className="staraigc-section pt-[144px] md:pt-[168px]">
+    <section
+      id={contentId}
+      className="staraigc-section pt-[144px] md:pt-[168px]"
+    >
       <div className="staraigc-container">
         <div className="mx-auto max-w-4xl text-center">
           {eyebrow ? <span className="staraigc-eyebrow">{eyebrow}</span> : null}
@@ -39,6 +45,8 @@ export function PublicPageShell({
   eyebrow,
   title,
   intro,
+  lead,
+  contentId,
   children,
   navigation,
   cta,
@@ -50,7 +58,13 @@ export function PublicPageShell({
       {background}
       {navigation}
       <main className="relative z-10">
-        <PublicPageSection eyebrow={eyebrow} title={title} intro={intro}>
+        {lead}
+        <PublicPageSection
+          eyebrow={eyebrow}
+          title={title}
+          intro={intro}
+          contentId={contentId}
+        >
           {children}
         </PublicPageSection>
         {cta}
