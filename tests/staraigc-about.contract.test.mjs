@@ -45,3 +45,25 @@ test('about page keeps the reference interactions and visual assets', async () =
   assert.match(assetScript, /images\/about-img\.jpg/);
   assert.match(assetScript, /images\/team\/img-3\.jpg/);
 });
+
+test('about page uses the shared reveal and pointer glow motion primitives', async () => {
+  const [source, motionSource, styles] = await Promise.all([
+    read('src/blocks/staraigc/about-page.tsx'),
+    read('src/components/motion/reveal.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(source, /from ['"]@\/components\/motion\/reveal['"]/);
+  assert.match(source, /<Reveal/);
+  assert.match(source, /usePointerGlow/);
+  assert.match(source, /<AnimatePresence\s+mode=["']wait["']/);
+
+  assert.match(motionSource, /useInView/);
+  assert.match(motionSource, /useReducedMotion/);
+  assert.match(motionSource, /initial=\{false\}/);
+  assert.match(motionSource, /once:\s*true/);
+
+  assert.match(styles, /--motion-pointer-x/);
+  assert.match(styles, /radial-gradient\(/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+});

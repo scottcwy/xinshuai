@@ -31,6 +31,24 @@ test('homepage mounts exactly one globally fixed WebGL orb background', async ()
   assert.match(hero, /relative z-10/);
 });
 
+test('desktop consultation action reuses the homepage consultation effect', async () => {
+  const [hero, styles] = await Promise.all([
+    read('src/blocks/staraigc/navigation-hero.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(
+    hero,
+    /className="staraigc-gradient-button staraigc-nav-consultation[^"']*"/
+  );
+  assert.match(
+    styles,
+    /\.staraigc-gradient-button\.staraigc-nav-consultation\s*\{[^}]*padding:/s
+  );
+  assert.doesNotMatch(styles, /\.staraigc-nav-consultation::(?:before|after)/);
+  assert.doesNotMatch(styles, /\.staraigc-nav-consultation:hover\s*\{/);
+});
+
 test('landing content is layered above its fixed background', async () => {
   const landing = await read('src/blocks/staraigc/landing.tsx');
 

@@ -110,6 +110,18 @@
   }
 }
 
+@property --staraigc-cta-halo-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0turn;
+}
+
+@keyframes staraigc-cta-edge-halo {
+  to {
+    --staraigc-cta-halo-angle: 1turn;
+  }
+}
+
 @layer components {
   .orb-background {
     position: fixed;
@@ -455,7 +467,7 @@
     transform: scale(1.04);
   }
   .staraigc-person > span,
-  .staraigc-portfolio-grid > a > span,
+  .staraigc-portfolio-grid > li > a > span,
   .staraigc-course-list article > div > span {
     display: block;
     margin-top: 1.1rem;
@@ -471,7 +483,7 @@
     line-height: 1.25;
   }
   .staraigc-person > svg,
-  .staraigc-portfolio-grid > a > svg {
+  .staraigc-portfolio-grid > li > a > svg {
     position: absolute;
     right: 0;
     bottom: 0.35rem;
@@ -537,25 +549,53 @@
     margin-bottom: 3.5rem;
   }
   .staraigc-filter button {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 999px;
     padding: 0.75rem 1.2rem;
     color: var(--staraigc-muted);
+    transition:
+      border-color 240ms ease,
+      color 240ms ease,
+      transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .staraigc-filter button:hover {
+    border-color: rgba(167, 169, 255, 0.48);
+    color: #fff;
+    transform: translateY(-2px);
   }
   .staraigc-filter button[aria-selected='true'] {
-    border-color: #777ae8;
-    background: #777ae8;
+    border-color: #696ce0;
     color: #fff;
+  }
+  .staraigc-filter-active {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: #696ce0;
+  }
+  .staraigc-filter-label {
+    position: relative;
+    z-index: 1;
   }
   .staraigc-portfolio-grid {
     display: grid;
     gap: 4rem 2rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    list-style: none;
   }
-  .staraigc-portfolio-grid > a {
+  .staraigc-portfolio-grid > li {
+    min-width: 0;
+  }
+  .staraigc-portfolio-grid > li > a {
     position: relative;
+    display: block;
     color: inherit;
     text-decoration: none;
+    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .staraigc-portfolio-grid .is-wide {
     grid-column: 1 / -1;
@@ -565,9 +605,69 @@
   }
   .staraigc-portfolio-grid .staraigc-media {
     border-radius: 0.75rem;
+    transition:
+      box-shadow 360ms ease,
+      transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .staraigc-portfolio-grid a:hover {
+    transform: translateY(-8px);
+  }
+  .staraigc-portfolio-grid a:hover .staraigc-media {
+    box-shadow: 0 8px 0 rgba(105, 108, 224, 0.22);
   }
   .staraigc-portfolio-grid a:hover img {
     transform: scale(1.04);
+  }
+  .staraigc-portfolio-grid a > svg {
+    color: #a7a9ff;
+    transition:
+      color 240ms ease,
+      transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .staraigc-portfolio-grid a:hover > svg {
+    color: #fff;
+    transform: translate(4px, -4px);
+  }
+  .staraigc-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    margin-top: 5rem;
+  }
+  .staraigc-pagination button {
+    display: grid;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex: none;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 50%;
+    color: #b8b9cb;
+    font-variant-numeric: tabular-nums;
+    transition:
+      border-color 220ms ease,
+      background 220ms ease,
+      color 220ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .staraigc-pagination button:hover:not(:disabled) {
+    border-color: rgba(167, 169, 255, 0.72);
+    color: #fff;
+    transform: translateY(-2px);
+  }
+  .staraigc-pagination button[aria-current='page'] {
+    border-color: #777ae8;
+    background: #777ae8;
+    color: #fff;
+  }
+  .staraigc-pagination button:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+  .staraigc-pagination svg {
+    width: 1rem;
+    height: 1rem;
   }
   .staraigc-empty {
     border: 1px dashed rgba(255, 255, 255, 0.18);
@@ -624,13 +724,20 @@
     grid-column: 3;
     justify-self: start;
   }
+  .staraigc-course-list {
+    display: grid;
+    gap: 2rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .staraigc-course-list article {
     display: grid;
-    align-items: center;
-    gap: 2rem;
-    grid-template-columns: 3rem minmax(260px, 0.8fr) minmax(0, 1fr);
+    min-width: 0;
+    align-content: start;
+    gap: 1rem;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto 1fr;
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    padding: 3rem 0;
+    padding: 2.5rem 0;
   }
   .staraigc-course-index {
     color: #6e7188;
@@ -642,12 +749,18 @@
   .staraigc-course-list h2 {
     margin-top: 0.7rem;
     color: #fff;
-    font-size: clamp(1.4rem, 2.4vw, 2.2rem);
+    font-size: clamp(1.35rem, 1.7vw, 1.75rem);
     line-height: 1.25;
+  }
+  .staraigc-course-list article > div:last-child {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
   }
   .staraigc-course-list p {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.55rem;
     margin-top: 1.2rem;
     color: var(--staraigc-muted);
@@ -662,6 +775,10 @@
     margin-top: 1.3rem;
     color: #fff;
     font-weight: 700;
+  }
+  .staraigc-course-list .staraigc-text-link {
+    margin-top: auto;
+    padding-top: 1.3rem;
   }
   .staraigc-contact-layout {
     display: grid;
@@ -780,8 +897,8 @@
     .staraigc-meta {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .staraigc-course-list article {
-      grid-template-columns: 2rem minmax(220px, 0.7fr) minmax(0, 1fr);
+    .staraigc-course-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (max-width: 767px) {
@@ -802,9 +919,31 @@
     .staraigc-portfolio-grid .is-wide .staraigc-media {
       aspect-ratio: 16/10 !important;
     }
-    .staraigc-course-list article {
+    .staraigc-filter {
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      overflow-x: auto;
+      margin-inline: -1rem;
+      padding: 0.25rem 1rem 0.75rem;
+      scrollbar-width: none;
+    }
+    .staraigc-filter::-webkit-scrollbar {
+      display: none;
+    }
+    .staraigc-filter button {
+      flex: none;
+    }
+    .staraigc-portfolio-grid a:hover {
+      transform: translateY(-4px);
+    }
+    .staraigc-pagination {
+      margin-top: 3.5rem;
+    }
+    .staraigc-course-list {
       grid-template-columns: 1fr;
-      gap: 1rem;
+    }
+    .staraigc-course-list article {
+      padding-block: 2rem;
     }
     .staraigc-course-index {
       display: none;
@@ -931,6 +1070,10 @@
     transform: translateY(-2px);
   }
 
+  .staraigc-gradient-button.staraigc-nav-consultation {
+    padding: 0 1.25rem;
+  }
+
   .staraigc-pulse-circle::after {
     position: absolute;
     inset: 0;
@@ -998,6 +1141,30 @@
     overflow: hidden;
     padding: 0;
   }
+
+  .staraigc-cta-card::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: conic-gradient(
+      from var(--staraigc-cta-halo-angle),
+      transparent 0 76%,
+      rgba(99, 102, 241, 0.2) 82%,
+      rgba(129, 133, 255, 0.88) 88%,
+      #c9caff 91%,
+      rgba(99, 102, 241, 0.28) 95%,
+      transparent 100%
+    );
+    padding: 2px;
+    content: '';
+    animation: staraigc-cta-edge-halo 4s linear infinite;
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
 }
 
 @media (max-width: 767px) {
@@ -1021,6 +1188,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .staraigc-cta-card::before {
+    animation: none;
+  }
+
   .orb-background__orb,
   .orb-background__stars {
     animation: none;
@@ -1505,6 +1676,10 @@
 }
 
 .mee-about-timeline > article {
+  min-height: 330px;
+}
+
+.mee-about-milestone-reveal {
   display: grid;
   min-height: 330px;
   align-items: center;
@@ -1518,11 +1693,15 @@
   font-weight: 900;
   line-height: 1;
   text-align: right;
-  transition: color 300ms ease;
+  -webkit-text-stroke: 1px rgb(255 255 255 / 0.1);
+  transition:
+    color 500ms cubic-bezier(0.25, 1, 0.5, 1),
+    -webkit-text-stroke 500ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .mee-about-timeline article:hover .mee-about-year {
-  color: rgb(245 158 11 / 0.18);
+  color: #fff;
+  -webkit-text-stroke-color: transparent;
 }
 
 .mee-about-milestone-content {
@@ -1544,9 +1723,21 @@
   box-shadow:
     0 0 0 1px rgb(245 158 11 / 0.5),
     0 0 24px rgb(245 158 11 / 0.6);
+  transition:
+    box-shadow 500ms cubic-bezier(0.25, 1, 0.5, 1),
+    transform 500ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.mee-about-timeline article:hover .mee-about-timeline-dot {
+  box-shadow:
+    0 0 0 8px rgb(245 158 11 / 0.16),
+    0 0 30px rgb(245 158 11 / 0.72);
+  transform: scale(1.08);
 }
 
 .mee-about-milestone-card {
+  --motion-pointer-x: 50%;
+  --motion-pointer-y: 50%;
   position: relative;
   overflow: hidden;
   min-height: 230px;
@@ -1554,6 +1745,9 @@
   border-radius: 8px;
   background: rgb(255 255 255 / 0.025);
   padding: 42px;
+  transition:
+    border-color 500ms cubic-bezier(0.25, 1, 0.5, 1),
+    background-color 500ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .mee-about-milestone-card::before {
@@ -1566,6 +1760,35 @@
   background: rgb(99 102 241 / 0.12);
   content: '';
   filter: blur(35px);
+}
+
+.mee-about-milestone-card::after {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    300px circle at var(--motion-pointer-x) var(--motion-pointer-y),
+    rgb(255 255 255 / 0.2),
+    rgb(255 255 255 / 0.065) 35%,
+    transparent 72%
+  );
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 500ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.mee-about-milestone-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.mee-about-timeline article:hover .mee-about-milestone-card {
+  border-color: rgb(255 255 255 / 0.24);
+  background-color: rgb(255 255 255 / 0.045);
+}
+
+.mee-about-timeline article:hover .mee-about-milestone-card::after {
+  opacity: 1;
 }
 
 .mee-about-milestone-card > span,
@@ -1900,7 +2123,7 @@
     border-top: 1px solid rgb(255 255 255 / 0.09);
   }
 
-  .mee-about-timeline > article {
+  .mee-about-milestone-reveal {
     display: block;
     min-height: 0;
   }
@@ -1960,6 +2183,13 @@
   .mee-about-cloud-drift {
     animation: none;
     will-change: auto;
+  }
+
+  .mee-about-year,
+  .mee-about-timeline-dot,
+  .mee-about-milestone-card,
+  .mee-about-milestone-card::after {
+    transition-duration: 0.01ms;
   }
 }
 

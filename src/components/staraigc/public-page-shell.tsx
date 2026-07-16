@@ -7,6 +7,7 @@ export type PublicPageShellProps = PropsWithChildren<{
   navigation?: ReactNode;
   cta?: ReactNode;
   footer?: ReactNode;
+  background?: ReactNode;
 }>;
 
 export function PublicPageSection({
@@ -42,17 +43,19 @@ export function PublicPageShell({
   navigation,
   cta,
   footer,
+  background,
 }: PublicPageShellProps) {
   return (
-    <div className="staraigc-page min-h-screen">
+    <div className="staraigc-page isolate min-h-screen">
+      {background}
       {navigation}
-      <main>
+      <main className="relative z-10">
         <PublicPageSection eyebrow={eyebrow} title={title} intro={intro}>
           {children}
         </PublicPageSection>
         {cta}
       </main>
-      {footer}
+      <div className="relative z-10">{footer}</div>
     </div>
   );
 }

@@ -58,3 +58,26 @@ test('the globally reused contact CTA uses the shared glass material', async () 
     /\.staraigc-cta-card\s*\{[^}]*overflow:\s*hidden;[^}]*padding:\s*0;/s
   );
 });
+
+test('contact CTA carries a reduced-motion-safe rotating edge halo', async () => {
+  const [styles, conversion] = await Promise.all([
+    read('src/styles/globals.css'),
+    read('src/blocks/staraigc/conversion.tsx'),
+  ]);
+
+  assert.match(conversion, /staraigc-cta-inner[^"']*relative[^"']*z-10/);
+  assert.match(styles, /@keyframes staraigc-cta-edge-halo/);
+  assert.match(
+    styles,
+    /\.staraigc-cta-card::before\s*\{[^}]*conic-gradient\([^}]*animation:\s*staraigc-cta-edge-halo 4s linear infinite/s
+  );
+  assert.match(
+    styles,
+    /\.staraigc-cta-card::before\s*\{[^}]*padding:\s*2px[^}]*-webkit-mask:[^}]*-webkit-mask-composite:\s*xor;[^}]*mask-composite:\s*exclude;/s
+  );
+  assert.doesNotMatch(styles, /\.staraigc-cta-card::after\s*\{/);
+  assert.match(
+    styles,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.staraigc-cta-card::before\s*\{[^}]*animation:\s*none/s
+  );
+});

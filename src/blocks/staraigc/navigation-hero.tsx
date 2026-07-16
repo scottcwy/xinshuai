@@ -105,7 +105,7 @@ export function StarNavigation() {
         <div className="flex shrink-0 items-center gap-2 min-[1200px]:gap-3">
           <Link
             href="/contact"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-white/15 bg-white px-4 text-sm font-bold text-[#0e0e21] transition-transform duration-300 hover:-translate-y-0.5 min-[1200px]:h-11 min-[1200px]:px-6"
+            className="staraigc-gradient-button staraigc-nav-consultation h-10 text-sm min-[1200px]:h-11"
           >
             业务咨询
           </Link>
