@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Link } from '@/core/i18n/navigation';
+import { CloudDrift } from '@/components/visuals/cloud-drift';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import { capabilities } from '@/content/staraigc/site';
 import { teamMembers } from '@/content/staraigc/team';
@@ -138,7 +139,7 @@ export function AboutPageBlock() {
               <small>SCROLL TO DISCOVER</small>
             </div>
           </div>
-          <div className="mee-about-hero-cloud" />
+          <CloudDrift />
         </section>
 
         <section

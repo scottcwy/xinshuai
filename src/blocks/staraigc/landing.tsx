@@ -8,6 +8,7 @@ import {
 } from './company-sections';
 import { ContactCTA, StarAIGCFooter } from './conversion';
 import { StarEcosystemMarquee } from './ecosystem-marquee';
+import { StarFAQ } from './faq';
 import { StarHero, StarNavigation } from './navigation-hero';
 
 export function StarAIGCLanding() {
@@ -22,6 +23,7 @@ export function StarAIGCLanding() {
         <CoreBusinessSection />
         <StrengthSection />
         <FeaturedCasesSection />
+        <StarFAQ />
         <ContactCTA />
         <StarAIGCFooter />
       </main>

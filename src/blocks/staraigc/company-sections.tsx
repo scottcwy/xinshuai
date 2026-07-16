@@ -78,7 +78,7 @@ export function CoreBusinessSection() {
             return (
               <article
                 key={business.title}
-                className={`group flex min-h-[360px] flex-col rounded-2xl border border-white/10 bg-transparent p-7 transition-colors duration-300 hover:border-white/25 sm:p-9 ${
+                className={`staraigc-glass group flex min-h-[360px] flex-col p-7 hover:border-white/25 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_28px_80px_rgba(0,0,0,0.28)] sm:p-9 ${
                   wide ? 'lg:col-span-7' : 'lg:col-span-5'
                 }`}
               >
@@ -168,12 +168,12 @@ export function FeaturedCasesSection() {
           </Link>
         </div>
 
-        <div className="divide-y divide-white/10">
+        <div className="mt-8 grid gap-4">
           {featuredCases.map((item) => (
             <Link
               key={item.id}
               href={`/portfolio/${item.id}`}
-              className="group grid gap-5 py-8 sm:grid-cols-[10rem_1fr_auto] sm:items-center sm:py-10"
+              className="staraigc-glass group grid gap-5 p-6 hover:border-white/25 sm:grid-cols-[10rem_1fr_auto] sm:items-center sm:px-8 sm:py-9"
             >
               <span className="text-sm font-semibold text-[#a7a9ff]">
                 {item.category}

@@ -108,6 +108,35 @@ export type StrengthMetric = {
 
 export const strengthMetrics: readonly StrengthMetric[] = [];
 
+export const faqContent = {
+  label: '合作问答',
+  title: '关于合作，你可能还想知道。',
+  description:
+    '从资料边界、方案调整到项目启动，这里整理了几个最常被问到的问题。',
+  items: [
+    {
+      question: '项目资料与业务数据如何处理？',
+      answer:
+        '我们会在项目启动时与你确认数据的使用范围、权限和交付边界。敏感信息优先采用脱敏样本、最小权限或隔离环境处理；未经明确授权，项目资料不会被用于公开案例。',
+    },
+    {
+      question: '合作方案可以随时调整吗？',
+      answer:
+        '可以。我们会先把目标拆成可验证的阶段，在每个里程碑根据结果调整优先级、交付范围与实施方式，避免一开始就把方案做得过大。',
+    },
+    {
+      question: '不懂 AI 或编程也能合作吗？',
+      answer:
+        '完全可以。你只需说清业务目标、现有流程和实际阻力。工具选型、流程设计与技术实现由我们完成，并通过文档、培训或陪跑让团队真正用起来。',
+    },
+    {
+      question: '如何开始一次 AI 落地合作？',
+      answer:
+        '先通过一次业务咨询对齐问题与目标，再选择一个最有价值、也最容易验证的场景做小范围试点。完成复盘后，再决定是继续优化、扩展到其他环节，还是暂停。',
+    },
+  ],
+} as const;
+
 export const ctaContent = {
   label: '业务咨询',
   title: '让 AI 从想法走向执行。',

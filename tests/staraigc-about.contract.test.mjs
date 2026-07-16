@@ -28,15 +28,20 @@ test('about page reproduces the complete MeeAi section sequence', async () => {
 });
 
 test('about page keeps the reference interactions and visual assets', async () => {
-  const [source, assetScript] = await Promise.all([
+  const [source, cloudSource, assetScript] = await Promise.all([
     read('src/blocks/staraigc/about-page.tsx'),
+    read('src/components/visuals/cloud-drift.tsx'),
     read('scripts/download-meeai-assets.mjs'),
   ]);
 
   assert.match(source, /setActiveAward/);
+  assert.match(source, /<CloudDrift\s*\/>/);
   assert.match(source, /about-img\.jpg/);
   assert.match(source, /team\/img-1\.jpg/);
   assert.doesNotMatch(source, /meeai-index2\/logos/);
+  assert.match(cloudSource, /duration = 70/);
+  assert.match(cloudSource, /mee-about-cloud-drift/);
+  assert.match(assetScript, /images\/bg-cloud\.png/);
   assert.match(assetScript, /images\/about-img\.jpg/);
   assert.match(assetScript, /images\/team\/img-3\.jpg/);
 });
