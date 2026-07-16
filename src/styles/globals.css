@@ -184,8 +184,8 @@
 
   .staraigc-page {
     --staraigc-bg: #09060e;
-    --staraigc-surface: rgba(255, 255, 255, 0.05);
-    --staraigc-border: rgba(255, 255, 255, 0.1);
+    --staraigc-surface: rgba(14, 11, 24, 0.58);
+    --staraigc-border: rgba(255, 255, 255, 0.14);
     --staraigc-text: #d9d9eb;
     --staraigc-muted: rgba(217, 217, 235, 0.58);
     --staraigc-purple: #6366f1;
@@ -842,15 +842,25 @@
   }
 
   .staraigc-glass {
+    position: relative;
+    overflow: hidden;
     border: 1px solid var(--staraigc-border);
-    background: var(--staraigc-surface);
-    -webkit-backdrop-filter: blur(35px);
-    backdrop-filter: blur(35px);
     border-radius: 1rem;
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.045) 32%,
+      var(--staraigc-surface) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+      0 24px 70px rgba(0, 0, 0, 0.2);
+    -webkit-backdrop-filter: blur(35px) saturate(150%);
+    backdrop-filter: blur(35px) saturate(150%);
     transition:
       transform 500ms ease,
       border-color 500ms ease,
-      background-color 500ms ease,
       box-shadow 500ms ease;
   }
 
@@ -930,20 +940,73 @@
     animation: staraigc-pulse 2s ease-out infinite;
   }
 
-  .staraigc-cta-card {
-    border-block: 1px solid rgba(255, 255, 255, 0.1);
-    background: transparent;
-    padding: 0;
+  .staraigc-faq-section {
+    border-top: 1px solid var(--staraigc-border);
   }
 
-  .staraigc-cta-inner {
-    background: transparent;
+  .staraigc-faq-list {
+    gap: 0.85rem;
+  }
+
+  .staraigc-faq-item {
+    overflow: hidden;
+  }
+
+  .staraigc-faq-item:hover,
+  .staraigc-faq-item[data-open] {
+    border-color: color-mix(in srgb, var(--staraigc-purple), transparent 48%);
+  }
+
+  .staraigc-faq-item [data-slot='accordion-trigger'] {
+    align-items: center;
+    color: white;
+    font-size: clamp(1rem, 1.55vw, 1.2rem);
+    line-height: 1.5;
+  }
+
+  .staraigc-faq-item [data-slot='accordion-trigger-icon'] {
+    color: #c9caff;
+  }
+
+  .staraigc-faq-item [data-slot='accordion-content'][data-open] {
+    animation: none !important;
+    height: var(--accordion-panel-height);
+  }
+
+  .staraigc-faq-number {
+    flex: none;
+    color: #888aff;
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .staraigc-faq-question {
+    flex: 1;
+    font-weight: 650;
+  }
+
+  .staraigc-faq-answer {
+    max-width: 58rem;
+    padding-left: 3.2rem;
+    color: var(--staraigc-muted);
+    font-size: 0.96rem;
+    line-height: 1.9;
+  }
+
+  .staraigc-cta-card {
+    overflow: hidden;
+    padding: 0;
   }
 }
 
 @media (max-width: 767px) {
   .staraigc-section {
     padding-block: 4.5rem;
+  }
+
+  .staraigc-faq-answer {
+    padding-left: 0;
   }
 
   .staraigc-hero-title {
@@ -1203,19 +1266,19 @@
   letter-spacing: 2px;
 }
 
-.mee-about-hero-cloud {
+.mee-about-cloud-drift {
   position: absolute;
-  right: 0;
-  bottom: -120px;
-  left: 0;
-  height: 300px;
-  background: radial-gradient(
-    ellipse at center,
-    rgb(99 102 241 / 0.22),
-    transparent 65%
-  );
-  filter: blur(45px);
+  inset: auto 0 0;
+  z-index: 1;
+  height: 60%;
+  background-image: url('/meeai-index2/bg-cloud.png');
+  background-position: 0 0;
+  background-repeat: repeat-x;
+  background-size: contain;
+  animation: mee-about-cloud-drift var(--cloud-drift-duration) linear infinite;
   pointer-events: none;
+  transform: translateZ(0);
+  will-change: background-position;
 }
 
 .mee-about-manifesto-grid {
@@ -1715,6 +1778,12 @@
   }
 }
 
+@keyframes mee-about-cloud-drift {
+  to {
+    background-position: -2000px 0;
+  }
+}
+
 @media (max-width: 991px) {
   .mee-about-section {
     padding-block: 78px;
@@ -1884,6 +1953,13 @@
 
   .mee-about-award-content h2 {
     font-size: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mee-about-cloud-drift {
+    animation: none;
+    will-change: auto;
   }
 }
 

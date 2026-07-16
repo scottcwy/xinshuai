@@ -84,6 +84,7 @@ test('homepage assembly is company-first and excludes course-landing sections', 
     '<CoreBusinessSection',
     '<StrengthSection',
     '<FeaturedCasesSection',
+    '<StarFAQ',
     '<ContactCTA',
     '<StarAIGCFooter',
   ];
@@ -99,6 +100,32 @@ test('homepage assembly is company-first and excludes course-landing sections', 
     landing,
     /StarCourseFamilies|StarLearningPaths|StarAcademyResources|CoursePlans|TrainingFAQ/
   );
+});
+
+test('homepage FAQ adapts the reference support flow to StarAIGC services', async () => {
+  const [landing, content, faq, styles] = await Promise.all([
+    read('src/blocks/staraigc/landing.tsx'),
+    read('src/blocks/staraigc/content.ts'),
+    read('src/blocks/staraigc/faq.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(landing, /<StarFAQ\s*\/>/);
+  assert.match(faq, /Accordion/);
+  assert.match(faq, /faqContent\.items\.map/);
+  assert.match(
+    styles,
+    /\.staraigc-faq-item \[data-slot='accordion-content'\]\[data-open\][^{]*\{[^}]*animation:\s*none\s*!important[^}]*height:\s*var\(--accordion-panel-height\)/s
+  );
+
+  for (const phrase of [
+    '项目资料与业务数据如何处理',
+    '合作方案可以随时调整吗',
+    '不懂 AI 或编程也能合作吗',
+    '如何开始一次 AI 落地合作',
+  ]) {
+    assert.match(content, new RegExp(phrase));
+  }
 });
 
 test('strength section omits itself when no verified metrics are configured', async () => {

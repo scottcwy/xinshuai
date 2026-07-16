@@ -12,7 +12,7 @@ export function ContactCTA() {
       aria-labelledby="contact-cta-title"
     >
       <div className="staraigc-container">
-        <div className="staraigc-cta-card">
+        <div className="staraigc-glass staraigc-cta-card">
           <div className="staraigc-cta-inner px-5 py-20 text-center md:px-12 md:py-24 lg:py-28">
             <p className="text-sm font-semibold text-[#a7a9ff]">
               {ctaContent.label}
