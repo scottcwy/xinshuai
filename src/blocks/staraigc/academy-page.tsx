@@ -1,6 +1,7 @@
 import { ArrowUpRight, Clock3, ListVideo } from 'lucide-react';
 
 import { MediaFrame } from '@/components/staraigc/media-frame';
+import { OrbBackground } from '@/components/visuals/orb-background';
 import { academyCourses } from '@/content/staraigc/academy';
 
 import { StarPublicShell } from './public-shell';
@@ -8,6 +9,7 @@ import { StarPublicShell } from './public-shell';
 export function AcademyPageBlock() {
   return (
     <StarPublicShell
+      background={<OrbBackground position="fixed" />}
       eyebrow="系统学习"
       title="AIGC 学院"
       intro="掌握最新 AI 技能，洞察行业前沿动态"

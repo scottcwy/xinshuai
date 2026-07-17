@@ -119,3 +119,22 @@ export const filterPortfolio = (category: PortfolioCategory) =>
   category === '全部'
     ? portfolioCases
     : portfolioCases.filter((item) => item.category === category);
+
+export const PORTFOLIO_PAGE_SIZE = 6;
+
+export function paginatePortfolio<T>(
+  items: readonly T[],
+  requestedPage: number
+) {
+  const pageCount = Math.ceil(items.length / PORTFOLIO_PAGE_SIZE);
+  const page = pageCount
+    ? Math.min(Math.max(1, Math.floor(requestedPage)), pageCount)
+    : 1;
+  const start = (page - 1) * PORTFOLIO_PAGE_SIZE;
+
+  return {
+    items: items.slice(start, start + PORTFOLIO_PAGE_SIZE),
+    page,
+    pageCount,
+  };
+}

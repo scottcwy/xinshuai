@@ -31,6 +31,38 @@ test('homepage mounts exactly one globally fixed WebGL orb background', async ()
   assert.match(hero, /relative z-10/);
 });
 
+test('homepage hero highlight uses the reference animated amber-purple gradient', async () => {
+  const [hero, styles] = await Promise.all([
+    read('src/blocks/staraigc/navigation-hero.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.equal((hero.match(/staraigc-hero-gradient/g) ?? []).length, 2);
+  assert.doesNotMatch(hero, /WebkitTextStroke/);
+  assert.match(
+    styles,
+    /\.staraigc-hero-gradient\s*\{[^}]*linear-gradient\(90deg,\s*#f59e0b,\s*#6366f1,\s*#f59e0b\)[^}]*background-size:\s*200%[^}]*animation:\s*staraigc-gradient-flow 5s linear infinite[^}]*background-clip:\s*text[^}]*-webkit-text-fill-color:\s*transparent/s
+  );
+});
+
+test('desktop consultation action reuses the homepage consultation effect', async () => {
+  const [hero, styles] = await Promise.all([
+    read('src/blocks/staraigc/navigation-hero.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(
+    hero,
+    /className="staraigc-gradient-button staraigc-nav-consultation[^"']*"/
+  );
+  assert.match(
+    styles,
+    /\.staraigc-gradient-button\.staraigc-nav-consultation\s*\{[^}]*padding:/s
+  );
+  assert.doesNotMatch(styles, /\.staraigc-nav-consultation::(?:before|after)/);
+  assert.doesNotMatch(styles, /\.staraigc-nav-consultation:hover\s*\{/);
+});
+
 test('landing content is layered above its fixed background', async () => {
   const landing = await read('src/blocks/staraigc/landing.tsx');
 
@@ -45,7 +77,7 @@ test('homepage presents the approved company positioning and four core businesse
     read('src/blocks/staraigc/company-sections.tsx'),
   ]);
 
-  for (const label of ['首页', '关于', '案例', 'AIGC学院', '联系我们']) {
+  for (const label of ['首页', '关于', 'TV', 'AIGC学院', '联系我们']) {
     assert.match(content, new RegExp(label));
   }
 
@@ -126,6 +158,14 @@ test('homepage FAQ adapts the reference support flow to StarAIGC services', asyn
   ]) {
     assert.match(content, new RegExp(phrase));
   }
+});
+
+test('homepage FAQ heading scrolls with the question list instead of sticking', async () => {
+  const faq = await read('src/blocks/staraigc/faq.tsx');
+
+  assert.doesNotMatch(faq, /\blg:sticky\b/);
+  assert.doesNotMatch(faq, /\blg:top-32\b/);
+  assert.doesNotMatch(faq, /\blg:self-start\b/);
 });
 
 test('strength section omits itself when no verified metrics are configured', async () => {

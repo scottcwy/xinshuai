@@ -12,6 +12,8 @@ export interface Setting {
   placeholder?: string;
   options?: { label: string; value: string }[];
   tip?: string;
+  min?: number;
+  step?: number;
   group: string;
   tab: string;
   defaultValue?: string;
@@ -62,6 +64,12 @@ export function getSettingGroups(): SettingGroup[] {
       name: 'credit',
       title: 'Credits',
       description: 'Initial credits for new users',
+      tab: 'general',
+    },
+    {
+      name: 'learning_status',
+      title: 'Learning Status',
+      description: 'Public live learning and online counts',
       tab: 'general',
     },
 
@@ -278,6 +286,30 @@ export function getSettings(): Setting[] {
       placeholder: 'Welcome bonus',
       group: 'credit',
       tab: 'general',
+    },
+
+    // ─── General / Learning Status ───────────────────────────────────
+    {
+      name: 'learning_active_count',
+      title: 'Active learners',
+      type: 'number',
+      placeholder: '1284',
+      min: 0,
+      step: 1,
+      group: 'learning_status',
+      tab: 'general',
+      defaultValue: '1284',
+    },
+    {
+      name: 'learning_online_count',
+      title: 'Online users',
+      type: 'number',
+      placeholder: '3672',
+      min: 0,
+      step: 1,
+      group: 'learning_status',
+      tab: 'general',
+      defaultValue: '3672',
     },
 
     // ─── Auth / Email ────────────────────────────────────────────────

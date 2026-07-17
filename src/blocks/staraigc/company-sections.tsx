@@ -15,7 +15,7 @@ const toneClasses = {
 export function CompanyPositioning() {
   return (
     <section
-      className="staraigc-section border-y border-white/8 bg-transparent"
+      className="staraigc-section bg-transparent"
       aria-labelledby="company-positioning-title"
     >
       <div className="staraigc-container grid gap-14 lg:grid-cols-[1.15fr_.85fr] lg:gap-24">
@@ -34,7 +34,7 @@ export function CompanyPositioning() {
           </p>
         </div>
 
-        <ul className="divide-y divide-white/10 border-t border-white/10">
+        <ul>
           {companyContent.principles.map((principle) => (
             <li
               key={principle.title}
@@ -122,10 +122,7 @@ export function StrengthSection() {
   if (strengthMetrics.length === 0) return null;
 
   return (
-    <section
-      className="border-y border-white/10 bg-[#0c0913] py-16"
-      aria-label="浮光AIGC实力数据"
-    >
+    <section className="bg-[#0c0913] py-16" aria-label="浮光AIGC实力数据">
       <div className="staraigc-container grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
         {strengthMetrics.map((metric) => (
           <div key={metric.label}>
@@ -149,7 +146,7 @@ export function FeaturedCasesSection() {
       aria-labelledby="featured-cases-title"
     >
       <div className="staraigc-container">
-        <div className="flex flex-col gap-6 border-b border-white/10 pb-10 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-6 pb-10 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-[#a7a9ff]">真实交付</p>
             <h2

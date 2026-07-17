@@ -4,8 +4,12 @@ import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { Link } from '@/core/i18n/navigation';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { PortfolioFilter } from '@/components/staraigc/portfolio-filter';
+import { PortfolioIntro } from '@/components/staraigc/portfolio-intro';
+import { PortfolioList } from '@/components/staraigc/portfolio-list';
+import { OrbBackground } from '@/components/visuals/orb-background';
 import {
   filterPortfolio,
+  paginatePortfolio,
   portfolioCategories,
   type getPortfolioCase,
 } from '@/content/staraigc/portfolio';
@@ -15,33 +19,49 @@ import { StarPublicShell } from './public-shell';
 
 export function PortfolioPageBlock() {
   const [category, setCategory] = useState<PortfolioCategory>('全部');
-  const items = filterPortfolio(category);
+  const [requestedPage, setRequestedPage] = useState(1);
+  const filteredItems = filterPortfolio(category);
+  const { items, page, pageCount } = paginatePortfolio(
+    filteredItems,
+    requestedPage
+  );
+
+  const changeCategory = (nextCategory: PortfolioCategory) => {
+    setCategory(nextCategory);
+    setRequestedPage(1);
+  };
+
   return (
     <StarPublicShell
+      background={
+        <OrbBackground
+          position="fixed"
+          className="mee-about-orb"
+          speed={0.42}
+          rotationSpeed={0.32}
+          starCount={125}
+          starSpeed={0.35}
+        />
+      }
+      lead={<PortfolioIntro />}
+      contentId="portfolio-cases"
       eyebrow="真实业务成果"
-      title="案例中心"
+      title="浮光TV"
       intro="探索我们的 AI 影像创作与商业落地案例"
     >
       <PortfolioFilter
         categories={portfolioCategories}
         value={category}
-        onChange={setCategory}
+        onChange={changeCategory}
       />
       {items.length ? (
-        <div className="staraigc-portfolio-grid">
-          {items.map((item, index) => (
-            <Link
-              href={`/portfolio/${item.id}`}
-              key={item.id}
-              className={index === 0 ? 'is-wide' : ''}
-            >
-              <MediaFrame media={item.cover} />
-              <span>{item.category}</span>
-              <h2>{item.title}</h2>
-              <ArrowUpRight />
-            </Link>
-          ))}
-        </div>
+        <PortfolioList
+          items={items}
+          page={page}
+          pageCount={pageCount}
+          transitionKey={`${category}-${page}`}
+          onPageChange={setRequestedPage}
+        />
       ) : (
         <div className="staraigc-empty">
           <h2>这个分类还没有公开案例</h2>

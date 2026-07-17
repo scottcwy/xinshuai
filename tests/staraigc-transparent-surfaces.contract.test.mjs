@@ -44,6 +44,19 @@ test('homepage FAQ reuses the shared glass material instead of a parallel blur r
   assert.doesNotMatch(styles, /\.staraigc-faq-item\s*\{[^}]*backdrop-filter:/s);
 });
 
+test('contact office locations reuse the shared glass material', async () => {
+  const [contactPage, styles] = await Promise.all([
+    read('src/blocks/staraigc/contact-page.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(contactPage, /className="staraigc-glass staraigc-offices"/);
+  assert.doesNotMatch(
+    styles,
+    /\.staraigc-offices article\s*\{[^}]*background:\s*#0d0a14/s
+  );
+});
+
 test('the globally reused contact CTA uses the shared glass material', async () => {
   const [styles, conversion, publicShell] = await Promise.all([
     read('src/styles/globals.css'),
@@ -56,5 +69,28 @@ test('the globally reused contact CTA uses the shared glass material', async () 
   assert.match(
     styles,
     /\.staraigc-cta-card\s*\{[^}]*overflow:\s*hidden;[^}]*padding:\s*0;/s
+  );
+});
+
+test('contact CTA carries a reduced-motion-safe rotating edge halo', async () => {
+  const [styles, conversion] = await Promise.all([
+    read('src/styles/globals.css'),
+    read('src/blocks/staraigc/conversion.tsx'),
+  ]);
+
+  assert.match(conversion, /staraigc-cta-inner[^"']*relative[^"']*z-10/);
+  assert.match(styles, /@keyframes staraigc-cta-edge-halo/);
+  assert.match(
+    styles,
+    /\.staraigc-cta-card::before\s*\{[^}]*conic-gradient\([^}]*animation:\s*staraigc-cta-edge-halo 4s linear infinite/s
+  );
+  assert.match(
+    styles,
+    /\.staraigc-cta-card::before\s*\{[^}]*padding:\s*2px[^}]*-webkit-mask:[^}]*-webkit-mask-composite:\s*xor;[^}]*mask-composite:\s*exclude;/s
+  );
+  assert.doesNotMatch(styles, /\.staraigc-cta-card::after\s*\{/);
+  assert.match(
+    styles,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.staraigc-cta-card::before\s*\{[^}]*animation:\s*none/s
   );
 });

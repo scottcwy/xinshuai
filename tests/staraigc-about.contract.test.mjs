@@ -45,3 +45,58 @@ test('about page keeps the reference interactions and visual assets', async () =
   assert.match(assetScript, /images\/about-img\.jpg/);
   assert.match(assetScript, /images\/team\/img-3\.jpg/);
 });
+
+test('about page uses the shared reveal and pointer glow motion primitives', async () => {
+  const [source, motionSource, styles] = await Promise.all([
+    read('src/blocks/staraigc/about-page.tsx'),
+    read('src/components/motion/reveal.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(source, /from ['"]@\/components\/motion\/reveal['"]/);
+  assert.match(source, /<Reveal/);
+  assert.match(source, /usePointerGlow/);
+  assert.match(source, /<AnimatePresence\s+mode=["']wait["']/);
+
+  assert.match(motionSource, /useInView/);
+  assert.match(motionSource, /useReducedMotion/);
+  assert.match(motionSource, /initial=\{false\}/);
+  assert.match(motionSource, /once:\s*true/);
+
+  assert.match(styles, /--motion-pointer-x/);
+  assert.match(styles, /radial-gradient\(/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+});
+
+test('about hero matches the reference service entrance timing and directions', async () => {
+  const [source, styles] = await Promise.all([
+    read('src/blocks/staraigc/about-page.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(source, /className="mee-about-hero-title-reveal"/);
+  assert.equal(
+    (source.match(/mee-about-hero-support-reveal/g) ?? []).length,
+    2
+  );
+  assert.match(
+    styles,
+    /\.mee-about-hero-title-reveal\s*\{[^}]*animation:\s*mee-about-hero-title-reveal 1\.2s ease both/s
+  );
+  assert.match(
+    styles,
+    /@keyframes mee-about-hero-title-reveal\s*\{[\s\S]*from\s*\{[^}]*clip-path:\s*inset\(100% 0 0\)[^}]*translateY\(100px\)[^}]*\}[\s\S]*to\s*\{[^}]*clip-path:\s*inset\(0\)[^}]*translateY\(0\)/
+  );
+  assert.match(
+    styles,
+    /\.mee-about-hero-support-reveal\s*\{[^}]*animation:\s*mee-about-hero-support-reveal 1\.2s ease both/s
+  );
+  assert.match(
+    styles,
+    /@keyframes mee-about-hero-support-reveal\s*\{[\s\S]*from\s*\{[^}]*opacity:\s*0[^}]*translateX\(-100px\)[^}]*\}[\s\S]*to\s*\{[^}]*opacity:\s*1[^}]*translateX\(0\)/
+  );
+  assert.match(
+    styles,
+    /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*\.mee-about-hero-title-reveal,[\s\S]*\.mee-about-hero-support-reveal[\s\S]*animation:\s*none/
+  );
+});

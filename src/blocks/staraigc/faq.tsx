@@ -15,7 +15,7 @@ export function StarFAQ() {
       aria-labelledby="staraigc-faq-title"
     >
       <div className="staraigc-container grid gap-12 lg:grid-cols-[0.72fr_1.28fr] lg:gap-20">
-        <div className="lg:sticky lg:top-32 lg:self-start">
+        <div>
           <p className="staraigc-eyebrow">{faqContent.label}</p>
           <h2 id="staraigc-faq-title" className="staraigc-section-title">
             关于合作，
