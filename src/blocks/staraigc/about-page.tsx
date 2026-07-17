@@ -173,6 +173,7 @@ export function AboutPageBlock() {
               className="mee-about-manifesto-copy"
               delay={0.08}
               distance={56}
+              duration={1}
             >
               <div className="mee-about-kicker">
                 <span /> OUR MANIFESTO

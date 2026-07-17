@@ -42,3 +42,15 @@ test('learning status playground mounts the reusable component', async () => {
   assert.match(route, /LearningStatusCard/);
   assert.match(route, /usePublicConfig/);
 });
+
+test('learning status component renders an accessible realtime dashboard', async () => {
+  const component = await read(
+    'src/components/staraigc/learning-status-card.tsx'
+  );
+
+  assert.match(component, /AreaChart/);
+  assert.match(component, /RadialBarChart/);
+  assert.match(component, /aria-live="polite"/);
+  assert.match(component, /prefers-reduced-motion/);
+  assert.match(component, /createLearningSignalSeries/);
+});

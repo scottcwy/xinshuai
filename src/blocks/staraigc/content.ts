@@ -8,13 +8,13 @@ import {
 export const navItems = [
   { label: '首页', href: '/' },
   { label: '关于', href: '/about' },
-  { label: '案例', href: '/portfolio' },
+  { label: 'TV', href: '/portfolio' },
   { label: 'AIGC学院', href: '/academy' },
   { label: '联系我们', href: '/contact' },
 ] as const;
 
 export const headerMenuItems = [
-  { label: '案例', href: '/portfolio' },
+  { label: 'TV', href: '/portfolio' },
   { label: 'AIGC', href: '/academy' },
   { label: '学员', href: '/team' },
   { label: '联系我们', href: '/contact' },

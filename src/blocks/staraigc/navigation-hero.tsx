@@ -81,10 +81,14 @@ export function StarNavigation() {
         <Link
           href="/"
           aria-label={navItems[0].label}
-          className="flex size-14 shrink-0 items-center justify-center min-[1200px]:size-16"
+          className="flex h-14 w-36 shrink-0 items-center justify-start min-[1200px]:h-16 min-[1200px]:w-44"
           onClick={closeMenus}
         >
-          <img src="/logo.png" alt="" className="size-full object-contain" />
+          <img
+            src="/logo.png"
+            alt=""
+            className="size-full object-contain object-left"
+          />
         </Link>
 
         <nav

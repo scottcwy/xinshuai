@@ -77,7 +77,7 @@ test('homepage presents the approved company positioning and four core businesse
     read('src/blocks/staraigc/company-sections.tsx'),
   ]);
 
-  for (const label of ['首页', '关于', '案例', 'AIGC学院', '联系我们']) {
+  for (const label of ['首页', '关于', 'TV', 'AIGC学院', '联系我们']) {
     assert.match(content, new RegExp(label));
   }
 

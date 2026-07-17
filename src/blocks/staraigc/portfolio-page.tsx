@@ -46,7 +46,7 @@ export function PortfolioPageBlock() {
       lead={<PortfolioIntro />}
       contentId="portfolio-cases"
       eyebrow="真实业务成果"
-      title="案例中心"
+      title="浮光TV"
       intro="探索我们的 AI 影像创作与商业落地案例"
     >
       <PortfolioFilter

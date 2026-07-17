@@ -5,8 +5,9 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 
 test('portfolio opens with a full-height reveal that scrolls into the case list', async () => {
-  const [page, intro, shell, styles] = await Promise.all([
+  const [page, route, intro, shell, styles] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/portfolio-page.tsx', root), 'utf8'),
+    readFile(new URL('src/routes/portfolio/index.tsx', root), 'utf8'),
     readFile(
       new URL('src/components/staraigc/portfolio-intro.tsx', root),
       'utf8'
@@ -21,6 +22,9 @@ test('portfolio opens with a full-height reveal that scrolls into the case list'
   assert.match(page, /PortfolioIntro/);
   assert.match(page, /lead={<PortfolioIntro \/>}/);
   assert.match(page, /contentId="portfolio-cases"/);
+  assert.match(page, /title="浮光TV"/);
+  assert.doesNotMatch(page, /title="案例中心"/);
+  assert.match(route, /'浮光TV｜浮光AIGC'/);
   assert.match(intro, /href="#portfolio-cases"/);
   assert.match(intro, /重新定义/);
   assert.match(intro, />数字</);

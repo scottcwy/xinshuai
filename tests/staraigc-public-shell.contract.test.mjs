@@ -21,10 +21,12 @@ test('public shell contract defines direct navigation and official footer bounda
     read('src/components/staraigc/public-page-shell.tsx'),
   ]);
 
-  for (const label of ['首页', '关于', '案例', 'AIGC学院', '联系我们']) {
+  for (const label of ['首页', '关于', 'TV', 'AIGC学院', '联系我们']) {
     assert.match(content, new RegExp(label));
   }
 
+  assert.match(content, /label: 'TV', href: '\/portfolio'/);
+  assert.doesNotMatch(content, /label: '案例', href: '\/portfolio'/);
   assert.match(content, /\/about/);
   assert.match(content, /\/contact/);
 
