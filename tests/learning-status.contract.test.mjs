@@ -53,4 +53,6 @@ test('learning status component renders an accessible realtime dashboard', async
   assert.match(component, /aria-live="polite"/);
   assert.match(component, /prefers-reduced-motion/);
   assert.match(component, /createLearningSignalSeries/);
+  assert.match(component, /usePointerGlow/);
+  assert.match(component, /highlight/);
 });

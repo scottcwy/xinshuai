@@ -31,6 +31,15 @@ test('homepage mounts exactly one globally fixed WebGL orb background', async ()
   assert.match(hero, /relative z-10/);
 });
 
+test('production CSS keeps the standard orb backdrop blur declaration', async () => {
+  const styles = await read('src/styles/globals.css');
+
+  assert.match(
+    styles,
+    /\.orb-background__blur\s*\{[^}]*-webkit-backdrop-filter:\s*blur\(var\(--orb-blur-strength, 32px\)\);[^}]*\n\s*backdrop-filter:\s*blur\(var\(--orb-blur-strength, 32px\)\);/s
+  );
+});
+
 test('homepage hero highlight uses the reference animated amber-purple gradient', async () => {
   const [hero, styles] = await Promise.all([
     read('src/blocks/staraigc/navigation-hero.tsx'),

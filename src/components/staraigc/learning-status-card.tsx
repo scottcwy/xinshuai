@@ -19,6 +19,7 @@ import {
 } from 'recharts';
 
 import { cn } from '@/lib/utils';
+import { usePointerGlow } from '@/components/motion/reveal';
 import { Badge } from '@/components/ui/badge';
 import {
   ChartContainer,
@@ -122,10 +123,12 @@ export function LearningStatusCard({
   const learningShare = calculateLearningShare(active, online);
   const signalSeries = createLearningSignalSeries(active, online);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const pointerGlow = usePointerGlow<HTMLElement>();
 
   return (
     <section
       aria-label={copy.title}
+      {...pointerGlow}
       className={cn(
         'relative isolate w-full overflow-hidden rounded-xl bg-[#0d0a16] text-[#f5f3ff] ring-1 ring-white/10',
         '[--learning-amber:var(--staraigc-amber,#f59e0b)] [--learning-cyan:var(--staraigc-cyan,#2bb8ff)] [--learning-green:var(--staraigc-green,#1a976f)] [--learning-purple:var(--staraigc-purple,#6366f1)]',
@@ -134,14 +137,30 @@ export function LearningStatusCard({
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-[radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--learning-purple),transparent_76%),transparent_62%),radial-gradient(ellipse_at_top_right,color-mix(in_srgb,var(--learning-amber),transparent_88%),transparent_55%)]"
+        className="pointer-events-none absolute inset-0 z-1 opacity-90 transition-opacity duration-200 motion-reduce:transition-none"
+        style={{
+          background:
+            'radial-gradient(420px circle at var(--motion-pointer-x, 50%) var(--motion-pointer-y, 0%), rgba(255,255,255,0.16), rgba(151,137,255,0.07) 28%, transparent 70%)',
+        }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-[#8d83ff] to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 z-1 h-44 bg-[radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--learning-purple),transparent_76%),transparent_62%),radial-gradient(ellipse_at_top_right,color-mix(in_srgb,var(--learning-amber),transparent_88%),transparent_55%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-px z-1 h-px bg-linear-to-r from-transparent via-white/75 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-[9%] top-0 z-1 h-20 rounded-[50%] bg-white/[0.045] blur-2xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-1 h-72 bg-[linear-gradient(112deg,transparent_12%,rgba(255,255,255,0.075)_30%,rgba(166,157,255,0.035)_37%,transparent_52%)]"
       />
 
-      <header className="relative flex flex-col gap-5 border-b border-white/8 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-7 sm:py-6">
+      <header className="relative z-10 flex flex-col gap-5 border-b border-white/8 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-7 sm:py-6">
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#6f61e8] text-white">
             <Activity aria-hidden="true" className="size-4.5" />
@@ -168,14 +187,15 @@ export function LearningStatusCard({
         </Badge>
       </header>
 
-      <div aria-live="polite" className="relative">
-        <div className="grid border-b border-white/8 sm:grid-cols-2 xl:grid-cols-4">
+      <div aria-live="polite" className="relative z-10">
+        <div className="grid border-b border-white/8 sm:grid-cols-2 xl:grid-cols-[1.6fr_repeat(3,minmax(0,1fr))]">
           <Metric
             icon={Users}
             label={copy.onlineLabel}
             value={online}
             loading={loading}
             accent="purple"
+            highlight
           />
           <Metric
             icon={GraduationCap}
@@ -290,6 +310,7 @@ export function LearningStatusCard({
                     strokeWidth={1.5}
                     fill="transparent"
                     dot={false}
+                    strokeLinecap="round"
                     isAnimationActive={!prefersReducedMotion}
                   />
                   <Area
@@ -299,7 +320,16 @@ export function LearningStatusCard({
                     strokeWidth={2.5}
                     fill="url(#active-signal)"
                     dot={false}
-                    activeDot={{ r: 4, fill: '#a69dff', strokeWidth: 0 }}
+                    strokeLinecap="round"
+                    style={{
+                      filter: 'drop-shadow(0 0 7px rgba(124,109,242,0.5))',
+                    }}
+                    activeDot={{
+                      r: 4,
+                      fill: '#a69dff',
+                      stroke: '#0d0a16',
+                      strokeWidth: 3,
+                    }}
                     isAnimationActive={!prefersReducedMotion}
                   />
                 </AreaChart>
@@ -378,7 +408,7 @@ export function LearningStatusCard({
         </div>
       </div>
 
-      <footer className="relative flex flex-col gap-2 border-t border-white/8 bg-white/[0.025] px-5 py-3 text-xs text-[#8f899f] sm:flex-row sm:items-center sm:justify-between sm:px-7">
+      <footer className="relative z-10 flex flex-col gap-2 border-t border-white/8 bg-white/[0.025] px-5 py-3 text-xs text-[#8f899f] sm:flex-row sm:items-center sm:justify-between sm:px-7">
         <span className="flex items-center gap-2">
           <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
           {copy.footer}
@@ -400,6 +430,7 @@ function Metric({
   decimals = 0,
   loading,
   accent,
+  highlight = false,
   className,
 }: {
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -409,6 +440,7 @@ function Metric({
   decimals?: number;
   loading: boolean;
   accent: 'purple' | 'cyan' | 'amber' | 'green';
+  highlight?: boolean;
   className?: string;
 }) {
   const accentClasses = {
@@ -419,9 +451,27 @@ function Metric({
   }[accent];
 
   return (
-    <div className={cn('min-w-0 px-5 py-5 sm:px-6 sm:py-6', className)}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="truncate text-xs font-medium text-[#9993aa]">
+    <div
+      className={cn(
+        'relative min-w-0 overflow-hidden px-5 py-5 sm:px-6 sm:py-6',
+        highlight &&
+          'bg-[radial-gradient(circle_at_15%_0%,rgba(141,131,255,0.2),transparent_62%)] sm:px-7 sm:py-7',
+        className
+      )}
+    >
+      {highlight ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-[#b8b1ff]/80 to-transparent"
+        />
+      ) : null}
+      <div className="relative z-10 flex items-center justify-between gap-3">
+        <span
+          className={cn(
+            'truncate font-medium text-[#9993aa]',
+            highlight ? 'text-sm text-[#bcb6d3]' : 'text-xs'
+          )}
+        >
           {label}
         </span>
         <span
@@ -430,10 +480,10 @@ function Metric({
             accentClasses
           )}
         >
-          <Icon aria-hidden="true" className="size-4" />
+          <Icon aria-hidden={true} className="size-4" />
         </span>
       </div>
-      <div className="mt-5 flex min-h-10 items-end gap-1.5">
+      <div className="relative z-10 mt-5 flex min-h-10 items-end gap-1.5">
         {loading ? (
           <Skeleton className="h-9 w-28 bg-white/6" />
         ) : (
@@ -441,7 +491,10 @@ function Metric({
             <NumberTicker
               value={value}
               decimalPlaces={decimals}
-              className="text-3xl leading-none font-semibold tracking-[-0.035em] text-[#f7f5ff] sm:text-4xl"
+              className={cn(
+                'leading-none font-semibold tracking-[-0.035em] text-[#f7f5ff]',
+                highlight ? 'text-5xl sm:text-6xl' : 'text-3xl sm:text-4xl'
+              )}
             />
             {suffix ? (
               <span className="pb-0.5 text-lg font-medium text-[#aaa5bd]">

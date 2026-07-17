@@ -207,8 +207,8 @@
         rgba(26, 151, 111, 0.12) 0,
         transparent 65%
       );
-    backdrop-filter: blur(var(--orb-blur-strength, 32px));
     -webkit-backdrop-filter: blur(var(--orb-blur-strength, 32px));
+    backdrop-filter: blur(var(--orb-blur-strength, 32px));
   }
 
   .orb-background__stars {
