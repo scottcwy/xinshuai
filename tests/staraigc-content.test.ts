@@ -5,6 +5,7 @@ import { academyCourses } from '../src/content/staraigc/academy';
 import {
   filterPortfolio,
   getPortfolioCase,
+  paginatePortfolio,
   portfolioCases,
 } from '../src/content/staraigc/portfolio';
 import { getTeamMember, teamMembers } from '../src/content/staraigc/team';
@@ -26,6 +27,31 @@ test('portfolio lookup and four filters preserve approved ordering', () => {
   assert.equal(filterPortfolio('AI 工作流').length, 3);
   assert.equal(filterPortfolio('商业影像').length, 2);
   assert.deepEqual(filterPortfolio('AIGC 培训'), []);
+});
+
+test('portfolio pagination keeps six cases per page and clamps page bounds', () => {
+  const cases = Array.from({ length: 13 }, (_, index) => ({ id: `${index}` }));
+
+  assert.deepEqual(paginatePortfolio(cases, 1), {
+    items: cases.slice(0, 6),
+    page: 1,
+    pageCount: 3,
+  });
+  assert.deepEqual(paginatePortfolio(cases, 2), {
+    items: cases.slice(6, 12),
+    page: 2,
+    pageCount: 3,
+  });
+  assert.deepEqual(paginatePortfolio(cases, 99), {
+    items: cases.slice(12),
+    page: 3,
+    pageCount: 3,
+  });
+  assert.deepEqual(paginatePortfolio([], 4), {
+    items: [],
+    page: 1,
+    pageCount: 0,
+  });
 });
 
 test('academy courses link to the official academy site', () => {

@@ -46,9 +46,10 @@ export function ContactForm({
   const field = (
     key: keyof ContactFormValues,
     label: string,
-    required = false
+    required = false,
+    className?: string
   ) => (
-    <label>
+    <label className={className}>
       <span>
         {label}
         {required ? ' *' : ''}
@@ -56,6 +57,16 @@ export function ContactForm({
       <input
         type={key === 'email' ? 'email' : 'text'}
         value={values[key]}
+        name={key}
+        autoComplete={
+          key === 'email'
+            ? 'email'
+            : key === 'name'
+              ? 'name'
+              : key === 'company'
+                ? 'organization'
+                : 'off'
+        }
         aria-invalid={Boolean(errors[key])}
         aria-describedby={errors[key] ? `${key}-error` : undefined}
         onChange={(event) => update(key, event.target.value)}
@@ -65,15 +76,18 @@ export function ContactForm({
   );
   return (
     <form className="staraigc-contact-form" noValidate onSubmit={submit}>
-      <div className="staraigc-form-grid">
-        {field('email', '邮箱', true)}
+      <h2 className="staraigc-contact-form__title">聊聊你的项目</h2>
+      <div className="staraigc-contact-form__fields">
         {field('name', '姓名', true)}
         {field('company', '公司名称')}
-        <label>
+        {field('email', '邮箱', true, 'is-full')}
+        <label className="is-full">
           <span>服务类型 *</span>
           <select
             value={values.service}
+            name="service"
             aria-invalid={Boolean(errors.service)}
+            aria-describedby={errors.service ? 'service-error' : undefined}
             onChange={(event) => update('service', event.target.value)}
           >
             <option value="">请选择服务类型</option>
@@ -81,30 +95,34 @@ export function ContactForm({
               <option key={service}>{service}</option>
             ))}
           </select>
-          {errors.service ? <small>{errors.service}</small> : null}
+          {errors.service ? (
+            <small id="service-error">{errors.service}</small>
+          ) : null}
         </label>
-        {field('budget', '预算范围')}
+        <label className="is-full">
+          <span>需求描述</span>
+          <textarea
+            rows={6}
+            name="message"
+            value={values.message}
+            placeholder="请描述您的业务目标与当前挑战…"
+            onChange={(event) => update('message', event.target.value)}
+          />
+        </label>
       </div>
-      <label>
-        <span>需求描述</span>
-        <textarea
-          rows={6}
-          value={values.message}
-          placeholder="请描述您的需求..."
-          onChange={(event) => update('message', event.target.value)}
-        />
-      </label>
       <button
-        className="staraigc-primary"
+        className="staraigc-contact-form__submit"
         type="submit"
         disabled={status === 'validating' || status === 'opening'}
       >
-        {status === 'validating' || status === 'opening' ? (
-          <LoaderCircle className="animate-spin" />
-        ) : (
-          <ArrowUpRight />
-        )}
-        {status === 'opening' ? '正在打开邮件客户端…' : '发送咨询'}
+        <span>{status === 'opening' ? '正在打开邮件客户端…' : '发送咨询'}</span>
+        <span className="staraigc-contact-form__submit-icon">
+          {status === 'validating' || status === 'opening' ? (
+            <LoaderCircle className="animate-spin" />
+          ) : (
+            <ArrowUpRight />
+          )}
+        </span>
       </button>
       <div className="staraigc-form-status" aria-live="polite">
         {status === 'success' ? (

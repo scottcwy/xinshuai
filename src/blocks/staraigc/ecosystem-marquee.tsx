@@ -3,7 +3,7 @@ import { ecosystemTools } from './content';
 export function StarEcosystemMarquee() {
   return (
     <div
-      className="group overflow-hidden border-y border-white/10 py-10 sm:py-12"
+      className="group overflow-hidden py-10 sm:py-12"
       aria-label="常用创作工具"
     >
       <div

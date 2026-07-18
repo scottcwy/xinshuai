@@ -13,8 +13,8 @@ export const Route = createFileRoute('/team/$id')({
   head: ({ loaderData }) =>
     staraigcHead(
       `/team/${loaderData?.id ?? ''}`,
-      loaderData ? `${loaderData.name}｜星枢 AI 团队` : '团队详情｜星枢 AI',
-      loaderData?.bio ?? '星枢 AI 团队成员详情。'
+      loaderData ? `${loaderData.name}｜浮光AIGC团队` : '团队详情｜浮光AIGC',
+      loaderData?.bio ?? '浮光AIGC团队成员详情。'
     ),
   component: () => <TeamDetailBlock member={Route.useLoaderData()} />,
 });

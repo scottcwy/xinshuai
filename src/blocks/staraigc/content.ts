@@ -8,8 +8,15 @@ import {
 export const navItems = [
   { label: '首页', href: '/' },
   { label: '关于', href: '/about' },
-  { label: '案例', href: '/portfolio' },
+  { label: 'TV', href: '/portfolio' },
   { label: 'AIGC学院', href: '/academy' },
+  { label: '联系我们', href: '/contact' },
+] as const;
+
+export const headerMenuItems = [
+  { label: 'TV', href: '/portfolio' },
+  { label: 'AIGC', href: '/academy' },
+  { label: '学员', href: '/team' },
   { label: '联系我们', href: '/contact' },
 ] as const;
 
@@ -20,7 +27,7 @@ export const heroContent = {
   accent: '真实业务现场。',
   outline: '从概念到落地',
   description:
-    '星枢 AI 立足南京，专注于 AI 应用落地。我们以机构化的专业思维，帮助企业客户与内容团队，将 AI 真正转化为可执行、可见效的解决方案。',
+    '浮光AIGC立足南京，专注于 AI 应用落地。我们以机构化的专业思维，帮助企业客户与内容团队，将 AI 真正转化为可执行、可见效的解决方案。',
   primaryAction: { label: '预约业务咨询', href: '/contact' },
   secondaryAction: { label: '查看项目案例', href: '/portfolio' },
   note: '企业客户 · 内容团队 · AI 应用落地',
@@ -39,7 +46,7 @@ export const ecosystemTools = [
 ] as const;
 
 export const companyContent = {
-  label: '星枢 AI 的工作方式',
+  label: '浮光AIGC的工作方式',
   title: '不只交付一组工具，而是让 AI 成为可运行的业务能力。',
   description:
     '我们从业务目标出发，将复杂需求拆解为清晰的流程、角色与交付标准，再选择合适的模型、工具和实施方式。技术是手段，最终标准是方案能否被团队使用，并在真实交付中产生结果。',
@@ -107,6 +114,35 @@ export type StrengthMetric = {
 };
 
 export const strengthMetrics: readonly StrengthMetric[] = [];
+
+export const faqContent = {
+  label: '合作问答',
+  title: '关于合作，你可能还想知道。',
+  description:
+    '从资料边界、方案调整到项目启动，这里整理了几个最常被问到的问题。',
+  items: [
+    {
+      question: '项目资料与业务数据如何处理？',
+      answer:
+        '我们会在项目启动时与你确认数据的使用范围、权限和交付边界。敏感信息优先采用脱敏样本、最小权限或隔离环境处理；未经明确授权，项目资料不会被用于公开案例。',
+    },
+    {
+      question: '合作方案可以随时调整吗？',
+      answer:
+        '可以。我们会先把目标拆成可验证的阶段，在每个里程碑根据结果调整优先级、交付范围与实施方式，避免一开始就把方案做得过大。',
+    },
+    {
+      question: '不懂 AI 或编程也能合作吗？',
+      answer:
+        '完全可以。你只需说清业务目标、现有流程和实际阻力。工具选型、流程设计与技术实现由我们完成，并通过文档、培训或陪跑让团队真正用起来。',
+    },
+    {
+      question: '如何开始一次 AI 落地合作？',
+      answer:
+        '先通过一次业务咨询对齐问题与目标，再选择一个最有价值、也最容易验证的场景做小范围试点。完成复盘后，再决定是继续优化、扩展到其他环节，还是暂停。',
+    },
+  ],
+} as const;
 
 export const ctaContent = {
   label: '业务咨询',

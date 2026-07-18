@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import { Link } from '@/core/i18n/navigation';
+import { Reveal, usePointerGlow } from '@/components/motion/reveal';
+import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import { capabilities } from '@/content/staraigc/site';
 import { teamMembers } from '@/content/staraigc/team';
@@ -101,45 +104,30 @@ const teamImages = [
 
 export function AboutPageBlock() {
   const [activeAward, setActiveAward] = useState(0);
+  const shouldReduceMotion = useReducedMotion();
   const award = awards[activeAward];
 
   return (
     <div className="staraigc-page mee-about isolate min-h-screen">
-      <OrbBackground
-        position="fixed"
-        className="mee-about-orb"
-        speed={0.42}
-        rotationSpeed={0.32}
-        starCount={125}
-        starSpeed={0.35}
-      />
+      <OrbBackground position="fixed" />
       <StarNavigation />
 
       <main className="relative z-10">
-        <section data-section="about-hero" className="mee-about-hero">
-          <div className="staraigc-container mee-about-hero-inner">
-            <div className="mee-about-pill">
-              <span />
-              扎根南京 · 服务全国
-            </div>
-            <h1>
-              架构属于人的
-              <span>智能生产力。</span>
-            </h1>
-            <p className="mee-about-hero-copy">
+        <CloudHero
+          dataSection="about-hero"
+          titleId="about-hero-title"
+          eyebrow="扎根南京 · 服务全国"
+          title="架构属于人的"
+          accent="智能生产力。"
+          description={
+            <>
               我们不只使用 AI 工具，更把人的判断、创意与
               <strong>机器智能</strong>组织成真正可用的业务体验。
-            </p>
-            <a href="#manifesto" className="mee-about-light-button">
-              探索我们的方式
-            </a>
-            <div className="mee-about-scroll-cue" aria-hidden="true">
-              <span />
-              <small>SCROLL TO DISCOVER</small>
-            </div>
-          </div>
-          <div className="mee-about-hero-cloud" />
-        </section>
+            </>
+          }
+          actionHref="#manifesto"
+          actionLabel="探索我们的方式"
+        />
 
         <section
           id="manifesto"
@@ -147,11 +135,13 @@ export function AboutPageBlock() {
           className="mee-about-section mee-about-manifesto"
         >
           <div className="staraigc-container mee-about-manifesto-grid">
-            <div className="mee-about-image-column">
+            <Reveal className="mee-about-image-column" distance={56}>
               <div className="mee-about-image-card">
                 <img
                   src="/meeai-index2/about-img.jpg"
                   alt="抽象建筑与未来城市视觉"
+                  loading="lazy"
+                  decoding="async"
                 />
               </div>
               <div className="mee-about-image-note">
@@ -162,8 +152,13 @@ export function AboutPageBlock() {
                   EXECUTION
                 </span>
               </div>
-            </div>
-            <div className="mee-about-manifesto-copy">
+            </Reveal>
+            <Reveal
+              className="mee-about-manifesto-copy"
+              delay={0.08}
+              distance={56}
+              duration={1}
+            >
               <div className="mee-about-kicker">
                 <span /> OUR MANIFESTO
               </div>
@@ -181,7 +176,7 @@ export function AboutPageBlock() {
                 <br />
                 “设计决定它如何工作。”
               </blockquote>
-            </div>
+            </Reveal>
           </div>
         </section>
 
@@ -189,7 +184,7 @@ export function AboutPageBlock() {
           data-section="about-impact"
           className="mee-about-section mee-about-impact"
         >
-          <div className="staraigc-container mee-about-impact-grid">
+          <Reveal className="staraigc-container mee-about-impact-grid">
             {impactCards.map((item) => (
               <article key={item.index}>
                 <header>
@@ -204,7 +199,7 @@ export function AboutPageBlock() {
                 <p>{item.copy}</p>
               </article>
             ))}
-          </div>
+          </Reveal>
         </section>
 
         <section
@@ -214,23 +209,13 @@ export function AboutPageBlock() {
           <div className="staraigc-container">
             <SectionHeading
               badge="Milestone"
-              title="星枢的"
+              title="浮光AIGC的"
               accent="实践路径。"
               copy="从第一轮工具实验，到真实业务中的系统化应用。每一步都围绕同一件事：让 AI 变得可用、可靠并且可持续。"
             />
             <div className="mee-about-timeline">
-              {milestones.map((item) => (
-                <article key={item.year}>
-                  <div className="mee-about-year">{item.year}</div>
-                  <div className="mee-about-milestone-content">
-                    <span className="mee-about-timeline-dot" />
-                    <div className="mee-about-milestone-card">
-                      <span>{item.eyebrow}</span>
-                      <h3>{item.title}</h3>
-                      <p>{item.copy}</p>
-                    </div>
-                  </div>
-                </article>
+              {milestones.map((item, index) => (
+                <MilestoneItem key={item.year} item={item} index={index} />
               ))}
             </div>
           </div>
@@ -247,18 +232,23 @@ export function AboutPageBlock() {
               accent="实践者。"
               copy="来自营销、影像、内容与教育现场的专业成员，共同把技术能力转化为清晰、有质感的交付。"
             />
-            <div className="mee-about-team-grid">
+            <Reveal className="mee-about-team-grid">
               {teamMembers.slice(0, 3).map((member, index) => (
                 <Link key={member.id} href={`/team/${member.id}`}>
                   <div className="mee-about-team-image">
-                    <img src={teamImages[index]} alt={member.name} />
+                    <img
+                      src={teamImages[index]}
+                      alt={member.name}
+                      loading="lazy"
+                      decoding="async"
+                    />
                     <span>VIEW PROFILE</span>
                   </div>
                   <small>{member.role}</small>
                   <h3>{member.name}</h3>
                 </Link>
               ))}
-            </div>
+            </Reveal>
           </div>
         </section>
 
@@ -266,7 +256,7 @@ export function AboutPageBlock() {
           data-section="about-network"
           className="mee-about-section mee-about-network"
         >
-          <div className="staraigc-container mee-about-network-heading">
+          <Reveal className="staraigc-container mee-about-network-heading">
             <div>
               <span>NETWORK</span>
               <h2>
@@ -277,7 +267,7 @@ export function AboutPageBlock() {
             <p>
               连接模型、平台与内容工具，在不断变化的技术生态里选择适合业务的组合。
             </p>
-          </div>
+          </Reveal>
           <StarEcosystemMarquee />
         </section>
 
@@ -286,7 +276,7 @@ export function AboutPageBlock() {
           className="mee-about-section mee-about-awards"
         >
           <div className="staraigc-container">
-            <div className="mee-about-award-card">
+            <Reveal className="mee-about-award-card">
               <div className="mee-about-award-tabs" role="tablist">
                 {awards.map((item, index) => (
                   <button
@@ -302,16 +292,34 @@ export function AboutPageBlock() {
                   </button>
                 ))}
               </div>
-              <div className="mee-about-award-content" role="tabpanel">
-                <span>{award.eyebrow}</span>
-                <h2>
-                  {award.title}
-                  <small>{award.source}</small>
-                </h2>
-                <p>{award.copy}</p>
-                <b>{award.badge}</b>
-              </div>
-            </div>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={award.year}
+                  className="mee-about-award-content"
+                  role="tabpanel"
+                  initial={
+                    shouldReduceMotion
+                      ? false
+                      : { opacity: 0, y: 16, filter: 'blur(8px)' }
+                  }
+                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  exit={
+                    shouldReduceMotion
+                      ? { opacity: 1 }
+                      : { opacity: 0, y: -10, filter: 'blur(6px)' }
+                  }
+                  transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <span>{award.eyebrow}</span>
+                  <h2>
+                    {award.title}
+                    <small>{award.source}</small>
+                  </h2>
+                  <p>{award.copy}</p>
+                  <b>{award.badge}</b>
+                </motion.div>
+              </AnimatePresence>
+            </Reveal>
           </div>
         </section>
 
@@ -320,6 +328,37 @@ export function AboutPageBlock() {
 
       <StarAIGCFooter />
     </div>
+  );
+}
+
+function MilestoneItem({
+  item,
+  index,
+}: {
+  item: (typeof milestones)[number];
+  index: number;
+}) {
+  const pointerGlow = usePointerGlow<HTMLDivElement>();
+
+  return (
+    <article>
+      <Reveal
+        className="mee-about-milestone-reveal"
+        delay={Math.min(index * 0.04, 0.12)}
+        distance={64}
+        duration={0.78}
+      >
+        <div className="mee-about-year">{item.year}</div>
+        <div className="mee-about-milestone-content">
+          <span className="mee-about-timeline-dot" />
+          <div className="mee-about-milestone-card" {...pointerGlow}>
+            <span>{item.eyebrow}</span>
+            <h3>{item.title}</h3>
+            <p>{item.copy}</p>
+          </div>
+        </div>
+      </Reveal>
+    </article>
   );
 }
 
@@ -335,13 +374,13 @@ function SectionHeading({
   copy: string;
 }) {
   return (
-    <div className="mee-about-section-heading">
+    <Reveal className="mee-about-section-heading">
       <span>{badge}</span>
       <h2>
         {title}
         <strong>{accent}</strong>
       </h2>
       <p>{copy}</p>
-    </div>
+    </Reveal>
   );
 }
