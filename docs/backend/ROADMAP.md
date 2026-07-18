@@ -1,74 +1,91 @@
-# 后端实施路线
+# 整体重构实施路线
 
-## 第一阶段：基础设施和兼容层
+> 发布策略已决定为整体替换上线。下列阶段是实现顺序，不是生产分阶段灰度。所有阻断验收通过后才能一次上线。
 
-- 切换并验证 PostgreSQL Schema。
-- 扩展 better-auth 用户字段。
-- 实现 Cookie/Bearer 统一 Session 解析。
-- 固化权限点、错误响应和两种分页 envelope。
-- 建立审计日志、健康检查和基础限流。
-- 完成 Docker Compose、Caddy、PostgreSQL 备份和 R2 双 Bucket 配置。
+## 1. 契约与基础设施
 
-验收：Cookie 和 Bearer 指向同一用户与 Session；未登录和无权限分别返回 `401/403`；数据库只在 Docker 内网可访问；备份可恢复。
+实现状态：`IN_PROGRESS`
 
-## 第二阶段：内容和课程
+- 验收证据：backend 测试、`pnpm build` 和 `git diff --check` 已通过；现有 PostgreSQL migration 已通过真实 `drizzle-kit migrate` 在临时 PostgreSQL 16 数据库执行，并核对 33 张表、媒体表、外键和索引；临时数据库与凭证已删除。当前基线没有安全 down migration，生产 rollback 必须走上线前备份恢复；全量 `pnpm exec tsc --noEmit` 仍被既有前端视觉组件错误阻断。
 
-- 案例、课程、章节、小节和作业。
-- 团队、品牌、社交账号和留言。
-- 图片、附件上传和富文本清洗。
-- 公共内容读取接口。
-- `site-config`、`home-content` 后台编辑、草稿和发布接口。
-- 管理后台菜单和具体权限点。
+- 切换并验证 PostgreSQL Schema 和可逆迁移。
+- 固化 `/api/admin/*`、`/api/me/*`、`/api/public/*` 命名空间。
+- 统一 envelope、HTTP 状态、稳定错误码和 `{ items, total, page, pageSize }` 分页。
+- 删除旧 Bearer、旧登录、旧分页和旧路径兼容。
+- 完成三 R2 Bucket、Docker Compose、Caddy、备份、健康检查和告警。
 
-验收：列表稳定分页；首页草稿不会直接公开；发布通过版本校验和审计；已发布和私有内容边界正确；删除不破坏引用；官网咨询可入库且限流去重。
+## 2. 身份与权限
 
-## 第三阶段：媒体
+实现状态：`IMPLEMENTED`
 
-- `media_asset/media_job` 数据模型。
-- R2 私有对象布局。
-- 流式视频上传、ClamAV 和 FFprobe。
-- 单并发 Media Worker、租约、超时和重试。
-- 单码率 HLS 和短时播放授权。
-- 管理后台状态轮询、失败详情和人工重试。
+- 验收证据：身份/RBAC 契约测试、RBAC 策略测试、Origin/当前密码测试和课程教师策略测试通过；构建通过，完整类型门禁仍受既有前端错误阻断。
 
-验收：上传立即返回 `processing`；失败可受控重试；重复任务不产生不可追踪对象；未授权用户无法获取 manifest；API 不代理视频分片。
+- 开放邮箱注册并强制验证，关闭邀请码门槛。
+- 固化 `admin/teacher` 内置角色，权限码改为代码注册和 Dashboard 只读。
+- 实现自定义角色和角色权限映射，保护最后一名管理员。
+- 实现 `course_teacher` 多教师绑定和对象级鉴权。
+- 实现高风险操作逐次当前密码验证。
 
-## 第四阶段：学习闭环
+## 3. 内容与课程
 
-- 手动课程授权和撤销。
-- 我的课程、目录、小节和播放权限。
-- 学习进度和后台统计。
-- 作业提交、附件、批改、乐观锁和审计。
+当前阶段状态：`IN_PROGRESS`
 
-验收：过期或撤销授权不能播放；完成状态不回退；学员不能访问他人数据；并发批改不会静默覆盖。
+- `site-config/home-content` 的 Key 白名单、草稿、预览、发布版本、回滚、乐观锁和审计已完成并通过切片验收。
+- 字段级固定 JSON Schema 尚未在冻结文档中定义，保持 `PLANNED`，不能由后端自行发明。
+- 课程、章节、小节、作业、`free/restricted` 策略和课程发布结构校验子切片已为 `IMPLEMENTED`；课程发布已接入关联 `media_asset` 的 `ready` 查询。
 
-## 第五阶段：线下订单和运营
+- 官网案例、团队、品牌、社交账号和商务留言。
+- 公开课程目录与课程详情只返回已发布课程和公开目录摘要，已 `VERIFIED`；不暴露作业内容、私有媒体标识或地址。
+- `site-config/home-content` 中文固定 Schema、草稿、内部预览、发布历史和回滚。
+- 课程、章节、小节、作业和 `free/restricted` 访问策略。
+- 课程发布结构和媒体 `ready` 校验。
 
-- 后台线下订单创建或导入。
-- 人工确认、取消和退款登记。
-- 订单状态与课程授权事务。
-- 审计查询、容量告警和媒体清理。
+## 4. 媒体与学习
 
-验收：重复确认不重复授权；退款撤销授权但保留学习历史；官网不存在课程支付入口或课程支付 webhook。
+当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收，媒体上传 API 字段、数据库写入、Worker/HLS 和播放授权仍为 `PLANNED`。
 
-## 全局验收标准
+- `media_asset/media_job` 基础模型、三 Bucket Key policy、流式临时文件边界、ClamAV/FFprobe 适配接口和 service 层租约/重试校验已实现并通过媒体契约测试；上传 API、租约 Worker 和人工重试路由仍为 `PLANNED`。
+- 单码率 HLS、私有分片和短时播放授权。
+- `/learn` 所需免费/受限课程读取、进度和历史保留。
+- 学习目录、本人小节读取、进度写入和历史进度读取当前为 `VERIFIED`；播放 token 继续等待 MEDIA.md 契约冻结。
+- 不可变作业提交、独立批改记录、附件实体和 restricted 提交的只读资格校验当前为 `VERIFIED`；Schema、`course_access_grant` 只读依赖、不可变 service 核心、事务审计和管理/本人路由已实现并通过切片测试。资格创建、赠送、延期、撤销、退款和订单已在阶段 5 `VERIFIED`。
 
-1. 所有管理写接口同时检查身份、权限和对象边界。
-2. 所有状态机通过条件更新、事务或版本号避免重复副作用。
-3. 内容和媒体删除不破坏订单、授权、进度、提交和审计历史。
-4. 富文本、上传、播放地址和 Session 通过安全校验。
-5. API、Worker、PostgreSQL、ClamAV 和 Caddy 在 4C8G 约束下有明确资源上限。
-6. 数据库日备份上传 R2，并有恢复演练记录。
-7. 代码、迁移、API 文档、数据模型和 ADR 同步更新。
+## 5. 资格与课程订单
+
+实现状态：`VERIFIED`。
+
+- 独立 `course_access_grant` 历史、人工赠送、累计顺延和对应撤销已 `VERIFIED`。
+- 一人一课线下课程订单、`pending` 创建、确认收款、取消和整单退款已 `VERIFIED`。
+- 确认收款和退款在同一事务内处理订单、对应资格和审计；不实现部分退款、多课程订单或批量导入。
+
+## 6. 运维与交付
+
+当前实现状态：`IN_PROGRESS`。审计查询、系统告警读取/解决和当前筛选 CSV 导出已 `VERIFIED`；三 Bucket 容量阈值策略、备份/恢复检查脚本和 CI/CD quality gate 已 `IMPLEMENTED`，实际 R2 容量采集、生产调度与临时数据库恢复演练仍待部署环境执行。
+
+- 审计只读查询、审计导出自身留痕、告警读取和解决已 `VERIFIED`。
+- 当前筛选 CSV 只导出白名单字段，单次最多 10000 行，已加入公式注入防护。
+- 三 Bucket 容量阈值策略、80% 告警判定和 90% 视频上传阻断判定已 `IMPLEMENTED`；R2 容量采集、Dashboard 容量读数 API 和实际上传入口联动保持 `PLANNED`，等待字段与数据来源冻结。
+- 备份/恢复检查脚本、CI/CD quality gate、生产人工审批和回滚流程以 DEPLOYMENT.md 为准，当前后端交付物已 `IMPLEMENTED`；Docker 镜像 workflow 的 PostgreSQL 构建参数、PR 不登录/不推送、不注入生产 Secret，且 `.dockerignore` 不纳入生产环境文件，已通过 `docker-build-contract.test.mjs` 验证为 `VERIFIED`。生产调度、Compose 服务编排和真实恢复演练需在部署环境执行。
+- 直接依赖安全下限、兼容传递依赖 pin 和 `pnpm audit --audit-level=high` 门禁已 `VERIFIED`；当前审计仍可能报告 low/moderate 风险，必须持续跟踪。
+
+## 上线阻断标准
+
+1. 数据库迁移和回滚演练通过。
+2. 数据库备份可在 `RTO <= 4h` 目标内恢复，并满足 `RPO <= 24h`。
+3. `admin/teacher/User` 权限与教师课程对象边界测试通过。
+4. 免费/受限学习、资格顺延/撤销、订单确认/退款全部通过。
+5. 媒体上传、转码、重试、播放授权和容量限制通过。
+6. 提交/批改历史、内容发布/回滚和高风险密码确认通过。
+7. 格式、类型、构建、集成测试和安全扫描通过。
+
+所有项通过后仍需人工批准生产发布，并执行维护窗口、停写、上线前完整备份和 smoke test。
 
 ## 明确不做
 
-- 官网课程在线支付。
-- 课程支付 webhook。
-- Redis/BullMQ。
-- Kubernetes 或多节点部署。
-- PostgreSQL 高可用集群。
-- DRM、HLS AES、多码率、自适应码流或实时转码。
-- Prometheus、Grafana、ELK 和分布式链路追踪。
-
-这些能力只有在实际容量、可靠性或业务数据证明需要时才重新立项，并通过新 ADR 修改当前决策。
+- 旧管理后台及任何旧 API 兼容。
+- 课程在线支付、支付 webhook、通用订阅、积分和邀请码业务。
+- 线下订单批量导入、多课程订单和部分退款。
+- 免费课程人工批改。
+- 英文业务内容和多语言发布。
+- MFA 和用户自助注销。
+- Redis/BullMQ、Kubernetes、PostgreSQL 高可用、DRM、多码率、Prometheus/Grafana/ELK 和分布式追踪。

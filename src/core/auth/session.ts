@@ -1,0 +1,100 @@
+import { and, eq } from 'drizzle-orm';
+
+import { getAuth } from '@/core/auth';
+import { ROLES } from '@/core/auth/rbac';
+import { db } from '@/core/db';
+import { user } from '@/config/db/schema';
+import { getChapterCourseId } from '@/modules/courses/content-service';
+import { hasManagedCoursePermission } from '@/modules/courses/service';
+import { getUserRoles, hasPermission } from '@/modules/rbac/service';
+
+export type AuthError = Error & { code: string };
+
+function authError(code: string, message: string): AuthError {
+  const error = new Error(message) as AuthError;
+  error.code = code;
+  return error;
+}
+
+export async function requireActiveSessionUser(request: Request) {
+  const session = await getAuth().api.getSession({ headers: request.headers });
+  const userId = session?.user?.id;
+  if (!userId) throw authError('UNAUTHORIZED', '请先登录');
+
+  const [currentUser] = await db()
+    .select()
+    .from(user)
+    .where(
+      and(
+        eq(user.id, userId),
+        eq(user.isActive, true),
+        eq(user.emailVerified, true)
+      )
+    )
+    .limit(1);
+
+  if (!currentUser) throw authError('UNAUTHORIZED', '登录已失效');
+  return { session, user: currentUser };
+}
+
+export async function requirePermission(
+  request: Request,
+  permissionCode: string
+) {
+  const current = await requireActiveSessionUser(request);
+  if (!(await hasPermission(current.user.id, permissionCode))) {
+    throw authError('FORBIDDEN', '无权执行此操作');
+  }
+  return current;
+}
+
+export async function requireCoursePermission(
+  request: Request,
+  courseId: string,
+  permissionCode: string
+) {
+  const current = await requireActiveSessionUser(request);
+  if (
+    !(await hasManagedCoursePermission(
+      current.user.id,
+      courseId,
+      permissionCode
+    ))
+  ) {
+    throw authError('FORBIDDEN', '无权访问该课程');
+  }
+  return current;
+}
+
+export async function requireChapterPermission(
+  request: Request,
+  chapterId: string,
+  permissionCode: string
+) {
+  const current = await requireActiveSessionUser(request);
+  const courseId = await getChapterCourseId(chapterId);
+  if (
+    !(await hasManagedCoursePermission(
+      current.user.id,
+      courseId,
+      permissionCode
+    ))
+  ) {
+    throw authError('FORBIDDEN', '无权访问该课程');
+  }
+  return { ...current, courseId };
+}
+
+export async function requireAdminPermission(
+  request: Request,
+  permissionCode: string
+) {
+  const current = await requirePermission(request, permissionCode);
+  const roles = await getUserRoles(current.user.id);
+  if (
+    !roles.some((role: { roleName: string }) => role.roleName === ROLES.ADMIN)
+  ) {
+    throw authError('FORBIDDEN', '仅管理员可执行此操作');
+  }
+  return current;
+}

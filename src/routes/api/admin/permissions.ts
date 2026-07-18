@@ -1,116 +1,47 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { and, count, like, or, type SQL } from 'drizzle-orm';
 
-import { getAuth } from '@/core/auth';
-import { db } from '@/core/db';
-import { permission } from '@/config/db/schema';
-import {
-  createPermission,
-  deletePermission,
-  hasPermission,
-  updatePermission,
-} from '@/modules/rbac/service';
-import { respData, respErr, respOk, respPage } from '@/lib/resp';
+import type { RegisteredPermission } from '@/core/auth/permissions';
+import { requirePermission } from '@/core/auth/session';
+import { getPermissions } from '@/modules/rbac/service';
+import { parsePageParams, respErr, respPage } from '@/lib/resp';
 
-async function checkAdmin(request: Request) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('Unauthorized');
-  const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('Forbidden');
-  return session;
+function respondError(error: unknown) {
+  const typed = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR';
+  const message =
+    typeof typed?.message === 'string' ? typed.message : '服务器内部错误';
+  return respErr(code, message);
 }
 
 async function GET({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
+    await requirePermission(request, 'roles.read');
+
     const { searchParams } = new URL(request.url);
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
-    const pageSize = Math.min(
-      100,
-      Math.max(1, parseInt(searchParams.get('pageSize') || '10'))
+    const { page, pageSize, offset } = parsePageParams(searchParams);
+    const search = searchParams.get('search')?.trim().toLowerCase();
+    const allPermissions = await getPermissions();
+    const filtered = search
+      ? allPermissions.filter((item: RegisteredPermission) =>
+          [item.code, item.resource, item.action, item.title].some((value) =>
+            value.toLowerCase().includes(search)
+          )
+        )
+      : allPermissions;
+
+    return respPage(
+      filtered.slice(offset, offset + pageSize),
+      filtered.length,
+      page,
+      pageSize
     );
-    const offset = (page - 1) * pageSize;
-    const search = searchParams.get('search');
-
-    const conditions: SQL[] = [];
-    if (search) {
-      conditions.push(
-        or(
-          like(permission.code, `%${search}%`),
-          like(permission.title, `%${search}%`)
-        )!
-      );
-    }
-    const where = conditions.length > 0 ? and(...conditions) : undefined;
-
-    const [totalResult] = await db()
-      .select({ count: count() })
-      .from(permission)
-      .where(where);
-    const total = totalResult.count;
-
-    const permissions = await db()
-      .select()
-      .from(permission)
-      .where(where)
-      .limit(pageSize)
-      .offset(offset);
-
-    return respPage(permissions, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
-  }
-}
-
-async function POST({ request }: { request: Request }) {
-  try {
-    await checkAdmin(request);
-    const { code, resource, action, title } = await request.json();
-    if (!code || !resource || !action || !title) {
-      return respErr('code, resource, action, and title are required');
-    }
-    const result = await createPermission({ code, resource, action, title });
-    return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
-  }
-}
-
-async function PUT({ request }: { request: Request }) {
-  try {
-    await checkAdmin(request);
-    const { id, code, resource, action, title, description } =
-      await request.json();
-    if (!id) return respErr('ID is required');
-    const result = await updatePermission(id, {
-      code,
-      resource,
-      action,
-      title,
-      description,
-    });
-    return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
-  }
-}
-
-async function DELETE({ request }: { request: Request }) {
-  try {
-    await checkAdmin(request);
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-    if (!id) return respErr('ID is required');
-    await deletePermission(id);
-    return respOk();
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch (error) {
+    return respondError(error);
   }
 }
 
 export const Route = createFileRoute('/api/admin/permissions')({
   server: {
-    handlers: { GET, POST, PUT, DELETE },
+    handlers: { GET },
   },
 });

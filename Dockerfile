@@ -17,8 +17,7 @@ COPY src/config/db/schema.postgres.ts src/config/db/schema.postgres.ts
 COPY src/config/db/schema.mysql.ts src/config/db/schema.mysql.ts
 
 # DATABASE_PROVIDER must be set at build time so prebuild / postinstall pick
-# the matching schema template. Pass it via `docker build --build-arg
-# DATABASE_PROVIDER=postgresql` or set in your CI / k8s build pipeline.
+# the matching schema template. Production CI passes `DATABASE_PROVIDER=postgres`.
 ARG DATABASE_PROVIDER=sqlite
 ENV DATABASE_PROVIDER=${DATABASE_PROVIDER}
 
@@ -29,7 +28,7 @@ FROM deps AS builder
 
 WORKDIR /app
 
-# NODE_ENV=production so loadEnvFiles() in vite.config.ts reads .env.production
+# Build in production mode without copying runtime configuration or secrets.
 ENV NODE_ENV=production
 
 COPY . .

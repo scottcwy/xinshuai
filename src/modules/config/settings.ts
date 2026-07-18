@@ -250,7 +250,7 @@ export function getSettings(): Setting[] {
       name: 'initial_role_name',
       title: 'Default role name',
       type: 'text',
-      placeholder: 'viewer',
+      placeholder: 'teacher',
       group: 'user_role',
       tab: 'general',
     },
@@ -327,7 +327,7 @@ export function getSettings(): Setting[] {
       type: 'switch',
       group: 'email_auth',
       tab: 'auth',
-      defaultValue: 'false',
+      defaultValue: 'true',
     },
     {
       name: 'invite_code_required',

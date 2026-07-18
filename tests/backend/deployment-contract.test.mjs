@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = path.resolve(import.meta.dirname, '../..');
+
+async function read(relativePath) {
+  return fs.readFile(path.join(root, relativePath), 'utf8');
+}
+
+async function exists(relativePath) {
+  await fs.access(path.join(root, relativePath));
+}
+
+test('backup, restore rehearsal, and CI quality gate are explicit backend artifacts', async () => {
+  await exists('scripts/backup-postgres.mjs');
+  await exists('scripts/restore-check.mjs');
+  await exists('.github/workflows/backend-quality.yml');
+
+  const backup = await read('scripts/backup-postgres.mjs');
+  const restore = await read('scripts/restore-check.mjs');
+  const workflow = await read('.github/workflows/backend-quality.yml');
+  const packageJson = await read('package.json');
+  const deployment = await read('docs/backend/DEPLOYMENT.md');
+  const roadmap = await read('docs/backend/ROADMAP.md');
+
+  assert.match(backup, /pg_dump/);
+  assert.match(backup, /--format.*custom|custom.*format/);
+  assert.match(backup, /pg_restore.*--list|--list.*pg_restore/);
+  assert.match(backup, /BACKUP_BUCKET/);
+  assert.match(backup, /AWS_ACCESS_KEY_ID|R2_ACCESS_KEY_ID/);
+  assert.match(backup, /redact|sanitize/i);
+  assert.match(backup, /non-zero|exitCode|process\.exitCode/);
+
+  assert.match(restore, /pg_restore/);
+  assert.match(restore, /--exit-on-error/);
+  assert.match(restore, /RESTORE_DATABASE_URL/);
+  assert.match(restore, /production|PRODUCTION/);
+  assert.match(restore, /redact|sanitize/i);
+
+  assert.match(workflow, /pull_request/);
+  assert.match(workflow, /test:backend/);
+  assert.match(workflow, /tsc --noEmit/);
+  assert.match(workflow, /pnpm build/);
+  assert.match(workflow, /drizzle-kit check/);
+  assert.match(workflow, /pnpm audit/);
+  assert.doesNotMatch(workflow, /docker compose.*deploy|wrangler deploy/);
+
+  assert.match(packageJson, /"backup:postgres"/);
+  assert.match(packageJson, /"backup:restore-check"/);
+  assert.match(deployment, /backup-postgres\.mjs/);
+  assert.match(deployment, /restore-check\.mjs/);
+  assert.match(deployment, /backend-quality\.yml/);
+  assert.match(
+    roadmap,
+    /备份\/恢复检查脚本、CI\/CD quality gate、生产人工审批和回滚流程.*已 `IMPLEMENTED`/s
+  );
+});

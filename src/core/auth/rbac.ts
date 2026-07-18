@@ -1,9 +1,16 @@
-export const ROLES = {
-  SUPER_ADMIN: 'super_admin',
+export const MANAGEMENT_ROLES = {
   ADMIN: 'admin',
-  EDITOR: 'editor',
-  VIEWER: 'viewer',
+  TEACHER: 'teacher',
 } as const;
+
+export const ROLES = MANAGEMENT_ROLES;
+
+export type ManagementRole =
+  (typeof MANAGEMENT_ROLES)[keyof typeof MANAGEMENT_ROLES];
+
+export function isManagementRole(value: string): value is ManagementRole {
+  return Object.values(MANAGEMENT_ROLES).includes(value as ManagementRole);
+}
 
 export enum RoleStatus {
   ACTIVE = 'active',

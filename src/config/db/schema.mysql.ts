@@ -7,6 +7,7 @@
  */
 
 import {
+  bigint,
   boolean,
   index,
   int,
@@ -14,6 +15,7 @@ import {
   mysqlTable,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from 'drizzle-orm/mysql-core';
 
@@ -30,6 +32,7 @@ export const user = table(
     name: varchar191('name').notNull(),
     email: varchar191('email').notNull().unique(),
     emailVerified: boolean('email_verified').default(false).notNull(),
+    isActive: boolean('is_active').default(true).notNull(),
     image: text('image'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
@@ -339,6 +342,7 @@ export const role = table(
     title: varchar191('title').notNull(),
     description: text('description'),
     status: varchar('status', { length: 50 }).notNull(),
+    isSystem: boolean('is_system').default(false).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
     sort: int('sort').default(0).notNull(),
@@ -382,6 +386,10 @@ export const rolePermission = table(
       table.roleId,
       table.permissionId
     ),
+    uniqueIndex('uq_role_permission_role_permission').on(
+      table.roleId,
+      table.permissionId
+    ),
   ]
 );
 
@@ -401,6 +409,24 @@ export const userRole = table(
   },
   (table) => [
     index('idx_user_role_user_expires').on(table.userId, table.expiresAt),
+    uniqueIndex('uq_user_role_user_role').on(table.userId, table.roleId),
+  ]
+);
+
+export const userTag = table(
+  'user_tag',
+  {
+    id: varchar191('id').primaryKey(),
+    userId: varchar191('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    tag: varchar191('tag').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('idx_user_tag_user').on(table.userId),
+    uniqueIndex('uq_user_tag_user_tag').on(table.userId, table.tag),
   ]
 );
 
@@ -480,6 +506,479 @@ export const chatMessage = table(
   ]
 );
 
+// ─── Learning / course ownership ───────────────────────────────────────────
+
+export const course = table(
+  'course',
+  {
+    id: varchar191('id').primaryKey(),
+    title: varchar191('title').notNull(),
+    category: varchar191('category').notNull().default(''),
+    excerpt: text('excerpt').notNull(),
+    contentHtml: longtext('content_html').notNull(),
+    coverAssetId: varchar191('cover_asset_id'),
+    accessPolicy: varchar('access_policy', { length: 20 })
+      .notNull()
+      .default('free'),
+    accessDays: int('access_days'),
+    isPublished: boolean('is_published').default(false).notNull(),
+    sortOrder: int('sort_order').default(0).notNull(),
+    createdBy: varchar191('created_by').references(() => user.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_course_published_sort').on(
+      table.isPublished,
+      table.sortOrder,
+      table.id
+    ),
+  ]
+);
+
+export const courseTeacher = table(
+  'course_teacher',
+  {
+    id: varchar191('id').primaryKey(),
+    courseId: varchar191('course_id')
+      .notNull()
+      .references(() => course.id, { onDelete: 'cascade' }),
+    teacherUserId: varchar191('teacher_user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assignedBy: varchar191('assigned_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_course_teacher_teacher').on(table.teacherUserId),
+    uniqueIndex('uq_course_teacher_course_user').on(
+      table.courseId,
+      table.teacherUserId
+    ),
+  ]
+);
+
+// ─── Course access history (read dependency for learning/submissions) ──────
+
+export const courseAccessGrant = table(
+  'course_access_grant',
+  {
+    id: varchar191('id').primaryKey(),
+    courseId: varchar191('course_id')
+      .notNull()
+      .references(() => course.id),
+    userId: varchar191('user_id')
+      .notNull()
+      .references(() => user.id),
+    sourceType: varchar191('source_type').notNull(),
+    sourceId: varchar191('source_id'),
+    startsAt: timestamp('starts_at').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    grantedBy: varchar191('granted_by').references(() => user.id),
+    reason: text('reason').notNull(),
+    revokedAt: timestamp('revoked_at'),
+    revokedBy: varchar191('revoked_by').references(() => user.id),
+    revokeReason: text('revoke_reason'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_course_access_grant_active').on(
+      table.courseId,
+      table.userId,
+      table.expiresAt,
+      table.id
+    ),
+    uniqueIndex('uq_course_access_grant_source').on(
+      table.sourceType,
+      table.sourceId
+    ),
+  ]
+);
+
+export const courseOrder = table(
+  'course_order',
+  {
+    id: varchar191('id').primaryKey(),
+    orderNo: varchar191('order_no').notNull().unique(),
+    userId: varchar191('user_id')
+      .notNull()
+      .references(() => user.id),
+    courseId: varchar191('course_id')
+      .notNull()
+      .references(() => course.id),
+    amountCents: int('amount_cents').notNull(),
+    status: varchar191('status').notNull(),
+    paymentMethod: varchar191('payment_method').notNull(),
+    externalTradeNo: varchar191('external_trade_no'),
+    accessDays: int('access_days').notNull(),
+    createdBy: varchar191('created_by')
+      .notNull()
+      .references(() => user.id),
+    confirmedBy: varchar191('confirmed_by').references(() => user.id),
+    paidAt: timestamp('paid_at'),
+    cancelledAt: timestamp('cancelled_at'),
+    refundedBy: varchar191('refunded_by').references(() => user.id),
+    refundedAt: timestamp('refunded_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('idx_course_order_status_created').on(
+      table.status,
+      table.createdAt,
+      table.id
+    ),
+    index('idx_course_order_user_course').on(table.userId, table.courseId),
+    uniqueIndex('uq_course_order_external_trade').on(table.externalTradeNo),
+  ]
+);
+
+export const assignment = table(
+  'assignment',
+  {
+    id: varchar191('id').primaryKey(),
+    name: varchar191('name').notNull(),
+    contentHtml: longtext('content_html').notNull(),
+    contentText: longtext('content_text').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_assignment_deleted_created').on(
+      table.deletedAt,
+      table.createdAt
+    ),
+  ]
+);
+
+export const chapter = table(
+  'chapter',
+  {
+    id: varchar191('id').primaryKey(),
+    courseId: varchar191('course_id')
+      .notNull()
+      .references(() => course.id, { onDelete: 'cascade' }),
+    title: varchar191('title').notNull(),
+    sortOrder: int('sort_order').default(0).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_chapter_course_sort').on(
+      table.courseId,
+      table.sortOrder,
+      table.id
+    ),
+  ]
+);
+
+export const lesson = table(
+  'lesson',
+  {
+    id: varchar191('id').primaryKey(),
+    chapterId: varchar191('chapter_id')
+      .notNull()
+      .references(() => chapter.id, { onDelete: 'cascade' }),
+    title: varchar191('title').notNull(),
+    description: text('description'),
+    videoAssetId: varchar191('video_asset_id'),
+    assignmentId: varchar191('assignment_id').references(() => assignment.id),
+    isRequired: boolean('is_required').default(true).notNull(),
+    sortOrder: int('sort_order').default(0).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_lesson_chapter_sort').on(
+      table.chapterId,
+      table.sortOrder,
+      table.id
+    ),
+  ]
+);
+
+export const lessonProgress = table(
+  'lesson_progress',
+  {
+    userId: varchar191('user_id')
+      .notNull()
+      .references(() => user.id),
+    lessonId: varchar191('lesson_id')
+      .notNull()
+      .references(() => lesson.id),
+    completed: boolean('completed').default(false).notNull(),
+    completedAt: timestamp('completed_at'),
+    lastActivityAt: timestamp('last_activity_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_lesson_progress_user_lesson').on(
+      table.userId,
+      table.lessonId
+    ),
+    index('idx_lesson_progress_user_activity').on(
+      table.userId,
+      table.lastActivityAt
+    ),
+  ]
+);
+
+export const videoProgress = table(
+  'video_progress',
+  {
+    userId: varchar191('user_id')
+      .notNull()
+      .references(() => user.id),
+    lessonId: varchar191('lesson_id')
+      .notNull()
+      .references(() => lesson.id),
+    positionSeconds: int('position_seconds').default(0).notNull(),
+    durationSeconds: int('duration_seconds'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_video_progress_user_lesson').on(
+      table.userId,
+      table.lessonId
+    ),
+    index('idx_video_progress_user_updated').on(table.userId, table.updatedAt),
+  ]
+);
+
+// ─── Media, attachments and processing ─────────────────────────────────────
+
+export const mediaAsset = table(
+  'media_asset',
+  {
+    id: varchar191('id').primaryKey(),
+    kind: varchar191('kind').notNull(),
+    bucketClass: varchar191('bucket_class').notNull(),
+    title: varchar191('title').notNull().default(''),
+    sourceKey: varchar191('source_key').notNull(),
+    manifestKey: varchar191('manifest_key'),
+    status: varchar191('status').notNull(),
+    errorCode: varchar191('error_code'),
+    errorMessage: text('error_message'),
+    durationSeconds: int('duration_seconds'),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    deletedAt: timestamp('deleted_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('idx_media_asset_status_created').on(table.status, table.createdAt),
+    index('idx_media_asset_bucket_status').on(table.bucketClass, table.status),
+  ]
+);
+
+export const mediaJob = table(
+  'media_job',
+  {
+    id: varchar191('id').primaryKey(),
+    assetId: varchar191('asset_id')
+      .notNull()
+      .references(() => mediaAsset.id),
+    kind: varchar191('kind').notNull(),
+    status: varchar191('status').notNull(),
+    attempts: int('attempts').default(0).notNull(),
+    leaseOwner: varchar191('lease_owner'),
+    leaseExpiresAt: timestamp('lease_expires_at'),
+    errorCode: varchar191('error_code'),
+    errorMessage: text('error_message'),
+    startedAt: timestamp('started_at'),
+    finishedAt: timestamp('finished_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('idx_media_job_claim').on(
+      table.status,
+      table.leaseExpiresAt,
+      table.createdAt,
+      table.id
+    ),
+    index('idx_media_job_asset_created').on(table.assetId, table.createdAt),
+  ]
+);
+
+// ─── Submissions and reviews ───────────────────────────────────────────────
+
+export const submission = table(
+  'submission',
+  {
+    id: varchar191('id').primaryKey(),
+    assignmentId: varchar191('assignment_id')
+      .notNull()
+      .references(() => assignment.id),
+    userId: varchar191('user_id')
+      .notNull()
+      .references(() => user.id),
+    attemptNo: int('attempt_no').notNull(),
+    contentHtml: longtext('content_html').notNull(),
+    submittedAt: timestamp('submitted_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_submission_assignment_user_attempt').on(
+      table.assignmentId,
+      table.userId,
+      table.attemptNo
+    ),
+    index('idx_submission_assignment_user_submitted').on(
+      table.assignmentId,
+      table.userId,
+      table.submittedAt,
+      table.id
+    ),
+  ]
+);
+
+export const submissionAttachment = table(
+  'submission_attachment',
+  {
+    id: varchar191('id').primaryKey(),
+    submissionId: varchar191('submission_id')
+      .notNull()
+      .references(() => submission.id),
+    assetId: varchar191('asset_id')
+      .notNull()
+      .references(() => mediaAsset.id),
+    originalName: varchar191('original_name').notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_submission_attachment_submission').on(
+      table.submissionId,
+      table.createdAt,
+      table.id
+    ),
+    uniqueIndex('uq_submission_attachment_asset').on(
+      table.submissionId,
+      table.assetId
+    ),
+  ]
+);
+
+export const submissionReview = table(
+  'submission_review',
+  {
+    id: varchar191('id').primaryKey(),
+    submissionId: varchar191('submission_id')
+      .notNull()
+      .references(() => submission.id),
+    reviewerId: varchar191('reviewer_id')
+      .notNull()
+      .references(() => user.id),
+    grade: int('grade').notNull(),
+    feedback: text('feedback').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    invalidatedAt: timestamp('invalidated_at'),
+  },
+  (table) => [
+    index('idx_submission_review_submission_created').on(
+      table.submissionId,
+      table.createdAt,
+      table.id
+    ),
+  ]
+);
+
+// ─── Site content and audit ────────────────────────────────────────────────
+
+export const siteContentDocument = table(
+  'site_content_document',
+  {
+    id: varchar191('id').primaryKey(),
+    key: varchar191('key').notNull().unique(),
+    draftJson: longtext('draft_json').notNull(),
+    schemaVersion: int('schema_version').notNull().default(1),
+    version: int('version').notNull().default(0),
+    publishedVersion: int('published_version'),
+    updatedBy: varchar191('updated_by').references(() => user.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+    publishedAt: timestamp('published_at'),
+  },
+  (table) => [
+    index('idx_site_content_key_version').on(table.key, table.version),
+  ]
+);
+
+export const siteContentVersion = table(
+  'site_content_version',
+  {
+    id: varchar191('id').primaryKey(),
+    documentId: varchar191('document_id')
+      .notNull()
+      .references(() => siteContentDocument.id, { onDelete: 'cascade' }),
+    version: int('version').notNull(),
+    contentJson: longtext('content_json').notNull(),
+    publishedBy: varchar191('published_by').references(() => user.id),
+    publishedAt: timestamp('published_at').defaultNow().notNull(),
+    sourceVersionId: varchar191('source_version_id'),
+  },
+  (table) => [
+    uniqueIndex('uq_site_content_version_document_version').on(
+      table.documentId,
+      table.version
+    ),
+    index('idx_site_content_version_document_published').on(
+      table.documentId,
+      table.publishedAt
+    ),
+  ]
+);
+
+export const auditLog = table(
+  'audit_log',
+  {
+    id: varchar191('id').primaryKey(),
+    actorId: varchar191('actor_id').references(() => user.id),
+    action: varchar191('action').notNull(),
+    resourceType: varchar191('resource_type').notNull(),
+    resourceId: varchar191('resource_id').notNull(),
+    beforeJson: longtext('before_json'),
+    afterJson: longtext('after_json'),
+    ip: varchar('ip', { length: 45 }),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_audit_log_resource_created').on(
+      table.resourceType,
+      table.resourceId,
+      table.createdAt
+    ),
+    index('idx_audit_log_actor_created').on(table.actorId, table.createdAt),
+  ]
+);
+
+export const systemAlert = table(
+  'system_alert',
+  {
+    id: varchar191('id').primaryKey(),
+    type: varchar191('type').notNull(),
+    severity: varchar191('severity').notNull(),
+    status: varchar191('status').default('open').notNull(),
+    message: text('message').notNull(),
+    detectedAt: timestamp('detected_at').defaultNow().notNull(),
+    resolvedBy: varchar191('resolved_by').references(() => user.id),
+    resolvedAt: timestamp('resolved_at'),
+  },
+  (table) => [
+    index('idx_system_alert_status_detected').on(
+      table.status,
+      table.detectedAt
+    ),
+    index('idx_system_alert_type_detected').on(table.type, table.detectedAt),
+  ]
+);
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export type User = typeof user.$inferSelect;
@@ -506,13 +1005,51 @@ export type Role = typeof role.$inferSelect;
 export type NewRole = typeof role.$inferInsert;
 export type Permission = typeof permission.$inferSelect;
 export type RolePermission = typeof rolePermission.$inferSelect;
+export type SystemAlert = typeof systemAlert.$inferSelect;
+export type NewSystemAlert = typeof systemAlert.$inferInsert;
 export type UserRole = typeof userRole.$inferSelect;
+export type UserTag = typeof userTag.$inferSelect;
+export type NewUserTag = typeof userTag.$inferInsert;
 export type AiTask = typeof aiTask.$inferSelect;
 export type NewAiTask = typeof aiTask.$inferInsert;
 export type Chat = typeof chat.$inferSelect;
 export type NewChat = typeof chat.$inferInsert;
 export type ChatMessage = typeof chatMessage.$inferSelect;
 export type NewChatMessage = typeof chatMessage.$inferInsert;
+export type Course = typeof course.$inferSelect;
+export type NewCourse = typeof course.$inferInsert;
+export type CourseTeacher = typeof courseTeacher.$inferSelect;
+export type NewCourseTeacher = typeof courseTeacher.$inferInsert;
+export type CourseAccessGrant = typeof courseAccessGrant.$inferSelect;
+export type NewCourseAccessGrant = typeof courseAccessGrant.$inferInsert;
+export type CourseOrder = typeof courseOrder.$inferSelect;
+export type NewCourseOrder = typeof courseOrder.$inferInsert;
+export type Assignment = typeof assignment.$inferSelect;
+export type NewAssignment = typeof assignment.$inferInsert;
+export type Chapter = typeof chapter.$inferSelect;
+export type NewChapter = typeof chapter.$inferInsert;
+export type Lesson = typeof lesson.$inferSelect;
+export type NewLesson = typeof lesson.$inferInsert;
+export type LessonProgress = typeof lessonProgress.$inferSelect;
+export type NewLessonProgress = typeof lessonProgress.$inferInsert;
+export type VideoProgress = typeof videoProgress.$inferSelect;
+export type NewVideoProgress = typeof videoProgress.$inferInsert;
+export type MediaAsset = typeof mediaAsset.$inferSelect;
+export type NewMediaAsset = typeof mediaAsset.$inferInsert;
+export type MediaJob = typeof mediaJob.$inferSelect;
+export type NewMediaJob = typeof mediaJob.$inferInsert;
+export type Submission = typeof submission.$inferSelect;
+export type NewSubmission = typeof submission.$inferInsert;
+export type SubmissionAttachment = typeof submissionAttachment.$inferSelect;
+export type NewSubmissionAttachment = typeof submissionAttachment.$inferInsert;
+export type SubmissionReview = typeof submissionReview.$inferSelect;
+export type NewSubmissionReview = typeof submissionReview.$inferInsert;
+export type SiteContentDocument = typeof siteContentDocument.$inferSelect;
+export type NewSiteContentDocument = typeof siteContentDocument.$inferInsert;
+export type SiteContentVersion = typeof siteContentVersion.$inferSelect;
+export type NewSiteContentVersion = typeof siteContentVersion.$inferInsert;
+export type AuditLog = typeof auditLog.$inferSelect;
+export type NewAuditLog = typeof auditLog.$inferInsert;
 
 // ─── Tickets (support) ───────────────────────────────────────────────────────
 

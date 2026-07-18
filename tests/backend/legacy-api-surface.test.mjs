@@ -12,7 +12,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -117,12 +117,21 @@ test('/api/admin/permissions must not expose POST/PUT/DELETE handlers', async ()
   if (!source) return;
 
   // Must not register POST, PUT, DELETE on permissions
-  assert.doesNotMatch(source, /handlers:\s*\{[^}]*\bPOST\b/s,
-    'SECURITY.md + ARCHITECTURE.md: permission codes are code-registered only, no POST');
-  assert.doesNotMatch(source, /handlers:\s*\{[^}]*\bPUT\b/s,
-    'SECURITY.md + ARCHITECTURE.md: permission codes are code-registered only, no PUT');
-  assert.doesNotMatch(source, /handlers:\s*\{[^}]*\bDELETE\b/s,
-    'SECURITY.md + ARCHITECTURE.md: permission codes are code-registered only, no DELETE');
+  assert.doesNotMatch(
+    source,
+    /handlers:\s*\{[^}]*\bPOST\b/s,
+    'SECURITY.md + ARCHITECTURE.md: permission codes are code-registered only, no POST'
+  );
+  assert.doesNotMatch(
+    source,
+    /handlers:\s*\{[^}]*\bPUT\b/s,
+    'SECURITY.md + ARCHITECTURE.md: permission codes are code-registered only, no PUT'
+  );
+  assert.doesNotMatch(
+    source,
+    /handlers:\s*\{[^}]*\bDELETE\b/s,
+    'SECURITY.md + ARCHITECTURE.md: permission codes are code-registered only, no DELETE'
+  );
 });
 
 // ---------------------------------------------------------------------------

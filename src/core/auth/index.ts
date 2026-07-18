@@ -63,7 +63,6 @@ const canCacheAuthInstance = !(
 let authInstance: any;
 let socialConfigsSignature = '';
 let emailEnabledLoaded = true;
-let emailVerificationEnabledLoaded = false;
 
 function getSocialProviders(configs: Record<string, string>) {
   const providers: Record<string, any> = {};
@@ -128,11 +127,6 @@ function getEmailProvider(
   return { provider: new ResendProvider({ apiKey, defaultFrom: from }), from };
 }
 
-/** Check whether email sending is available for the selected provider */
-function isEmailConfigured(configs: Record<string, string>): boolean {
-  return getEmailProvider(configs) !== null;
-}
-
 function getAuthPlugins(configs: Record<string, string> | undefined) {
   if (!configs) return [];
   const plugins: any[] = [];
@@ -162,27 +156,12 @@ export function getAuth(configs?: Record<string, string>) {
     }
   }
 
-  // Rebuild if the email-verification flag changed
-  if (configs) {
-    const nextVerificationEnabled =
-      configs.email_verification_enabled === 'true' &&
-      isEmailConfigured(configs);
-    if (nextVerificationEnabled !== emailVerificationEnabledLoaded) {
-      authInstance = null;
-      emailVerificationEnabledLoaded = nextVerificationEnabled;
-    }
-  }
-
   if (authInstance) return authInstance;
 
   const socialProviders = configs ? getSocialProviders(configs) : {};
   const emailAndPasswordEnabled = configs
     ? configs.email_auth_enabled !== 'false'
     : true;
-  const emailVerificationEnabled = configs
-    ? configs.email_verification_enabled === 'true' &&
-      isEmailConfigured(configs)
-    : false;
   const appName = configs?.app_name || envConfigs.app_name;
   const appUrl = configs?.app_url || envConfigs.app_url;
   const authUrl = configs?.auth_url || envConfigs.auth_url || appUrl;
@@ -229,8 +208,8 @@ export function getAuth(configs?: Record<string, string>) {
     },
     emailAndPassword: {
       enabled: emailAndPasswordEnabled,
-      requireEmailVerification: emailVerificationEnabled,
-      autoSignIn: !emailVerificationEnabled,
+      requireEmailVerification: true,
+      autoSignIn: false,
       sendResetPassword: async ({ user, url }) => {
         const all = await getAllConfigs();
         const emailCtx = getEmailProvider(all);
@@ -256,68 +235,55 @@ export function getAuth(configs?: Record<string, string>) {
         }
       },
     },
-    ...(emailVerificationEnabled
-      ? {
-          emailVerification: {
-            sendOnSignUp: false,
-            sendOnSignIn: false,
-            autoSignInAfterVerification: true,
-            expiresIn: 60 * 60 * 24,
-            sendVerificationEmail: async ({
-              user,
-              url,
-            }: {
-              user: any;
-              url: string;
-              token: string;
-            }) => {
-              try {
-                const key = String(user?.email || '').toLowerCase();
-                const now = Date.now();
-                const last = recentVerificationEmailSentAt.get(key) || 0;
-                if (key && now - last < VERIFICATION_EMAIL_MIN_INTERVAL_MS) {
-                  return;
-                }
-                if (key) {
-                  recentVerificationEmailSentAt.set(key, now);
-                }
+    emailVerification: {
+      sendOnSignUp: false,
+      sendOnSignIn: false,
+      autoSignInAfterVerification: true,
+      expiresIn: 60 * 60 * 24,
+      sendVerificationEmail: async ({
+        user,
+        url,
+      }: {
+        user: any;
+        url: string;
+        token: string;
+      }) => {
+        try {
+          const key = String(user?.email || '').toLowerCase();
+          const now = Date.now();
+          const last = recentVerificationEmailSentAt.get(key) || 0;
+          if (key && now - last < VERIFICATION_EMAIL_MIN_INTERVAL_MS) return;
+          if (key) recentVerificationEmailSentAt.set(key, now);
 
-                const all = await getAllConfigs();
-                const emailCtx = getEmailProvider(all);
-                if (!emailCtx) {
-                  console.error(
-                    '[auth] sendVerificationEmail: No email provider configured'
-                  );
-                  return;
-                }
-                const appName = all.app_name || envConfigs.app_name;
-                // Email clients don't render SVG <img>; only embed a raster logo,
-                // otherwise fall back to the text brand in the template.
-                const rawLogo = all.app_logo || '';
-                const logo = /\.svg(\?|#|$)/i.test(rawLogo) ? '' : rawLogo;
-                const logoUrl = logo.startsWith('http')
-                  ? logo
-                  : logo
-                    ? `${all.app_url || appUrl || ''}${logo.startsWith('/') ? '' : '/'}${logo}`
-                    : undefined;
-                const result = await emailCtx.provider.sendEmail({
-                  to: user.email,
-                  subject: `Verify your email - ${appName}`,
-                  react: VerifyEmail({ appName, logoUrl, url }),
-                });
-                if (!result.success) {
-                  console.error(
-                    '[auth] sendVerificationEmail failed:',
-                    result.error
-                  );
-                }
-              } catch (e) {
-                console.error('[auth] sendVerificationEmail error:', e);
-              }
-            },
-          },
+          const all = await getAllConfigs();
+          const emailCtx = getEmailProvider(all);
+          if (!emailCtx) {
+            console.error(
+              '[auth] sendVerificationEmail: No email provider configured'
+            );
+            return;
+          }
+          const appName = all.app_name || envConfigs.app_name;
+          const rawLogo = all.app_logo || '';
+          const logo = /\.svg(\?|#|$)/i.test(rawLogo) ? '' : rawLogo;
+          const logoUrl = logo.startsWith('http')
+            ? logo
+            : logo
+              ? `${all.app_url || appUrl || ''}${logo.startsWith('/') ? '' : '/'}${logo}`
+              : undefined;
+          const result = await emailCtx.provider.sendEmail({
+            to: user.email,
+            subject: `Verify your email - ${appName}`,
+            react: VerifyEmail({ appName, logoUrl, url }),
+          });
+          if (!result.success) {
+            console.error('[auth] sendVerificationEmail failed:', result.error);
+          }
+        } catch (e) {
+          console.error('[auth] sendVerificationEmail error:', e);
         }
-      : {}),
+      },
+    },
     logger: { disabled: true },
   } satisfies BetterAuthOptions);
 

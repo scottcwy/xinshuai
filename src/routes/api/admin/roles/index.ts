@@ -1,48 +1,29 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { and, count, desc, eq, like, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, like, or, type SQL } from 'drizzle-orm';
 
-import { getAuth } from '@/core/auth';
+import { requirePermission } from '@/core/auth/session';
 import { db } from '@/core/db';
+import { envConfigs } from '@/config';
 import { role } from '@/config/db/schema';
-import {
-  createRole,
-  deleteRole,
-  getRoles,
-  getUserRoles,
-  hasPermission,
-  updateRole,
-} from '@/modules/rbac/service';
-import { respData, respErr, respOk, respPage } from '@/lib/resp';
+import { createRole } from '@/modules/rbac/service';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
-async function checkAdmin(request: Request) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('Unauthorized');
-  const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('Forbidden');
-  return session;
+function respondError(error: unknown) {
+  const typed = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR';
+  const message =
+    typeof typed?.message === 'string' ? typed.message : '服务器内部错误';
+  return respErr(code, message);
 }
 
 async function GET({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
+    await requirePermission(request, 'roles.read');
 
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-
-    if (userId) {
-      const roles = await getUserRoles(userId);
-      return respData(roles);
-    }
-
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
-    const pageSize = Math.min(
-      100,
-      Math.max(1, parseInt(searchParams.get('pageSize') || '10'))
-    );
-    const offset = (page - 1) * pageSize;
-    const search = searchParams.get('search');
-
+    const { page, pageSize, offset } = parsePageParams(searchParams);
+    const search = searchParams.get('search')?.trim();
     const conditions: SQL[] = [eq(role.status, 'active')];
     if (search) {
       conditions.push(
@@ -55,61 +36,47 @@ async function GET({ request }: { request: Request }) {
       .select({ count: count() })
       .from(role)
       .where(where);
-    const total = totalResult.count;
-
     const roles = await db()
       .select()
       .from(role)
       .where(where)
-      .orderBy(desc(role.createdAt))
+      .orderBy(desc(role.createdAt), asc(role.id))
       .limit(pageSize)
       .offset(offset);
 
-    return respPage(roles, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respPage(roles, Number(totalResult?.count || 0), page, pageSize);
+  } catch (error) {
+    return respondError(error);
   }
 }
 
 async function POST({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
-    const { name, title, description } = await request.json();
-    if (!name || !title) return respErr('Name and title are required');
-    const result = await createRole({ name, title, description });
-    return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
-  }
-}
+    await requirePermission(request, 'roles.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
-async function PUT({ request }: { request: Request }) {
-  try {
-    await checkAdmin(request);
-    const { id, name, title, description } = await request.json();
-    if (!id) return respErr('ID is required');
-    const result = await updateRole(id, { name, title, description });
-    return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
-  }
-}
+    const body = await request.json();
+    if (!body || typeof body !== 'object') {
+      return respErr('VALIDATION_ERROR', '请求参数无效');
+    }
+    const { name, title, description } = body as Record<string, unknown>;
+    if (typeof name !== 'string' || typeof title !== 'string') {
+      return respErr('VALIDATION_ERROR', '角色名称和展示名称不能为空');
+    }
 
-async function DELETE({ request }: { request: Request }) {
-  try {
-    await checkAdmin(request);
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-    if (!id) return respErr('ID is required');
-    await deleteRole(id);
-    return respOk();
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    const result = await createRole({
+      name,
+      title,
+      description: typeof description === 'string' ? description : undefined,
+    });
+    return respData(result, { status: 201 });
+  } catch (error) {
+    return respondError(error);
   }
 }
 
 export const Route = createFileRoute('/api/admin/roles/')({
   server: {
-    handlers: { GET, POST, PUT, DELETE },
+    handlers: { GET, POST },
   },
 });

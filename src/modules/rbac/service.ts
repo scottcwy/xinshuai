@@ -1,20 +1,100 @@
-import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+} from 'drizzle-orm';
 
+import { REGISTERED_PERMISSION_CODES } from '@/core/auth/permissions';
 import { matchAnyPermission, matchPermission, ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
-import { permission, role, rolePermission, userRole } from '@/config/db/schema';
+import {
+  session as authSession,
+  permission,
+  role,
+  rolePermission,
+  user,
+  userRole,
+} from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
+
+import {
+  assertLastAdminProtected,
+  assertPermissionCodesRegistered,
+  assertRoleNameAllowed,
+  assertSystemRoleDeletable,
+  assertSystemRoleMutationAllowed,
+  assertSystemRoleName,
+} from './policy';
 
 export { ROLES } from '@/core/auth/rbac';
 
-// --- Role CRUD ---
+type RbacError = Error & { code: string };
+
+function rbacError(code: string, message: string): RbacError {
+  const error = new Error(message) as RbacError;
+  error.code = code;
+  return error;
+}
+
+function activeRoleAssignmentCondition(now = new Date()) {
+  return or(isNull(userRole.expiresAt), gt(userRole.expiresAt, now));
+}
+
+async function revokeSessions(tx: any, userIds: string[]) {
+  const ids = [...new Set(userIds)].filter(Boolean);
+  if (ids.length === 0) return;
+  await tx.delete(authSession).where(inArray(authSession.userId, ids));
+}
+
+async function getActiveAdminCount(tx: any) {
+  const [result] = await tx
+    .select({ count: count() })
+    .from(userRole)
+    .innerJoin(role, eq(userRole.roleId, role.id))
+    .innerJoin(user, eq(userRole.userId, user.id))
+    .where(
+      and(
+        eq(role.name, ROLES.ADMIN),
+        eq(role.status, 'active'),
+        eq(user.isActive, true),
+        activeRoleAssignmentCondition()
+      )
+    );
+  return Number(result?.count || 0);
+}
+
+async function getRoleOrThrow(tx: any, roleId: string) {
+  const [result] = await tx
+    .select()
+    .from(role)
+    .where(eq(role.id, roleId))
+    .limit(1);
+  if (!result) throw rbacError('NOT_FOUND', '角色不存在');
+  return result;
+}
+
+async function getUserOrThrow(tx: any, userId: string) {
+  const [result] = await tx
+    .select()
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!result) throw rbacError('NOT_FOUND', '用户不存在');
+  return result;
+}
 
 export async function getRoles() {
   return db()
     .select()
     .from(role)
     .where(eq(role.status, 'active'))
-    .orderBy(desc(role.createdAt));
+    .orderBy(desc(role.createdAt), asc(role.id));
 }
 
 export async function getRoleByName(name: string) {
@@ -31,127 +111,211 @@ export async function createRole(data: {
   title: string;
   description?: string;
 }) {
+  const name = data.name.trim();
+  const title = data.title.trim();
+  if (!name || !title) {
+    throw rbacError('VALIDATION_ERROR', '角色名称和展示名称不能为空');
+  }
+  assertRoleNameAllowed(name);
+
   const [result] = await db()
     .insert(role)
-    .values({ id: getUuid(), ...data, status: 'active' })
+    .values({
+      id: getUuid(),
+      name,
+      title,
+      description: data.description?.trim() || null,
+      status: 'active',
+      isSystem: false,
+    })
     .returning();
   return result;
 }
-
-// --- Permission CRUD ---
 
 export async function getPermissions() {
-  return db().select().from(permission);
-}
+  const codes = [...REGISTERED_PERMISSION_CODES];
+  if (codes.length === 0) return [];
 
-export async function createPermission(data: {
-  code: string;
-  resource: string;
-  action: string;
-  title: string;
-}) {
-  const [result] = await db()
-    .insert(permission)
-    .values({ id: getUuid(), ...data })
-    .returning();
-  return result;
+  return db()
+    .select()
+    .from(permission)
+    .where(inArray(permission.code, codes))
+    .orderBy(asc(permission.code));
 }
-
-// --- Role-Permission mapping ---
 
 export async function assignPermissionsToRole(
   roleId: string,
   permissionIds: string[]
 ) {
-  // Remove existing
-  await db().delete(rolePermission).where(eq(rolePermission.roleId, roleId));
+  const ids = [...new Set(permissionIds.filter(Boolean))];
 
-  // Insert new
-  if (permissionIds.length > 0) {
-    await db()
-      .insert(rolePermission)
-      .values(
-        permissionIds.map((pid) => ({
+  return db().transaction(async (tx: any) => {
+    const targetRole = await getRoleOrThrow(tx, roleId);
+    if (targetRole.status !== 'active') {
+      throw rbacError('RESOURCE_IN_USE', '已删除或停用的角色不能修改权限');
+    }
+
+    const permissions = ids.length
+      ? await tx
+          .select({ id: permission.id, code: permission.code })
+          .from(permission)
+          .where(inArray(permission.id, ids))
+      : [];
+    if (permissions.length !== ids.length) {
+      throw rbacError('PERMISSION_NOT_FOUND', '存在不存在的权限码记录');
+    }
+    assertPermissionCodesRegistered(permissions.map((item: any) => item.code));
+
+    await tx.delete(rolePermission).where(eq(rolePermission.roleId, roleId));
+    if (permissions.length > 0) {
+      await tx.insert(rolePermission).values(
+        permissions.map((item: any) => ({
           id: getUuid(),
           roleId,
-          permissionId: pid,
+          permissionId: item.id,
         }))
       );
-  }
-}
+    }
 
-// --- User-Role mapping ---
+    const affectedUsers = await tx
+      .select({ userId: userRole.userId })
+      .from(userRole)
+      .where(eq(userRole.roleId, roleId));
+    await revokeSessions(
+      tx,
+      affectedUsers.map((item: any) => item.userId)
+    );
+
+    return permissions;
+  });
+}
 
 export async function assignRoleToUser(
   userId: string,
   roleId: string,
   expiresAt?: Date
 ) {
-  const [result] = await db()
-    .insert(userRole)
-    .values({ id: getUuid(), userId, roleId, expiresAt: expiresAt || null })
-    .returning();
-  return result;
+  return db().transaction(async (tx: any) => {
+    await getUserOrThrow(tx, userId);
+    const targetRole = await getRoleOrThrow(tx, roleId);
+    if (targetRole.status !== 'active') {
+      throw rbacError('RESOURCE_IN_USE', '已删除或停用的角色不能分配');
+    }
+    if (targetRole.isSystem) assertSystemRoleName(targetRole.name);
+
+    const [existing] = await tx
+      .select()
+      .from(userRole)
+      .where(and(eq(userRole.userId, userId), eq(userRole.roleId, roleId)))
+      .limit(1);
+    if (existing) return existing;
+
+    const id = getUuid();
+    await tx.insert(userRole).values({
+      id,
+      userId,
+      roleId,
+      expiresAt: expiresAt || null,
+    });
+    await revokeSessions(tx, [userId]);
+
+    const [result] = await tx
+      .select()
+      .from(userRole)
+      .where(eq(userRole.id, id))
+      .limit(1);
+    return result;
+  });
 }
 
 export async function removeRoleFromUser(userId: string, roleId: string) {
-  await db()
-    .delete(userRole)
-    .where(and(eq(userRole.userId, userId), eq(userRole.roleId, roleId)));
-}
+  return db().transaction(async (tx: any) => {
+    const [assignment] = await tx
+      .select({
+        id: userRole.id,
+        roleName: role.name,
+        userIsActive: user.isActive,
+      })
+      .from(userRole)
+      .innerJoin(role, eq(userRole.roleId, role.id))
+      .innerJoin(user, eq(userRole.userId, user.id))
+      .where(and(eq(userRole.userId, userId), eq(userRole.roleId, roleId)))
+      .limit(1);
+    if (!assignment) return false;
 
-// --- Role update/delete ---
+    const removesActiveAdmin =
+      assignment.roleName === ROLES.ADMIN && assignment.userIsActive;
+    if (removesActiveAdmin) {
+      const activeAdminCount = await getActiveAdminCount(tx);
+      assertLastAdminProtected(activeAdminCount, true);
+    }
+
+    await tx.delete(userRole).where(eq(userRole.id, assignment.id));
+    await revokeSessions(tx, [userId]);
+    return true;
+  });
+}
 
 export async function updateRole(
   id: string,
   data: { name?: string; title?: string; description?: string }
 ) {
-  const [result] = await db()
-    .update(role)
-    .set(data)
-    .where(eq(role.id, id))
-    .returning();
-  return result;
+  return db().transaction(async (tx: any) => {
+    const targetRole = await getRoleOrThrow(tx, id);
+    assertSystemRoleMutationAllowed(targetRole, data);
+
+    const nextName = data.name?.trim();
+    if (nextName !== undefined && nextName !== targetRole.name) {
+      assertRoleNameAllowed(nextName);
+    }
+    const update = {
+      ...(nextName === undefined ? {} : { name: nextName }),
+      ...(data.title === undefined ? {} : { title: data.title.trim() }),
+      ...(data.description === undefined
+        ? {}
+        : { description: data.description.trim() || null }),
+    };
+    if (Object.keys(update).length === 0) return targetRole;
+
+    const [result] = await tx
+      .update(role)
+      .set(update)
+      .where(eq(role.id, id))
+      .returning();
+    return result;
+  });
 }
 
 export async function deleteRole(id: string) {
-  await db().update(role).set({ status: 'inactive' }).where(eq(role.id, id));
+  return db().transaction(async (tx: any) => {
+    const targetRole = await getRoleOrThrow(tx, id);
+    assertSystemRoleDeletable(targetRole);
+
+    const affectedUsers = await tx
+      .select({ userId: userRole.userId })
+      .from(userRole)
+      .where(eq(userRole.roleId, id));
+    await tx.update(role).set({ status: 'deleted' }).where(eq(role.id, id));
+    await revokeSessions(
+      tx,
+      affectedUsers.map((item: any) => item.userId)
+    );
+    return true;
+  });
 }
-
-// --- Permission update/delete ---
-
-export async function updatePermission(
-  id: string,
-  data: {
-    code?: string;
-    resource?: string;
-    action?: string;
-    title?: string;
-    description?: string;
-  }
-) {
-  const [result] = await db()
-    .update(permission)
-    .set(data)
-    .where(eq(permission.id, id))
-    .returning();
-  return result;
-}
-
-export async function deletePermission(id: string) {
-  await db().delete(permission).where(eq(permission.id, id));
-}
-
-// --- Role-Permission read ---
 
 export async function getRolePermissions(roleId: string) {
   return db()
     .select({ permissionId: rolePermission.permissionId })
     .from(rolePermission)
-    .where(eq(rolePermission.roleId, roleId));
+    .innerJoin(permission, eq(rolePermission.permissionId, permission.id))
+    .where(
+      and(
+        eq(rolePermission.roleId, roleId),
+        inArray(permission.code, [...REGISTERED_PERMISSION_CODES])
+      )
+    );
 }
-
-// --- User-Role read ---
 
 export async function getUserRoles(userId: string) {
   return db()
@@ -164,40 +328,38 @@ export async function getUserRoles(userId: string) {
     })
     .from(userRole)
     .innerJoin(role, eq(userRole.roleId, role.id))
-    .where(eq(userRole.userId, userId));
+    .where(
+      and(
+        eq(userRole.userId, userId),
+        eq(role.status, 'active'),
+        activeRoleAssignmentCondition()
+      )
+    )
+    .orderBy(asc(role.name), asc(role.id));
 }
-
-// --- Permission checks ---
 
 export async function getUserPermissionCodes(
   userId: string
 ): Promise<string[]> {
   const now = new Date();
-
-  // Get user's active roles
-  const roles = await db()
-    .select({ roleId: userRole.roleId })
+  const perms = (await db()
+    .select({ code: permission.code })
     .from(userRole)
+    .innerJoin(role, eq(userRole.roleId, role.id))
+    .innerJoin(rolePermission, eq(rolePermission.roleId, userRole.roleId))
+    .innerJoin(permission, eq(rolePermission.permissionId, permission.id))
+    .innerJoin(user, eq(userRole.userId, user.id))
     .where(
       and(
         eq(userRole.userId, userId),
-        or(isNull(userRole.expiresAt), gt(userRole.expiresAt, now))
+        eq(user.isActive, true),
+        eq(role.status, 'active'),
+        activeRoleAssignmentCondition(now),
+        inArray(permission.code, [...REGISTERED_PERMISSION_CODES])
       )
-    );
+    )) as Array<{ code: string }>;
 
-  if (roles.length === 0) return [];
-
-  const roleIds = roles.map((r: any) => r.roleId);
-
-  // Get permissions for those roles
-  const perms = await db()
-    .select({ code: permission.code })
-    .from(rolePermission)
-    .innerJoin(permission, eq(rolePermission.permissionId, permission.id))
-    .where(inArray(rolePermission.roleId, roleIds));
-
-  // Deduplicate
-  return [...new Set(perms.map((p: any) => p.code))] as string[];
+  return [...new Set<string>(perms.map((item) => item.code))];
 }
 
 export async function hasPermission(
@@ -216,21 +378,83 @@ export async function hasAnyPermission(
   return matchAnyPermission(permissionCodes, codes);
 }
 
-// --- Auto-grant role for new user ---
+export async function replaceUserRoles(userId: string, roleIds: string[]) {
+  const ids = [...new Set(roleIds.filter(Boolean))];
 
-export async function grantRoleForNewUser(params: {
-  userId: string;
-  configs: Record<string, string>;
-}) {
-  const { userId, configs } = params;
+  return db().transaction(async (tx: any) => {
+    const targetUser = await getUserOrThrow(tx, userId);
+    const targetRoles = ids.length
+      ? await tx
+          .select()
+          .from(role)
+          .where(and(inArray(role.id, ids), eq(role.status, 'active')))
+      : [];
 
-  if (configs.initial_role_enabled !== 'true') return;
+    if (targetRoles.length !== ids.length) {
+      throw rbacError('ROLE_NOT_FOUND', '存在不存在或已停用的角色');
+    }
+    for (const targetRole of targetRoles) {
+      if (targetRole.isSystem) assertSystemRoleName(targetRole.name);
+    }
 
-  const roleName = configs.initial_role_name;
-  if (!roleName) return;
+    const existingAssignments = await tx
+      .select({
+        id: userRole.id,
+        roleId: userRole.roleId,
+        roleName: role.name,
+      })
+      .from(userRole)
+      .innerJoin(role, eq(userRole.roleId, role.id))
+      .where(eq(userRole.userId, userId));
 
-  const foundRole = await getRoleByName(roleName);
-  if (!foundRole) return;
+    const nextIds = new Set(ids);
+    const removed = existingAssignments.filter(
+      (assignment: any) => !nextIds.has(assignment.roleId)
+    );
+    const removesActiveAdmin =
+      targetUser.isActive &&
+      removed.some((assignment: any) => assignment.roleName === ROLES.ADMIN);
+    if (removesActiveAdmin) {
+      const activeAdminCount = await getActiveAdminCount(tx);
+      assertLastAdminProtected(activeAdminCount, true);
+    }
 
-  await assignRoleToUser(userId, foundRole.id);
+    if (removed.length > 0) {
+      await tx.delete(userRole).where(
+        inArray(
+          userRole.id,
+          removed.map((assignment: any) => assignment.id)
+        )
+      );
+    }
+
+    const existingIds = new Set(
+      existingAssignments.map((assignment: any) => assignment.roleId)
+    );
+    const added = ids.filter((roleId) => !existingIds.has(roleId));
+    if (added.length > 0) {
+      await tx.insert(userRole).values(
+        added.map((roleId) => ({
+          id: getUuid(),
+          userId,
+          roleId,
+          expiresAt: null,
+        }))
+      );
+    }
+
+    if (removed.length > 0 || added.length > 0) {
+      await revokeSessions(tx, [userId]);
+    }
+
+    return { changed: removed.length > 0 || added.length > 0 };
+  });
+}
+
+export async function countUsersWithRole(roleId: string) {
+  const [result] = await db()
+    .select({ count: count() })
+    .from(userRole)
+    .where(eq(userRole.roleId, roleId));
+  return Number(result?.count || 0);
 }

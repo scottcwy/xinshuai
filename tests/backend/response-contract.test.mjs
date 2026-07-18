@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  parsePageParams,
   respData,
   respErr,
   respJson,
@@ -34,13 +35,13 @@ test('respData returns {code:0, message:"ok", data:{...}}', async () => {
   assert.deepEqual(body.data, { name: 'test' });
 });
 
-test('respOk returns {code:0, message:"ok"} with no data key', async () => {
+test('respOk returns the uniform success envelope', async () => {
   const res = respOk();
   const body = await res.json();
 
   assert.equal(body.code, 0);
   assert.equal(body.message, 'ok');
-  assert.equal('data' in body, false);
+  assert.deepEqual(body.data, {});
 });
 
 test('respData preserves extra ResponseInit (status)', async () => {
@@ -114,9 +115,29 @@ test('respErr uses correct HTTP status for 422 errors', async () => {
   assert.equal(res.status, 422);
 });
 
-test('respErr defaults to 200 for unknown error codes (backward-safe)', async () => {
+test('respErr uses a client-error status for unknown validation codes', async () => {
   const res = respErr('SOME_RANDOM_CODE');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 400);
+});
+
+test('respErr maps security and RBAC error codes to stable HTTP statuses', () => {
+  assert.equal(respErr('PASSWORD_REQUIRED').status, 400);
+  assert.equal(respErr('INVALID_PASSWORD').status, 403);
+  assert.equal(respErr('CSRF_ORIGIN_MISMATCH').status, 403);
+  assert.equal(respErr('LAST_ADMIN_REQUIRED').status, 409);
+  assert.equal(respErr('SYSTEM_ROLE_IMMUTABLE').status, 409);
+  assert.equal(respErr('ROLE_NOT_FOUND').status, 404);
+  assert.equal(respErr('PERMISSION_NOT_FOUND').status, 404);
+});
+
+test('respErr maps submission and course-access error codes to stable HTTP statuses', () => {
+  assert.equal(respErr('COURSE_ACCESS_REQUIRED').status, 403);
+  assert.equal(respErr('SUBMISSION_ATTACHMENT_NOT_OWNED').status, 403);
+  assert.equal(respErr('ASSIGNMENT_NOT_FOUND').status, 404);
+  assert.equal(respErr('SUBMISSION_NOT_FOUND').status, 404);
+  assert.equal(respErr('FREE_COURSE_REVIEW_FORBIDDEN').status, 409);
+  assert.equal(respErr('SUBMISSION_STATE_CONFLICT').status, 409);
+  assert.equal(respErr('SUBMISSION_REVIEW_INVALID').status, 400);
 });
 
 // ---------------------------------------------------------------------------
@@ -160,6 +181,23 @@ test('respPage clamps page to at least 1', async () => {
 test('respPage preserves extra ResponseInit (status)', async () => {
   const res = respPage([], 0, 1, 20, { status: 206 });
   assert.equal(res.status, 206);
+});
+
+test('parsePageParams applies frozen defaults and max page size', () => {
+  assert.deepEqual(parsePageParams(new URLSearchParams()), {
+    page: 1,
+    pageSize: 20,
+    offset: 0,
+  });
+  assert.deepEqual(
+    parsePageParams(new URLSearchParams('page=3&pageSize=500')),
+    { page: 3, pageSize: 100, offset: 200 }
+  );
+  assert.deepEqual(parsePageParams(new URLSearchParams('page=-2&pageSize=0')), {
+    page: 1,
+    pageSize: 20,
+    offset: 0,
+  });
 });
 
 // ---------------------------------------------------------------------------

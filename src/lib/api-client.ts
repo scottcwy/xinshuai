@@ -1,11 +1,12 @@
 // Typed client for the app's REST endpoints (src/routes/api/**).
-// Unwraps the resp.ts envelope: { code: 0 | -1, message, data? }.
+// Unwraps the resp.ts envelope: { code: 0 | string, message, data? }.
 
 export class ApiError extends Error {
   constructor(
-    public code: number,
+    public code: number | string,
     message: string,
-    public data?: unknown
+    public data?: unknown,
+    public status?: number
   ) {
     super(message);
     this.name = 'ApiError';
@@ -15,6 +16,8 @@ export class ApiError extends Error {
 export interface PageResult<T> {
   items: T[];
   total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface PageParams {
@@ -31,17 +34,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
-  const json = await res
-    .json()
-    .catch(() => ({ code: -1, message: res.statusText || 'Request failed' }));
+  const json = await res.json().catch(() => ({
+    code: 'INTERNAL_ERROR',
+    message: res.statusText || 'Request failed',
+    data: null,
+  }));
   if (json.code !== 0) {
     throw new ApiError(
       json.code ?? -1,
       json.message || 'Request failed',
-      json.data
+      json.data,
+      res.status
     );
   }
-  // respOk() omits data entirely — callers expecting void get undefined.
   return json.data as T;
 }
 

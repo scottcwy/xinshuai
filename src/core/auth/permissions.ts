@@ -1,0 +1,238 @@
+export type RegisteredPermission = {
+  code: string;
+  resource: string;
+  action: string;
+  title: string;
+  description: string;
+};
+
+export const REGISTERED_PERMISSIONS: readonly RegisteredPermission[] = [
+  {
+    code: 'admin.access',
+    resource: 'admin',
+    action: 'access',
+    title: '进入管理后台',
+    description: '允许进入 Dashboard',
+  },
+  {
+    code: 'users.read',
+    resource: 'users',
+    action: 'read',
+    title: '查看用户',
+    description: '查看用户列表和详情',
+  },
+  {
+    code: 'users.write',
+    resource: 'users',
+    action: 'write',
+    title: '管理用户',
+    description: '修改用户状态并发起邮箱流程',
+  },
+  {
+    code: 'roles.read',
+    resource: 'roles',
+    action: 'read',
+    title: '查看角色',
+    description: '查看角色、角色映射和权限码',
+  },
+  {
+    code: 'roles.write',
+    resource: 'roles',
+    action: 'write',
+    title: '管理角色',
+    description: '创建和修改自定义角色',
+  },
+  {
+    code: 'roles.delete',
+    resource: 'roles',
+    action: 'delete',
+    title: '删除角色',
+    description: '删除自定义角色',
+  },
+  {
+    code: 'roles.permissions.write',
+    resource: 'roles.permissions',
+    action: 'write',
+    title: '修改角色权限',
+    description: '为角色选择已注册权限码',
+  },
+  {
+    code: 'users.roles.write',
+    resource: 'users.roles',
+    action: 'write',
+    title: '分配用户角色',
+    description: '为用户分配或移除管理角色',
+  },
+  {
+    code: 'courses.read',
+    resource: 'courses',
+    action: 'read',
+    title: '查看课程',
+    description: '查看课程和课程结构',
+  },
+  {
+    code: 'courses.write',
+    resource: 'courses',
+    action: 'write',
+    title: '编辑课程',
+    description: '编辑课程和课程结构',
+  },
+  {
+    code: 'courses.publish',
+    resource: 'courses',
+    action: 'publish',
+    title: '发布课程',
+    description: '执行课程发布完整性检查并发布',
+  },
+  {
+    code: 'courses.teachers.write',
+    resource: 'courses.teachers',
+    action: 'write',
+    title: '绑定课程教师',
+    description: '管理课程教师对象权限',
+  },
+  {
+    code: 'assignments.read',
+    resource: 'assignments',
+    action: 'read',
+    title: '查看作业',
+    description: '查看作业和提交',
+  },
+  {
+    code: 'assignments.write',
+    resource: 'assignments',
+    action: 'write',
+    title: '编辑作业',
+    description: '编辑作业内容',
+  },
+  {
+    code: 'submissions.read',
+    resource: 'submissions',
+    action: 'read',
+    title: '查看提交',
+    description: '查看课程提交历史',
+  },
+  {
+    code: 'submissions.review',
+    resource: 'submissions',
+    action: 'review',
+    title: '批改提交',
+    description: '创建批改记录',
+  },
+  {
+    code: 'progress.read',
+    resource: 'progress',
+    action: 'read',
+    title: '查看学习进度',
+    description: '查看课程学习进度',
+  },
+  {
+    code: 'site-content.read',
+    resource: 'site-content',
+    action: 'read',
+    title: '查看站点内容',
+    description: '查看站点内容草稿和版本',
+  },
+  {
+    code: 'site-content.write',
+    resource: 'site-content',
+    action: 'write',
+    title: '编辑站点内容',
+    description: '编辑固定 Schema 的站点内容',
+  },
+  {
+    code: 'site-content.publish',
+    resource: 'site-content',
+    action: 'publish',
+    title: '发布站点内容',
+    description: '发布或回滚站点内容',
+  },
+  {
+    code: 'media.read',
+    resource: 'media',
+    action: 'read',
+    title: '查看媒体',
+    description: '查看媒体资产和任务',
+  },
+  {
+    code: 'media.write',
+    resource: 'media',
+    action: 'write',
+    title: '管理媒体',
+    description: '上传、删除和重试媒体任务',
+  },
+  {
+    code: 'course-access.read',
+    resource: 'course-access',
+    action: 'read',
+    title: '查看课程资格',
+    description: '查看课程访问资格流水',
+  },
+  {
+    code: 'course-access.write',
+    resource: 'course-access',
+    action: 'write',
+    title: '管理课程资格',
+    description: '赠送、撤销或补偿课程资格',
+  },
+  {
+    code: 'course-orders.read',
+    resource: 'course-orders',
+    action: 'read',
+    title: '查看课程订单',
+    description: '查看线下课程订单',
+  },
+  {
+    code: 'course-orders.write',
+    resource: 'course-orders',
+    action: 'write',
+    title: '管理课程订单',
+    description: '创建、确认、取消和退款课程订单',
+  },
+  {
+    code: 'inquiries.read',
+    resource: 'inquiries',
+    action: 'read',
+    title: '查看商务留言',
+    description: '查看和筛选商务留言',
+  },
+  {
+    code: 'inquiries.write',
+    resource: 'inquiries',
+    action: 'write',
+    title: '处理商务留言',
+    description: '标记已读或软删除商务留言',
+  },
+  {
+    code: 'audit.read',
+    resource: 'audit',
+    action: 'read',
+    title: '查看审计日志',
+    description: '只读查询审计日志',
+  },
+  {
+    code: 'alerts.read',
+    resource: 'alerts',
+    action: 'read',
+    title: '查看系统告警',
+    description: '查看未解决和已解决告警',
+  },
+  {
+    code: 'alerts.write',
+    resource: 'alerts',
+    action: 'write',
+    title: '处理系统告警',
+    description: '解决系统告警',
+  },
+  {
+    code: 'exports.read',
+    resource: 'exports',
+    action: 'read',
+    title: '导出当前筛选数据',
+    description: '导出白名单字段的当前筛选结果',
+  },
+];
+
+export const REGISTERED_PERMISSION_CODES = new Set(
+  REGISTERED_PERMISSIONS.map((permission) => permission.code)
+);

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+
+import {
+  CAPACITY_LIMITS,
+  evaluateBucketCapacity,
+} from '../../src/modules/media/capacity.ts';
+
+const root = path.resolve(import.meta.dirname, '../..');
+
+test('capacity policy warns at 80 percent without blocking video uploads', () => {
+  const result = evaluateBucketCapacity({
+    publicAssetsBytes: 10 * CAPACITY_LIMITS.gigabyte,
+    privateBusinessBytes: 70 * CAPACITY_LIMITS.gigabyte,
+    backupBytes: 0,
+  });
+
+  assert.equal(result.totalRatio, 0.8);
+  assert.equal(result.status, 'warning');
+  assert.equal(result.blockVideoUploads, false);
+  assert.equal(result.backupsAllowed, true);
+});
+
+test('capacity policy blocks video uploads at 90 percent while preserving backups', () => {
+  const result = evaluateBucketCapacity({
+    publicAssetsBytes: 20 * CAPACITY_LIMITS.gigabyte,
+    privateBusinessBytes: 70 * CAPACITY_LIMITS.gigabyte,
+    backupBytes: 0,
+  });
+
+  assert.equal(result.totalRatio, 0.9);
+  assert.equal(result.status, 'video-upload-blocked');
+  assert.equal(result.blockVideoUploads, true);
+  assert.equal(result.backupsAllowed, true);
+});
+
+test('capacity policy rejects negative or fractional byte counts', () => {
+  assert.throws(
+    () =>
+      evaluateBucketCapacity({
+        publicAssetsBytes: -1,
+        privateBusinessBytes: 0,
+        backupBytes: 0,
+      }),
+    (error) => error?.code === 'CAPACITY_INVALID'
+  );
+  assert.throws(
+    () =>
+      evaluateBucketCapacity({
+        publicAssetsBytes: 0.5,
+        privateBusinessBytes: 0,
+        backupBytes: 0,
+      }),
+    (error) => error?.code === 'CAPACITY_INVALID'
+  );
+});
+
+test('capacity thresholds are documented without inventing a storage read API', async () => {
+  const media = await fs.readFile(
+    path.join(root, 'docs/backend/MEDIA.md'),
+    'utf8'
+  );
+  const api = await fs.readFile(path.join(root, 'docs/backend/API.md'), 'utf8');
+  const roadmap = await fs.readFile(
+    path.join(root, 'docs/backend/ROADMAP.md'),
+    'utf8'
+  );
+
+  assert.match(media, /80%.*告警.*90%.*禁止/s);
+  assert.match(media, /evaluateBucketCapacity/);
+  assert.match(api, /容量采集.*尚未冻结|容量.*读数.*PLANNED/s);
+  assert.match(roadmap, /容量阈值策略.*IMPLEMENTED/s);
+});

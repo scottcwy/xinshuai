@@ -3,7 +3,7 @@
  *
  * Usage:
  *   pnpm rbac:assign --email=user@example.com --role=admin
- *   pnpm rbac:assign --email=user@example.com --role=viewer --expires-days=30
+ *   pnpm rbac:assign --email=user@example.com --role=teacher --expires-days=30
  */
 
 import { and, eq } from 'drizzle-orm';
@@ -50,9 +50,9 @@ async function assignRole() {
     console.error('Usage:');
     console.log('  pnpm rbac:assign --email=user@example.com --role=admin');
     console.log(
-      '  pnpm rbac:assign --email=user@example.com --role=viewer --expires-days=30'
+      '  pnpm rbac:assign --email=user@example.com --role=teacher --expires-days=30'
     );
-    console.log('\nAvailable roles: super_admin, admin, editor, viewer');
+    console.log('\nAvailable roles: admin, teacher');
     process.exit(1);
   }
 
