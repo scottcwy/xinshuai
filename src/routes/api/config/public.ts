@@ -29,6 +29,8 @@ const publicKeys = [
   'google_analytics_id',
   'plausible_domain',
   'plausible_src',
+  'learning_active_count',
+  'learning_online_count',
 ];
 
 function isEmailSendingConfigured(configs: Record<string, string>): boolean {

@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+
+test('TV replaces its former image intro with the shared cloud hero', async () => {
+  const [page, hero, shell, styles] = await Promise.all([
+    readFile(new URL('src/blocks/staraigc/portfolio-page.tsx', root), 'utf8'),
+    readFile(new URL('src/components/staraigc/cloud-hero.tsx', root), 'utf8'),
+    readFile(
+      new URL('src/components/staraigc/public-page-shell.tsx', root),
+      'utf8'
+    ),
+    readFile(new URL('src/styles/globals.css', root), 'utf8'),
+  ]);
+
+  assert.match(page, /<CloudHero/);
+  assert.match(page, /contentId="portfolio-cases"/);
+  assert.match(page, /actionHref="\#portfolio-cases"/);
+  assert.doesNotMatch(page, /PortfolioIntro/);
+  assert.match(hero, /mee-about-hero/);
+  assert.match(hero, /<CloudDrift\s*\/>/);
+  assert.match(shell, /lead\?: ReactNode/);
+  assert.match(shell, /id=\{contentId\}/);
+  assert.match(shell, /{lead}/);
+  assert.doesNotMatch(styles, /staraigc-portfolio-service-hero\.jpg/);
+  assert.doesNotMatch(styles, /\.staraigc-portfolio-intro/);
+});
+
+test('shared cloud hero preserves reveal motion and responsive safeguards', async () => {
+  const styles = await readFile(
+    new URL('src/styles/globals.css', root),
+    'utf8'
+  );
+
+  assert.match(styles, /\.mee-about-hero\s*\{[^}]*min-height:\s*100svh/s);
+  assert.match(styles, /@keyframes mee-about-hero-title-reveal/);
+  assert.match(styles, /@keyframes mee-about-hero-support-reveal/);
+  assert.match(styles, /@keyframes mee-about-cloud-drift/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+});

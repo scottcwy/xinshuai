@@ -1,57 +1,68 @@
-import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Shield, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  ClipboardCheck,
+  Database,
+  Mail,
+  MonitorPlay,
+  Receipt,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 
-import { apiGet } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import {
+  AdminContractState,
+  AdminPageHeader,
+} from '@/components/admin/admin-state';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
+const overviewCards: Array<[string, LucideIcon]> = [
+  [m['admin.overview.pending_reviews'](), ClipboardCheck],
+  [m['admin.overview.unread_inquiries'](), Mail],
+  [m['admin.overview.failed_media_jobs'](), MonitorPlay],
+  [m['admin.overview.unresolved_alerts'](), AlertTriangle],
+  [m['admin.overview.courses_summary'](), BookOpen],
+  [m['admin.overview.learners_summary'](), Users],
+  [m['admin.overview.orders_summary'](), Receipt],
+  [m['admin.overview.storage_summary'](), Database],
+];
+
+// ── overview page ────────────────────────────────────────────────────
+
 function AdminPage() {
-  const usersQuery = useQuery({
-    queryKey: ['admin-users-total'],
-    queryFn: () => apiGet<{ total: number }>('/api/admin/users'),
-  });
-  const rolesQuery = useQuery({
-    queryKey: ['admin-roles-total'],
-    queryFn: () => apiGet<{ total: number }>('/api/admin/roles'),
-  });
-
-  const stats = {
-    users: usersQuery.data?.total ?? 0,
-    roles: rolesQuery.data?.total ?? 0,
-  };
-
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">{m['admin.title']()}</h1>
-        <p className="text-muted-foreground">{m['admin.description']()}</p>
+    <div className="space-y-6 p-6 lg:p-8">
+      <AdminPageHeader
+        eyebrow="内部 Dashboard"
+        title={m['admin.overview.title']()}
+        description={m['admin.overview.description']()}
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {overviewCards.map(([title, Icon]) => (
+          <Card key={String(title)}>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <CardTitle className="text-sm leading-5">
+                {String(title)}
+              </CardTitle>
+              <Icon className="text-primary size-4 shrink-0" />
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground text-sm">
+                {m['admin.nav.pending_suffix']()}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              {m['admin.stats.total_users']()}
-            </CardTitle>
-            <Users className="text-muted-foreground size-4" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.users}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              {m['admin.stats.roles']()}
-            </CardTitle>
-            <Shield className="text-muted-foreground size-4" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.roles}</div>
-          </CardContent>
-        </Card>
-      </div>
+      <AdminContractState
+        endpoint="/api/admin/dashboard/overview"
+        fields="待批改、未读留言、失败媒体任务、未解决告警、课程、学员、订单、三 Bucket 容量摘要"
+        errorCodes="待后端定义；沿用 401/403/409 通用 HTTP 契约"
+      />
     </div>
   );
 }

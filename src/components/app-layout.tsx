@@ -5,16 +5,25 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from '@/core/auth/client';
 import { usePathname, useRouter } from '@/core/i18n/navigation';
-import { apiGet } from '@/lib/api-client';
+import { ApiError, apiGet } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import {
+  AdminContractState,
+  AdminErrorState,
+  AdminForbiddenState,
+} from '@/components/admin/admin-state';
 import { AppSidebar, type NavItem } from '@/components/app-sidebar';
-import { Separator } from '@/components/ui/separator';
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { UserMenu } from '@/components/user-menu';
+
+export interface AdminRoutePermissionRule {
+  href: string;
+  permissions: string[];
+}
 
 export function AppLayout({
   children,
@@ -26,6 +35,10 @@ export function AppLayout({
   headerExtra,
   profileHref,
   requirePermission,
+  requiredPermissions,
+  routePermissions,
+  permissionEndpoint,
+  includeMembershipGate = true,
   unauthorizedRedirect = '/settings',
 }: {
   children: React.ReactNode;
@@ -37,6 +50,10 @@ export function AppLayout({
   headerExtra?: React.ReactNode;
   profileHref?: string;
   requirePermission?: string;
+  requiredPermissions?: string[];
+  routePermissions?: AdminRoutePermissionRule[];
+  permissionEndpoint?: string;
+  includeMembershipGate?: boolean;
   unauthorizedRedirect?: string;
 }) {
   const { data: session, isPending } = useSession();
@@ -47,31 +64,36 @@ export function AppLayout({
   // the effect and overwrite callbackUrl with the sign-in path itself.
   const redirectingRef = useRef(false);
 
-  // Invite-only gate: needs the user's membership status (also covers social
-  // logins). `needsInvite` is computed server-side in /api/user/info.
   const userInfoQuery = useQuery({
     queryKey: ['user-info'],
     queryFn: () => apiGet<{ needsInvite?: boolean }>('/api/user/info'),
     staleTime: 60_000,
-    enabled: !!session?.user,
+    enabled: includeMembershipGate && !!session?.user,
   });
-  const needsInvite = userInfoQuery.data?.needsInvite === true;
-  const membershipResolved =
-    !session?.user || userInfoQuery.isSuccess || userInfoQuery.isError;
-
-  // Only query permissions once we have a session and a permission gate.
-  const permissionsEnabled = !!session?.user && !!requirePermission;
-  const permissionsQuery = useUserPermissions(permissionsEnabled);
-  const isAdmin = permissionsQuery.data?.isAdmin === true;
-
-  // Authorization resolution mirrors the original imperative flow:
-  // - no permission gate → authorized once a session exists + membership ok
-  // - permission gate → authorized only when the query resolves with isAdmin
-  const authorized =
-    !!session?.user &&
-    membershipResolved &&
-    !needsInvite &&
-    (!requirePermission || isAdmin);
+  const needsInvite =
+    includeMembershipGate && userInfoQuery.data?.needsInvite === true;
+  const permissionCodes =
+    requiredPermissions ?? (requirePermission ? [requirePermission] : []);
+  const permissionGate = permissionCodes.length > 0;
+  const pagePermissionRule = routePermissions?.find(
+    (rule) =>
+      pathname === rule.href ||
+      (rule.href !== '/admin' && pathname.startsWith(`${rule.href}/`))
+  );
+  const pagePermissionCodes = pagePermissionRule?.permissions;
+  const pagePermissionGate = Boolean(pagePermissionCodes?.length);
+  const permissionsEnabled = !!session?.user && permissionGate;
+  const permissionsQuery = useUserPermissions(
+    permissionsEnabled,
+    permissionEndpoint
+  );
+  const hasRequiredPermission =
+    !permissionGate ||
+    (permissionsQuery.data?.hasAnyPermission(permissionCodes) ?? false);
+  const hasPagePermission =
+    !pagePermissionGate ||
+    (permissionsQuery.data?.hasAnyPermission(pagePermissionCodes ?? []) ??
+      false);
 
   useEffect(() => {
     if (isPending) return;
@@ -88,9 +110,7 @@ export function AppLayout({
       return;
     }
 
-    // Invite-only gate: wait for membership status, then bounce unredeemed
-    // (incl. social) users to the redeem page. Admins are exempt server-side.
-    if (userInfoQuery.isPending) return;
+    if (includeMembershipGate && userInfoQuery.isPending) return;
     if (needsInvite) {
       if (!redirectingRef.current) {
         redirectingRef.current = true;
@@ -99,12 +119,20 @@ export function AppLayout({
       return;
     }
 
-    if (!requirePermission) return;
+    if (!permissionGate) return;
 
-    // Wait for the permissions query to resolve before deciding.
+    if (permissionsQuery.isError) {
+      const error = permissionsQuery.error;
+      if (error instanceof ApiError && error.isUnauthorized) {
+        redirectingRef.current = true;
+        router.push(`/sign-in?callbackUrl=${encodeURIComponent(pathname)}`);
+      }
+      return;
+    }
+
     if (permissionsQuery.isPending) return;
 
-    if (permissionsQuery.isError || !isAdmin) {
+    if (!hasRequiredPermission) {
       router.push(unauthorizedRedirect);
     }
   }, [
@@ -114,20 +142,92 @@ export function AppLayout({
     pathname,
     requirePermission,
     unauthorizedRedirect,
+    includeMembershipGate,
     userInfoQuery.isPending,
     needsInvite,
     permissionsQuery.isPending,
     permissionsQuery.isError,
-    isAdmin,
+    hasRequiredPermission,
   ]);
 
-  if (isPending || !authorized || !session?.user) {
+  if (isPending || !session?.user) {
     return (
-      <div className="bg-background flex min-h-screen items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="border-primary size-6 animate-spin rounded-full border-2 border-t-transparent" />
-          <span className="text-muted-foreground text-sm">Loading...</span>
+      <div className="bg-background flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-3">
+          <div className="bg-muted h-2 w-24 animate-pulse rounded" />
+          <div className="bg-muted h-8 w-48 animate-pulse rounded" />
+          <div className="bg-muted h-4 w-full animate-pulse rounded" />
         </div>
+      </div>
+    );
+  }
+
+  if (includeMembershipGate && (userInfoQuery.isPending || needsInvite)) {
+    return (
+      <div className="bg-background flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-3">
+          <div className="bg-muted h-2 w-24 animate-pulse rounded" />
+          <div className="bg-muted h-8 w-48 animate-pulse rounded" />
+          <div className="bg-muted h-4 w-full animate-pulse rounded" />
+        </div>
+      </div>
+    );
+  }
+
+  if (permissionGate && permissionsQuery.isPending) {
+    return (
+      <div className="bg-background flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-3">
+          <div className="bg-muted h-2 w-24 animate-pulse rounded" />
+          <div className="bg-muted h-8 w-48 animate-pulse rounded" />
+          <div className="bg-muted h-4 w-full animate-pulse rounded" />
+        </div>
+      </div>
+    );
+  }
+
+  if (permissionGate && permissionsQuery.isError) {
+    const error = permissionsQuery.error;
+    if (error instanceof ApiError && error.status === 404) {
+      return (
+        <div className="bg-background min-h-screen p-6 lg:p-8">
+          <AdminContractState
+            endpoint={permissionEndpoint ?? '/api/admin/me/permissions'}
+            fields="permissions: string[]"
+            errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN"
+          />
+        </div>
+      );
+    }
+    if (error instanceof ApiError && error.isForbidden) {
+      return (
+        <div className="bg-background min-h-screen p-6 lg:p-8">
+          <AdminForbiddenState />
+        </div>
+      );
+    }
+    return (
+      <div className="bg-background min-h-screen p-6 lg:p-8">
+        <AdminErrorState
+          error={error}
+          onRetry={() => permissionsQuery.refetch()}
+        />
+      </div>
+    );
+  }
+
+  if (permissionGate && !hasRequiredPermission) {
+    return (
+      <div className="bg-background min-h-screen p-6 lg:p-8">
+        <AdminForbiddenState />
+      </div>
+    );
+  }
+
+  if (pagePermissionGate && !hasPagePermission) {
+    return (
+      <div className="bg-background min-h-screen p-6 lg:p-8">
+        <AdminForbiddenState />
       </div>
     );
   }
@@ -139,6 +239,7 @@ export function AppLayout({
         brandHref={brandHref}
         navItems={navItems}
         footerNavItems={footerNavItems}
+        permissions={permissionsQuery.data?.codes}
         footer={
           <UserMenu
             name={session.user.name || 'User'}

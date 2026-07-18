@@ -1,14 +1,32 @@
 // Typed client for the app's REST endpoints (src/routes/api/**).
-// Unwraps the resp.ts envelope: { code: 0 | -1, message, data? }.
+// Unwraps the resp.ts envelope: { code: 0, message, data? }.
+
+export type ApiErrorCode = string | number;
 
 export class ApiError extends Error {
   constructor(
-    public code: number,
+    public code: ApiErrorCode,
     message: string,
+    public status = 0,
     public data?: unknown
   ) {
     super(message);
     this.name = 'ApiError';
+  }
+
+  /** Convenience: was the HTTP response a 401? */
+  get isUnauthorized(): boolean {
+    return this.status === 401 || this.code === 'UNAUTHORIZED';
+  }
+
+  /** Convenience: was the HTTP response a 403? */
+  get isForbidden(): boolean {
+    return this.status === 403 || this.code === 'FORBIDDEN';
+  }
+
+  /** Convenience: was the HTTP response a 409 (conflict)? */
+  get isConflict(): boolean {
+    return this.status === 409 || this.code === 'VERSION_CONFLICT';
   }
 }
 
@@ -24,20 +42,29 @@ export interface PageParams {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (error) {
+    throw new ApiError(
+      'NETWORK_ERROR',
+      error instanceof Error ? error.message : 'Request failed'
+    );
+  }
   const json = await res
     .json()
     .catch(() => ({ code: -1, message: res.statusText || 'Request failed' }));
-  if (json.code !== 0) {
+  if (!res.ok || json.code !== 0) {
     throw new ApiError(
-      json.code ?? -1,
+      json.code ?? `HTTP_${res.status}`,
       json.message || 'Request failed',
+      res.status,
       json.data
     );
   }
@@ -60,8 +87,11 @@ export const apiPut = <T = void>(url: string, body?: unknown) =>
 export const apiPatch = <T = void>(url: string, body?: unknown) =>
   request<T>(url, { method: 'PATCH', body: JSON.stringify(body) });
 
-export const apiDelete = <T = void>(url: string) =>
-  request<T>(url, { method: 'DELETE' });
+export const apiDelete = <T = void>(url: string, body?: unknown) =>
+  request<T>(url, {
+    method: 'DELETE',
+    body: body == null ? undefined : JSON.stringify(body),
+  });
 
 // Query-string builder for paginated list endpoints.
 export function pageQuery(base: string, p: PageParams) {

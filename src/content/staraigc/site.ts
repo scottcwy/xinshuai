@@ -1,7 +1,5 @@
 export const siteContent = {
   email: 'hello@staraigc.cn',
-  sidePanelCopy:
-    '星枢 AI 立足南京，专注 AI 应用落地，以机构化的专业思维将 AI 转化为可执行、可见效的解决方案。',
   services: [
     '企业 AI 工作流',
     '企业商业化影像',

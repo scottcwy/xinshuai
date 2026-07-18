@@ -12,11 +12,11 @@ export const Route = createFileRoute('/')({
       localizeUrl(`${envConfigs.app_url}/`, { locale: loc as any }).href;
     return {
       meta: [
-        { title: '星枢 AI｜企业 AI 应用落地' },
+        { title: '浮光AIGC｜企业 AI 应用落地' },
         {
           name: 'description',
           content:
-            '星枢 AI 立足南京，专注 AI 应用落地，帮助企业客户与内容团队将 AI 转化为可执行、可见效的解决方案。',
+            '浮光AIGC立足南京，专注 AI 应用落地，帮助企业客户与内容团队将 AI 转化为可执行、可见效的解决方案。',
         },
       ],
       links: [

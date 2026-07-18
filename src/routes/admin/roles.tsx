@@ -14,6 +14,7 @@ import { z } from 'zod';
 import {
   apiDelete,
   apiGet,
+  apiPatch,
   apiPost,
   apiPut,
   pageQuery,
@@ -34,6 +35,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 
 interface Role {
   id: string;
@@ -41,10 +43,11 @@ interface Role {
   title: string;
   description: string | null;
   status: string;
+  permissionIds?: string[];
 }
 
 interface Permission {
-  id: string;
+  id?: string;
   code: string;
   title: string;
 }
@@ -76,6 +79,10 @@ function RolesPage() {
   const [assignedPermIds, setAssignedPermIds] = useState<Set<string>>(
     new Set()
   );
+  const [permissionPassword, setPermissionPassword] = useState('');
+  const [permissionAssignmentReady, setPermissionAssignmentReady] =
+    useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -129,7 +136,7 @@ function RolesPage() {
 
   const editMutation = useMutation({
     mutationFn: (value: RoleForm & { id: string }) =>
-      apiPut('/api/admin/roles', value),
+      apiPatch(`/api/admin/roles/${encodeURIComponent(value.id)}`, value),
     onSuccess: () => {
       toast.success(m['admin.roles.updated']());
       setEditingRole(null);
@@ -140,21 +147,36 @@ function RolesPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => apiDelete(`/api/admin/roles?id=${id}`),
+    mutationFn: (vars: { id: string; currentPassword: string }) =>
+      apiDelete(`/api/admin/roles/${encodeURIComponent(vars.id)}`, {
+        currentPassword: vars.currentPassword,
+      }),
     onSuccess: () => {
       toast.success(m['admin.roles.deleted']());
       setDeletingRole(null);
+      setDeletePassword('');
       queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   const savePermissionsMutation = useMutation({
-    mutationFn: (vars: { roleId: string; permissionIds: string[] }) =>
-      apiPut('/api/admin/roles/permissions', vars),
+    mutationFn: (vars: {
+      roleId: string;
+      permissionIds: string[];
+      currentPassword: string;
+    }) =>
+      apiPut(
+        `/api/admin/roles/${encodeURIComponent(vars.roleId)}/permissions`,
+        {
+          permissionIds: vars.permissionIds,
+          currentPassword: vars.currentPassword,
+        }
+      ),
     onSuccess: () => {
       toast.success(m['admin.roles.permissions_saved']());
       setPermRole(null);
+      setPermissionPassword('');
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -171,16 +193,20 @@ function RolesPage() {
   // Permissions
   async function openPermissions(r: Role) {
     setPermRole(r);
-    const [perms, assigned] = await Promise.all([
-      apiGet<PageResult<Permission>>(
-        '/api/admin/permissions?page=1&pageSize=999'
-      ),
-      apiGet<{ permissionId: string }[]>(
-        `/api/admin/roles/permissions?roleId=${r.id}`
-      ),
-    ]);
+    setPermissionPassword('');
+    setPermissionAssignmentReady(false);
+    const perms = await apiGet<PageResult<Permission>>(
+      '/api/admin/permissions?page=1&pageSize=100'
+    );
     setAllPermissions(perms.items);
-    setAssignedPermIds(new Set(assigned.map((p) => p.permissionId)));
+    const permissionIds = perms.items
+      .map((permission) => permission.id)
+      .filter((id): id is string => typeof id === 'string');
+    const ready =
+      Array.isArray(r.permissionIds) &&
+      permissionIds.length === perms.items.length;
+    setPermissionAssignmentReady(ready);
+    setAssignedPermIds(new Set(ready ? r.permissionIds : []));
   }
 
   function togglePermission(permId: string) {
@@ -193,10 +219,15 @@ function RolesPage() {
   }
 
   function handleSavePermissions() {
-    if (!permRole) return;
+    if (!permRole || !permissionAssignmentReady) return;
+    if (!permissionPassword) {
+      toast.error('请输入当前密码');
+      return;
+    }
     savePermissionsMutation.mutate({
       roleId: permRole.id,
       permissionIds: [...assignedPermIds],
+      currentPassword: permissionPassword,
     });
   }
 
@@ -338,6 +369,7 @@ function RolesPage() {
             onSearchChange={setSearch}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
+            error={listQuery.error}
           />
         </CardContent>
       </Card>
@@ -409,7 +441,12 @@ function RolesPage() {
       {/* Delete Dialog */}
       <Dialog
         open={!!deletingRole}
-        onOpenChange={(v) => !v && setDeletingRole(null)}
+        onOpenChange={(v) => {
+          if (!v) {
+            setDeletingRole(null);
+            setDeletePassword('');
+          }
+        }}
       >
         <DialogContent>
           <DialogHeader>
@@ -418,16 +455,41 @@ function RolesPage() {
               {m['admin.roles.delete_confirm']()}
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-1.5 py-2">
+            <label
+              className="text-sm font-medium"
+              htmlFor="delete-role-password"
+            >
+              当前密码
+            </label>
+            <Input
+              id="delete-role-password"
+              type="password"
+              value={deletePassword}
+              onChange={(event) => setDeletePassword(event.target.value)}
+              autoComplete="current-password"
+            />
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingRole(null)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDeletingRole(null);
+                setDeletePassword('');
+              }}
+            >
               {m['admin.roles.cancel']()}
             </Button>
             <Button
               variant="destructive"
-              disabled={deleteMutation.isPending}
-              onClick={() =>
-                deletingRole && deleteMutation.mutate(deletingRole.id)
-              }
+              disabled={deleteMutation.isPending || !deletePassword}
+              onClick={() => {
+                if (!deletingRole || !deletePassword) return;
+                deleteMutation.mutate({
+                  id: deletingRole.id,
+                  currentPassword: deletePassword,
+                });
+              }}
             >
               {m['admin.roles.confirm_delete']()}
             </Button>
@@ -436,7 +498,15 @@ function RolesPage() {
       </Dialog>
 
       {/* Permissions Dialog */}
-      <Dialog open={!!permRole} onOpenChange={(v) => !v && setPermRole(null)}>
+      <Dialog
+        open={!!permRole}
+        onOpenChange={(v) => {
+          if (!v) {
+            setPermRole(null);
+            setPermissionPassword('');
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
@@ -449,12 +519,13 @@ function RolesPage() {
           <div className="max-h-64 space-y-3 overflow-y-auto py-4">
             {allPermissions.map((perm) => (
               <label
-                key={perm.id}
+                key={perm.id ?? perm.code}
                 className="flex cursor-pointer items-center gap-3"
               >
                 <Checkbox
-                  checked={assignedPermIds.has(perm.id)}
-                  onCheckedChange={() => togglePermission(perm.id)}
+                  checked={perm.id ? assignedPermIds.has(perm.id) : false}
+                  onCheckedChange={() => perm.id && togglePermission(perm.id)}
+                  disabled={!permissionAssignmentReady}
                 />
                 <div>
                   <div className="text-sm font-medium">{perm.title}</div>
@@ -469,6 +540,31 @@ function RolesPage() {
                 {m['admin.permissions.no_permissions']()}
               </p>
             )}
+            {!permissionAssignmentReady && allPermissions.length > 0 && (
+              <p className="text-muted-foreground border-t pt-3 text-xs leading-5">
+                当前 API 尚未返回角色既有权限和权限
+                ID，暂不允许安全保存，避免误清空已有权限。
+              </p>
+            )}
+            {permissionAssignmentReady && (
+              <div className="space-y-1.5 border-t pt-3">
+                <label
+                  className="text-sm font-medium"
+                  htmlFor="permission-password"
+                >
+                  当前密码
+                </label>
+                <Input
+                  id="permission-password"
+                  type="password"
+                  value={permissionPassword}
+                  onChange={(event) =>
+                    setPermissionPassword(event.target.value)
+                  }
+                  autoComplete="current-password"
+                />
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPermRole(null)}>
@@ -476,7 +572,11 @@ function RolesPage() {
             </Button>
             <Button
               onClick={handleSavePermissions}
-              disabled={savePermissionsMutation.isPending}
+              disabled={
+                !permissionAssignmentReady ||
+                !permissionPassword ||
+                savePermissionsMutation.isPending
+              }
             >
               {m['admin.roles.save']()}
             </Button>
