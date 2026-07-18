@@ -22,6 +22,8 @@
     "rbac:init": "tsx scripts/with-env.ts tsx scripts/init-rbac.ts",
     "rbac:assign": "tsx scripts/with-env.ts tsx scripts/assign-role.ts",
     "test:backend": "tsx --test tests/backend/*.test.mjs",
+    "integration:seed": "tsx scripts/with-env.ts tsx scripts/seed-integration.ts",
+    "integration:smoke": "node scripts/integration-smoke.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky"

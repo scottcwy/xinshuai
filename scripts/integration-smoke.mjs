@@ -1,0 +1,314 @@
+const BASE_URL = required('SMOKE_BASE_URL').replace(/\/$/, '');
+const ORIGIN = new URL(BASE_URL).origin;
+
+const FIXTURE = {
+  freeCourseId:
+    process.env.INTEGRATION_FREE_COURSE_ID ||
+    '00000000-0000-4000-8000-000000000101',
+  restrictedCourseId:
+    process.env.INTEGRATION_RESTRICTED_COURSE_ID ||
+    '00000000-0000-4000-8000-000000000102',
+  restrictedChapterId:
+    process.env.INTEGRATION_RESTRICTED_CHAPTER_ID ||
+    '00000000-0000-4000-8000-000000000112',
+  restrictedLessonId:
+    process.env.INTEGRATION_LESSON_ID || '00000000-0000-4000-8000-000000000122',
+  assignmentId:
+    process.env.INTEGRATION_ASSIGNMENT_ID ||
+    '00000000-0000-4000-8000-000000000131',
+  pendingOrderId:
+    process.env.INTEGRATION_PENDING_ORDER_ID ||
+    '00000000-0000-4000-8000-000000000301',
+  paidOrderId:
+    process.env.INTEGRATION_PAID_ORDER_ID ||
+    '00000000-0000-4000-8000-000000000302',
+  submissionId:
+    process.env.INTEGRATION_SUBMISSION_ID ||
+    '00000000-0000-4000-8000-000000000401',
+};
+
+function required(name) {
+  const value = process.env[name];
+  if (!value || !value.trim()) {
+    throw new Error(name + ' is required');
+  }
+  return value.trim();
+}
+
+function cookieHeader(response) {
+  const values =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [response.headers.get('set-cookie') || ''];
+  const cookies = values
+    .map((value) => value.split(';', 1)[0].trim())
+    .filter(Boolean);
+  if (!cookies.length) throw new Error('login response did not set a Cookie');
+  return cookies.join('; ');
+}
+
+async function request(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  headers.set('accept', 'application/json');
+  if (options.cookie) headers.set('cookie', options.cookie);
+  if (options.body && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+  return fetch(BASE_URL + path, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+}
+
+async function readBody(response) {
+  const text = await response.text();
+  let json = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+  return { text, json };
+}
+
+async function expectStatus(path, options, expected, label) {
+  const response = await request(path, options);
+  const body = await readBody(response);
+  if (response.status !== expected) {
+    const code =
+      body.json && typeof body.json.code === 'string'
+        ? ' code=' + body.json.code
+        : '';
+    throw new Error(
+      label + ' expected HTTP ' + expected + ', got ' + response.status + code
+    );
+  }
+  return { response, ...body };
+}
+
+async function expectEnvelope(path, options, expected, label) {
+  const result = await expectStatus(path, options, expected, label);
+  if (
+    !result.json ||
+    typeof result.json !== 'object' ||
+    Array.isArray(result.json) ||
+    !('code' in result.json) ||
+    typeof result.json.message !== 'string' ||
+    !('data' in result.json)
+  ) {
+    throw new Error(label + ' did not return the JSON envelope');
+  }
+  if (expected === 200) {
+    if (result.json.code !== 0 || result.json.message !== 'ok') {
+      throw new Error(label + ' returned a non-success envelope');
+    }
+  } else if (
+    typeof result.json.code !== 'string' ||
+    result.json.data !== null
+  ) {
+    throw new Error(label + ' returned an invalid error envelope');
+  }
+  return result;
+}
+
+async function expectPageEnvelope(path, options, label) {
+  const result = await expectEnvelope(path, options, 200, label);
+  const data = result.json.data;
+  if (
+    !data ||
+    !Array.isArray(data.items) ||
+    !Number.isInteger(data.total) ||
+    !Number.isInteger(data.page) ||
+    !Number.isInteger(data.pageSize)
+  ) {
+    throw new Error(label + ' did not return the pagination envelope');
+  }
+  return result;
+}
+
+async function signIn(email, password, label) {
+  const result = await expectStatus(
+    '/api/auth/sign-in/email',
+    {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+      body: JSON.stringify({ email, password }),
+    },
+    200,
+    label + ' sign-in'
+  );
+  return cookieHeader(result.response);
+}
+
+async function expectCsv(path, cookie) {
+  const result = await expectStatus(
+    path,
+    { method: 'GET', cookie },
+    200,
+    'audit CSV export'
+  );
+  const contentType = result.response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('text/csv')) {
+    throw new Error('audit CSV export did not return text/csv');
+  }
+  if (!result.text.startsWith('"id"')) {
+    throw new Error('audit CSV export has an unexpected header');
+  }
+}
+
+async function main() {
+  const adminCookie = await signIn(
+    required('INTEGRATION_ADMIN_EMAIL'),
+    required('INTEGRATION_ADMIN_PASSWORD'),
+    'admin'
+  );
+  const learnerCookie = await signIn(
+    required('INTEGRATION_LEARNER_EMAIL'),
+    required('INTEGRATION_LEARNER_PASSWORD'),
+    'learner'
+  );
+
+  await expectStatus('/health/live', {}, 200, 'liveness');
+  await expectStatus('/health/ready', {}, 200, 'readiness');
+  await expectEnvelope(
+    '/api/admin/permissions',
+    {},
+    401,
+    'unauthenticated permissions'
+  );
+
+  const adminOptions = { method: 'GET', cookie: adminCookie };
+  const learnerOptions = { method: 'GET', cookie: learnerCookie };
+
+  for (const path of [
+    '/api/admin/permissions',
+    '/api/admin/roles',
+    '/api/admin/users?page=1&pageSize=20',
+    '/api/admin/courses?page=1&pageSize=20',
+    '/api/admin/courses/' + FIXTURE.restrictedCourseId + '/access-grants',
+    '/api/admin/course-orders?page=1&pageSize=20',
+    '/api/admin/assignments?page=1&pageSize=20',
+    '/api/admin/assignments/' + FIXTURE.assignmentId + '/submissions',
+    '/api/admin/submissions/' + FIXTURE.submissionId + '/reviews',
+    '/api/admin/audit-logs?page=1&pageSize=20',
+    '/api/admin/alerts?page=1&pageSize=20',
+  ]) {
+    await expectPageEnvelope(path, adminOptions, 'admin GET ' + path);
+  }
+  for (const path of [
+    '/api/admin/courses/' + FIXTURE.restrictedCourseId,
+    '/api/admin/courses/' + FIXTURE.restrictedCourseId + '/teachers',
+    '/api/admin/courses/' + FIXTURE.restrictedCourseId + '/chapters',
+    '/api/admin/chapters/' + FIXTURE.restrictedChapterId + '/lessons',
+    '/api/admin/site-content/site-config',
+    '/api/admin/site-content/home-content',
+  ]) {
+    await expectEnvelope(path, adminOptions, 200, 'admin GET ' + path);
+  }
+  await expectCsv('/api/admin/exports/audit-logs.csv', adminCookie);
+
+  for (const path of [
+    '/api/me/courses?page=1&pageSize=20',
+    '/api/me/courses/' + FIXTURE.restrictedCourseId + '/progress',
+    '/api/me/assignments/' + FIXTURE.assignmentId + '/submissions',
+    '/api/me/course-access-grants?page=1&pageSize=20',
+  ]) {
+    await expectPageEnvelope(path, learnerOptions, 'learner GET ' + path);
+  }
+  for (const path of [
+    '/api/me/courses/' + FIXTURE.restrictedCourseId,
+    '/api/me/lessons/' + FIXTURE.restrictedLessonId,
+  ]) {
+    await expectEnvelope(path, learnerOptions, 200, 'learner GET ' + path);
+  }
+
+  await expectEnvelope(
+    '/api/admin/permissions',
+    learnerOptions,
+    403,
+    'learner denied admin permissions'
+  );
+  await expectEnvelope(
+    '/api/me/courses/00000000-0000-4000-8000-000000009999',
+    learnerOptions,
+    404,
+    'missing learner course'
+  );
+
+  await expectEnvelope(
+    '/api/admin/courses',
+    {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { origin: ORIGIN },
+      body: JSON.stringify({ title: '' }),
+    },
+    400,
+    'invalid course write'
+  );
+  await expectEnvelope(
+    '/api/me/lessons/' + FIXTURE.restrictedLessonId + '/progress',
+    {
+      method: 'PUT',
+      cookie: learnerCookie,
+      headers: { origin: 'https://invalid.integration.example' },
+      body: JSON.stringify({ completed: false }),
+    },
+    403,
+    'cross-origin progress write'
+  );
+  await expectEnvelope(
+    '/api/admin/course-orders/' + FIXTURE.paidOrderId + '/cancel',
+    {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { origin: ORIGIN },
+    },
+    409,
+    'invalid order transition'
+  );
+  await expectEnvelope(
+    '/api/admin/course-orders/' + FIXTURE.pendingOrderId + '/confirm',
+    {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { origin: ORIGIN },
+      body: JSON.stringify({
+        currentPassword: '__invalid_integration_password__',
+      }),
+    },
+    403,
+    'invalid current password'
+  );
+
+  console.log(
+    JSON.stringify(
+      {
+        status: 'ok',
+        baseUrl: BASE_URL,
+        checks: [
+          'health',
+          'cookie-session',
+          'admin-read',
+          'learner-read',
+          'csv-export',
+          '401',
+          '403',
+          '404',
+          '409',
+          '400',
+        ],
+      },
+      null,
+      2
+    )
+  );
+}
+
+main().catch((error) => {
+  console.error('[integration-smoke] ' + error.message);
+  process.exitCode = 1;
+});
