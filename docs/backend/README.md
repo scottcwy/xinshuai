@@ -1,47 +1,56 @@
 # 浮光AIGC后端文档
 
-> 状态：`ACTIVE`。本目录是后端业务、接口、数据、媒体、安全和部署的唯一权威文档。
+> 状态：`ACTIVE`。本目录是 API、业务规则、数据、Worker、安全、部署和运维的唯一权威文档。
 
-## 系统范围
+## 边界
 
-系统包含三个业务端：
+后端只包含：
 
-- 官网：品牌内容、公开课程与案例、商务咨询；不提供课程下单或在线支付。
-- 学院：统一账号、课程授权、视频学习、进度、作业提交和反馈。
-- 管理后台：内容、课程、学员、线下订单、媒体、留言、权限和审计。
+- TanStack Start API 路由与业务服务。
+- PostgreSQL 数据模型、事务和迁移。
+- better-auth、RBAC、邮件、R2 和审计等基础能力。
+- Media Worker、FFmpeg/FFprobe 和 ClamAV。
+- Docker Compose、Caddy、备份、恢复、告警和 CI/CD 发布契约。
 
-通用 SaaS 底座继续提供 better-auth、RBAC、Drizzle、配置、邮件、R2、通用支付、订阅和积分能力。课程业务在现有底座上扩展，不建立第二套认证、权限或存储框架。
+`/admin` 是内部前端，不属于后端。它与后端同仓、同应用、同部署，但职责和文档独立，见 [Dashboard 文档](../dashboard/README.md)。
 
-## 已冻结架构
+## 业务范围
 
-- 单台腾讯云 CVM，4 核 CPU、8 GB 内存。
-- PostgreSQL 自部署在同一台 CVM，仅 Docker 内网访问。
-- API、Media Worker、PostgreSQL、ClamAV、Caddy 使用 Docker Compose 运行。
-- Cloudflare R2 分为公开资源 Bucket 和私有资源 Bucket，合计容量预算约 100 GB。
-- Media Worker 轮询 PostgreSQL `media_jobs`，第一版不使用 Redis/BullMQ。
-- 单码率 HLS，不使用 DRM、多码率或应用服务器视频代理。
-- 官网、学院、后台共用 better-auth Cookie Session。
-- 旧管理后台通过 Bearer 兼容层访问同一套 Session 和用户数据。
-- 课程不在官网在线支付；后台只管理线下订单、人工确认和课程授权。
+- 官网内容与商务留言。
+- 课程、学习进度、作业提交和教师批改。
+- 受限课程的课程访问资格。
+- 课程媒体、转码和私有播放。
+- 线下课程订单、审计和运维。
+
+通用 SaaS 支付、订阅、积分和邀请码代码暂时保留，但不属于本产品范围，不与课程业务连接。
+
+## 已冻结决策
+
+- `/admin` 是唯一管理后台；`mg.staraigc.cn` 完全废弃，不提供 Bearer、旧路径或旧响应兼容。
+- 管理 API 使用 `/api/admin/*`，用户本人 API 使用 `/api/me/*`，公开 API 使用 `/api/public/*`，认证仅使用 better-auth `/api/auth/*`。
+- 已注册且验证邮箱的人统一为 **User**；内置角色只有 `admin` 和 `teacher`。
+- 免费课程向所有已验证 User 开放；受限课程必须具有有效课程访问资格。
+- 单台 4C8G 腾讯云 CVM，PostgreSQL 自部署，Media Worker 通过 PostgreSQL 租约队列单并发处理。
+- R2 分为公开资源、私有业务资源和备份三个隔离 Bucket，合计预算 100 GB，备份保留 20 GB。
+- 系统整体替换上线，不与旧后台并行；CI/CD 质量门禁通过后仍需人工批准生产发布。
 
 ## 文档导航
 
-- [架构](./ARCHITECTURE.md)：边界、服务、认证和兼容策略。
-- [API](./API.md)：接口约定与业务接口清单。
+- [架构](./ARCHITECTURE.md)：应用边界、认证、权限和业务域。
+- [API](./API.md)：路由、响应和错误契约的唯一权威。
 - [数据模型](./DATA_MODEL.md)：实体、索引、关系和状态机。
-- [媒体](./MEDIA.md)：R2、FFmpeg Worker、HLS 和任务处理。
-- [安全](./SECURITY.md)：富文本、上传、权限、限流和审计。
-- [部署](./DEPLOYMENT.md)：4C8G CVM、Docker Compose、备份和恢复。
-- [实施路线](./ROADMAP.md)：阶段、交付物和验收标准。
-- [领域词表](./CONTEXT.md)：本项目统一术语。
-- [架构决策](./adr/README.md)：已批准且难以逆转的技术和边界决策。
+- [媒体](./MEDIA.md)：R2、Worker、HLS 和播放授权。
+- [安全](./SECURITY.md)：认证、上传、高风险操作、限流和审计。
+- [部署](./DEPLOYMENT.md)：单机资源、备份恢复、CI/CD 和回滚。
+- [实施路线](./ROADMAP.md)：整体重构交付顺序和阻断式验收。
+- [领域词表](./CONTEXT.md)：统一业务语言。
+- [架构决策](./adr/README.md)：难以逆转的决策及替代关系。
 
-## 规格标记
+## 状态标记
 
-- `CONFIRMED`：来自旧管理后台的实际请求，兼容路径、方法、字段和响应。
-- `REQUIRED`：官网、学院或管理闭环必须实现的新能力。
-- `DECIDED`：已经批准的架构或产品边界，不再作为待选方案。
+每项能力同时使用两个维度：
 
-## 研究来源
+- 需求：`REQUIRED` 表示必须实现；`DECIDED` 表示边界已冻结。
+- 实现：`PLANNED` 表示尚未实现；`IMPLEMENTED` 表示代码已存在；`VERIFIED` 表示已通过对应验收。
 
-旧管理后台接口来自 2026-07-13 对 `https://mg.staraigc.cn/dashboard` 的只读研究，研究角色为 `admin`、`teacher`。研究过程中没有执行创建、保存、删除、收款、退款、禁用或授权操作。
+旧后台只作为 `REFERENCE` 需求研究来源，不构成任何兼容承诺。本轮新增业务能力默认为 `REQUIRED / PLANNED`，直到代码与验收证据同步更新。

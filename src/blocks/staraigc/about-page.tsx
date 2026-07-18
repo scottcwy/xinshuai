@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import { Link } from '@/core/i18n/navigation';
 import { Reveal, usePointerGlow } from '@/components/motion/reveal';
-import { CloudDrift } from '@/components/visuals/cloud-drift';
+import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import { capabilities } from '@/content/staraigc/site';
 import { teamMembers } from '@/content/staraigc/team';
@@ -109,43 +109,25 @@ export function AboutPageBlock() {
 
   return (
     <div className="staraigc-page mee-about isolate min-h-screen">
-      <OrbBackground
-        position="fixed"
-        className="mee-about-orb"
-        speed={0.42}
-        rotationSpeed={0.32}
-        starCount={125}
-        starSpeed={0.35}
-      />
+      <OrbBackground position="fixed" />
       <StarNavigation />
 
       <main className="relative z-10">
-        <section data-section="about-hero" className="mee-about-hero">
-          <div className="staraigc-container mee-about-hero-inner">
-            <div className="mee-about-pill mee-about-hero-support-reveal">
-              <span />
-              扎根南京 · 服务全国
-            </div>
-            <h1 className="mee-about-hero-title-reveal">
-              架构属于人的
-              <span>智能生产力。</span>
-            </h1>
-            <div className="mee-about-hero-support-reveal flex flex-col items-center">
-              <p className="mee-about-hero-copy">
-                我们不只使用 AI 工具，更把人的判断、创意与
-                <strong>机器智能</strong>组织成真正可用的业务体验。
-              </p>
-              <a href="#manifesto" className="mee-about-light-button">
-                探索我们的方式
-              </a>
-              <div className="mee-about-scroll-cue" aria-hidden="true">
-                <span />
-                <small>SCROLL TO DISCOVER</small>
-              </div>
-            </div>
-          </div>
-          <CloudDrift />
-        </section>
+        <CloudHero
+          dataSection="about-hero"
+          titleId="about-hero-title"
+          eyebrow="扎根南京 · 服务全国"
+          title="架构属于人的"
+          accent="智能生产力。"
+          description={
+            <>
+              我们不只使用 AI 工具，更把人的判断、创意与
+              <strong>机器智能</strong>组织成真正可用的业务体验。
+            </>
+          }
+          actionHref="#manifesto"
+          actionLabel="探索我们的方式"
+        />
 
         <section
           id="manifesto"
@@ -158,6 +140,8 @@ export function AboutPageBlock() {
                 <img
                   src="/meeai-index2/about-img.jpg"
                   alt="抽象建筑与未来城市视觉"
+                  loading="lazy"
+                  decoding="async"
                 />
               </div>
               <div className="mee-about-image-note">
@@ -252,7 +236,12 @@ export function AboutPageBlock() {
               {teamMembers.slice(0, 3).map((member, index) => (
                 <Link key={member.id} href={`/team/${member.id}`}>
                   <div className="mee-about-team-image">
-                    <img src={teamImages[index]} alt={member.name} />
+                    <img
+                      src={teamImages[index]}
+                      alt={member.name}
+                      loading="lazy"
+                      decoding="async"
+                    />
                     <span>VIEW PROFILE</span>
                   </div>
                   <small>{member.role}</small>

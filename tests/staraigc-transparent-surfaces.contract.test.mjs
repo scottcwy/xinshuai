@@ -26,12 +26,36 @@ test('shared glass surfaces use a tinted Apple-style material', async () => {
   );
 });
 
-test('homepage cards and case rows opt into the shared glass material', async () => {
+test('homepage business cards and featured case cards opt into the shared glass material', async () => {
   const sections = await read('src/blocks/staraigc/company-sections.tsx');
 
   assert.match(sections, /staraigc-glass group flex min-h-\[360px\]/);
-  assert.match(sections, /staraigc-glass group grid gap-5 p-6/);
+  assert.match(sections, /staraigc-featured-cases-grid/);
+  assert.match(sections, /staraigc-featured-case staraigc-glass/);
   assert.doesNotMatch(sections, /border border-white\/10 bg-transparent p-7/);
+});
+
+test('featured case cards follow the reference three-column metric-card composition', async () => {
+  const [sections, styles] = await Promise.all([
+    read('src/blocks/staraigc/company-sections.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(sections, /staraigc-featured-case__icon/);
+  assert.match(sections, /staraigc-featured-case__meta/);
+  assert.match(sections, /staraigc-featured-case__badge/);
+  assert.match(
+    styles,
+    /\.staraigc-featured-cases-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/s
+  );
+  assert.match(
+    styles,
+    /\.staraigc-featured-case::after\s*\{[^}]*radial-gradient/s
+  );
+  assert.match(
+    styles,
+    /\.staraigc-featured-case:hover \.staraigc-featured-case__icon\s*\{[^}]*rotate\(12deg\)/s
+  );
 });
 
 test('homepage FAQ reuses the shared glass material instead of a parallel blur recipe', async () => {

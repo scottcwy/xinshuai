@@ -5,10 +5,15 @@ ADR 只记录难以逆转、存在真实权衡且仅看代码无法理解原因�
 ## 已接受决策
 
 - [ADR-0001：在单台腾讯云 CVM 自部署 PostgreSQL](./0001-self-host-postgresql.md)
-- [ADR-0002：统一 better-auth Session 并兼容旧 Bearer 接口](./0002-unified-auth-legacy-bearer.md)
 - [ADR-0003：单机 FFmpeg Worker、PostgreSQL 轮询与 R2 媒体存储](./0003-single-node-media-pipeline.md)
 - [ADR-0004：官网不承载课程在线支付](./0004-no-public-course-payment.md)
-- [ADR-0005：R2 公开资源与私有资源分 Bucket](./0005-separate-public-private-r2.md)
+- [ADR-0006：废弃旧后台兼容并统一 Cookie API](./0006-cookie-only-admin-api.md)
+- [ADR-0007：R2 使用三个权限隔离 Bucket](./0007-three-isolated-r2-buckets.md)
+
+## 已被替代决策
+
+- [ADR-0002：统一 better-auth Session 并兼容旧 Bearer 接口](./0002-unified-auth-legacy-bearer.md) — 被 ADR-0006 替代。
+- [ADR-0005：R2 公开资源与私有资源分 Bucket](./0005-separate-public-private-r2.md) — 被 ADR-0007 替代。
 
 ## 维护规则
 

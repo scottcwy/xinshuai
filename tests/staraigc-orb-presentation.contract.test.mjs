@@ -15,23 +15,17 @@ test('homepage lets the orb animate without presentation overrides', async () =>
   assert.doesNotMatch(landing, /blurStrength=\{48\}/);
 });
 
-test('academy, contact, and portfolio pages mount the fixed WebGL orb background', async () => {
+test('public pages use the same WebGL orb presentation as the homepage', async () => {
   const pages = await Promise.all([
+    read('src/blocks/staraigc/about-page.tsx'),
     read('src/blocks/staraigc/academy-page.tsx'),
     read('src/blocks/staraigc/contact-page.tsx'),
     read('src/blocks/staraigc/portfolio-page.tsx'),
   ]);
 
   for (const page of pages) {
-    assert.match(
-      page,
-      /<OrbBackground[\s\S]*?position=["']fixed["'][\s\S]*?\/>/
-    );
-    assert.equal((page.match(/<OrbBackground\b/g) ?? []).length, 1);
-  }
+    const orbTags = page.match(/<OrbBackground\b[^>]*\/>/g) ?? [];
 
-  assert.match(
-    pages[2],
-    /<OrbBackground\s+position="fixed"\s+className="mee-about-orb"\s+speed=\{0\.42\}\s+rotationSpeed=\{0\.32\}\s+starCount=\{125\}\s+starSpeed=\{0\.35\}/s
-  );
+    assert.deepEqual(orbTags, ['<OrbBackground position="fixed" />']);
+  }
 });

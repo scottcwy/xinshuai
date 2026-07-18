@@ -1,268 +1,184 @@
 # 后端 API 规格
 
-## 通用约定
+> 本文档是 Dashboard、`/learn` 和公开官网之间的唯一 API 契约。以下新业务接口默认为 `REQUIRED / PLANNED`；实现后必须逐项更新状态。
 
-### 鉴权
+## 通用契约
 
-- 官方前端使用 better-auth Cookie Session。
-- 旧管理接口接受 `Authorization: Bearer <session_token>`。
-- 未认证返回 HTTP `401`，已认证但无权限返回 `403`。
-- 禁用用户、过期 Session 和被撤销角色必须立即失效。
+### 命名空间
+
+- `/api/admin/*`：`admin` 或有对应权限的 `teacher` 调用。
+- `/api/me/*`：已登录用户只读写自己的数据。
+- `/api/public/*`：无需登录的已发布公开数据。
+- `/api/auth/*`：better-auth 认证与 Session。
+
+不提供 API 版本号、Bearer 兼容、旧后台路径或 `data.list` 分页。
+
+### 认证和 HTTP
+
+- 官方前端统一使用 better-auth Cookie Session。
+- 未认证返回 HTTP `401`，无权限返回 `403`，不存在返回 `404`，版本冲突返回 `409`，参数错误返回 `400` 或 `422`。
+- 高风险操作请求必须携带当次验证的当前密码，不复用上一次验证结果。
 
 ### 响应
 
-旧管理接口保持：
+成功：
 
 ```json
 { "code": 0, "message": "ok", "data": {} }
 ```
 
-旧管理分页接口保持：
+失败：
 
 ```json
-{ "code": 0, "message": "ok", "data": { "list": [], "total": 0 } }
+{
+  "code": "VALIDATION_ERROR",
+  "message": "标题不能为空",
+  "data": null
+}
 ```
 
-错误同时使用正确 HTTP 状态码和稳定错误码：
+`code` 成功时固定为数字 `0`，失败时为稳定字符串错误码。错误响应必须同时使用正确 HTTP 状态码。
+
+分页：
 
 ```json
-{ "code": "VALIDATION_ERROR", "message": "标题不能为空", "data": null }
+{
+  "code": 0,
+  "message": "ok",
+  "data": { "items": [], "total": 0, "page": 1, "pageSize": 20 }
+}
 ```
 
-现有 ShipAny 通用接口继续使用 `data.items/data.total`。不得全局修改响应工具；兼容由领域路由完成。
-
-### 分页和日期
-
-- 默认 `page=1`、`pageSize=20`。
-- 普通列表 `pageSize <= 100`；选项接口可明确允许 `200` 或 `500`。
+- 默认 `page=1`、`pageSize=20`，普通列表 `pageSize <= 100`。
 - 日期使用 ISO 8601 UTC，前端按中国时区显示。
-- 列表必须稳定排序，业务排序字段后追加 `id` 作为次级排序。
-- 搜索、筛选和排序字段全部使用白名单。
+- 列表必须稳定排序，业务排序字段后追加 `id`。
+- 搜索、筛选和排序字段使用服务端白名单。
 
-## 权限矩阵
+## 认证与用户
 
-| 模块                       | admin | teacher  | student        |
-| -------------------------- | ----- | -------- | -------------- |
-| 控制台                     | 读    | 读       | 禁止           |
-| 课程、章节、小节           | 读写  | 读写     | 学习接口       |
-| 作业、批改                 | 读写  | 读写     | 提交和查看本人 |
-| 学员进度                   | 读    | 读       | 仅本人         |
-| 案例、团队、品牌、社交账号 | 读写  | 禁止     | 禁止           |
-| 线下订单、课程授权         | 读写  | 默认禁止 | 仅本人授权结果 |
-| 用户、角色、状态、密码     | 读写  | 禁止     | 禁止           |
-| 媒体管理                   | 读写  | 按权限点 | 禁止           |
-| 留言、审计                 | 读写  | 禁止     | 禁止           |
+better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
 
-## 认证和控制台
+- `GET /api/me/profile`
+- `PATCH /api/me/profile`
+- `POST /api/me/email-change`：向新邮箱发送验证，验证完成前不改变登录标识。
+- `GET /api/admin/users`
+- `GET /api/admin/users/:userId`
+- `PATCH /api/admin/users/:userId/status`
+- `POST /api/admin/users/:userId/email-reset`：只发起重置流程，不直接改邮箱。
 
-### `POST /api/auth/login` (`CONFIRMED`)
+禁用用户时立即撤销所有活动 Session，但不删除订单、资格、进度、提交或审计。
 
-请求 `{ username, password }`。校验用户存在、密码、用户启用状态及 `admin`/`teacher` 角色；错误不得区分用户名不存在和密码错误。成功创建 better-auth Session 并返回 `{ token }`。记录登录时间、IP、User-Agent 和失败次数。
+## 角色与权限
 
-### `GET /api/auth/me` (`CONFIRMED`)
+- `GET /api/admin/roles`
+- `POST /api/admin/roles`：只创建自定义角色。
+- `PATCH /api/admin/roles/:roleId`
+- `DELETE /api/admin/roles/:roleId`：不得删除 `admin/teacher` 内置角色。
+- `GET /api/admin/permissions`：权限码只读。
+- `PUT /api/admin/roles/:roleId/permissions`
+- `PUT /api/admin/users/:userId/roles`
 
-返回 `id, username, name, email, phone, roles, is_active`。
+修改角色权限、删除角色、移除 `admin` 角色是高风险操作。系统必须阻止删除最后一名有效管理员。权限码无 POST/PATCH/DELETE API。
 
-### `GET /api/admin/stats` (`CONFIRMED`)
-
-返回 `totalUsers, totalCourses, totalStudents, totalPortfolio, unreadMessages`。`totalUsers` 固定统计启用用户。
-
-## 案例和公共内容
-
-### 管理接口 (`CONFIRMED`)
-
-- `GET /api/portfolio`
-- `GET /api/portfolio/:id`
-- `POST /api/portfolio`
-- `PUT /api/portfolio/:id`
-- `DELETE /api/portfolio/:id`
-- `PATCH /api/portfolio/:id/sort`
-
-案例字段：`title, service_type, client, owner, completed_at, tags, cover_image, video_id, video_url, overview, content, sort_index`。`title`、`service_type` 必填；删除默认软删除；排序为非负整数。`video_url` 只作为旧接口兼容输出，数据库保存 `video_id`。
-
-### 公共接口 (`REQUIRED`)
+## 公开内容与留言
 
 - `GET /api/public/site-config`
 - `GET /api/public/home-content`
 - `GET /api/public/courses`
 - `GET /api/public/courses/:courseId`
 - `GET /api/public/portfolio`
-- `GET /api/public/portfolio/:id`
+- `GET /api/public/portfolio/:caseId`
 - `GET /api/public/team`
 - `GET /api/public/brands`
 - `GET /api/public/social-accounts`
+- `POST /api/public/inquiries`
 
-公共接口只返回已发布、未删除内容。课程详情只返回公开目录摘要，不返回受限视频、完整学习内容、作业答案或内部价格字段。官网不提供课程支付入口。
+公开接口只返回已发布且未删除的中文内容。课程详情只返回公开介绍和目录摘要，不返回受限小节、作业答案或私有媒体地址。留言接口需要限流、参数校验和短时间去重。
 
-### 首页内容管理 (`REQUIRED`)
+## 站点内容管理
 
-- `GET /api/admin/site-content/:key?locale=zh`
-- `PUT /api/admin/site-content/:key?locale=zh`
-- `POST /api/admin/site-content/:key/publish?locale=zh`
+- `GET /api/admin/site-content/:key`
+- `PUT /api/admin/site-content/:key/draft`
+- `GET /api/admin/site-content/:key/preview`
+- `POST /api/admin/site-content/:key/publish`
+- `GET /api/admin/site-content/:key/versions`
+- `POST /api/admin/site-content/:key/rollback`
 
-`key` 只允许 `site-config` 和 `home-content`。读取接口返回 `draft, published, version, published_at, updated_at`；更新接口只写草稿，并要求提交当前 `version`；发布接口校验完整结构后更新公开版本。版本冲突返回 `409`，所有更新和发布操作写审计日志。
+`key` 只允许 `site-config` 和 `home-content`。更新草稿、发布和回滚都提交当前 `version`，冲突返回 `409 VERSION_CONFLICT`。发布和回滚写审计，回滚需要当前密码。
 
-`site-config` 保存机构名称、联系方式、地址、默认 SEO 和全局 CTA 等稳定配置；`home-content` 保存首页各固定区块的文案、媒体资源 ID、排序和显隐状态。它们是有固定 Schema 的内容文档，不允许保存任意 HTML 页面或自定义组件代码。
+案例、团队、品牌和社交账号均使用 `/api/admin/{resource}` REST 接口。写入使用结构化 Schema，删除默认软删除，链接只允许 `https`。
 
-## 图片和附件
+## 课程、结构与教师
 
-### `POST /api/upload/image` (`CONFIRMED`)
+- `/api/admin/courses`：课程列表与创建。
+- `/api/admin/courses/:courseId`：课程详情、修改和软删除。
+- `POST /api/admin/courses/:courseId/publish`
+- `/api/admin/courses/:courseId/chapters`
+- `/api/admin/chapters/:chapterId/lessons`
+- `/api/admin/assignments`
+- `GET/PUT /api/admin/courses/:courseId/teachers`
 
-保持旧管理后台的 `multipart/form-data` 字段 `file`，成功返回 `url, key, width, height`。官网案例封面、团队头像、品牌 Logo 和首页图片写入公开资源 Bucket；课程内容、作业和后台内部图片写入私有资源 Bucket。资源用途由服务端业务参数决定，客户端不能直接指定 Bucket。路由内部复用统一上传服务，不复制存储逻辑。
+课程字段包含 `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order`，`access_policy` 只允许 `free/restricted`。教师对所有课程子资源的访问都必须验证 `course_teacher`。
 
-### `POST /api/upload/attachment` (`REQUIRED`)
+发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。
 
-只允许已认证用户上传作业附件。成功返回资源 ID、原文件名、类型、大小，不直接返回永久 R2 地址。具体限制见 [SECURITY.md](./SECURITY.md)。
-
-## 课程、章节和小节
-
-### 课程 (`CONFIRMED`)
-
-- `GET /api/courses`
-- `GET /api/courses/:id`
-- `POST /api/courses`
-- `PUT /api/courses/:id`
-- `DELETE /api/courses/:id`
-
-字段：`title, category, excerpt, content, cover_image, price_cents, is_paid, access_days, is_published, sort_order`。`price_cents` 仅供后台线下订单参考，不产生官网支付入口。存在订单、授权、进度或提交引用时不得硬删除。
-
-### 章节 (`CONFIRMED`)
-
-- `GET /api/courses/:courseId/chapters`
-- `POST /api/courses/:courseId/chapters`
-- `PUT /api/courses/:courseId/chapters/:chapterId`
-- `DELETE /api/courses/:courseId/chapters/:chapterId`
-- `PATCH /api/courses/:courseId/chapters/:chapterId/sort`
-
-### 小节 (`CONFIRMED`)
-
-- `GET /api/chapters/:chapterId/lessons`
-- `POST /api/chapters/:chapterId/lessons`
-- `PUT /api/chapters/:chapterId/lessons/:lessonId`
-- `DELETE /api/chapters/:chapterId/lessons/:lessonId`
-- `PATCH /api/chapters/:chapterId/lessons/:lessonId/sort`
-
-小节可关联一个 `video_id` 和一个 `assignment_id`。视频必须属于本系统且状态为 `ready`；旧接口继续输出 `video_url`。
-
-## 课程授权
-
-- `GET /api/admin/courses/:courseId/access` (`CONFIRMED`)
-- `POST /api/admin/courses/:courseId/access` (`CONFIRMED`)
-- `DELETE /api/admin/courses/:courseId/access/:userId` (`CONFIRMED`)
-- `GET /api/me/course-access` (`REQUIRED`)
-
-手动授权请求包含 `user_id, days, reason`。`days` 为正整数。重复授权从现有未过期时间继续顺延；已过期授权从当前时间开始。撤销只写 `revoked_at`，不删除进度。所有授权和撤销记录操作人及原因。
-
-## 作业、提交和批改
-
-### 作业 (`CONFIRMED`)
-
-- `GET /api/assignments`
-- `GET /api/assignments/:id`
-- `POST /api/assignments`
-- `PUT /api/assignments/:id`
-- `DELETE /api/assignments/:id`
-- `GET /api/assignments/pending-summary`
-- `GET /api/assignments/pending-count`
-
-作业字段为 `name, content, content_text`。存在小节引用或提交时只允许软删除。
-
-### 提交和批改
-
-- `GET /api/assignments/:assignmentId/submissions` (`CONFIRMED`)
-- `PATCH /api/assignments/:assignmentId/submissions/:submissionId/review` (`CONFIRMED`)
-- `POST /api/assignments/:assignmentId/submissions` (`REQUIRED`)
-- `GET /api/me/assignments/:assignmentId/submissions` (`REQUIRED`)
-
-学员提交前必须拥有课程授权。批改的 `grade` 可为空或为 `0-100` 整数，`feedback` 有长度上限。更新使用 `version` 乐观锁，每次批改写审计记录。
-
-## 团队、品牌和社交账号
-
-### 团队 (`CONFIRMED`)
-
-- `GET /api/team`、`GET /api/team/:id`
-- `POST /api/team`、`PUT /api/team/:id`
-- `DELETE /api/team/:id`
-
-字段包含 `name, title, avatar, bio, work_experience, portfolio, sort_order, is_active`。作品集数据库使用关联表，旧接口兼容 JSON 输出。
-
-### 品牌 (`CONFIRMED`)
-
-- `GET /api/brands`
-- `POST /api/brands`、`PUT /api/brands/:id`
-- `DELETE /api/brands/:id`
-
-字段为 `name, logo, sort_order, is_active`，删除采用隐藏或软删除。
-
-### 社交账号 (`CONFIRMED`)
-
-- `GET /api/social-accounts`
-- `POST /api/social-accounts`、`PUT /api/social-accounts/:id`
-- `DELETE /api/social-accounts/:id`
-
-字段为 `name, logo, link, sort_order, is_active`，链接只允许 `https`。
-
-## 线下订单
-
-- `GET /api/admin/orders` (`CONFIRMED`)
-- `PATCH /api/admin/orders/:id/confirm` (`CONFIRMED`)
-- `PATCH /api/admin/orders/:id/cancel` (`CONFIRMED`)
-- `PATCH /api/admin/orders/:id/refund` (`CONFIRMED`)
-
-不存在官网 `POST /api/orders` 或课程支付 webhook。订单由后台创建或导入，金额使用整数分。确认订单必须在一个 PostgreSQL 事务中完成状态条件更新、操作流水和课程授权；退款登记线下退款结果并撤销授权。重复操作不得产生第二次授权或退款记录。
-
-## 用户和学员
-
-### 用户管理 (`CONFIRMED`)
-
-- `GET /api/admin/users`
-- `POST /api/admin/users`
-- `PATCH /api/admin/users/:id/roles`
-- `PATCH /api/admin/users/:id/status`
-- `PATCH /api/admin/users/:id/password`
-
-用户名和邮箱唯一。密码由 better-auth 安全哈希，不允许明文或可逆存储。不得移除系统最后一个有效 admin。禁用用户时撤销其活动 Session。
-
-### 学员统计 (`CONFIRMED`)
-
-- `GET /api/admin/students/progress`
-- `GET /api/admin/students/:id/progress`
-
-详情返回 `user, courses, submissions`。平均分没有成绩时返回 `null`；章节只有在所有必修小节完成后才算完成。
-
-### 学习端 (`REQUIRED`)
+## 学习与进度
 
 - `GET /api/me/courses`
-- `GET /api/courses/:courseId/learning`
-- `GET /api/courses/:courseId/chapters`
-- `GET /api/lessons/:lessonId`
-- `POST /api/lessons/:lessonId/playback-token`
+- `GET /api/me/courses/:courseId`
+- `GET /api/me/lessons/:lessonId`
 - `PUT /api/me/lessons/:lessonId/progress`
 - `GET /api/me/courses/:courseId/progress`
+- `POST /api/me/lessons/:lessonId/playback-token`
 
-每次读取课程、小节和播放地址都必须校验发布状态、用户角色、授权有效期和撤销状态。播放进度限制在 `0 <= position <= duration`，完成状态不得被普通进度上报回退。
+`free` 课程要求已验证邮箱；`restricted` 课程要求有效资格。播放 token 还必须校验课程、小节和媒体的归属关系。进度限制在 `0 <= position <= duration`，已完成状态不得被普通进度上报回退。
 
-## 媒体管理
+## 课程访问资格
 
-- `GET /api/videos`、`GET /api/videos/:id` (`CONFIRMED`)
-- `POST /api/videos` (`CONFIRMED`)
-- `PATCH /api/videos/:id` (`CONFIRMED`)
-- `DELETE /api/videos/:id` (`CONFIRMED`)
-- `GET /api/plain-videos`、`GET /api/plain-videos/:id` (`CONFIRMED`)
-- `POST /api/plain-videos` (`CONFIRMED`)
-- `PATCH /api/plain-videos/:id` (`CONFIRMED`)
-- `DELETE /api/plain-videos/:id` (`CONFIRMED`)
-- `GET /api/admin/media-jobs/:id` (`REQUIRED`)
-- `POST /api/admin/media-jobs/:id/retry` (`REQUIRED`)
+- `GET /api/admin/courses/:courseId/access-grants`
+- `POST /api/admin/courses/:courseId/access-grants`
+- `POST /api/admin/access-grants/:grantId/revoke`
+- `GET /api/me/course-access-grants`
 
-媒体状态固定为 `processing, ready, failed`。上传立即返回资产 ID；HTTP 请求不等待转码。详情允许前端每 3 秒轮询。删除前检查课程、案例和团队作品集引用。完整链路见 [MEDIA.md](./MEDIA.md)。
+人工资格请求包含 `userId, days, reason`。每次人工赠送、订单确认或延期补偿生成独立记录。撤销只标记对应记录，不删除进度。手工撤销需要原因、当前密码和审计。
 
-## 留言和审计
+## 作业、提交与批改
 
-- `POST /api/contact/inquiries` (`REQUIRED`)
-- `GET /api/admin/messages` (`CONFIRMED`)
-- `PATCH /api/admin/messages/:id/read` (`CONFIRMED`)
-- `DELETE /api/admin/messages/:id` (`CONFIRMED`)
-- `GET /api/admin/audit-logs` (`REQUIRED`)
+- `POST /api/me/assignments/:assignmentId/submissions`
+- `GET /api/me/assignments/:assignmentId/submissions`
+- `GET /api/admin/assignments/:assignmentId/submissions`
+- `GET /api/admin/submissions/:submissionId/reviews`
+- `POST /api/admin/submissions/:submissionId/reviews`
 
-咨询接口执行服务端校验、限流和短时间去重。标记已读为幂等操作。删除留言采用软删除。审计日志不允许通过普通管理接口修改或删除。
+每次提交生成新 `submission`，不覆盖历史。每次批改生成新 `submission_review`，不覆盖原评分与反馈；当前结果取最新有效批改。免费课程 V1 不允许人工批改。
+
+## 线下课程订单
+
+- `GET /api/admin/course-orders`
+- `POST /api/admin/course-orders`：只能创建 `pending`。
+- `POST /api/admin/course-orders/:orderId/confirm`
+- `POST /api/admin/course-orders/:orderId/cancel`
+- `POST /api/admin/course-orders/:orderId/refund`
+
+不使用现有通用 SaaS `/api/admin/orders`。一张课程订单只对应一个用户和一门课程。确认收款、整单退款需要当前密码，并在单个 PostgreSQL 事务中完成条件状态更新、资格变更和审计。重复请求不得产生第二条资格或退款记录。
+
+## 媒体与附件
+
+- `POST /api/admin/media-assets`
+- `GET /api/admin/media-assets`
+- `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
+- `GET /api/admin/media-jobs/:jobId`
+- `POST /api/admin/media-jobs/:jobId/retry`
+- `POST /api/me/attachments`
+
+视频上传立即返回资产 ID 和 `processing`，HTTP 请求不等待转码。私有附件只返回资源 ID，不返回永久 R2 URL。完整处理和播放契约见 [MEDIA.md](./MEDIA.md)。
+
+## 留言、审计、告警与导出
+
+- `GET/PATCH/DELETE /api/admin/inquiries`
+- `GET /api/admin/audit-logs`
+- `GET /api/admin/alerts`
+- `POST /api/admin/alerts/:alertId/resolve`
+- `GET /api/admin/exports/:resource.csv`
+
+审计无修改或删除 API。CSV 只导出当前白名单筛选结果，不提供全库一键导出，不包含密码、Session、私有地址或敏感配置。导出操作本身写审计。

@@ -23,6 +23,8 @@ export function MediaFrame({
           alt={media.alt}
           width={media.width}
           height={media.height}
+          loading="lazy"
+          decoding="async"
           onError={() => setFailed(true)}
         />
       ) : (

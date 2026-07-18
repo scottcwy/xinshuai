@@ -8,20 +8,8 @@ import { ctaContent, footerColumns } from './content';
 
 function ChannelsIcon(props: SVGProps<SVGSVGElement>) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
-      <path
-        d="M10 8.8v6.4l5.2-3.2L10 8.8Z"
-        fill="currentColor"
-        stroke="currentColor"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M5.7 7.6c1.4-2 3.7-3.3 6.3-3.3M18.3 16.4c-1.4 2-3.7 3.3-6.3 3.3"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.8"
-      />
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
+      <path d="M19.194 3.181c1.162-.47 2.155-.019 2.672 1.277C23.26 7.944 20 21.133 17.441 21.133c-.828 0-1.657-.688-2.624-1.926a23 23 0 0 1-1.357-1.974c-.374-.6-.742-1.232-1.095-1.87L12 14.69l-.018.032a44 44 0 0 1-1.442 2.511c-.467.75-.922 1.416-1.358 1.974-.966 1.238-1.795 1.926-2.623 1.926C4 21.133.74 7.943 2.133 4.458C2.651 3.162 3.644 2.71 4.806 3.18c.842.34 1.772 1.156 2.81 2.376A32 32 0 0 1 9.548 8.11a59 59 0 0 1 2.137 3.36l.316.538.316-.538a62 62 0 0 1 1.696-2.71l.44-.65a32 32 0 0 1 1.931-2.553c1.039-1.22 1.968-2.035 2.81-2.376M4.324 4.353c-.49-.199-.743-.084-1.005.57-.457 1.145-.265 4.028.413 7.264l.158.724.174.733c.856 3.46 2.087 6.224 2.495 6.224.28 0 .889-.506 1.615-1.436.405-.518.835-1.148 1.28-1.863.362-.581.72-1.194 1.063-1.816l.415-.767.348-.671-.364-.638-.332-.566a58 58 0 0 0-2.09-3.287 31 31 0 0 0-1.852-2.45c-.916-1.077-1.716-1.778-2.318-2.021m16.356.57c-.261-.654-.514-.769-1.005-.57-.602.243-1.402.944-2.317 2.02a31 31 0 0 0-1.852 2.45 56 56 0 0 0-1.687 2.615l-.574.962-.527.915.181.35.245.465a43 43 0 0 0 1.401 2.438 22 22 0 0 0 1.28 1.864c.727.93 1.336 1.436 1.616 1.436.408 0 1.639-2.763 2.494-6.224l.174-.733c.805-3.523 1.063-6.758.571-7.987" />
     </svg>
   );
 }
@@ -38,14 +26,6 @@ function DouyinIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
       <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z" />
-    </svg>
-  );
-}
-
-function BilibiliIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
-      <path d="M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.574 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.996 2.262-1.52 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373Z" />
     </svg>
   );
 }
@@ -70,7 +50,6 @@ const footerSocials = [
     icon: XiaohongshuIcon,
   },
   { label: '抖音', href: 'https://www.douyin.com/', icon: DouyinIcon },
-  { label: 'B站', href: 'https://www.bilibili.com/', icon: BilibiliIcon },
   { label: 'X', href: 'https://x.com/', icon: XIcon },
 ] as const;
 
@@ -133,7 +112,7 @@ export function StarAIGCFooter() {
               <img
                 src="/logo.png"
                 alt="浮光AIGC"
-                className="size-36 object-contain"
+                className="-ml-[38px] h-auto w-64 max-w-none object-contain"
               />
               <p className="mt-6 max-w-sm leading-7 text-[#b9b9cc]">
                 立足南京，专注 AI 应用落地，帮助企业客户与内容团队将 AI
@@ -141,7 +120,7 @@ export function StarAIGCFooter() {
               </p>
               <a
                 href="mailto:hello@staraigc.cn"
-                className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-white transition hover:text-[#a7a9ff]"
+                className="mt-4 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-semibold text-white transition hover:text-[#a7a9ff]"
               >
                 <Mail aria-hidden="true" className="size-4" />
                 hello@staraigc.cn
@@ -158,7 +137,7 @@ export function StarAIGCFooter() {
                     <li key={`${column.title}-${link.label}`}>
                       <Link
                         href={link.href}
-                        className="text-sm text-[#b9b9cc] transition hover:text-white"
+                        className="inline-flex min-h-11 items-center py-2 text-sm text-[#b9b9cc] transition hover:text-white"
                       >
                         {link.label}
                       </Link>
@@ -201,7 +180,7 @@ export function StarAIGCFooter() {
                     title={social.label}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="grid size-10 place-items-center rounded-full border border-white/10 text-[#b9b9cc] transition hover:border-[#a7a9ff]/45 hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a7a9ff]"
+                    className="grid size-11 place-items-center rounded-full border border-white/10 text-[#b9b9cc] transition hover:border-[#a7a9ff]/45 hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a7a9ff]"
                   >
                     <Icon className="size-[18px]" />
                   </a>

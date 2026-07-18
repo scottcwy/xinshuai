@@ -9,8 +9,8 @@ const read = (relativePath) => readFile(new URL(relativePath, root), 'utf8');
 test('about page reproduces the complete MeeAi section sequence', async () => {
   const source = await read('src/blocks/staraigc/about-page.tsx');
 
+  assert.match(source, /dataSection=["']about-hero["']/);
   for (const section of [
-    'about-hero',
     'about-manifesto',
     'about-impact',
     'about-milestones',
@@ -28,14 +28,16 @@ test('about page reproduces the complete MeeAi section sequence', async () => {
 });
 
 test('about page keeps the reference interactions and visual assets', async () => {
-  const [source, cloudSource, assetScript] = await Promise.all([
+  const [source, heroSource, cloudSource, assetScript] = await Promise.all([
     read('src/blocks/staraigc/about-page.tsx'),
+    read('src/components/staraigc/cloud-hero.tsx'),
     read('src/components/visuals/cloud-drift.tsx'),
     read('scripts/download-meeai-assets.mjs'),
   ]);
 
   assert.match(source, /setActiveAward/);
-  assert.match(source, /<CloudDrift\s*\/>/);
+  assert.match(source, /<CloudHero/);
+  assert.match(heroSource, /<CloudDrift\s*\/>/);
   assert.match(source, /about-img\.jpg/);
   assert.match(source, /team\/img-1\.jpg/);
   assert.doesNotMatch(source, /meeai-index2\/logos/);
@@ -70,7 +72,7 @@ test('about page uses the shared reveal and pointer glow motion primitives', asy
 
 test('about hero matches the reference service entrance timing and directions', async () => {
   const [source, styles] = await Promise.all([
-    read('src/blocks/staraigc/about-page.tsx'),
+    read('src/components/staraigc/cloud-hero.tsx'),
     read('src/styles/globals.css'),
   ]);
 

@@ -146,7 +146,7 @@ export function StarNavigation() {
             aria-label={mobileOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-controls="staraigc-mobile-navigation"
             aria-expanded={mobileOpen}
-            className="inline-flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white transition-colors hover:bg-white/10 min-[1200px]:hidden"
+            className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white transition-colors hover:bg-white/10 min-[1200px]:hidden"
             onClick={() => setMobileOpen((open) => !open)}
           >
             {mobileOpen ? (
@@ -201,7 +201,7 @@ export function StarHero() {
       </div>
 
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center text-center">
-        <div className="staraigc-glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white/75 sm:text-sm">
+        <div className="mee-about-hero-support-reveal staraigc-glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white/75 sm:text-sm">
           <span className="relative flex size-2">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#f59e0b] opacity-70" />
             <span className="relative inline-flex size-2 rounded-full bg-[#f59e0b]" />
@@ -211,7 +211,7 @@ export function StarHero() {
 
         <h1
           aria-label={`${heroContent.positioning}，${heroContent.outline}`}
-          className="staraigc-hero-title mt-7 max-w-5xl leading-[1.04] font-bold tracking-normal text-white"
+          className="mee-about-hero-title-reveal staraigc-hero-title mt-7 max-w-5xl leading-[1.04] font-bold tracking-normal text-white"
         >
           <span className="block">{heroContent.title}</span>
           <span className="staraigc-hero-gradient block">
@@ -222,29 +222,31 @@ export function StarHero() {
           </span>
         </h1>
 
-        <p className="staraigc-muted mt-7 max-w-2xl text-base leading-8 sm:text-lg">
-          {heroContent.description}
-        </p>
+        <div className="mee-about-hero-support-reveal flex w-full flex-col items-center">
+          <p className="staraigc-muted mt-7 max-w-2xl text-base leading-8 sm:text-lg">
+            {heroContent.description}
+          </p>
 
-        <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
-          <Link
-            href={heroContent.primaryAction.href}
-            className="staraigc-gradient-button"
-          >
-            {heroContent.primaryAction.label}
-            <ArrowUpRight aria-hidden="true" className="size-5" />
-          </Link>
-          <Link
-            href={heroContent.secondaryAction.href}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/18 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/8"
-          >
-            {heroContent.secondaryAction.label}
-          </Link>
+          <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
+            <Link
+              href={heroContent.primaryAction.href}
+              className="staraigc-gradient-button"
+            >
+              {heroContent.primaryAction.label}
+              <ArrowUpRight aria-hidden="true" className="size-5" />
+            </Link>
+            <Link
+              href={heroContent.secondaryAction.href}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/18 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/8"
+            >
+              {heroContent.secondaryAction.label}
+            </Link>
+          </div>
+
+          <p className="mt-4 text-xs leading-6 text-white/40 sm:text-sm">
+            {heroContent.note}
+          </p>
         </div>
-
-        <p className="mt-4 text-xs leading-6 text-white/40 sm:text-sm">
-          {heroContent.note}
-        </p>
       </div>
     </section>
   );

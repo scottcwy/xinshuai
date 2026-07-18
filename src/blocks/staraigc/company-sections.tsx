@@ -1,15 +1,19 @@
-import { ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Clapperboard,
+  GraduationCap,
+  Workflow,
+} from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
 import { portfolioCases } from '@/content/staraigc/portfolio';
 
 import { companyContent, coreBusinesses, strengthMetrics } from './content';
 
-const toneClasses = {
-  indigo: 'bg-indigo-500/12 text-indigo-200',
-  amber: 'bg-amber-500/12 text-amber-200',
-  cyan: 'bg-cyan-500/12 text-cyan-200',
-  emerald: 'bg-emerald-500/12 text-emerald-200',
+const featuredCasePresentation = {
+  商业影像: { icon: Clapperboard, tone: 'blue' },
+  'AI 工作流': { icon: Workflow, tone: 'purple' },
+  'AIGC 培训': { icon: GraduationCap, tone: 'green' },
 } as const;
 
 export function CompanyPositioning() {
@@ -34,11 +38,11 @@ export function CompanyPositioning() {
           </p>
         </div>
 
-        <ul>
+        <ul className="grid gap-4">
           {companyContent.principles.map((principle) => (
             <li
               key={principle.title}
-              className="grid gap-2 py-6 sm:grid-cols-[8rem_1fr]"
+              className="staraigc-glass grid gap-2 p-5 sm:grid-cols-[8rem_1fr] sm:p-6"
             >
               <span className="font-semibold text-white">
                 {principle.title}
@@ -78,13 +82,12 @@ export function CoreBusinessSection() {
             return (
               <article
                 key={business.title}
-                className={`staraigc-glass group flex min-h-[360px] flex-col p-7 hover:border-white/25 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_28px_80px_rgba(0,0,0,0.28)] sm:p-9 ${
+                data-business-tone={business.tone}
+                className={`staraigc-glass staraigc-business-card group flex min-h-[360px] flex-col p-7 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_28px_80px_rgba(0,0,0,0.28)] sm:p-9 ${
                   wide ? 'lg:col-span-7' : 'lg:col-span-5'
                 }`}
               >
-                <div
-                  className={`flex size-12 items-center justify-center rounded-xl ${toneClasses[business.tone]}`}
-                >
+                <div className="staraigc-business-card__icon flex size-12 items-center justify-center rounded-xl">
                   <Icon
                     aria-hidden="true"
                     className="size-6"
@@ -103,12 +106,16 @@ export function CoreBusinessSection() {
                   </p>
                   <Link
                     href={business.href}
-                    className="mt-7 inline-flex items-center gap-2 text-sm font-semibold text-white transition-colors hover:text-[#a7a9ff]"
+                    className="mt-5 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-semibold text-white transition-colors hover:text-[#a7a9ff]"
                   >
                     {business.action}
                     <ArrowUpRight aria-hidden="true" className="size-4" />
                   </Link>
                 </div>
+                <span
+                  aria-hidden="true"
+                  className="staraigc-business-card__pulse"
+                />
               </article>
             );
           })}
@@ -165,31 +172,36 @@ export function FeaturedCasesSection() {
           </Link>
         </div>
 
-        <div className="mt-8 grid gap-4">
-          {featuredCases.map((item) => (
-            <Link
-              key={item.id}
-              href={`/portfolio/${item.id}`}
-              className="staraigc-glass group grid gap-5 p-6 hover:border-white/25 sm:grid-cols-[10rem_1fr_auto] sm:items-center sm:px-8 sm:py-9"
-            >
-              <span className="text-sm font-semibold text-[#a7a9ff]">
-                {item.category}
-              </span>
-              <span>
-                <strong className="block text-xl leading-8 font-semibold text-white sm:text-2xl">
-                  {item.title}
-                </strong>
-                <span className="mt-2 flex items-center gap-2 text-sm text-[#b9b9cc]">
-                  <CheckCircle2 aria-hidden="true" className="size-4" />
-                  {item.client} · {item.completedAt}
+        <div className="staraigc-featured-cases-grid mt-8">
+          {featuredCases.map((item) => {
+            const presentation = featuredCasePresentation[item.category];
+            const Icon = presentation.icon;
+
+            return (
+              <Link
+                key={item.id}
+                href={`/portfolio/${item.id}`}
+                aria-label={`查看案例：${item.title}`}
+                data-case-tone={presentation.tone}
+                className="staraigc-featured-case staraigc-glass"
+              >
+                <span
+                  aria-hidden="true"
+                  className="staraigc-featured-case__icon"
+                >
+                  <Icon strokeWidth={1.7} />
                 </span>
-              </span>
-              <ArrowUpRight
-                aria-hidden="true"
-                className="size-5 text-white/45 transition group-hover:translate-x-1 group-hover:-translate-y-1 group-hover:text-white"
-              />
-            </Link>
-          ))}
+                <h3>{item.title}</h3>
+                <p className="staraigc-featured-case__meta">
+                  为{item.client}完成的{item.classification}项目，交付于
+                  {item.completedAt}。
+                </p>
+                <span className="staraigc-featured-case__badge">
+                  {item.category}
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </div>
     </section>
