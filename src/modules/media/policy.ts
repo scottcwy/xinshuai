@@ -19,6 +19,25 @@ export type MediaJobStatus = (typeof MEDIA_JOB_STATUSES)[number];
 
 export const MEDIA_MAX_JOB_ATTEMPTS = 3;
 
+export const MEDIA_UPLOAD_KINDS = ['image', 'video', 'attachment'] as const;
+export type MediaUploadKind = (typeof MEDIA_UPLOAD_KINDS)[number];
+
+export const MEDIA_UPLOAD_REQUEST_STATUSES = [
+  'processing',
+  'succeeded',
+  'failed',
+] as const;
+export type MediaUploadRequestStatus =
+  (typeof MEDIA_UPLOAD_REQUEST_STATUSES)[number];
+
+export const MEDIA_UPLOAD_SLOT_LIMITS = {
+  video: 1,
+  nonVideo: 4,
+} as const;
+
+export const MEDIA_UPLOAD_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+export const MEDIA_UPLOAD_LEASE_TTL_MS = 2 * 60 * 1000;
+
 type MediaPolicyError = Error & { code: string };
 
 function mediaPolicyError(code: string, message: string): MediaPolicyError {
@@ -29,6 +48,30 @@ function mediaPolicyError(code: string, message: string): MediaPolicyError {
 
 function assertNonEmpty(value: string, code: string, message: string) {
   if (!value.trim()) throw mediaPolicyError(code, message);
+}
+
+export function assertMediaUploadKind(
+  value: string
+): asserts value is MediaUploadKind {
+  if (!MEDIA_UPLOAD_KINDS.includes(value as MediaUploadKind)) {
+    throw mediaPolicyError('MEDIA_KIND_INVALID', '上传媒体类型无效');
+  }
+}
+
+export function assertMediaUploadRequestStatus(
+  value: string
+): asserts value is MediaUploadRequestStatus {
+  if (
+    !MEDIA_UPLOAD_REQUEST_STATUSES.includes(value as MediaUploadRequestStatus)
+  ) {
+    throw mediaPolicyError('MEDIA_UPLOAD_REQUEST_INVALID', '上传请求状态无效');
+  }
+}
+
+export function getMediaUploadSlotGroup(
+  kind: MediaUploadKind
+): 'video' | 'nonVideo' {
+  return kind === 'video' ? 'video' : 'nonVideo';
 }
 
 export function assertMediaBucketClass(

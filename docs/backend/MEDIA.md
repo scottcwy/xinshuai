@@ -3,6 +3,7 @@
 ## 当前实现状态
 
 - `media_asset/media_job` 三方言 Schema、状态转移策略、三 Bucket 确定性 Key policy、上传大小/MIME 边界、ClamAV/FFprobe 适配接口和临时文件清理已实现并有 backend 契约测试。
+- 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
 - 上传、pending 附件、独立 Worker、HLS、播放授权和容量采集已为 `FROZEN / PLANNED`；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 

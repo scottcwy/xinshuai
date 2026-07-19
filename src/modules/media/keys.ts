@@ -69,12 +69,10 @@ export function mediaSegmentObjectKey(assetId: string, segmentName: string) {
 
 export function attachmentObjectKey(
   userId: string,
-  submissionId: string,
   assetId: string,
-  random: string,
   fileExtension: string
 ) {
-  return `attachments/${safeSegment(userId, 'userId')}/${safeSegment(submissionId, 'submissionId')}/${safeSegment(assetId, 'assetId')}/${safeSegment(random, 'random')}.${extension(fileExtension)}`;
+  return `attachments/${safeSegment(userId, 'userId')}/${safeSegment(assetId, 'assetId')}/original.${extension(fileExtension)}`;
 }
 
 export function backupObjectKey(date: string) {

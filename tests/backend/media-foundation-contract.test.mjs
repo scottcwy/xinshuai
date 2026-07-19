@@ -120,23 +120,14 @@ test('media object keys stay within the documented bucket namespaces', () => {
     'random',
     'webp'
   );
-  const attachment = attachmentObjectKey(
-    'user-1',
-    'submission-1',
-    'asset-1',
-    'random',
-    'pdf'
-  );
+  const attachment = attachmentObjectKey('user-1', 'asset-1', 'pdf');
   const backup = backupObjectKey('2026-07-18');
 
   assert.equal(source, 'media/source/asset-1/original.mp4');
   assert.equal(manifest, 'media/hls/asset-1/index.m3u8');
   assert.equal(segment, 'media/hls/asset-1/segment-00000.ts');
   assert.equal(publicKey, 'site/portfolio/case-1/random.webp');
-  assert.equal(
-    attachment,
-    'attachments/user-1/submission-1/asset-1/random.pdf'
-  );
+  assert.equal(attachment, 'attachments/user-1/asset-1/original.pdf');
   assert.equal(backup, 'postgres/2026-07-18/staraigc.dump');
   assert.doesNotThrow(() => assertKeyBucketClass(source, 'private-business'));
   assert.doesNotThrow(() => assertKeyBucketClass(publicKey, 'public-assets'));

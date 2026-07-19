@@ -1,6 +1,6 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体上传/Worker/HLS、pending 附件和容量快照模型已为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
+> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体基础与入口元数据、上传幂等/槽位租约和容量快照表已为 `REQUIRED / FROZEN / IMPLEMENTED`，媒体 HTTP 上传、Worker/HLS、pending 附件业务、播放授权和容量采集 API 仍为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 

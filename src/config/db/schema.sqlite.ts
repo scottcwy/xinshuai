@@ -893,6 +893,14 @@ export const mediaAsset = table(
     title: text('title').notNull().default(''),
     sourceKey: text('source_key').notNull(),
     manifestKey: text('manifest_key'),
+    originalName: text('original_name'),
+    mimeType: text('mime_type'),
+    sha256: text('sha256'),
+    createdBy: text('created_by').references(() => user.id),
+    ownerUserId: text('owner_user_id').references(() => user.id),
+    pendingExpiresAt: integer('pending_expires_at', {
+      mode: 'timestamp_ms',
+    }),
     status: text('status').notNull(),
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
@@ -910,6 +918,82 @@ export const mediaAsset = table(
   (table) => [
     index('idx_media_asset_status_created').on(table.status, table.createdAt),
     index('idx_media_asset_bucket_status').on(table.bucketClass, table.status),
+  ]
+);
+
+export const mediaUploadRequest = table(
+  'media_upload_request',
+  {
+    id: text('id').primaryKey(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => user.id),
+    endpointScope: text('endpoint_scope').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull(),
+    responseStatus: integer('response_status'),
+    responseJson: text('response_json'),
+    leaseExpiresAt: integer('lease_expires_at', { mode: 'timestamp_ms' }),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_media_upload_request_actor_endpoint_key').on(
+      table.actorId,
+      table.endpointScope,
+      table.idempotencyKey
+    ),
+    index('idx_media_upload_request_lease').on(
+      table.status,
+      table.leaseExpiresAt,
+      table.createdAt,
+      table.id
+    ),
+    index('idx_media_upload_request_expiry').on(table.expiresAt),
+  ]
+);
+
+export const workerHeartbeat = table(
+  'worker_heartbeat',
+  {
+    workerName: text('worker_name').primaryKey(),
+    workerId: text('worker_id').notNull(),
+    lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
+    metadataJson: text('metadata_json'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [index('idx_worker_heartbeat_last_seen').on(table.lastSeenAt)]
+);
+
+export const storageCapacitySnapshot = table(
+  'storage_capacity_snapshot',
+  {
+    id: text('id').primaryKey(),
+    publicAssetsBytes: integer('public_assets_bytes').notNull(),
+    courseMediaBytes: integer('course_media_bytes').notNull(),
+    attachmentsBytes: integer('attachments_bytes').notNull(),
+    backupsBytes: integer('backups_bytes').notNull(),
+    totalBytes: integer('total_bytes').notNull(),
+    collectedAt: integer('collected_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+  },
+  (table) => [
+    index('idx_storage_capacity_collected').on(table.collectedAt, table.id),
   ]
 );
 
@@ -1420,6 +1504,14 @@ export type MediaAsset = typeof mediaAsset.$inferSelect;
 export type NewMediaAsset = typeof mediaAsset.$inferInsert;
 export type MediaJob = typeof mediaJob.$inferSelect;
 export type NewMediaJob = typeof mediaJob.$inferInsert;
+export type MediaUploadRequest = typeof mediaUploadRequest.$inferSelect;
+export type NewMediaUploadRequest = typeof mediaUploadRequest.$inferInsert;
+export type WorkerHeartbeat = typeof workerHeartbeat.$inferSelect;
+export type NewWorkerHeartbeat = typeof workerHeartbeat.$inferInsert;
+export type StorageCapacitySnapshot =
+  typeof storageCapacitySnapshot.$inferSelect;
+export type NewStorageCapacitySnapshot =
+  typeof storageCapacitySnapshot.$inferInsert;
 export type Submission = typeof submission.$inferSelect;
 export type NewSubmission = typeof submission.$inferInsert;
 export type SubmissionAttachment = typeof submissionAttachment.$inferSelect;
