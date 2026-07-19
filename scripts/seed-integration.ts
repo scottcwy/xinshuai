@@ -22,6 +22,7 @@ import {
 } from '@/config/db/schema';
 import { publishCourse } from '@/modules/courses/content-service';
 import { getUserRoles } from '@/modules/rbac/service';
+import { defaultSiteContent } from '@/modules/site-content/policy';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -632,13 +633,13 @@ async function seedBusinessRows(ids: IntegrationUsers, now: Date) {
         id: INTEGRATION_FIXTURE_IDS.siteConfigDocumentId,
         key: 'site-config',
         versionId: INTEGRATION_FIXTURE_IDS.siteConfigVersionId,
-        draftJson: JSON.stringify({ integration: true, key: 'site-config' }),
+        draftJson: JSON.stringify(defaultSiteContent('site-config')),
       },
       {
         id: INTEGRATION_FIXTURE_IDS.homeContentDocumentId,
         key: 'home-content',
         versionId: INTEGRATION_FIXTURE_IDS.homeContentVersionId,
-        draftJson: JSON.stringify({ integration: true, key: 'home-content' }),
+        draftJson: JSON.stringify(defaultSiteContent('home-content')),
       },
     ]) {
       await tx

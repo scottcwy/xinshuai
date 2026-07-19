@@ -10,9 +10,9 @@ import { getUuid } from '@/lib/hash';
 
 import {
   assertSiteContentKey,
+  defaultSiteContent,
   parseSiteContentForKey,
-  parseSiteContentPayload,
-  parseStoredSiteContent,
+  parseStoredSiteContentForKey,
   type SiteContentKey,
 } from './policy';
 
@@ -53,7 +53,7 @@ async function getOrCreateDocument(tx: any, key: SiteContentKey) {
   await tx.insert(siteContentDocument).values({
     id,
     key,
-    draftJson: '{}',
+    draftJson: JSON.stringify(defaultSiteContent(key)),
     schemaVersion: 1,
     version: 0,
     publishedVersion: null,
@@ -82,7 +82,7 @@ async function getDocumentOrThrow(tx: any, key: SiteContentKey) {
 function documentData(document: any, publishedContent: unknown = null) {
   return {
     key: document.key,
-    draft: parseStoredSiteContent(document.draftJson),
+    draft: parseStoredSiteContentForKey(document.key, document.draftJson),
     schemaVersion: document.schemaVersion,
     version: document.version,
     publishedVersion: document.publishedVersion,
@@ -105,7 +105,9 @@ async function getPublishedContent(tx: any, document: any) {
       )
     )
     .limit(1);
-  return version ? parseStoredSiteContent(version.contentJson) : null;
+  return version
+    ? parseStoredSiteContentForKey(document.key, version.contentJson)
+    : null;
 }
 
 async function writeAudit(
@@ -195,7 +197,7 @@ export async function updateSiteContentDraft(input: {
       resourceId: document.id,
       before: {
         version: document.version,
-        draft: parseStoredSiteContent(document.draftJson),
+        draft: parseStoredSiteContentForKey(document.key, document.draftJson),
       },
       after: { version: nextVersion, draft: content },
       context: input.auditContext,
@@ -223,7 +225,10 @@ export async function publishSiteContent(input: {
         '站点内容版本已变化，请刷新后重试'
       );
     }
-    const content = parseStoredSiteContent(document.draftJson);
+    const content = parseStoredSiteContentForKey(
+      document.key,
+      document.draftJson
+    );
     const nextVersion = expectedVersion + 1;
     const publishedAt = new Date();
     const [updated] = await tx
@@ -285,7 +290,7 @@ export async function listSiteContentVersions(key: string) {
     return versions.map((version: any) => ({
       id: version.id,
       version: version.version,
-      content: parseStoredSiteContent(version.contentJson),
+      content: parseStoredSiteContentForKey(key, version.contentJson),
       publishedBy: version.publishedBy,
       publishedAt: version.publishedAt,
       sourceVersionId: version.sourceVersionId,
@@ -325,7 +330,10 @@ export async function rollbackSiteContent(input: {
       .limit(1);
     if (!source) throw siteContentError('NOT_FOUND', '目标发布版本不存在');
 
-    const content = parseStoredSiteContent(source.contentJson);
+    const content = parseStoredSiteContentForKey(
+      document.key,
+      source.contentJson
+    );
     const nextVersion = expectedVersion + 1;
     const publishedAt = new Date();
     const [updated] = await tx
@@ -403,7 +411,7 @@ export async function getPublicSiteContent(key: string) {
       schemaVersion: document.schemaVersion,
       version: version.version,
       publishedAt: version.publishedAt,
-      content: parseStoredSiteContent(version.contentJson),
+      content: parseStoredSiteContentForKey(key, version.contentJson),
     };
   });
 }

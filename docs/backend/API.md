@@ -155,7 +155,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 当前剩余内容字段契约已经冻结，生产实现仍为 PLANNED，可直接据此编写 RED 测试；实现不得增加兼容字段、通用媒体查询接口或第二套发布模型。
 
-站点内容公开读取接口状态：`IMPLEMENTED`。
+站点内容公开读取接口状态：`IMPLEMENTED`；字段级固定 Schema：`IMPLEMENTED`。
 
 - `GET /api/public/site-config`
 - `GET /api/public/home-content`
@@ -389,7 +389,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ## 站点内容管理
 
-当前纵向切片状态：生命周期 `IMPLEMENTED`，字段 Schema `FROZEN / PLANNED`。Key 白名单、草稿版本、发布历史、乐观锁、审计和回滚密码校验已接入；后续实现必须按本文件“固定站点内容 Schema”验证，不再接受任意结构化 JSON。
+当前纵向切片状态：`VERIFIED`。Key 白名单、固定字段 Schema、草稿版本、发布历史、乐观锁、审计和回滚密码校验已接入；更新、发布、回滚和公开读取均按本文件“固定站点内容 Schema”验证。
 
 - `GET /api/admin/site-content/:key`
 - `PUT /api/admin/site-content/:key/draft`

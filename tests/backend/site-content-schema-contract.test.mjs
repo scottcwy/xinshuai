@@ -63,6 +63,67 @@ test('rejects arbitrary section types in home-content', () => {
   );
 });
 
+test('rejects unknown nested fields instead of silently stripping them', () => {
+  const base = validHomeContent();
+  assert.throws(
+    () =>
+      parseSiteContentForKey('home-content', {
+        ...base,
+        hero: { ...base.hero, component: 'HeroBlock' },
+      }),
+    (error) => error.code === 'SITE_CONTENT_SCHEMA_INVALID'
+  );
+  assert.throws(
+    () =>
+      parseSiteContentForKey('home-content', {
+        ...base,
+        hero: {
+          ...base.hero,
+          primaryAction: { ...base.hero.primaryAction, css: 'color:red' },
+        },
+      }),
+    (error) => error.code === 'SITE_CONTENT_SCHEMA_INVALID'
+  );
+  assert.throws(
+    () =>
+      parseSiteContentForKey('site-config', {
+        ...validSiteConfig(),
+        inquiryServices: [
+          { id: 'svc', label: 'Service', sortOrder: 0, icon: 'sparkles' },
+        ],
+      }),
+    (error) => error.code === 'SITE_CONTENT_SCHEMA_INVALID'
+  );
+});
+
+test('rejects control characters and HTML tags in content text', () => {
+  const base = validHomeContent();
+  assert.throws(
+    () =>
+      parseSiteContentForKey('home-content', {
+        ...base,
+        hero: { ...base.hero, description: 'hello\u0000world' },
+      }),
+    (error) => error.code === 'SITE_CONTENT_SCHEMA_INVALID'
+  );
+  assert.throws(
+    () =>
+      parseSiteContentForKey('home-content', {
+        ...base,
+        hero: { ...base.hero, description: '<strong>hello</strong>' },
+      }),
+    (error) => error.code === 'SITE_CONTENT_SCHEMA_INVALID'
+  );
+  assert.throws(
+    () =>
+      parseSiteContentForKey('site-config', {
+        ...validSiteConfig(),
+        footerText: 'footer\u0000text',
+      }),
+    (error) => error.code === 'SITE_CONTENT_SCHEMA_INVALID'
+  );
+});
+
 // ── RED: site-config field constraints ─────────────────────────────
 
 test('rejects missing required site-config fields', () => {

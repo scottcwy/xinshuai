@@ -33,7 +33,7 @@
 当前阶段状态：`IN_PROGRESS`
 
 - `site-config/home-content` 的 Key 白名单、草稿、预览、发布版本、回滚、乐观锁和审计已完成并通过切片验收。
-- `site-config/home-content` 字段级固定 JSON Schema 已在 API.md 冻结，状态为 `FROZEN / PLANNED`，可以从 RED 测试开始实现。
+- `site-config/home-content` 字段级固定 JSON Schema 已实现并通过 35 个边界测试，状态为 `VERIFIED`；草稿、发布、回滚、版本读取和公开读取均复用同一 Schema。
 - 课程、章节、小节、作业、`free/restricted` 策略和课程发布结构校验子切片已为 `IMPLEMENTED`；课程发布已接入关联 `media_asset` 的 `ready` 查询。
 
 - 官网案例、团队、品牌、社交账号和商务留言的字段、公开语义、Turnstile、保留策略及管理 API 已冻结，状态为 `FROZEN / PLANNED`。

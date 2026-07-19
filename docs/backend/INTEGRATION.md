@@ -10,7 +10,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 
 以下能力不属于当前已实现联调基线：
 
-- `GET /api/me/permissions`、profile 和邮箱变更已实现；真实 Cookie Session Smoke 仍需在联调环境执行。邮箱变更成功路径不纳入默认 Smoke，必须使用真实邮件 provider 和一次性验证链接单独验证
+- `GET /api/me/permissions`、profile、邮箱变更和固定 site-config/home-content Schema 已实现；真实 Cookie Session Smoke 仍需在联调环境执行。邮箱变更成功路径不纳入默认 Smoke，必须使用真实邮件 provider 和一次性验证链接单独验证
 - 媒体上传、附件上传、Media Worker、HLS 和播放 token
 - 案例、团队、品牌、社交账号和商务留言 CRUD
 - R2 容量读取 API
