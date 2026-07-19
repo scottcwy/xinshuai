@@ -67,7 +67,7 @@ export const envConfigs: Record<string, string> = {
   resend_sender_email:
     procEnv.RESEND_SENDER_EMAIL ?? procEnv.RESEND_EMAIL_FROM ?? '',
 
-  // Storage - S3/R2
+  // Storage - S3/R2 (three-bucket model)
   storage_endpoint: procEnv.STORAGE_ENDPOINT ?? '',
   storage_region: procEnv.STORAGE_REGION ?? 'auto',
   storage_access_key: procEnv.STORAGE_ACCESS_KEY ?? '',
@@ -75,6 +75,29 @@ export const envConfigs: Record<string, string> = {
   storage_bucket: procEnv.STORAGE_BUCKET ?? '',
   storage_public_domain: procEnv.STORAGE_PUBLIC_DOMAIN ?? '',
   inline_image_max_kb: procEnv.INLINE_IMAGE_MAX_KB ?? '2048',
+
+  // Storage - separate R2 buckets (Media + Attachments)
+  r2_public_bucket: procEnv.R2_PUBLIC_BUCKET ?? '',
+  r2_public_endpoint: procEnv.R2_PUBLIC_ENDPOINT ?? '',
+  r2_public_domain: procEnv.R2_PUBLIC_DOMAIN ?? '',
+  r2_public_access_key: procEnv.R2_PUBLIC_ACCESS_KEY ?? '',
+  r2_public_secret_key: procEnv.R2_PUBLIC_SECRET_KEY ?? '',
+  r2_private_bucket: procEnv.R2_PRIVATE_BUCKET ?? '',
+  r2_private_endpoint: procEnv.R2_PRIVATE_ENDPOINT ?? '',
+  r2_private_access_key: procEnv.R2_PRIVATE_ACCESS_KEY ?? '',
+  r2_private_secret_key: procEnv.R2_PRIVATE_SECRET_KEY ?? '',
+  r2_backup_bucket: procEnv.R2_BACKUP_BUCKET ?? '',
+  r2_backup_endpoint: procEnv.R2_BACKUP_ENDPOINT ?? '',
+  r2_backup_access_key: procEnv.R2_BACKUP_ACCESS_KEY ?? '',
+  r2_backup_secret_key: procEnv.R2_BACKUP_SECRET_KEY ?? '',
+
+  // Media
+  media_temp_dir: procEnv.MEDIA_TEMP_DIR ?? '/opt/staraigc/tmp/media',
+  media_clamav_host: procEnv.MEDIA_CLAMAV_HOST ?? 'clamav',
+  media_clamav_port: procEnv.MEDIA_CLAMAV_PORT ?? '3310',
+  media_playback_secret: procEnv.MEDIA_PLAYBACK_SECRET ?? '',
+  media_ffmpeg_path: procEnv.MEDIA_FFMPEG_PATH ?? 'ffmpeg',
+  media_ffprobe_path: procEnv.MEDIA_FFPROBE_PATH ?? 'ffprobe',
 
   // AI
   // OpenAI / Anthropic are admin-panel-only (like Gemini/Fal). No env fallback:

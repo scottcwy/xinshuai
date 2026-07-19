@@ -50,3 +50,10 @@ test('upload request service serializes the global slot decision in PostgreSQL',
   assert.match(service, /processing/);
   assert.match(service, /lease_expires_at|leaseExpiresAt/);
 });
+
+test('upload finalization keeps the preflight kind bound to the final body', async () => {
+  const service = await read('src/modules/media/upload-requests.ts');
+  assert.match(service, /finalizeMediaUploadRequest/);
+  assert.match(service, /current\.kind !== input\.kind/);
+  assert.match(service, /preflightHash/);
+});

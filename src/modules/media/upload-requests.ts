@@ -1,8 +1,8 @@
-import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm';
+import { and, count, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
-import { mediaUploadRequest } from '@/config/db/schema';
+import { mediaAsset, mediaUploadRequest } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -82,13 +82,21 @@ export type ClaimMediaUploadRequestInput = {
   idempotencyKey: string;
   requestHash: string;
   kind: MediaUploadKind;
+  sizeBytes?: number;
   now?: Date;
+  preflight?: boolean;
 };
 
 export type ClaimedMediaUploadRequest = {
   state: 'claimed';
   requestId: string;
   leaseExpiresAt: Date;
+  expiresAt: Date;
+};
+
+export type VerifyMediaUploadRequest = {
+  state: 'verify';
+  requestId: string;
   expiresAt: Date;
 };
 
@@ -99,9 +107,65 @@ export type ReplayMediaUploadRequest = {
   response: unknown;
 };
 
+async function assertAttachmentRateLimit(tx: any, actorId: string, now: Date) {
+  await lockPostgresAdvisory(tx, `media-upload-rate:${actorId}`);
+  const since = new Date(now.getTime() - 60 * 60 * 1000);
+  const [recent] = await tx
+    .select({ count: count() })
+    .from(mediaUploadRequest)
+    .where(
+      and(
+        eq(mediaUploadRequest.actorId, actorId),
+        eq(mediaUploadRequest.endpointScope, 'me-attachments'),
+        gte(mediaUploadRequest.createdAt, since)
+      )
+    );
+  if (Number(recent?.count || 0) >= 20) {
+    throw uploadRequestError('ATTACHMENT_RATE_LIMITED', '附件上传频率超出限制');
+  }
+}
+
+export async function assertAttachmentPendingLimit(
+  tx: any,
+  actorId: string,
+  sizeBytes: number,
+  now: Date
+) {
+  await lockPostgresAdvisory(tx, `media-upload-pending:${actorId}`);
+  const [pending] = await tx
+    .select({
+      count: count(),
+      totalBytes:
+        sql<number>`coalesce(sum(${mediaAsset.sizeBytes}), 0)`.mapWith(Number),
+    })
+    .from(mediaAsset)
+    .where(
+      and(
+        eq(mediaAsset.ownerUserId, actorId),
+        eq(mediaAsset.kind, 'attachment'),
+        eq(mediaAsset.status, 'ready'),
+        gt(mediaAsset.pendingExpiresAt, now),
+        sql`${mediaAsset.deletedAt} is null`
+      )
+    );
+  if (
+    Number(pending?.count || 0) + 1 > 10 ||
+    Number(pending?.totalBytes || 0) + sizeBytes > 500 * 1024 * 1024
+  ) {
+    throw uploadRequestError(
+      'ATTACHMENT_PENDING_LIMIT',
+      '未绑定附件已达到数量或容量上限'
+    );
+  }
+}
+
 export async function claimMediaUploadRequest(
   input: ClaimMediaUploadRequestInput
-): Promise<ClaimedMediaUploadRequest | ReplayMediaUploadRequest> {
+): Promise<
+  | ClaimedMediaUploadRequest
+  | VerifyMediaUploadRequest
+  | ReplayMediaUploadRequest
+> {
   const actorId = assertText(input.actorId, 'actorId', 128);
   const endpointScope = assertText(input.endpointScope, 'endpointScope', 128);
   const idempotencyKey = assertText(input.idempotencyKey, 'Idempotency-Key');
@@ -132,7 +196,7 @@ export async function claimMediaUploadRequest(
       .for('update');
 
     if (existing && existing.expiresAt > now) {
-      if (existing.requestHash !== requestHash) {
+      if (existing.preflightHash && existing.preflightHash !== requestHash) {
         throw uploadRequestError(
           'IDEMPOTENCY_CONFLICT',
           'Idempotency-Key 已用于其他请求'
@@ -140,7 +204,23 @@ export async function claimMediaUploadRequest(
       }
 
       assertMediaUploadRequestStatus(existing.status);
-      if (existing.status === 'succeeded' && existing.responseStatus !== null) {
+      if (existing.status === 'succeeded') {
+        if (input.preflight) {
+          return {
+            state: 'verify' as const,
+            requestId: existing.id,
+            expiresAt: existing.expiresAt,
+          };
+        }
+        if (
+          existing.requestHash !== requestHash ||
+          existing.responseStatus === null
+        ) {
+          throw uploadRequestError(
+            'IDEMPOTENCY_CONFLICT',
+            'Idempotency-Key 已用于其他请求'
+          );
+        }
         return {
           state: 'replay' as const,
           requestId: existing.id,
@@ -157,6 +237,18 @@ export async function claimMediaUploadRequest(
         throw uploadRequestError(
           'MEDIA_UPLOAD_IN_PROGRESS',
           '相同上传请求仍在处理中'
+        );
+      }
+    }
+
+    if (endpointScope === 'me-attachments') {
+      await assertAttachmentRateLimit(tx, actorId, now);
+      if (!input.preflight) {
+        await assertAttachmentPendingLimit(
+          tx,
+          actorId,
+          input.sizeBytes || 0,
+          now
         );
       }
     }
@@ -192,7 +284,8 @@ export async function claimMediaUploadRequest(
       actorId,
       endpointScope,
       idempotencyKey,
-      requestHash,
+      preflightHash: input.preflight ? requestHash : existing?.preflightHash,
+      requestHash: input.preflight ? null : requestHash,
       kind: input.kind,
       status: 'processing' as const,
       responseStatus: null,
@@ -216,6 +309,125 @@ export async function claimMediaUploadRequest(
     }
 
     return { state: 'claimed' as const, requestId, leaseExpiresAt, expiresAt };
+  });
+}
+
+export type FinalizeMediaUploadRequestInput = {
+  requestId: string;
+  requestHash: string;
+  preflightHash: string;
+  kind: MediaUploadKind;
+  actorId: string;
+  endpointScope: string;
+  now?: Date;
+};
+
+export async function finalizeMediaUploadRequest(
+  input: FinalizeMediaUploadRequestInput
+): Promise<ClaimedMediaUploadRequest | ReplayMediaUploadRequest> {
+  const requestId = assertText(input.requestId, 'requestId', 128);
+  const requestHash = assertHash(input.requestHash);
+  const now = input.now || new Date();
+
+  return db().transaction(async (tx: any) => {
+    const [current] = await tx
+      .select()
+      .from(mediaUploadRequest)
+      .where(eq(mediaUploadRequest.id, requestId))
+      .limit(1)
+      .for('update');
+    if (!current) {
+      throw uploadRequestError('NOT_FOUND', '上传请求不存在');
+    }
+    if (
+      current.actorId !== input.actorId ||
+      current.endpointScope !== input.endpointScope ||
+      current.kind !== input.kind
+    ) {
+      throw uploadRequestError(
+        'MEDIA_UPLOAD_REQUEST_STATE_CONFLICT',
+        '上传请求状态已变化'
+      );
+    }
+    assertMediaUploadRequestStatus(current.status);
+
+    if (current.status === 'succeeded') {
+      if (
+        (current.preflightHash &&
+          current.preflightHash !== input.preflightHash) ||
+        current.requestHash !== requestHash ||
+        current.responseStatus === null
+      ) {
+        throw uploadRequestError(
+          'IDEMPOTENCY_CONFLICT',
+          'Idempotency-Key 已用于其他请求'
+        );
+      }
+      return {
+        state: 'replay' as const,
+        requestId: current.id,
+        responseStatus: current.responseStatus,
+        response: parseResponseJson(current.responseJson),
+      };
+    }
+
+    if (current.status !== 'processing') {
+      throw uploadRequestError(
+        'MEDIA_UPLOAD_REQUEST_STATE_CONFLICT',
+        '上传请求状态已变化'
+      );
+    }
+
+    if (
+      current.expiresAt <= now ||
+      !(current.leaseExpiresAt instanceof Date) ||
+      current.leaseExpiresAt <= now
+    ) {
+      throw uploadRequestError(
+        'MEDIA_UPLOAD_REQUEST_STATE_CONFLICT',
+        '上传请求租约已过期'
+      );
+    }
+
+    if (
+      current.preflightHash &&
+      current.preflightHash !== input.preflightHash
+    ) {
+      throw uploadRequestError(
+        'IDEMPOTENCY_CONFLICT',
+        'Idempotency-Key 已用于其他请求'
+      );
+    }
+
+    if (current.requestHash && current.requestHash !== requestHash) {
+      throw uploadRequestError(
+        'IDEMPOTENCY_CONFLICT',
+        'Idempotency-Key 已用于其他请求'
+      );
+    }
+
+    const [updated] = await tx
+      .update(mediaUploadRequest)
+      .set({ requestHash, updatedAt: now })
+      .where(
+        and(
+          eq(mediaUploadRequest.id, requestId),
+          eq(mediaUploadRequest.status, 'processing')
+        )
+      )
+      .returning();
+    if (!updated) {
+      throw uploadRequestError(
+        'MEDIA_UPLOAD_REQUEST_STATE_CONFLICT',
+        '上传请求状态已变化'
+      );
+    }
+    return {
+      state: 'claimed' as const,
+      requestId: updated.id,
+      leaseExpiresAt: updated.leaseExpiresAt,
+      expiresAt: updated.expiresAt,
+    };
   });
 }
 

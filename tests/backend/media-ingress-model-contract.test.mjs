@@ -59,3 +59,13 @@ test('media model types include all new ingress entities', async () => {
   assert.match(schema, /export type WorkerHeartbeat =/);
   assert.match(schema, /export type StorageCapacitySnapshot =/);
 });
+
+test('media upload migration separates preflight identity from final file hash', async () => {
+  const [schema, migration] = await Promise.all([
+    read('src/config/db/schema.postgres.ts'),
+    read('drizzle/0009_conscious_mikhail_rasputin.sql'),
+  ]);
+  assert.match(schema, /preflightHash: .*preflight_hash/);
+  assert.match(migration, /ADD COLUMN "preflight_hash"/);
+  assert.match(migration, /ALTER COLUMN "request_hash" DROP NOT NULL/);
+});

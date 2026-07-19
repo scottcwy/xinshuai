@@ -44,7 +44,7 @@
 
 ## 4. 媒体与学习
 
-当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。媒体上传、pending 附件、数据库写入、独立 Worker、HLS、播放与下载授权的字段和安全语义已冻结，状态为 `FROZEN / PLANNED`。
+当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。管理媒体上传（image）和附件上传已实现，状态：`IMPLEMENTED`；视频上传、独立 Worker、HLS、播放与下载授权的字段和安全语义已冻结，状态为 `FROZEN / PLANNED`。
 
 - `media_asset/media_job` 基础模型、入口元数据、三 Bucket Key policy、流式临时文件边界、ClamAV/FFprobe 适配接口、上传幂等/槽位租约和 service 层租约/重试校验已实现并通过媒体契约测试；上传 API、租约 Worker、人工重试、公开案例播放和附件下载为 `FROZEN / PLANNED`。
 - 单码率 HLS、私有分片和短时播放授权。

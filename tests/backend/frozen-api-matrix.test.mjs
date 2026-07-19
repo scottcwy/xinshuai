@@ -76,6 +76,26 @@ async function collectTsFiles(dir) {
 }
 
 /**
+ * A single TanStack route file can expose multiple methods with different
+ * contract states, so matrix checks compare method + path, not only the path.
+ */
+async function collectActualApiEndpoints(dir) {
+  const endpoints = new Set();
+  const files = await collectTsFiles(dir);
+  for (const file of files) {
+    const source = await readIfPresent(file);
+    const handlers = source.match(/handlers:\s*\{([\s\S]*?)\}/);
+    if (!handlers) continue;
+    const methods = handlers[1].match(/\b(GET|POST|PUT|PATCH|DELETE)\b/g) || [];
+    const path = routeFileToApiPath(file);
+    for (const method of new Set(methods)) {
+      endpoints.add(`${method} ${path}`);
+    }
+  }
+  return endpoints;
+}
+
+/**
  * Map a TanStack file-based route path back to a canonical API path.
  * e.g. "admin/users/$userId/status.ts" => "/api/admin/users/:userId/status"
  *      "admin/users/index.ts"         => "/api/admin/users"
@@ -166,8 +186,12 @@ function parseApiMd(md) {
     }
 
     if (effectiveStatus === 'PLANNED') {
-      planned.add(key);
-      implemented.delete(key);
+      // API.md may repeat an implemented endpoint in a later detailed
+      // section whose surrounding state is PLANNED. Never downgrade the
+      // authoritative implemented occurrence because of that repetition.
+      if (!implemented.has(key)) {
+        planned.add(key);
+      }
     }
   }
 
@@ -201,18 +225,16 @@ test('API.md exists and is parseable', async () => {
 test('all IMPLEMENTED/VERIFIED endpoints have corresponding route files', async () => {
   assert.ok(apiData, 'API.md must be parsed first');
 
-  // Collect all actual route file paths on disk
-  const tsFiles = await collectTsFiles(API_SRC);
-  const actualApiPaths = new Set(tsFiles.map(routeFileToApiPath));
+  const actualApiEndpoints = await collectActualApiEndpoints(API_SRC);
 
   const missing = [];
   for (const [, { method, path, status }] of apiData.implemented) {
-    // For route-file existence, we check whether the path exists.
-    // A route file may handle multiple methods (GET+POST on same path),
-    // so we track path existence rather than method+path existence.
-    if (!actualApiPaths.has(path)) {
+    if (!actualApiEndpoints.has(`${method} ${path}`)) {
       // Special case: catch-all auth/*
-      if (path === '/api/auth/*' && actualApiPaths.has('/api/auth/*')) {
+      if (
+        path === '/api/auth/*' &&
+        actualApiEndpoints.has(`${method} /api/auth/*`)
+      ) {
         continue;
       }
       missing.push(`${method} ${path}  [${status}]`);
@@ -227,8 +249,8 @@ test('all IMPLEMENTED/VERIFIED endpoints have corresponding route files', async 
       '\n=== MISSING ROUTE FILES (API.md says IMPLEMENTED/VERIFIED, no route on disk) ==='
     );
     for (const p of uniqueMissingPaths) console.error(`  ${p}`);
-    console.error('\n=== ACTUAL ROUTE PATHS ON DISK ===');
-    for (const p of [...actualApiPaths].sort()) console.error(`  ${p}`);
+    console.error('\n=== ACTUAL API ENDPOINTS ON DISK ===');
+    for (const p of [...actualApiEndpoints].sort()) console.error(`  ${p}`);
     console.error('');
   }
 
@@ -246,13 +268,11 @@ test('all IMPLEMENTED/VERIFIED endpoints have corresponding route files', async 
 test('no PLANNED endpoint has an existing route file', async () => {
   assert.ok(apiData, 'API.md must be parsed first');
 
-  const tsFiles = await collectTsFiles(API_SRC);
-  const actualApiPaths = new Set(tsFiles.map(routeFileToApiPath));
+  const actualApiEndpoints = await collectActualApiEndpoints(API_SRC);
 
   const unexpected = [];
   for (const plannedKey of apiData.planned) {
-    const [, path] = plannedKey.split(' ');
-    if (actualApiPaths.has(path)) {
+    if (actualApiEndpoints.has(plannedKey)) {
       unexpected.push(`${plannedKey}  (route exists on disk)`);
     }
   }
@@ -423,11 +443,11 @@ test('coverage matrix summary', async () => {
   assert.ok(apiData, 'API.md must be parsed first');
 
   const tsFiles = await collectTsFiles(API_SRC);
-  const actualApiPaths = new Set(tsFiles.map(routeFileToApiPath));
+  const actualApiEndpoints = await collectActualApiEndpoints(API_SRC);
 
   const epList = [];
   for (const [, { method, path, status }] of apiData.implemented) {
-    const onDisk = actualApiPaths.has(path) ? '✓' : '✗';
+    const onDisk = actualApiEndpoints.has(`${method} ${path}`) ? '✓' : '✗';
     epList.push({ key: `${method} ${path}`, status, onDisk });
   }
   epList.sort((a, b) => a.key.localeCompare(b.key));
@@ -444,8 +464,7 @@ test('coverage matrix summary', async () => {
   console.log(`${'ENDPOINT'.padEnd(68)} ROUTE`);
   console.log('-'.repeat(80));
   for (const key of plannedList) {
-    const [, path] = key.split(' ');
-    const onDisk = actualApiPaths.has(path) ? '⚠ FOUND' : '✓ absent';
+    const onDisk = actualApiEndpoints.has(key) ? '⚠ FOUND' : '✓ absent';
     console.log(`${key.padEnd(68)} ${onDisk}`);
   }
 

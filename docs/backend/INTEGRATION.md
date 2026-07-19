@@ -11,7 +11,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 以下能力不属于当前已实现联调基线：
 
 - `GET /api/me/permissions`、profile、邮箱变更和固定 site-config/home-content Schema 已实现；真实 Cookie Session Smoke 仍需在联调环境执行。邮箱变更成功路径不纳入默认 Smoke，必须使用真实邮件 provider 和一次性验证链接单独验证
-- 媒体上传、附件上传、Media Worker、HLS 和播放 token
+- Media Worker、HLS、播放 token、媒体管理查询/修改/删除和附件下载 token
 - 公开案例播放 token/manifest
 - R2 容量读取 API
 - 未在 API.md 冻结的任何字段、状态和权限码
@@ -21,13 +21,11 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 以下接口契约已经 `FROZEN`、生产实现仍为 `PLANNED`，Dashboard 不得在实现验收前调用，也不得通过旧路径替代：
 
 - `POST /api/me/lessons/:lessonId/playback-token`
-- `POST /api/admin/media-assets`
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
 - `POST /api/admin/media-assets/:assetId/playback-token`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
-- `POST /api/me/attachments`
 - `POST /api/me/submission-attachments/:attachmentId/download-token`
 - `POST /api/admin/submission-attachments/:attachmentId/download-token`
 - `GET /api/admin/storage/capacity`
@@ -38,7 +36,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 - `GET/PATCH/DELETE /api/admin/inquiries*`
 - `/api/admin/me/permissions`（明确禁止实现和调用）
 
-`POST /api/public/inquiries`、公开案例/团队/品牌/社交账号读取以及对应管理 CRUD 已实现，可在完成真实账号和数据库准备后联调；公开案例播放授权仍为 PLANNED。API.md 未列出的路径一律不得调用。
+`POST /api/admin/media-assets` 的 image 流程和 `POST /api/me/attachments` 已实现，可在配置真实 R2、ClamAV、临时卷和测试账号后联调；视频上传、Media Worker、HLS、播放授权、媒体管理查询/修改/删除、附件下载和容量读取仍为 PLANNED。`POST /api/public/inquiries`、公开案例/团队/品牌/社交账号读取以及对应管理 CRUD 已实现，可在完成真实账号和数据库准备后联调；公开案例播放授权仍为 PLANNED。API.md 未列出的路径一律不得调用。
 
 ## 账号准备
 
@@ -197,17 +195,18 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 
 ## 联调矩阵
 
-| 领域         | 可联调事实                                                               | 主要阻塞                                                   |
-| ------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Auth         | better-auth Cookie、邮箱验证、邮箱变更、401                              | 真实邮件 provider 和验证链接必须可用                       |
-| RBAC         | roles、permissions、admin/teacher、course_teacher、`/api/me/permissions` | 契约测试已通过，真实 Cookie Session Smoke 需在联调环境执行 |
-| Courses      | courses、chapters、lessons、assignments、publish                         | 课程详情筛选字段仍按 API.md                                |
-| Grants       | grant 流水、来源、生效区间、撤销                                         | 不使用标签鉴权                                             |
-| Orders       | pending、paid、cancelled、refunded、幂等冲突                             | 只使用 course_order                                        |
-| Learning     | me courses、lesson、progress、历史进度                                   | playback-token 契约已冻结，实现仍 PLANNED                  |
-| Submissions  | 本人提交、历史读取、管理员查看和批改                                     | 附件上传/下载契约已冻结，实现仍 PLANNED                    |
-| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言    | 固定 Schema 与结构化资源已实现；公开案例播放仍 PLANNED     |
-| Operations   | audit、alerts、CSV                                                       | R2 容量快照与读取契约已冻结，实现仍 PLANNED                |
+| 领域         | 可联调事实                                                               | 主要阻塞                                                             |
+| ------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Auth         | better-auth Cookie、邮箱验证、邮箱变更、401                              | 真实邮件 provider 和验证链接必须可用                                 |
+| RBAC         | roles、permissions、admin/teacher、course_teacher、`/api/me/permissions` | 契约测试已通过，真实 Cookie Session Smoke 需在联调环境执行           |
+| Courses      | courses、chapters、lessons、assignments、publish                         | 课程详情筛选字段仍按 API.md                                          |
+| Grants       | grant 流水、来源、生效区间、撤销                                         | 不使用标签鉴权                                                       |
+| Orders       | pending、paid、cancelled、refunded、幂等冲突                             | 只使用 course_order                                                  |
+| Media        | image 上传、本人附件上传                                                 | 真实 R2/ClamAV Smoke 待联调；视频、Worker、HLS、播放和下载仍 PLANNED |
+| Learning     | me courses、lesson、progress、历史进度                                   | playback-token 契约已冻结，实现仍 PLANNED                            |
+| Submissions  | 本人提交、历史读取、管理员查看和批改                                     | 附件上传已实现；下载 token 契约已冻结，实现仍 PLANNED                |
+| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言    | 固定 Schema 与结构化资源已实现；公开案例播放仍 PLANNED               |
+| Operations   | audit、alerts、CSV                                                       | R2 容量快照与读取契约已冻结，实现仍 PLANNED                          |
 
 ## 前端请求约定
 
@@ -230,7 +229,7 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 - `rtk pnpm exec tsc --noEmit --pretty false`：仅报告既有前端文件错误。
 - `rtk git diff --check` 和新增文件 Prettier check：通过。
 
-冻结 API 矩阵结果：79 个 `IMPLEMENTED/VERIFIED` endpoint 全部有对应 route，15 个 `PLANNED` endpoint 全部没有对应 route；Smoke 脚本语法和 integration preflight 契约测试通过。
+冻结 API 矩阵结果以 `rtk pnpm test:backend` 的当前输出为准；矩阵检查按 method + path 区分同一 route 文件上的不同 HTTP 方法。image/attachment 上传入口已经从 PLANNED 列表移除，Smoke 脚本语法和 integration preflight 契约测试通过。
 
 `integration:seed` 和 `integration:smoke` 尚未完成真实运行，因为当前工作树没有 `.env.local`、`DATABASE_URL`、本地 PostgreSQL 实例或四个已由 better-auth 创建的测试账号。seed 会在缺少显式 `INTEGRATION_SEED_ALLOW=true`、账号 ID 或数据库连接时拒绝执行，不会伪造用户、session、account 或管理员 Cookie。
 

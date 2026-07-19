@@ -1,0 +1,159 @@
+import { createFileRoute } from '@tanstack/react-router';
+
+import { requireActiveSessionUser } from '@/core/auth/session';
+import { envConfigs } from '@/config';
+import {
+  claimMediaUploadRequest,
+  failMediaUploadRequest,
+  finalizeMediaUploadRequest,
+} from '@/modules/media/upload-requests';
+import {
+  createPreflightUploadRequestHash,
+  createUploadRequestHash,
+  parseAttachmentUpload,
+  removeParsedUpload,
+  validateAndUploadMedia,
+  type ParsedUpload,
+} from '@/modules/media/upload-service';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { respData, respErr } from '@/lib/resp';
+
+function uploadErrorResponse(error: unknown) {
+  const typed = error as { code?: unknown } | null;
+  const rawCode = typeof typed?.code === 'string' ? typed.code : '';
+  const code =
+    rawCode === 'MEDIA_UPLOAD_INVALID' ? 'MEDIA_KIND_INVALID' : rawCode;
+  const init =
+    code === 'MEDIA_UPLOAD_BUSY'
+      ? {
+          status: 429,
+          headers: { 'Retry-After': '30' },
+        }
+      : undefined;
+  return respErr(code || 'INTERNAL_ERROR', undefined, init);
+}
+
+function uploadBoundaryError(code: string, message: string) {
+  const error = new Error(message) as Error & { code: string };
+  error.code = code;
+  return error;
+}
+
+function requirePreflightState(
+  value: { requestId: string; requestHash: string } | null
+) {
+  if (!value) {
+    throw uploadBoundaryError(
+      'MEDIA_UPLOAD_REQUEST_STATE_CONFLICT',
+      '上传请求状态无效'
+    );
+  }
+  return value;
+}
+
+async function POST({ request }: { request: Request }) {
+  let parsed: ParsedUpload | null = null;
+  let claimed: { requestId: string } | null = null;
+  let preflightState: { requestId: string; requestHash: string } | null = null;
+  try {
+    const current = await requireActiveSessionUser(request);
+    requireSafeMutationOrigin(request, envConfigs.app_url);
+
+    const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
+    if (!idempotencyKey) {
+      return respErr('IDEMPOTENCY_CONFLICT');
+    }
+
+    parsed = await parseAttachmentUpload(
+      request,
+      async ({ fields, filename, mimeType }) => {
+        if (Object.keys(fields).length > 0) {
+          throw uploadBoundaryError('MEDIA_KIND_INVALID', '附件字段无效');
+        }
+        const preflightHash = createPreflightUploadRequestHash({
+          kind: 'attachment',
+          filename,
+          mimeType,
+        });
+        const uploadRequest = await claimMediaUploadRequest({
+          actorId: current.user.id,
+          endpointScope: 'me-attachments',
+          idempotencyKey,
+          requestHash: preflightHash,
+          kind: 'attachment',
+          preflight: true,
+        });
+        if (uploadRequest.state === 'replay') {
+          throw uploadBoundaryError(
+            'MEDIA_UPLOAD_REQUEST_STATE_CONFLICT',
+            '上传请求状态无效'
+          );
+        }
+        preflightState = {
+          requestId: uploadRequest.requestId,
+          requestHash: preflightHash,
+        };
+        if (uploadRequest.state === 'claimed') {
+          claimed = uploadRequest;
+        }
+      }
+    );
+    if (Object.keys(parsed.fields).length > 0) {
+      throw uploadBoundaryError('MEDIA_KIND_INVALID', '附件字段无效');
+    }
+
+    const preflight = requirePreflightState(preflightState);
+    const requestHash = createUploadRequestHash({
+      kind: 'attachment',
+      filename: parsed.file.filename,
+      mimeType: parsed.file.mimeType,
+      sha256: parsed.file.sha256,
+      sizeBytes: parsed.file.sizeBytes,
+    });
+    const uploadRequest = await finalizeMediaUploadRequest({
+      requestId: preflight.requestId,
+      requestHash,
+      preflightHash: preflight.requestHash,
+      kind: 'attachment',
+      actorId: current.user.id,
+      endpointScope: 'me-attachments',
+    });
+
+    if (uploadRequest.state === 'replay') {
+      return respData(uploadRequest.response, {
+        status: uploadRequest.responseStatus,
+      });
+    }
+    if (uploadRequest.state === 'claimed') {
+      claimed = uploadRequest;
+    }
+
+    const result = await validateAndUploadMedia({
+      actorId: current.user.id,
+      endpointScope: 'me-attachments',
+      kind: 'attachment',
+      parsed,
+      uploadRequestId: uploadRequest.requestId,
+    });
+    return respData(result.responseData, { status: result.responseStatus });
+  } catch (error) {
+    if (claimed) {
+      const response = uploadErrorResponse(error);
+      await failMediaUploadRequest({
+        requestId: claimed.requestId,
+        responseStatus: response.status,
+        response: null,
+      }).catch(() => undefined);
+      return response;
+    }
+    return uploadErrorResponse(error);
+  } finally {
+    await removeParsedUpload(parsed);
+  }
+}
+
+export const Route = createFileRoute('/api/me/attachments')({
+  server: {
+    handlers: { POST },
+  },
+});

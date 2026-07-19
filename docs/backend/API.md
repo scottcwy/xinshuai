@@ -650,18 +650,26 @@ pending --cancel---> cancelled
 
 ## 媒体与附件
 
-当前媒体基础模型状态：`VERIFIED`；上传、Worker、HLS、附件和播放 API 状态：`FROZEN / PLANNED`。以下契约可直接用于 RED 测试，禁止通过旧 `/api/storage/upload-image` 或其他兼容路径调用。
+当前媒体基础模型状态：`VERIFIED`。
 
-以下媒体接口实现状态：`FROZEN / PLANNED`。
+Worker、HLS 和播放 API 状态：`FROZEN / PLANNED`。
 
-- `POST /api/admin/media-assets`
+管理媒体上传（image）和附件上传已实现，状态：`FROZEN / IMPLEMENTED`。
+禁止通过旧 `/api/storage/upload-image` 或其他兼容路径调用。
+
+已实现接口状态：`FROZEN / IMPLEMENTED`。
+
+- `POST /api/admin/media-assets`（image 流程）
+- `POST /api/me/attachments`
+
+以下接口实现状态：`FROZEN / PLANNED`。
+
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
 - `POST /api/admin/media-assets/:assetId/playback-token`
 - `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
-- `POST /api/me/attachments`
 - `POST /api/me/submission-attachments/:attachmentId/download-token`
 - `POST /api/admin/submission-attachments/:attachmentId/download-token`
 

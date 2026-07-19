@@ -5,7 +5,7 @@
 - `media_asset/media_job` 三方言 Schema、状态转移策略、三 Bucket 确定性 Key policy、上传大小/MIME 边界、ClamAV/FFprobe 适配接口和临时文件清理已实现并有 backend 契约测试。
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
-- 上传、pending 附件、独立 Worker、HLS、播放授权和容量采集已为 `FROZEN / PLANNED`；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 管理图片上传和学员附件上传已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2 与 ClamAV 的联调环境执行 HTTP Smoke。视频上传、pending 附件清理、独立 Worker、HLS、播放授权和容量采集仍为 `FROZEN / PLANNED`；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 
 ## V1 目标
 
@@ -31,11 +31,11 @@ Media Worker
   -> delete temporary files
 ```
 
-上传请求不等待 FFmpeg。必须流式落盘，禁止把大视频完整读入内存。
+图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频上传请求不等待 FFmpeg。所有文件必须流式落盘，禁止把大文件完整读入内存。
 
 图片、视频和附件均使用 `multipart/form-data`。管理端只提交 `file, kind, title`，学员附件只提交 `file`；服务端决定 Bucket 和对象 Key。ClamAV 不可用、超时或报错时统一失败关闭，清理临时文件且不产生可用资产。
 
-管理媒体和附件上传强制使用 `Idempotency-Key`，按用户和 endpoint 保留 24 小时；流式 SHA-256 与元数据共同形成 request hash。V1 全局视频上传并发为 1，图片和附件合计并发为 4，使用 PostgreSQL 到期租约。视频要求 `Content-Length`，临时卷可用空间必须大于请求体加 8 GB，部署临时卷不得小于 20 GB。
+管理图片、视频和学员附件上传强制使用 `Idempotency-Key`，按用户和 endpoint 保留 24 小时；流式 SHA-256 与元数据共同形成 request hash。V1 全局视频上传并发为 1，图片和附件合计并发为 4，使用 PostgreSQL 到期租约。视频要求 `Content-Length`，临时卷可用空间必须大于请求体加 8 GB，部署临时卷不得小于 20 GB。当前已实现的图片和附件入口在 PUT 失败时也会按确定性 Key 尝试补偿删除 R2 对象。
 
 ## R2 隔离
 

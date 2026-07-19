@@ -6,6 +6,20 @@ export const MEDIA_UPLOAD_LIMITS = {
   video: 4 * 1024 * 1024 * 1024,
 } as const;
 
+export const ALLOWED_IMAGE_MIMES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+] as const;
+
+export const ALLOWED_ATTACHMENT_MIMES = [
+  ...ALLOWED_IMAGE_MIMES,
+  'application/pdf',
+] as const;
+
+export const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'] as const;
+
 export type MediaUploadKind = keyof typeof MEDIA_UPLOAD_LIMITS;
 
 type MediaValidationError = Error & { code: string };
@@ -35,6 +49,49 @@ export function assertUploadSize(kind: string, sizeBytes: number) {
   if (sizeBytes > MEDIA_UPLOAD_LIMITS[kind]) {
     throw mediaValidationError('MEDIA_SIZE_LIMIT', '上传媒体超过大小限制');
   }
+}
+
+export function assertMediaTitle(value: unknown) {
+  if (typeof value !== 'string') {
+    throw mediaValidationError('MEDIA_TITLE_INVALID', '媒体标题无效');
+  }
+  const normalized = value.trim();
+  if (
+    normalized.length < 1 ||
+    normalized.length > 200 ||
+    /[\u0000-\u001f\u007f]/.test(normalized) ||
+    /<[^>]*>/.test(normalized)
+  ) {
+    throw mediaValidationError('MEDIA_TITLE_INVALID', '媒体标题无效');
+  }
+  return normalized;
+}
+
+export function assertAllowedUploadMime(kind: string, mime: string) {
+  const normalized = typeof mime === 'string' ? mime.trim().toLowerCase() : '';
+  const allowed =
+    kind === 'image'
+      ? ALLOWED_IMAGE_MIMES
+      : kind === 'attachment'
+        ? ALLOWED_ATTACHMENT_MIMES
+        : kind === 'video'
+          ? ALLOWED_VIDEO_MIMES
+          : [];
+  const allAllowed = [
+    ...ALLOWED_IMAGE_MIMES,
+    ...ALLOWED_ATTACHMENT_MIMES,
+    ...ALLOWED_VIDEO_MIMES,
+  ];
+  if (!allAllowed.includes(normalized as never)) {
+    throw mediaValidationError('MEDIA_MIME_UNKNOWN', '文件 MIME 类型无法识别');
+  }
+  if (!allowed.includes(normalized as never)) {
+    throw mediaValidationError(
+      'MEDIA_MIME_MISMATCH',
+      '文件 MIME 与上传类型不匹配'
+    );
+  }
+  return normalized;
 }
 
 function normalizeMime(value: string) {

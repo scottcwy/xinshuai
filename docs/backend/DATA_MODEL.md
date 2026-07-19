@@ -1,6 +1,6 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体基础与入口元数据、上传幂等/槽位租约和容量快照表已为 `REQUIRED / FROZEN / IMPLEMENTED`，媒体 HTTP 上传、Worker/HLS、pending 附件业务、播放授权和容量采集 API 仍为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
+> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体基础与入口元数据、上传幂等/槽位租约、容量快照表、管理媒体上传（image）和附件上传已为 `REQUIRED / FROZEN / IMPLEMENTED`，视频上传、Worker/HLS、播放授权和容量采集 API 仍为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
@@ -171,7 +171,7 @@ pending --cancel---> cancelled
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `media_asset`               | `kind, bucket_class, title, source_key, manifest_key, status, original_name, mime_type, sha256, created_by, owner_user_id, pending_expires_at, error_code, error_message, duration_seconds, size_bytes, deleted_at` |
 | `media_job`                 | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, error_code, error_message, started_at, finished_at`                                                                                               |
-| `media_upload_request`      | `actor_id, endpoint_scope, idempotency_key, request_hash, kind, status, response_status, response_json, lease_expires_at, expires_at, created_at, updated_at`                                                       |
+| `media_upload_request`      | `actor_id, endpoint_scope, idempotency_key, preflight_hash, request_hash (nullable until file hash exists), kind, status, response_status, response_json, lease_expires_at, expires_at, created_at, updated_at`     |
 | `worker_heartbeat`          | `worker_name, worker_id, last_seen_at, metadata_json`                                                                                                                                                               |
 | `storage_capacity_snapshot` | `public_assets_bytes, course_media_bytes, attachments_bytes, backups_bytes, total_bytes, collected_at`                                                                                                              |
 | `audit_log`                 | `actor_id, action, resource_type, resource_id, before_json, after_json, ip, user_agent, created_at`                                                                                                                 |
@@ -199,7 +199,7 @@ pending --cancel---> cancelled
 - 用户状态真实变更、目标用户 Session 撤销和审计。
 - 邮箱变更 pending 替换；验证成功时 pending 消费、邮箱切换、全部 Session 撤销和审计。
 - 媒体任务领取和租约写入。
-- 上传幂等键占用、请求状态和上传槽位租约更新。
+- 上传幂等键占用、文件接收前的 `preflight_hash`/槽位租约和完整文件 `request_hash` 更新。
 - submission 创建、附件绑定和 pending 到期时间清除。
 - 站点内容发布/回滚、版本更新和审计。
 

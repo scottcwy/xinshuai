@@ -16,7 +16,11 @@ test('remaining backend slices stay frozen without claiming implementation', asy
       read('docs/backend/ROADMAP.md'),
     ]);
 
-  assert.match(api, /媒体接口实现状态：`FROZEN \/ PLANNED`/);
+  assert.match(
+    api,
+    /管理媒体上传（image）和附件上传已实现，状态：`FROZEN \/ IMPLEMENTED`/
+  );
+  assert.match(api, /Worker、HLS 和播放 API 状态：`FROZEN \/ PLANNED`/);
   assert.match(api, /容量读取接口状态：`FROZEN \/ PLANNED`/);
   assert.match(api, /结构化公开内容接口状态：`FROZEN \/ IMPLEMENTED`/);
   assert.match(api, /商务留言接口状态：`FROZEN \/ IMPLEMENTED`/);

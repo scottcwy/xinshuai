@@ -1,0 +1,157 @@
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+
+import { envConfigs } from '@/config';
+
+type R2Error = Error & { code: string };
+
+function r2Error(message: string): R2Error {
+  const error = new Error(message) as R2Error;
+  error.code = 'MEDIA_STORAGE_UNAVAILABLE';
+  return error;
+}
+
+export type R2BucketClass = 'public-assets' | 'private-business' | 'backup';
+
+export type R2ObjectInput = {
+  bucketClass: R2BucketClass;
+  key: string;
+  filePath: string;
+  contentType: string;
+  disposition?: 'inline' | 'attachment';
+};
+
+export type R2ObjectStore = {
+  putObject(input: R2ObjectInput): Promise<void>;
+  deleteObject(
+    input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
+  ): Promise<void>;
+};
+
+function bucketConfig(bucketClass: R2BucketClass) {
+  if (bucketClass === 'public-assets') {
+    return {
+      bucket: envConfigs.r2_public_bucket,
+      endpoint: envConfigs.r2_public_endpoint,
+      accessKey: envConfigs.r2_public_access_key,
+      secretKey: envConfigs.r2_public_secret_key,
+    };
+  }
+  if (bucketClass === 'private-business') {
+    return {
+      bucket: envConfigs.r2_private_bucket,
+      endpoint: envConfigs.r2_private_endpoint,
+      accessKey: envConfigs.r2_private_access_key,
+      secretKey: envConfigs.r2_private_secret_key,
+    };
+  }
+  return {
+    bucket: envConfigs.r2_backup_bucket,
+    endpoint: envConfigs.r2_backup_endpoint,
+    accessKey: envConfigs.r2_backup_access_key,
+    secretKey: envConfigs.r2_backup_secret_key,
+  };
+}
+
+function objectUrl(bucketClass: R2BucketClass, key: string) {
+  const config = bucketConfig(bucketClass);
+  if (!config.bucket || !config.endpoint) {
+    throw r2Error('R2 Bucket 配置不完整');
+  }
+  const url = new URL(config.endpoint);
+  url.pathname = [
+    url.pathname.replace(/\/$/, ''),
+    encodeURIComponent(config.bucket),
+    ...key.split('/').map((segment) => encodeURIComponent(segment)),
+  ]
+    .filter(Boolean)
+    .join('/');
+  return { config, url };
+}
+
+async function clientFor(bucketClass: R2BucketClass) {
+  const config = bucketConfig(bucketClass);
+  if (!config.accessKey || !config.secretKey) {
+    throw r2Error('R2 凭证配置不完整');
+  }
+  const { AwsClient } = await import('aws4fetch');
+  return new AwsClient({
+    accessKeyId: config.accessKey,
+    secretAccessKey: config.secretKey,
+    region: 'auto',
+    service: 's3',
+    retries: 2,
+  });
+}
+
+export const r2ObjectStore: R2ObjectStore = {
+  async putObject(input) {
+    const { url } = objectUrl(input.bucketClass, input.key);
+    const client = await clientFor(input.bucketClass);
+    const fileStat = await stat(input.filePath);
+    const headers = new Headers({
+      'Content-Type': input.contentType,
+      'Content-Disposition': input.disposition || 'inline',
+      'Content-Length': String(fileStat.size),
+      // Supplying this header lets aws4fetch sign without cloning the stream.
+      'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
+    });
+    const response = await client.fetch(
+      new Request(url, {
+        method: 'PUT',
+        headers,
+        body: createReadStream(input.filePath) as unknown as BodyInit,
+        duplex: 'half',
+      } as RequestInit & { duplex: 'half' })
+    );
+    if (!response.ok) {
+      throw r2Error(`R2 上传失败（${response.status}）`);
+    }
+  },
+
+  async deleteObject(input) {
+    const { url } = objectUrl(input.bucketClass, input.key);
+    const client = await clientFor(input.bucketClass);
+    const response = await client.fetch(new Request(url, { method: 'DELETE' }));
+    if (!response.ok && response.status !== 404) {
+      throw r2Error(`R2 删除失败（${response.status}）`);
+    }
+  },
+};
+
+export function getPublicAssetUrl(key: string) {
+  const domain = envConfigs.r2_public_domain.trim().replace(/\/$/, '');
+  return domain
+    ? `${domain}/${key.split('/').map(encodeURIComponent).join('/')}`
+    : null;
+}
+
+export async function createPublicR2Upload(
+  filePath: string,
+  key: string,
+  contentType: string
+) {
+  return r2ObjectStore.putObject({
+    bucketClass: 'public-assets',
+    key,
+    filePath,
+    contentType,
+  });
+}
+
+export async function createPrivateR2Upload(
+  filePath: string,
+  key: string,
+  contentType: string
+) {
+  return r2ObjectStore.putObject({
+    bucketClass: 'private-business',
+    key,
+    filePath,
+    contentType,
+  });
+}
+
+export async function deleteR2Object(bucketClass: R2BucketClass, key: string) {
+  return r2ObjectStore.deleteObject({ bucketClass, key });
+}
