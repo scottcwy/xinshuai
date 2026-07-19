@@ -153,7 +153,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ## 公开内容与留言
 
-当前剩余内容字段契约已经冻结，生产实现仍为 PLANNED，可直接据此编写 RED 测试；实现不得增加兼容字段、通用媒体查询接口或第二套发布模型。
+当前剩余内容字段契约已经冻结；实现不得增加兼容字段、通用媒体查询接口或第二套发布模型。
 
 站点内容公开读取接口状态：`IMPLEMENTED`；字段级固定 Schema：`IMPLEMENTED`。
 
@@ -165,15 +165,21 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 - `GET /api/public/courses`
 - `GET /api/public/courses/:courseId`
 
-以下结构化内容与留言接口状态：`FROZEN / PLANNED`。
+结构化公开内容接口状态：`FROZEN / IMPLEMENTED`。
 
 - `GET /api/public/portfolio`
 - `GET /api/public/portfolio/:caseId`
-- `POST /api/public/portfolio/:caseId/playback-token`
-- `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`
 - `GET /api/public/team`
 - `GET /api/public/brands`
 - `GET /api/public/social-accounts`
+
+公开案例播放授权接口状态：`FROZEN / PLANNED`。
+
+- `POST /api/public/portfolio/:caseId/playback-token`
+- `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`
+
+商务留言接口状态：`FROZEN / IMPLEMENTED`。
+
 - `POST /api/public/inquiries`
 
 公开接口只返回已发布或 `isActive=true` 且未删除的中文内容。管理写接口只保存公开图片资产 ID；本节新增内容资源的公开响应将图片字段解析为 `{ id, url }`，且只接受 `bucketClass=public-assets`、`status=ready`、未删除的图片资产。已冻结的公开课程 `coverAssetId` 契约保持不变。不得新增可枚举的 `/api/public/media-assets/:assetId`，也不得返回 R2 Key 或私有媒体地址。
@@ -275,6 +281,8 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ### 案例、团队、品牌和社交账号
 
+结构化内容管理接口状态：`FROZEN / IMPLEMENTED`。
+
 四类资源使用独立结构化表和 `isActive` 即时公开，不进入 `site-content` 草稿、版本或回滚。创建默认 `isActive=false`；激活和已激活记录的修改立即影响公开响应。所有管理列表使用通用分页，支持 `isActive` 筛选，按 `sortOrder ASC, id ASC` 稳定排序；管理读取需要 `site-content.read`，写入需要 `site-content.write` 和同源 Origin。
 
 - `GET /api/admin/portfolio`
@@ -310,9 +318,15 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 `GET /api/public/team` 返回通用分页，元素固定为 `id, name, role, location, experience, education, honors, bio, experienceItems, portraitImage, portfolioCases, sortOrder`；`portfolioCases` 只包含 active 案例的 `id, title, category, coverImage, sortOrder`。`GET /api/public/brands` 元素固定为 `id, name, logoImage, websiteUrl, sortOrder`。`GET /api/public/social-accounts` 元素固定为 `id, name, logoImage, url, sortOrder`。图片描述字段均为 `{ id, url } | null`。
 
+公开案例播放授权实现状态：`FROZEN / PLANNED`。
+
 `POST /api/public/portfolio/:caseId/playback-token` 仅允许 active 案例关联的 ready 视频，返回 `{ playbackToken, manifestUrl, expiresAt }`。token 有效期 10 分钟，仅绑定 `caseId + assetId`，无需 Cookie；对应 manifest 路径为 `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`，每次请求重新检查案例和资产状态。
 
 ### 商务留言
+
+商务留言管理与公开创建已实现；Turnstile、限流、持久化后通知和保留策略按以下契约执行。
+
+商务留言管理接口状态：`FROZEN / IMPLEMENTED`。
 
 `POST /api/public/inquiries` 请求体固定为：
 
@@ -336,7 +350,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 管理接口固定为：
 
-- `GET /api/admin/inquiries`：需要 `inquiries.read`，支持 `page, pageSize, search, service, isRead, deleted, from, to`；`search` 只匹配 name/email/company，按 `createdAt DESC, id DESC` 排序。列表元素固定为 `id, email, name, company, service, budget, messagePreview, isRead, readAt, notificationStatus, createdAt, deletedAt, purgeAfter`，`messagePreview` 最多 200 字符。
+- `GET /api/admin/inquiries`：需要 `inquiries.read`，支持 `page, pageSize, search, service, isRead, deleted, from, to`；`search` 只匹配 name/email/company，按 `createdAt DESC, id DESC` 排序。未传 `deleted` 时默认只返回未删除记录；传 `deleted=true` 时只返回已删除记录。列表元素固定为 `id, email, name, company, service, budget, messagePreview, isRead, readAt, notificationStatus, createdAt, deletedAt, purgeAfter`，`messagePreview` 最多 200 字符。
 - `GET /api/admin/inquiries/:inquiryId`：需要 `inquiries.read`，返回 `id, email, name, company, service, budget, message, isRead, readAt, notificationStatus, notificationErrorCode, createdAt, updatedAt, deletedAt, purgeAfter`；不返回 Turnstile token、dedupe key 或原始安全验证响应。`notificationStatus` 只允许 `pending/sent/failed`。
 - `PATCH /api/admin/inquiries/:inquiryId`：需要 `inquiries.write`，请求体只接受 `{ isRead }`；真实变化时写 `inquiry.read_state_changed` 审计。
 - `DELETE /api/admin/inquiries/:inquiryId`：需要 `inquiries.write`，软删除并写 `inquiry.deleted` 审计。
@@ -742,7 +756,7 @@ pending --cancel---> cancelled
 
 ## 审计、告警与导出
 
-当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`；容量读取和商务留言状态：`FROZEN / PLANNED`。
+当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`；容量读取状态：`FROZEN / PLANNED`。商务留言状态：`FROZEN / IMPLEMENTED`。
 
 ### 审计查询
 
@@ -750,10 +764,10 @@ pending --cancel---> cancelled
 
 ### 系统告警
 
-- `GET /api/admin/alerts`：需要 `alerts.read`，使用通用分页；筛选为 `status=open|resolved`、`severity=info|warning|critical`、`type=backup_failure|worker_heartbeat|media_failure|capacity_threshold`，并支持 `from/to` 检测时间筛选。
+- `GET /api/admin/alerts`：需要 `alerts.read`，使用通用分页；筛选为 `status=open|resolved`、`severity=info|warning|critical`、`type=backup_failure|worker_heartbeat|media_failure|capacity_threshold|inquiry_notification_failure`，并支持 `from/to` 检测时间筛选。
 - `POST /api/admin/alerts/:alertId/resolve`：需要 `alerts.write` 和同源 Origin；将 `open` 告警写为 `resolved` 并记录 `resolvedBy/resolvedAt`。重复解决已是 `resolved` 的告警返回当前状态，不重复写副作用；不存在返回 `404 NOT_FOUND`，非法状态返回 `409 ALERT_STATE_CONFLICT`。
 
-告警响应包含 `id, type, severity, status, message, detectedAt, resolvedBy, resolvedAt`。告警由系统 service、备份、Worker 或容量检查创建，Dashboard 没有创建告警 API。
+告警响应包含 `id, type, severity, status, message, detectedAt, resolvedBy, resolvedAt`。告警由系统 service、备份、Worker、容量检查或留言通知失败创建，Dashboard 没有创建告警 API。
 
 ### 当前筛选 CSV
 

@@ -1,6 +1,6 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema 和现有媒体基础模型已为 `REQUIRED / VERIFIED`；结构化公开内容、商务留言、媒体上传/Worker/HLS、pending 附件和容量快照模型已为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
+> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体上传/Worker/HLS、pending 附件和容量快照模型已为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
@@ -130,16 +130,16 @@ pending --cancel---> cancelled
 
 ## 系统告警
 
-`system_alert` 保存由备份、Worker、媒体失败和容量检查产生的可处理告警。Dashboard 只能读取和解决，不能创建、修改消息或删除历史。
+`system_alert` 保存由备份、Worker、媒体失败、容量检查和商务留言通知失败产生的可处理告警。Dashboard 只能读取和解决，不能创建、修改消息或删除历史。
 
-| 字段                       | 语义                                                               |
-| -------------------------- | ------------------------------------------------------------------ |
-| `type`                     | `backup_failure/worker_heartbeat/media_failure/capacity_threshold` |
-| `severity`                 | `info/warning/critical`                                            |
-| `status`                   | `open/resolved`                                                    |
-| `message`                  | 脱敏后的管理员可见消息，服务端最多 2000 字符                       |
-| `detected_at`              | 告警发现时间                                                       |
-| `resolved_by, resolved_at` | 解决操作人和时间，可为空                                           |
+| 字段                       | 语义                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `type`                     | `backup_failure/worker_heartbeat/media_failure/capacity_threshold/inquiry_notification_failure` |
+| `severity`                 | `info/warning/critical`                                                                         |
+| `status`                   | `open/resolved`                                                                                 |
+| `message`                  | 脱敏后的管理员可见消息，服务端最多 2000 字符                                                    |
+| `detected_at`              | 告警发现时间                                                                                    |
+| `resolved_by, resolved_at` | 解决操作人和时间，可为空                                                                        |
 
 `system_alert(status, detected_at)` 和 `system_alert(type, detected_at)` 支持当前告警列表；解决使用行锁和条件状态更新，并在同一事务内写 `alert.resolve` 审计。
 

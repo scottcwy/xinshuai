@@ -32,6 +32,10 @@ export const envConfigs: Record<string, string> = {
   auth_url: procEnv.AUTH_URL ?? publicEnv('VITE_APP_URL') ?? '',
   auth_secret: procEnv.AUTH_SECRET ?? '',
 
+  // Cloudflare Turnstile
+  turnstile_secret: procEnv.TURNSTILE_SECRET ?? '',
+  turnstile_expected_hostname: procEnv.TURNSTILE_EXPECTED_HOSTNAME ?? '',
+
   // Payment - Stripe
   stripe_secret_key: procEnv.STRIPE_SECRET_KEY ?? '',
   stripe_publishable_key: procEnv.STRIPE_PUBLISHABLE_KEY ?? '',

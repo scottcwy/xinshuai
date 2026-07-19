@@ -120,7 +120,7 @@ function parseApiMd(md) {
     // Detect plain and compound declarations such as
     // `VERIFIED`, `FROZEN / IMPLEMENTED`, and `FROZEN / PLANNED`.
     const statusMatch = line.match(
-      /状态[：:]\s*`?((?:FROZEN\s*\/\s*)?(?:IMPLEMENTED|VERIFIED|PLANNED)|FROZEN)`?/i
+      /状态[：:]\s*`?((?:FROZEN\s*\/\s*(?:IMPLEMENTED|VERIFIED|PLANNED))|(?:IMPLEMENTED|VERIFIED|PLANNED)|FROZEN)`?/i
     );
     if (statusMatch) {
       const value = statusMatch[1].toUpperCase();

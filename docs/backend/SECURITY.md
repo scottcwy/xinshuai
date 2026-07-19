@@ -110,7 +110,7 @@
 - API、Worker 和 Caddy 输出 JSON 日志到 stdout，Docker 启用大小和文件数轮转。
 - `/health/live` 只判断进程存活；`/health/ready` 检查 PostgreSQL 和必要配置。
 - Worker 心跳超过 2 分钟未更新则生成告警。
-- 媒体错误使用稳定 `error_code`，管理员可见消息必须脱敏。
+- 媒体错误使用稳定 `error_code`，管理员可见消息必须脱敏。商务留言通知邮件失败使用 `inquiry_notification_failure` 告警，告警消息只说明通知失败，不复制访客邮箱、姓名或正文。
 - 腾讯云监控负责 CPU、内存、磁盘和实例不可达告警。
 - 应用通过邮件发送备份失败、Worker 无心跳、媒体连续失败和容量阈值告警；Dashboard 展示未解决告警。
 

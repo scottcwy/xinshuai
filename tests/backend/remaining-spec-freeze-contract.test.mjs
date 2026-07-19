@@ -5,7 +5,7 @@ import test from 'node:test';
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
 
-test('remaining backend slices are frozen without claiming implementation', async () => {
+test('remaining backend slices stay frozen without claiming implementation', async () => {
   const [api, dataModel, media, security, deployment, roadmap] =
     await Promise.all([
       read('docs/backend/API.md'),
@@ -18,8 +18,12 @@ test('remaining backend slices are frozen without claiming implementation', asyn
 
   assert.match(api, /媒体接口实现状态：`FROZEN \/ PLANNED`/);
   assert.match(api, /容量读取接口状态：`FROZEN \/ PLANNED`/);
-  assert.match(api, /结构化内容与留言接口状态：`FROZEN \/ PLANNED`/);
-  assert.match(roadmap, /字段级固定 JSON Schema.*FROZEN \/ PLANNED/s);
+  assert.match(api, /结构化公开内容接口状态：`FROZEN \/ IMPLEMENTED`/);
+  assert.match(api, /商务留言接口状态：`FROZEN \/ IMPLEMENTED`/);
+  assert.match(
+    roadmap,
+    /官网案例、团队、品牌、社交账号和商务留言.*状态为 `VERIFIED`/s
+  );
 
   assert.match(api, /multipart\/form-data/);
   assert.match(api, /Idempotency-Key/);

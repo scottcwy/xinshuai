@@ -15,6 +15,7 @@ import {
   parseStoredSiteContentForKey,
   type SiteContentKey,
 } from './policy';
+import { toPublicSiteContent } from './public-policy';
 
 type SiteContentError = Error & { code: string };
 
@@ -411,7 +412,10 @@ export async function getPublicSiteContent(key: string) {
       schemaVersion: document.schemaVersion,
       version: version.version,
       publishedAt: version.publishedAt,
-      content: parseStoredSiteContentForKey(key, version.contentJson),
+      content: await toPublicSiteContent(
+        tx,
+        parseStoredSiteContentForKey(key, version.contentJson)
+      ),
     };
   });
 }

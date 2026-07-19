@@ -36,7 +36,7 @@
 - `site-config/home-content` 字段级固定 JSON Schema 已实现并通过 35 个边界测试，状态为 `VERIFIED`；草稿、发布、回滚、版本读取和公开读取均复用同一 Schema。
 - 课程、章节、小节、作业、`free/restricted` 策略和课程发布结构校验子切片已为 `IMPLEMENTED`；课程发布已接入关联 `media_asset` 的 `ready` 查询。
 
-- 官网案例、团队、品牌、社交账号和商务留言的字段、公开语义、Turnstile、保留策略及管理 API 已冻结，状态为 `FROZEN / PLANNED`。
+- 官网案例、团队、品牌、社交账号和商务留言的字段、公开语义、Turnstile、保留策略及管理 API 已冻结并实现，状态为 `VERIFIED`；公开案例播放授权仍为 `FROZEN / PLANNED`。
 - 公开课程目录与课程详情只返回已发布课程和公开目录摘要，已 `VERIFIED`；不暴露作业内容、私有媒体标识或地址。
 - `site-config/home-content` 中文固定 Schema、草稿、内部预览、发布历史和回滚。
 - 课程、章节、小节、作业和 `free/restricted` 访问策略。

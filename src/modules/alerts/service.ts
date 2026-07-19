@@ -13,6 +13,7 @@ const ALERT_TYPES = new Set([
   'worker_heartbeat',
   'media_failure',
   'capacity_threshold',
+  'inquiry_notification_failure',
 ]);
 const ALERT_SEVERITIES = new Set(['info', 'warning', 'critical']);
 const ALERT_STATUSES = new Set(['open', 'resolved']);

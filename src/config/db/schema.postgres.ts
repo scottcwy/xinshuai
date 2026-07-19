@@ -993,6 +993,209 @@ export const siteContentVersion = table(
   ]
 );
 
+// ─── Structured public content and inquiries ───────────────────────────────
+
+export const portfolioCase = table(
+  'portfolio_case',
+  {
+    id: text('id').primaryKey(),
+    category: text('category').notNull(),
+    classification: text('classification').notNull(),
+    title: text('title').notNull(),
+    client: text('client').notNull(),
+    completedMonth: text('completed_month').notNull(),
+    lead: text('lead').notNull(),
+    coverImageAssetId: text('cover_image_asset_id').references(
+      () => mediaAsset.id
+    ),
+    videoAssetId: text('video_asset_id').references(() => mediaAsset.id),
+    overview: text('overview').notNull(),
+    sectionsJson: text('sections_json').notNull().default('[]'),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    isActive: boolean('is_active').default(false).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_portfolio_case_active_sort').on(
+      table.isActive,
+      table.sortOrder,
+      table.id
+    ),
+    index('idx_portfolio_case_deleted').on(table.deletedAt),
+  ]
+);
+
+export const teamMember = table(
+  'team_member',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    role: text('role').notNull(),
+    location: text('location').notNull(),
+    experience: text('experience').notNull(),
+    education: text('education').notNull(),
+    honors: text('honors').notNull(),
+    bio: text('bio').notNull(),
+    experienceItemsJson: text('experience_items_json').notNull().default('[]'),
+    portraitImageAssetId: text('portrait_image_asset_id').references(
+      () => mediaAsset.id
+    ),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    isActive: boolean('is_active').default(false).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_team_member_active_sort').on(
+      table.isActive,
+      table.sortOrder,
+      table.id
+    ),
+    index('idx_team_member_deleted').on(table.deletedAt),
+  ]
+);
+
+export const teamMemberPortfolioCase = table(
+  'team_member_portfolio_case',
+  {
+    id: text('id').primaryKey(),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => teamMember.id, { onDelete: 'cascade' }),
+    caseId: text('case_id')
+      .notNull()
+      .references(() => portfolioCase.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').default(0).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_team_member_portfolio_case_member_case').on(
+      table.memberId,
+      table.caseId
+    ),
+    index('idx_team_member_portfolio_case_member_sort').on(
+      table.memberId,
+      table.sortOrder,
+      table.caseId
+    ),
+  ]
+);
+
+export const brand = table(
+  'brand',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    logoImageAssetId: text('logo_image_asset_id').references(
+      () => mediaAsset.id
+    ),
+    websiteUrl: text('website_url'),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    isActive: boolean('is_active').default(false).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_brand_active_sort').on(
+      table.isActive,
+      table.sortOrder,
+      table.id
+    ),
+    index('idx_brand_deleted').on(table.deletedAt),
+  ]
+);
+
+export const socialAccount = table(
+  'social_account',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    logoImageAssetId: text('logo_image_asset_id').references(
+      () => mediaAsset.id
+    ),
+    url: text('url'),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    isActive: boolean('is_active').default(false).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (table) => [
+    index('idx_social_account_active_sort').on(
+      table.isActive,
+      table.sortOrder,
+      table.id
+    ),
+    index('idx_social_account_deleted').on(table.deletedAt),
+  ]
+);
+
+export const inquiry = table(
+  'inquiry',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull(),
+    name: text('name').notNull(),
+    company: text('company').notNull().default(''),
+    service: text('service').notNull(),
+    budget: text('budget').notNull().default(''),
+    message: text('message').notNull().default(''),
+    dedupeKey: text('dedupe_key').notNull(),
+    ipHash: text('ip_hash').notNull(),
+    isRead: boolean('is_read').default(false).notNull(),
+    readAt: timestamp('read_at'),
+    notificationStatus: text('notification_status')
+      .default('pending')
+      .notNull(),
+    notificationErrorCode: text('notification_error_code'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    deletedAt: timestamp('deleted_at'),
+    purgeAfter: timestamp('purge_after'),
+  },
+  (table) => [
+    index('idx_inquiry_created').on(table.createdAt, table.id),
+    index('idx_inquiry_filter').on(
+      table.isRead,
+      table.service,
+      table.deletedAt,
+      table.createdAt
+    ),
+    index('idx_inquiry_dedupe_created').on(table.dedupeKey, table.createdAt),
+  ]
+);
+
+export const inquiryAttempt = table(
+  'inquiry_attempt',
+  {
+    id: text('id').primaryKey(),
+    ipHash: text('ip_hash').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_inquiry_attempt_ip_created').on(table.ipHash, table.createdAt),
+    index('idx_inquiry_attempt_created').on(table.createdAt),
+  ]
+);
+
 export const auditLog = table(
   'audit_log',
   {
@@ -1107,6 +1310,22 @@ export type SiteContentDocument = typeof siteContentDocument.$inferSelect;
 export type NewSiteContentDocument = typeof siteContentDocument.$inferInsert;
 export type SiteContentVersion = typeof siteContentVersion.$inferSelect;
 export type NewSiteContentVersion = typeof siteContentVersion.$inferInsert;
+export type PortfolioCase = typeof portfolioCase.$inferSelect;
+export type NewPortfolioCase = typeof portfolioCase.$inferInsert;
+export type TeamMember = typeof teamMember.$inferSelect;
+export type NewTeamMember = typeof teamMember.$inferInsert;
+export type TeamMemberPortfolioCase =
+  typeof teamMemberPortfolioCase.$inferSelect;
+export type NewTeamMemberPortfolioCase =
+  typeof teamMemberPortfolioCase.$inferInsert;
+export type Brand = typeof brand.$inferSelect;
+export type NewBrand = typeof brand.$inferInsert;
+export type SocialAccount = typeof socialAccount.$inferSelect;
+export type NewSocialAccount = typeof socialAccount.$inferInsert;
+export type Inquiry = typeof inquiry.$inferSelect;
+export type NewInquiry = typeof inquiry.$inferInsert;
+export type InquiryAttempt = typeof inquiryAttempt.$inferSelect;
+export type NewInquiryAttempt = typeof inquiryAttempt.$inferInsert;
 export type AuditLog = typeof auditLog.$inferSelect;
 export type NewAuditLog = typeof auditLog.$inferInsert;
 

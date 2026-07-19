@@ -349,7 +349,10 @@ export function parseStoredSiteContentForKey(
 ): Record<string, unknown> {
   assertSiteContentKey(key);
   try {
-    return parseSiteContentForKey(key, JSON.parse(value));
+    return parseSiteContentForKey(key, JSON.parse(value)) as Record<
+      string,
+      unknown
+    >;
   } catch (error) {
     if ((error as { code?: string })?.code === 'INVALID_CONTENT_KEY') {
       throw error;

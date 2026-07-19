@@ -12,7 +12,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 
 - `GET /api/me/permissions`、profile、邮箱变更和固定 site-config/home-content Schema 已实现；真实 Cookie Session Smoke 仍需在联调环境执行。邮箱变更成功路径不纳入默认 Smoke，必须使用真实邮件 provider 和一次性验证链接单独验证
 - 媒体上传、附件上传、Media Worker、HLS 和播放 token
-- 案例、团队、品牌、社交账号和商务留言 CRUD
+- 公开案例播放 token/manifest
 - R2 容量读取 API
 - 未在 API.md 冻结的任何字段、状态和权限码
 
@@ -38,7 +38,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 - `GET/PATCH/DELETE /api/admin/inquiries*`
 - `/api/admin/me/permissions`（明确禁止实现和调用）
 
-`POST /api/public/inquiries` 和公开案例/团队/品牌/社交账号契约也已冻结，但对应实现完成前不得用于联调。API.md 未列出的路径一律不得调用。
+`POST /api/public/inquiries`、公开案例/团队/品牌/社交账号读取以及对应管理 CRUD 已实现，可在完成真实账号和数据库准备后联调；公开案例播放授权仍为 PLANNED。API.md 未列出的路径一律不得调用。
 
 ## 账号准备
 
@@ -206,7 +206,7 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 | Orders       | pending、paid、cancelled、refunded、幂等冲突                             | 只使用 course_order                                        |
 | Learning     | me courses、lesson、progress、历史进度                                   | playback-token 契约已冻结，实现仍 PLANNED                  |
 | Submissions  | 本人提交、历史读取、管理员查看和批改                                     | 附件上传/下载契约已冻结，实现仍 PLANNED                    |
-| Site content | draft、preview、publish、versions、rollback                              | 固定 Schema 与结构化资源契约已冻结，实现仍 PLANNED         |
+| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言    | 固定 Schema 与结构化资源已实现；公开案例播放仍 PLANNED     |
 | Operations   | audit、alerts、CSV                                                       | R2 容量快照与读取契约已冻结，实现仍 PLANNED                |
 
 ## 前端请求约定
@@ -223,14 +223,14 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 
 当前后端分支已包含身份/RBAC、邮箱变更和联调资产切片；本轮已完成以下静态/构建验收：
 
-- `rtk pnpm test:backend`：161/161 通过（含冻结 API 矩阵）。
+- `rtk pnpm test:backend`：240/240 通过（含冻结 API 矩阵）。
 - `DATABASE_PROVIDER=postgres rtk pnpm build`：通过。
 - `DATABASE_PROVIDER=postgres rtk pnpm db:setup`：通过，schema 对齐 PostgreSQL。
 - `DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts`：通过。
 - `rtk pnpm exec tsc --noEmit --pretty false`：仅报告既有前端文件错误。
 - `rtk git diff --check` 和新增文件 Prettier check：通过。
 
-冻结 API 矩阵结果：48 个 `IMPLEMENTED/VERIFIED` endpoint 全部有对应 route，19 个 `PLANNED` endpoint 全部没有对应 route；Smoke 脚本语法和 integration preflight 契约测试通过。
+冻结 API 矩阵结果：79 个 `IMPLEMENTED/VERIFIED` endpoint 全部有对应 route，15 个 `PLANNED` endpoint 全部没有对应 route；Smoke 脚本语法和 integration preflight 契约测试通过。
 
 `integration:seed` 和 `integration:smoke` 尚未完成真实运行，因为当前工作树没有 `.env.local`、`DATABASE_URL`、本地 PostgreSQL 实例或四个已由 better-auth 创建的测试账号。seed 会在缺少显式 `INTEGRATION_SEED_ALLOW=true`、账号 ID 或数据库连接时拒绝执行，不会伪造用户、session、account 或管理员 Cookie。
 

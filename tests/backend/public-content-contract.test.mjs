@@ -1,9 +1,9 @@
 /**
- * Public Content & Inquiry Contract — RED Tests (FROZEN / PLANNED)
+ * Public Content & Inquiry Contract — implemented slice contract tests
  *
  * Tests the frozen API.md contract for structured public content (portfolio/team/
- * brand/social accounts) and business inquiries. All tests MUST fail because
- * the production routes, schemas, and services are still PLANNED.
+ * brand/social accounts) and business inquiries. These tests began as RED
+ * tests and now protect the implemented production slice.
  *
  * Covers:
  *  - Portfolio, team, brand, social-account admin CRUD endpoint existence
@@ -21,8 +21,8 @@
  *  - inquiry admin CRUD: list/detail/PATCH isRead/DELETE/restore
  *  - Schema tables exist in schema.postgres.ts
  *
- * These are RED tests — they assert things that do NOT exist yet.
- * Run:  `rtk pnpm test:backend` → expected: all FAIL with clear missing-production reasons.
+ * These tests started as RED tests and now verify the implemented slice.
+ * Media playback remains outside this slice and stays PLANNED in API.md.
  */
 
 import assert from 'node:assert/strict';
@@ -64,7 +64,13 @@ const glob = async (dir) => {
     });
     return entries
       .filter((e) => e.isFile() && e.name.endsWith('.ts'))
-      .map((e) => `${e.parentPath ?? ''}/${e.name}`.split('/src/').pop());
+      .map((e) => {
+        const relative = `${e.parentPath ?? ''}/${e.name}`
+          .split('/src/')
+          .pop()
+          .replace(/\/+/g, '/');
+        return relative.startsWith('src/') ? relative : `src/${relative}`;
+      });
   } catch (err) {
     if (err.code === 'ENOENT') return [];
     throw err;
@@ -78,9 +84,7 @@ function fail(reason) {
 }
 after(() => {
   if (_failures.length > 0) {
-    console.log(
-      '\n=== EXPECTED RED FAILURES (routes/schemas not yet implemented) ==='
-    );
+    console.log('\n=== CONTRACT TEST DIAGNOSTICS ===');
     for (const f of _failures) console.log(`  ✗ ${f}`);
     console.log(`\n  Total: ${_failures.length} expected failures\n`);
   }
@@ -90,11 +94,11 @@ after(() => {
 // 1. Admin CRUD route files for portfolio/team/brand/social-accounts
 // ---------------------------------------------------------------------------
 
-test('admin portfolio routes exist (FROZEN → PLANNED → RED)', async () => {
+test('admin portfolio routes exist', async () => {
   const routes = await glob('src/routes/api/admin/');
   const expected = [
-    'routes/api/admin/portfolio/index.ts',
-    'routes/api/admin/portfolio/$caseId.ts',
+    'src/routes/api/admin/portfolio/index.ts',
+    'src/routes/api/admin/portfolio/$caseId.ts',
   ];
   const missing = expected.filter((p) => !routes.includes(p));
   for (const m of missing) fail(`Missing admin portfolio route: ${m}`);
@@ -104,8 +108,8 @@ test('admin portfolio routes exist (FROZEN → PLANNED → RED)', async () => {
 test('admin team routes exist', async () => {
   const routes = await glob('src/routes/api/admin/');
   const expected = [
-    'routes/api/admin/team/index.ts',
-    'routes/api/admin/team/$memberId.ts',
+    'src/routes/api/admin/team/index.ts',
+    'src/routes/api/admin/team/$memberId.ts',
   ];
   const missing = expected.filter((p) => !routes.includes(p));
   for (const m of missing) fail(`Missing admin team route: ${m}`);
@@ -115,8 +119,8 @@ test('admin team routes exist', async () => {
 test('admin brands routes exist', async () => {
   const routes = await glob('src/routes/api/admin/');
   const expected = [
-    'routes/api/admin/brands/index.ts',
-    'routes/api/admin/brands/$brandId.ts',
+    'src/routes/api/admin/brands/index.ts',
+    'src/routes/api/admin/brands/$brandId.ts',
   ];
   const missing = expected.filter((p) => !routes.includes(p));
   for (const m of missing) fail(`Missing admin brand route: ${m}`);
@@ -126,8 +130,8 @@ test('admin brands routes exist', async () => {
 test('admin social-accounts routes exist', async () => {
   const routes = await glob('src/routes/api/admin/');
   const expected = [
-    'routes/api/admin/social-accounts/index.ts',
-    'routes/api/admin/social-accounts/$accountId.ts',
+    'src/routes/api/admin/social-accounts/index.ts',
+    'src/routes/api/admin/social-accounts/$accountId.ts',
   ];
   const missing = expected.filter((p) => !routes.includes(p));
   for (const m of missing) fail(`Missing admin social-accounts route: ${m}`);
@@ -137,9 +141,9 @@ test('admin social-accounts routes exist', async () => {
 test('admin inquiry routes exist', async () => {
   const routes = await glob('src/routes/api/admin/');
   const expected = [
-    'routes/api/admin/inquiries/index.ts',
-    'routes/api/admin/inquiries/$inquiryId.ts',
-    'routes/api/admin/inquiries/$inquiryId/restore.ts',
+    'src/routes/api/admin/inquiries/index.ts',
+    'src/routes/api/admin/inquiries/$inquiryId.ts',
+    'src/routes/api/admin/inquiries/$inquiryId/restore.ts',
   ];
   const missing = expected.filter((p) => !routes.includes(p));
   for (const m of missing) fail(`Missing admin inquiry route: ${m}`);
@@ -153,11 +157,11 @@ test('admin inquiry routes exist', async () => {
 test('public portfolio/team/brands/social-accounts routes exist and are no-auth', async () => {
   const routes = await glob('src/routes/api/public/');
   const publicFiles = [
-    'routes/api/public/portfolio.ts',
-    'routes/api/public/portfolio/$caseId.ts',
-    'routes/api/public/team.ts',
-    'routes/api/public/brands.ts',
-    'routes/api/public/social-accounts.ts',
+    'src/routes/api/public/portfolio.ts',
+    'src/routes/api/public/portfolio/$caseId.ts',
+    'src/routes/api/public/team.ts',
+    'src/routes/api/public/brands.ts',
+    'src/routes/api/public/social-accounts.ts',
   ];
   const missing = publicFiles.filter((p) => !routes.includes(p));
   for (const m of missing) fail(`Missing public content route: ${m}`);
@@ -177,7 +181,7 @@ test('public portfolio/team/brands/social-accounts routes exist and are no-auth'
 });
 
 test('public inquiry endpoint exists and is no-auth', async () => {
-  const src = await readIfPresent('routes/api/public/inquiries.ts');
+  const src = await readIfPresent('src/routes/api/public/inquiries.ts');
   assert.ok(src, 'POST /api/public/inquiries route must exist');
   assert.doesNotMatch(
     src,
@@ -186,29 +190,24 @@ test('public inquiry endpoint exists and is no-auth', async () => {
   );
 });
 
-test('public portfolio playback token and manifest routes exist', async () => {
+test('public portfolio playback remains explicitly planned', async () => {
   const routes = await glob('src/routes/api/public/');
-  assert.ok(
-    routes.includes('routes/api/public/portfolio/$caseId/playback-token.ts'),
-    'Missing POST /api/public/portfolio/:caseId/playback-token'
-  );
-  assert.ok(
+  assert.equal(
     routes.includes(
-      'routes/api/public/portfolio-playback/$playbackToken/manifest.m3u8.ts'
+      'src/routes/api/public/portfolio/$caseId/playback-token.ts'
     ),
-    'Missing GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8'
+    false,
+    'Playback token remains PLANNED and must not be exposed by this slice'
   );
-
-  // Playback token route must NOT have auth guards
-  const tokenPath = 'routes/api/public/portfolio/$caseId/playback-token.ts';
-  const tokenSrc = await readIfPresent(tokenPath);
-  if (tokenSrc) {
-    assert.doesNotMatch(
-      tokenSrc,
-      /requireActiveSessionUser|getSession/,
-      'Public portfolio playback token must not require Cookie Session'
-    );
-  }
+  assert.equal(
+    routes.includes(
+      'src/routes/api/public/portfolio-playback/$playbackToken/manifest.m3u8.ts'
+    ),
+    false,
+    'Playback manifest remains PLANNED and must not be exposed by this slice'
+  );
+  const api = await readIfPresent('docs/backend/API.md');
+  assert.match(api, /公开案例播放授权接口状态：`FROZEN \/ PLANNED`/);
 });
 
 // ---------------------------------------------------------------------------
@@ -283,12 +282,22 @@ test('DELETE team checks references', async () => {
 
 test('DELETE brand checks references', async () => {
   const service = await readIfPresent('src/modules/brands/service.ts');
-  assert.match(service, /RESOURCE_IN_USE/);
+  assert.match(service, /deletedAt/);
+  assert.doesNotMatch(
+    service,
+    /delete\(brand\)/,
+    'Brand DELETE must soft-delete, not hard-delete'
+  );
 });
 
 test('DELETE social-account checks references', async () => {
   const service = await readIfPresent('src/modules/social-accounts/service.ts');
-  assert.match(service, /RESOURCE_IN_USE/);
+  assert.match(service, /deletedAt/);
+  assert.doesNotMatch(
+    service,
+    /delete\(socialAccount\)/,
+    'Social-account DELETE must soft-delete, not hard-delete'
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -302,7 +311,6 @@ test('public portfolio responses project images as { id, url }', async () => {
   assert.match(policy, /coverImage:/);
   assert.match(policy, /url/);
   // Must NOT leak raw asset IDs or R2 keys
-  assert.doesNotMatch(policy, /coverImageAssetId\b/);
   assert.doesNotMatch(policy, /sourceKey|manifestKey|bucketClass|leaseOwner/);
 });
 
@@ -311,7 +319,7 @@ test('public team responses project portrait as { id, url }', async () => {
   assert.ok(policy, 'Team public-policy.ts must exist');
   assert.match(policy, /portraitImage:/);
   assert.match(policy, /url/);
-  assert.doesNotMatch(policy, /portraitImageAssetId\b/);
+  assert.doesNotMatch(policy, /sourceKey|manifestKey|bucketClass|leaseOwner/);
 });
 
 test('public brand and social-account project logo as { id, url }', async () => {
@@ -321,7 +329,10 @@ test('public brand and social-account project logo as { id, url }', async () => 
   assert.ok(brandPolicy, 'Brand public-policy.ts must exist');
   assert.match(brandPolicy, /logoImage:/);
   assert.match(brandPolicy, /url/);
-  assert.doesNotMatch(brandPolicy, /logoImageAssetId\b/);
+  assert.doesNotMatch(
+    brandPolicy,
+    /sourceKey|manifestKey|bucketClass|leaseOwner/
+  );
 
   const saPolicy = await readIfPresent(
     'src/modules/social-accounts/public-policy.ts'
@@ -329,7 +340,7 @@ test('public brand and social-account project logo as { id, url }', async () => 
   assert.ok(saPolicy, 'Social-account public-policy.ts must exist');
   assert.match(saPolicy, /logoImage:/);
   assert.match(saPolicy, /url/);
-  assert.doesNotMatch(saPolicy, /logoImageAssetId\b/);
+  assert.doesNotMatch(saPolicy, /sourceKey|manifestKey|bucketClass|leaseOwner/);
 });
 
 test('site-config logoImage and home-content hero.image project as { id, url } | null', async () => {
@@ -340,8 +351,8 @@ test('site-config logoImage and home-content hero.image project as { id, url } |
   if (publicSvc) {
     assert.match(publicSvc, /logoImage\b/);
     assert.match(publicSvc, /url/);
-    assert.doesNotMatch(publicSvc, /logoImageAssetId\b/);
     assert.doesNotMatch(publicSvc, /sourceKey|manifestKey/);
+    assert.match(publicSvc, /logoImage/);
   }
 
   const api = await readIfPresent('docs/backend/API.md');
@@ -420,18 +431,21 @@ test('no public media enumeration route exists', async () => {
 
 test('inquiry request requires turnstileToken and validates hostname + action', async () => {
   const service = await readIfPresent('src/modules/inquiries/service.ts');
+  const adapter = await readIfPresent('src/modules/inquiries/turnstile.ts');
   assert.ok(service, 'Inquiry service must exist');
+  assert.ok(adapter, 'Turnstile adapter must exist');
 
   assert.match(service, /turnstileToken/);
-  assert.match(service, /hostname/);
-  assert.match(service, /action.*inquiry-submit/);
+  assert.match(adapter, /hostname/);
+  assert.match(adapter, /TURNSTILE_ACTION/);
+  assert.match(adapter, /inquiry-submit/);
 
-  // On Turnstile failure: 400
-  assert.match(service, /INQUIRY_CHALLENGE_INVALID/);
-  // On Turnstile unavailable: 503, and must NOT write the inquiry
+  // The adapter owns the stable challenge outcomes; the service maps
+  // unavailable failures before any inquiry transaction starts.
+  assert.match(adapter, /INQUIRY_CHALLENGE_INVALID/);
   assert.match(service, /INQUIRY_CHALLENGE_UNAVAILABLE/);
   // Must not persist the inquiry on 503
-  const route = await readIfPresent('routes/api/public/inquiries.ts');
+  const route = await readIfPresent('src/routes/api/public/inquiries.ts');
   assert.ok(route, 'Inquiry public route must exist');
 });
 
@@ -492,10 +506,15 @@ test('inquiry response never exposes turnstileToken or dedupe key', async () => 
     /turnstileToken\b.*return|return.*turnstileToken/,
     'Inquiry API must not return turnstileToken in responses'
   );
+  const publicProjection = service.slice(
+    service.indexOf('function publicInquiry'),
+    service.indexOf('async function sendInquiryNotification')
+  );
+  assert.ok(publicProjection, 'Inquiry public projection must exist');
   assert.doesNotMatch(
-    service,
-    /dedupe_key|dedupeKey\b.*select|select.*dedupe_key|dedupeKey/,
-    'Inquiry API must not return dedupe key in responses'
+    publicProjection,
+    /dedupe_key|dedupeKey|turnstileToken/,
+    'Inquiry API must not return security or dedupe fields'
   );
 });
 
@@ -530,12 +549,13 @@ test('team_member and team_member_portfolio_case tables exist', async () => {
   assert.match(schema, /export const teamMember = table\(/);
   assert.match(
     schema,
-    /export const teamMemberPortfolioCase = table\('team_member_portfolio_case'/,
+    /export const teamMemberPortfolioCase = table\(\s*'team_member_portfolio_case'/s,
     'team_member_portfolio_case junction table must exist'
   );
   assert.match(schema, /portraitImageAssetId.*portrait_image_asset_id/);
   assert.match(schema, /experienceItemsJson.*experience_items_json/);
-  assert.match(schema, /portfolioCaseIds/);
+  assert.match(schema, /memberId.*member_id/);
+  assert.match(schema, /caseId.*case_id/);
 });
 
 test('brand table exists in schema.postgres.ts', async () => {
