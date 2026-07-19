@@ -10,7 +10,8 @@ function MediaPage() {
       endpoint="/api/admin/media-assets"
       queryEndpoint="/api/admin/media-assets"
       fields="分页 items, total, kind, bucket_class, status, error_code, size_bytes"
-      errorCodes="400 VALIDATION_ERROR / 401 UNAUTHORIZED / 403 FORBIDDEN / 409 CONFLICT"
+      errorCodes="400 VALIDATION_ERROR / 401 UNAUTHORIZED / 403 FORBIDDEN / 409（稳定错误码待契约冻结）"
+      workflow={['资产列表', '处理状态', '错误与引用', '软删除']}
     />
   );
 }

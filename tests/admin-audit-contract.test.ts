@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = (path: string) => readFile(new URL(path, root), 'utf8');
+
+test('audit log page consumes the frozen list and export contracts', async () => {
+  const audit = await read('src/routes/admin/audit-log.tsx');
+
+  assert.match(audit, /apiGet<PageResult<AuditLog>>/);
+  assert.match(audit, /\/api\/admin\/audit-logs/);
+  assert.match(audit, /apiDownload/);
+  assert.match(audit, /\/api\/admin\/exports\/audit-logs\.csv/);
+  assert.match(audit, /action/);
+  assert.match(audit, /resourceType/);
+  assert.match(audit, /resourceId/);
+  assert.match(audit, /actorId/);
+  assert.match(audit, /beforeJson/);
+  assert.match(audit, /afterJson/);
+  assert.match(audit, /createdAt/);
+  assert.match(audit, /columnPreferenceKey="audit-logs"/);
+});
+
+test('audit log export exposes current filters and fixed fields before download', async () => {
+  const audit = await read('src/routes/admin/audit-log.tsx');
+
+  assert.match(audit, /导出当前筛选/);
+  assert.match(audit, /当前筛选/);
+  assert.match(audit, /固定字段/);
+  assert.match(audit, /Dialog/);
+  assert.match(audit, /AdminErrorState/);
+  assert.match(
+    audit,
+    /exportMutation\.error && \([\s\S]*?compact[\s\S]*?\)\s*\}\s*<dl/
+  );
+});
+
+test('audit export renders an action failure state and validates date ranges', async () => {
+  const audit = await read('src/routes/admin/audit-log.tsx');
+
+  assert.match(audit, /<AdminErrorState[\s\S]*title="操作失败"/);
+  assert.match(audit, /validateDateRange/);
+  assert.match(audit, /role="alert"/);
+});
+
+test('audit export clears stale mutation feedback when the dialog opens', async () => {
+  const audit = await read('src/routes/admin/audit-log.tsx');
+
+  assert.match(
+    audit,
+    /function openExportDialog\(\) \{\s*exportMutation\.reset\(\);\s*setExportOpen\(true\);\s*\}/
+  );
+  assert.match(
+    audit,
+    /<Dialog\s+open=\{exportOpen\}\s+onOpenChange=\{\(open\) =>/s
+  );
+  assert.match(audit, /openExportDialog/);
+});

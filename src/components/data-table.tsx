@@ -1,24 +1,34 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   flexRender,
   getCoreRowModel,
   useReactTable,
   type ColumnDef,
+  type VisibilityState,
 } from '@tanstack/react-table';
 import {
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  FileWarning,
-  LockKeyhole,
+  Columns3,
   RefreshCw,
   Search,
 } from 'lucide-react';
 
-import { ApiError } from '@/lib/api-client';
+import {
+  parseHiddenColumnIds,
+  serializeHiddenColumnIds,
+} from '@/lib/table-preferences';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { AdminErrorState } from '@/components/admin/admin-state';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -31,9 +41,11 @@ import {
 } from '@/components/ui/table';
 
 export interface Column<T> {
+  id?: string;
   header: string;
   cell: (row: T) => React.ReactNode;
   className?: string;
+  enableHiding?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -50,6 +62,8 @@ interface DataTableProps<T> {
   emptyText?: string;
   rowKey: (row: T) => string;
   onRefresh?: () => void | Promise<unknown>;
+  columnPreferenceKey?: string;
+  tableLabel?: string;
   loading?: boolean;
   error?: unknown;
 }
@@ -68,24 +82,99 @@ export function DataTable<T>({
   emptyText,
   rowKey,
   onRefresh,
+  columnPreferenceKey,
+  tableLabel = '数据表格',
   loading,
   error,
 }: DataTableProps<T>) {
   const [refreshing, setRefreshing] = useState(false);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [preferenceReady, setPreferenceReady] = useState(!columnPreferenceKey);
+  const loadedPreferenceSignatureRef = useRef<string | undefined>(undefined);
+
+  const columnIds = useMemo(
+    () => columns.map((column, index) => column.id ?? `column-${index}`),
+    [columns]
+  );
+  const columnIdsKey = columnIds.join('\u0000');
+  const columnPreferenceStorageKey = columnPreferenceKey
+    ? `admin-table-columns:${columnPreferenceKey}`
+    : undefined;
+  const preferenceSignature = columnPreferenceStorageKey
+    ? `${columnPreferenceStorageKey}\u0000${columnIdsKey}`
+    : undefined;
+
+  useEffect(() => {
+    if (!columnPreferenceStorageKey) {
+      loadedPreferenceSignatureRef.current = undefined;
+      setColumnVisibility({});
+      setPreferenceReady(true);
+      return;
+    }
+
+    setPreferenceReady(false);
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(columnPreferenceStorageKey);
+    } catch {
+      // Browser storage may be unavailable; the table remains usable.
+    }
+
+    const hiddenIds = parseHiddenColumnIds(raw, columnIds);
+    setColumnVisibility(Object.fromEntries(hiddenIds.map((id) => [id, false])));
+    loadedPreferenceSignatureRef.current = preferenceSignature;
+    setPreferenceReady(true);
+    // The string key avoids re-reading storage when callers recreate columns
+    // with the same stable IDs on each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [columnPreferenceStorageKey, columnIdsKey, preferenceSignature]);
+
+  useEffect(() => {
+    if (
+      !columnPreferenceStorageKey ||
+      !preferenceReady ||
+      loadedPreferenceSignatureRef.current !== preferenceSignature
+    ) {
+      return;
+    }
+
+    const hiddenIds = Object.entries(columnVisibility)
+      .filter(([id, visible]) => !visible && columnIds.includes(id))
+      .map(([id]) => id);
+    try {
+      localStorage.setItem(
+        columnPreferenceStorageKey,
+        serializeHiddenColumnIds(hiddenIds)
+      );
+    } catch {
+      // Browser storage may be unavailable; the table remains usable.
+    }
+  }, [
+    columnPreferenceStorageKey,
+    columnIdsKey,
+    columnVisibility,
+    preferenceReady,
+    preferenceSignature,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (page > totalPages) onPageChange(totalPages);
+  }, [onPageChange, page, totalPages]);
 
   // Adapt the simple Column<T> shape to react-table column defs. Server-side
   // pagination stays fully controlled by the page/total props.
   const tableColumns = useMemo<ColumnDef<T>[]>(
     () =>
       columns.map((col, i) => ({
-        id: String(i),
+        id: columnIds[i],
+        enableHiding: col.enableHiding !== false,
         header: () => col.header,
         cell: ({ row }) => col.cell(row.original),
-        meta: { className: col.className },
+        meta: { className: col.className, label: col.header },
       })),
-    [columns]
+    [columnIds, columns]
   );
 
   const table = useReactTable({
@@ -95,6 +184,8 @@ export function DataTable<T>({
     manualPagination: true,
     rowCount: total,
     getRowId: (row) => rowKey(row),
+    state: { columnVisibility },
+    onColumnVisibilityChange: setColumnVisibility,
   });
 
   async function handleRefresh() {
@@ -107,67 +198,24 @@ export function DataTable<T>({
     }
   }
 
-  const showHeader = onSearchChange || toolbar || onRefresh;
+  function toggleColumnVisibility(id: string, visible: boolean) {
+    const column = table.getColumn(id);
+    if (!column || !column.getCanHide()) return;
+    if (!visible && table.getVisibleLeafColumns().length <= 1) return;
+    column.toggleVisibility(visible);
+  }
+
+  const showColumnPreferences = Boolean(columnPreferenceStorageKey);
+  const showHeader =
+    onSearchChange || toolbar || onRefresh || showColumnPreferences;
   const busy = refreshing || loading;
-
-  const renderErrorState = () => {
-    const forbidden = error instanceof ApiError && error.isForbidden;
-    const conflict = error instanceof ApiError && error.isConflict;
-    const unauthorized = error instanceof ApiError && error.isUnauthorized;
-    const Icon = forbidden
-      ? LockKeyhole
-      : conflict
-        ? AlertTriangle
-        : FileWarning;
-    const title = forbidden
-      ? '无权访问'
-      : conflict
-        ? '发生版本冲突'
-        : unauthorized
-          ? '登录状态已失效'
-          : '加载失败';
-    const description =
-      error instanceof Error
-        ? error.message
-        : unauthorized
-          ? '请重新登录后继续操作。'
-          : '请求未能完成，请稍后重试。';
-
-    return (
-      <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center">
-        <Icon
-          className={cn(
-            'size-8',
-            forbidden || unauthorized || !conflict
-              ? 'text-destructive'
-              : 'text-primary'
-          )}
-        />
-        <p className="font-medium" role="alert">
-          {title}
-        </p>
-        <p className="text-muted-foreground max-w-md text-sm">{description}</p>
-        {onRefresh && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={busy}
-          >
-            <RefreshCw className={cn('size-4', busy && 'animate-spin')} />
-            {conflict ? '重新加载' : '重试'}
-          </Button>
-        )}
-      </div>
-    );
-  };
 
   return (
     <div className="space-y-4">
       {showHeader && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {onSearchChange && (
-            <div className="relative max-w-sm">
+            <div className="relative w-full min-w-0 sm:max-w-sm sm:flex-1">
               <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" />
               <Input
                 value={search || ''}
@@ -175,104 +223,174 @@ export function DataTable<T>({
                 placeholder={
                   searchPlaceholder || m['common.search.placeholder']()
                 }
+                aria-label={
+                  searchPlaceholder || m['common.search.placeholder']()
+                }
                 className="h-9 pl-8"
               />
             </div>
           )}
-          {toolbar}
-          {onRefresh && (
-            <Button
-              variant="outline"
-              size="icon"
-              className="ml-auto size-9"
-              onClick={handleRefresh}
-              disabled={busy}
-              aria-label={m['common.table.refresh']()}
-            >
-              <RefreshCw className={cn('size-4', busy && 'animate-spin')} />
-            </Button>
+          {toolbar && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {toolbar}
+            </div>
+          )}
+          {(showColumnPreferences || onRefresh) && (
+            <div className="ml-auto flex items-center gap-2">
+              {showColumnPreferences && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="outline"
+                        size="icon-lg"
+                        className="size-11 sm:size-9"
+                        aria-label={m['common.table.columns']()}
+                        title={m['common.table.columns']()}
+                      />
+                    }
+                  >
+                    <Columns3 className="size-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel>
+                      {m['common.table.column_visibility']()}
+                    </DropdownMenuLabel>
+                    {table.getAllLeafColumns().map((column) => (
+                      <DropdownMenuCheckboxItem
+                        key={column.id}
+                        checked={column.getIsVisible()}
+                        disabled={!column.getCanHide()}
+                        onCheckedChange={(checked) =>
+                          toggleColumnVisibility(column.id, checked === true)
+                        }
+                      >
+                        {(
+                          column.columnDef.meta as
+                            | { label?: string }
+                            | undefined
+                        )?.label ?? column.id}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              {onRefresh && (
+                <Button
+                  variant="outline"
+                  size="icon-lg"
+                  className="size-11 sm:size-9"
+                  onClick={handleRefresh}
+                  disabled={busy}
+                  aria-label={m['common.table.refresh']()}
+                  title={m['common.table.refresh']()}
+                >
+                  <RefreshCw
+                    className={cn(
+                      'size-4',
+                      busy && 'animate-spin motion-reduce:animate-none'
+                    )}
+                  />
+                </Button>
+              )}
+            </div>
           )}
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <Table aria-busy={busy}>
-          <TableHeader>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <TableHead
-                    key={header.id}
+      {loading && data.length > 0 && (
+        <div
+          className="text-muted-foreground flex items-center gap-2 text-xs"
+          role="status"
+          aria-live="polite"
+        >
+          <RefreshCw className="size-3 animate-spin motion-reduce:animate-none" />
+          <span>正在刷新，保留当前结果</span>
+        </div>
+      )}
+
+      <Table aria-label={tableLabel} aria-busy={busy}>
+        <TableHeader>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <TableRow key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <TableHead
+                  key={header.id}
+                  className={
+                    (header.column.columnDef.meta as { className?: string })
+                      ?.className
+                  }
+                >
+                  {flexRender(
+                    header.column.columnDef.header,
+                    header.getContext()
+                  )}
+                </TableHead>
+              ))}
+            </TableRow>
+          ))}
+        </TableHeader>
+        <TableBody
+          className={loading && data.length > 0 ? 'opacity-60' : undefined}
+        >
+          {error ? (
+            <TableRow>
+              <TableCell colSpan={table.getVisibleLeafColumns().length}>
+                <AdminErrorState
+                  error={error}
+                  onRetry={onRefresh ? handleRefresh : undefined}
+                  retrying={busy}
+                  compact
+                />
+              </TableCell>
+            </TableRow>
+          ) : loading && data.length === 0 ? (
+            Array.from({ length: 5 }, (_, rowIndex) => (
+              <TableRow key={`skeleton-${rowIndex}`}>
+                {table.getVisibleLeafColumns().map((column, columnIndex) => (
+                  <TableCell
+                    key={`${rowIndex}-${columnIndex}`}
                     className={
-                      (header.column.columnDef.meta as { className?: string })
+                      (column.columnDef.meta as { className?: string })
                         ?.className
                     }
                   >
-                    {flexRender(
-                      header.column.columnDef.header,
-                      header.getContext()
-                    )}
-                  </TableHead>
+                    <Skeleton
+                      className={columnIndex === 0 ? 'h-4 w-36' : 'h-4 w-24'}
+                    />
+                  </TableCell>
                 ))}
               </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody
-            className={loading && data.length > 0 ? 'opacity-60' : undefined}
-          >
-            {error ? (
-              <TableRow>
-                <TableCell colSpan={columns.length}>
-                  {renderErrorState()}
-                </TableCell>
+            ))
+          ) : table.getRowModel().rows.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={table.getVisibleLeafColumns().length}
+                className="text-muted-foreground py-8 text-center"
+                role="status"
+              >
+                {emptyText || m['common.table.no_data']()}
+              </TableCell>
+            </TableRow>
+          ) : (
+            table.getRowModel().rows.map((row) => (
+              <TableRow key={row.id}>
+                {row.getVisibleCells().map((cell) => (
+                  <TableCell
+                    key={cell.id}
+                    className={
+                      (cell.column.columnDef.meta as { className?: string })
+                        ?.className
+                    }
+                  >
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </TableCell>
+                ))}
               </TableRow>
-            ) : loading && data.length === 0 ? (
-              Array.from({ length: 5 }, (_, rowIndex) => (
-                <TableRow key={`skeleton-${rowIndex}`}>
-                  {columns.map((column, columnIndex) => (
-                    <TableCell
-                      key={`${rowIndex}-${columnIndex}`}
-                      className={column.className}
-                    >
-                      <Skeleton
-                        className={columnIndex === 0 ? 'h-4 w-36' : 'h-4 w-24'}
-                      />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : table.getRowModel().rows.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="text-muted-foreground py-8 text-center"
-                >
-                  {emptyText || m['common.table.no_data']()}
-                </TableCell>
-              </TableRow>
-            ) : (
-              table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell
-                      key={cell.id}
-                      className={
-                        (cell.column.columnDef.meta as { className?: string })
-                          ?.className
-                      }
-                    >
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext()
-                      )}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+            ))
+          )}
+        </TableBody>
+      </Table>
 
       {!error && (
         <div className="flex items-center justify-between px-2">
@@ -284,8 +402,9 @@ export function DataTable<T>({
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 sm:min-h-8"
                 onClick={() => onPageChange(page - 1)}
-                disabled={page <= 1}
+                disabled={page <= 1 || busy}
               >
                 <ChevronLeft className="size-4" />
                 {m['common.table.previous']()}
@@ -293,8 +412,9 @@ export function DataTable<T>({
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 sm:min-h-8"
                 onClick={() => onPageChange(page + 1)}
-                disabled={page >= totalPages}
+                disabled={page >= totalPages || busy}
               >
                 {m['common.table.next']()}
                 <ChevronRight className="size-4" />

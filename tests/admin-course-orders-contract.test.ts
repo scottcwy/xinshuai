@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = () =>
+  readFile(new URL('src/routes/admin/course-orders.tsx', root), 'utf8');
+
+test('course orders use the frozen list endpoint and filter allowlist', async () => {
+  const source = await read();
+
+  assert.match(source, /\/api\/admin\/course-orders\?\$\{params\}/);
+  assert.match(source, /queryKey: \['admin-course-orders', page, filters\]/);
+  assert.match(source, /status: '' \| OrderStatus/);
+  assert.match(source, /userId: string/);
+  assert.match(source, /courseId: string/);
+  assert.match(source, /Object\.entries\(filters\)/);
+  assert.match(source, /pageSize: String\(pageSize\)/);
+});
+
+test('course order creation sends the frozen body and keeps pending semantics', async () => {
+  const source = await read();
+
+  assert.match(
+    source,
+    /apiPost<CourseOrder>\('\/api\/admin\/course-orders', value\)/
+  );
+  for (const field of [
+    'userId: value.userId.trim()',
+    'courseId: value.courseId',
+    'amountCents: Number(value.amountCents)',
+    'paymentMethod: value.paymentMethod.trim()',
+    'externalTradeNo: value.externalTradeNo.trim() || undefined',
+    'accessDays: Number(value.accessDays)',
+  ]) {
+    assert.ok(source.includes(field), `missing frozen field mapping: ${field}`);
+  }
+  assert.match(source, /当前状态为 pending/);
+  assert.match(source, /createForm\.reset\(\)/);
+});
+
+test('course order actions use confirm, cancel, and refund endpoints', async () => {
+  const source = await read();
+
+  assert.match(
+    source,
+    /const base = `\/api\/admin\/course-orders\/\$\{encodeURIComponent\(input\.orderId\)\}`/
+  );
+  assert.match(source, /\$\{base\}\/confirm/);
+  assert.match(source, /\$\{base\}\/cancel/);
+  assert.match(source, /\$\{base\}\/refund/);
+  assert.match(source, /currentPassword: input\.currentPassword/);
+  assert.match(source, /reason: input\.reason\?\.trim\(\) \|\| undefined/);
+});
+
+test('course orders expose all frozen states and order qualification linkage', async () => {
+  const source = await read();
+
+  for (const status of ['pending', 'paid', 'cancelled', 'refunded']) {
+    assert.match(source, new RegExp(status));
+  }
+  assert.match(source, /sourceType=order/);
+  assert.match(source, /sourceId=\$\{order\.id\}/);
+  assert.match(source, /订单确认收款后才会写入资格/);
+});
+
+test('course order failures retain form state and conflicts can reload queries', async () => {
+  const source = await read();
+
+  assert.match(source, /MutationFeedback/);
+  assert.match(source, /AdminConflictState/);
+  assert.match(source, /onReload=\{onReload\}/);
+  assert.match(source, /if \(createMutation\.variables\)/);
+  assert.match(source, /if \(actionMutation\.variables\)/);
+  assert.match(source, /void listQuery\.refetch\(\)/);
+  assert.match(source, /disabled=\{createMutation\.isPending\}/);
+  assert.match(source, /disabled=\{actionMutation\.isPending\}/);
+});
+
+test('course order mutations invalidate orders and qualification queries', async () => {
+  const source = await read();
+
+  assert.match(
+    source,
+    /invalidateQueries\(\{ queryKey: \['admin-course-orders'\] \}\)/
+  );
+  assert.match(source, /queryKey: \['admin-course-access-grants'\]/);
+});

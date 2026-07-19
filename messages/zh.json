@@ -79,6 +79,8 @@
   "common.table.previous": "上一页",
   "common.table.next": "下一页",
   "common.table.refresh": "刷新",
+  "common.table.columns": "列设置",
+  "common.table.column_visibility": "显示列",
   "common.nav.settings": "设置",
   "common.nav.billing": "账单",
   "common.nav.apikeys": "API 密钥",

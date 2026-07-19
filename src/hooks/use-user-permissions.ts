@@ -32,7 +32,7 @@ export function resolvePermissions(raw: UserPermissions): ResolvedPermissions {
 
   return {
     codes,
-    isAdmin: raw.isAdmin === true || matchPermission('admin.*', codes),
+    isAdmin: raw.isAdmin === true || matchPermission('admin.access', codes),
     hasPermission: (code: string) => matchPermission(code, codes),
     hasAnyPermission: (cs: string[]) => matchAnyPermission(cs, codes),
     hasAllPermissions: (cs: string[]) => matchAllPermissions(cs, codes),
@@ -40,18 +40,18 @@ export function resolvePermissions(raw: UserPermissions): ResolvedPermissions {
 }
 
 /**
- * Current user's permission summary. The endpoint remains a compatibility
- * adapter until the Dashboard-specific current-user permission endpoint is
- * implemented by the backend.
+ * Current user's permission summary. The Dashboard-specific endpoint is still
+ * a backend contract blocker, so callers must fail closed until it responds.
  */
 export function useUserPermissions(
   enabled = true,
-  endpoint = '/api/user/permissions'
+  endpoint = '/api/admin/me/permissions'
 ) {
   return useQuery({
     queryKey: ['user-permissions', endpoint],
     queryFn: () => apiGet<UserPermissions>(endpoint),
     staleTime: 5 * 60_000,
+    retry: false,
     enabled,
     select: resolvePermissions,
   });

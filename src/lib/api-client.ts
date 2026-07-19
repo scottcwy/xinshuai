@@ -93,6 +93,60 @@ export const apiDelete = <T = void>(url: string, body?: unknown) =>
     body: body == null ? undefined : JSON.stringify(body),
   });
 
+function attachmentFilename(contentDisposition: string | null) {
+  if (!contentDisposition) return undefined;
+
+  const encoded = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return encoded;
+    }
+  }
+
+  return contentDisposition.match(/filename="?([^";]+)"?/i)?.[1];
+}
+
+/** Download a non-envelope response such as a CSV export. */
+export async function apiDownload(
+  url: string,
+  init?: RequestInit
+): Promise<{ blob: Blob; filename?: string }> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (error) {
+    throw new ApiError(
+      'NETWORK_ERROR',
+      error instanceof Error ? error.message : 'Request failed'
+    );
+  }
+
+  if (!res.ok) {
+    const json = await res
+      .json()
+      .catch(() => ({ code: -1, message: res.statusText || 'Request failed' }));
+    throw new ApiError(
+      json.code ?? `HTTP_${res.status}`,
+      json.message || 'Request failed',
+      res.status,
+      json.data
+    );
+  }
+
+  return {
+    blob: await res.blob(),
+    filename: attachmentFilename(res.headers.get('Content-Disposition')),
+  };
+}
+
 // Query-string builder for paginated list endpoints.
 export function pageQuery(base: string, p: PageParams) {
   const params = new URLSearchParams({

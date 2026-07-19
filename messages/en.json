@@ -79,6 +79,8 @@
   "common.table.previous": "Previous",
   "common.table.next": "Next",
   "common.table.refresh": "Refresh",
+  "common.table.columns": "Columns",
+  "common.table.column_visibility": "Visible columns",
   "common.nav.settings": "Settings",
   "common.nav.billing": "Billing",
   "common.nav.apikeys": "API Keys",

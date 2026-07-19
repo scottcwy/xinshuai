@@ -20,6 +20,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from '@/components/ui/sidebar';
 
 export interface NavSubItem {
@@ -65,6 +66,11 @@ export function AppSidebar({
   permissions?: string[];
 }) {
   const pathname = usePathname();
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  function handleInternalNavigation() {
+    if (isMobile) setOpenMobile(false);
+  }
 
   const visibleItems = useMemo(
     () => filterNavItems(navItems, permissions),
@@ -152,7 +158,8 @@ export function AppSidebar({
           <SidebarMenuItem>
             <Link
               href={brandHref}
-              className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm"
+              onClick={handleInternalNavigation}
+              className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm"
             >
               <span className="flex-1 font-serif text-lg leading-none italic">
                 {brand}
@@ -172,6 +179,10 @@ export function AppSidebar({
               <SidebarMenu>
                 {group.items.map((item) => {
                   const Icon = item.icon;
+                  const submenuId = `sidebar-submenu-${item.href.replace(
+                    /[^a-zA-Z0-9_-]+/g,
+                    '-'
+                  )}`;
 
                   // Collapsible parent with sub-items.
                   if (item.items?.length) {
@@ -184,7 +195,9 @@ export function AppSidebar({
                         <SidebarMenuButton
                           tooltip={item.label}
                           isActive={childActive && !open}
+                          className="min-h-11 sm:min-h-8"
                           aria-expanded={open}
+                          aria-controls={submenuId}
                           onClick={() => toggleItem(item.href)}
                         >
                           <Icon />
@@ -195,20 +208,29 @@ export function AppSidebar({
                             }`}
                           />
                         </SidebarMenuButton>
-                        {open && (
-                          <SidebarMenuSub>
-                            {item.items.map((sub) => (
-                              <SidebarMenuSubItem key={sub.href}>
-                                <SidebarMenuSubButton
-                                  render={<Link href={sub.href} />}
-                                  isActive={isActiveHref(sub.href)}
-                                >
-                                  <span>{sub.label}</span>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
-                            ))}
-                          </SidebarMenuSub>
-                        )}
+                        <SidebarMenuSub id={submenuId} hidden={!open}>
+                          {item.items.map((sub) => (
+                            <SidebarMenuSubItem key={sub.href}>
+                              <SidebarMenuSubButton
+                                render={
+                                  <Link
+                                    href={sub.href}
+                                    onClick={handleInternalNavigation}
+                                    aria-current={
+                                      isActiveHref(sub.href)
+                                        ? 'page'
+                                        : undefined
+                                    }
+                                  />
+                                }
+                                isActive={isActiveHref(sub.href)}
+                                className="min-h-11 sm:min-h-7"
+                              >
+                                <span>{sub.label}</span>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          ))}
+                        </SidebarMenuSub>
                       </SidebarMenuItem>
                     );
                   }
@@ -216,10 +238,17 @@ export function AppSidebar({
                   // Plain link.
                   return (
                     <SidebarMenuItem key={item.href}>
-                      <Link href={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={handleInternalNavigation}
+                        aria-current={
+                          isActiveHref(item.href) ? 'page' : undefined
+                        }
+                      >
                         <SidebarMenuButton
                           tooltip={item.label}
                           isActive={isActiveHref(item.href)}
+                          className="min-h-11 sm:min-h-8"
                         >
                           <Icon />
                           <span>{item.label}</span>
@@ -245,7 +274,11 @@ export function AppSidebar({
                   ? pathname === '/'
                   : pathname.startsWith(item.href);
               const button = (
-                <SidebarMenuButton tooltip={item.label} isActive={isActive}>
+                <SidebarMenuButton
+                  tooltip={item.label}
+                  isActive={isActive}
+                  className="min-h-11 sm:min-h-8"
+                >
                   <Icon />
                   <span>{item.label}</span>
                 </SidebarMenuButton>
@@ -261,7 +294,13 @@ export function AppSidebar({
                       {button}
                     </a>
                   ) : (
-                    <Link href={item.href}>{button}</Link>
+                    <Link
+                      href={item.href}
+                      onClick={handleInternalNavigation}
+                      aria-current={isActive ? 'page' : undefined}
+                    >
+                      {button}
+                    </Link>
                   )}
                 </SidebarMenuItem>
               );

@@ -10,6 +10,7 @@ function LearnerProgressPage() {
       endpoint="Dashboard API 尚未定义"
       fields="课程、学员、lesson_progress、video_progress、历史提交"
       errorCodes="待后端定义；沿用 401/403/404 通用 HTTP 契约"
+      workflow={['课程筛选', '学习进度', '历史提交与反馈']}
     />
   );
 }

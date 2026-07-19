@@ -1,17 +1,503 @@
+import { useState } from 'react';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { CheckCircle2, Filter } from 'lucide-react';
+import { toast } from 'sonner';
 
-import { AdminContractRoutePage } from './-contract-page';
+import { validateDateRange } from '@/lib/admin-filters';
+import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
+import {
+  AdminErrorState,
+  AdminPageHeader,
+} from '@/components/admin/admin-state';
+import { DataTable, type Column } from '@/components/data-table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+type AlertStatus = 'open' | 'resolved';
+type AlertSeverity = 'info' | 'warning' | 'critical';
+type AlertType =
+  | 'backup_failure'
+  | 'worker_heartbeat'
+  | 'media_failure'
+  | 'capacity_threshold';
+
+interface Alert {
+  id: string;
+  type: AlertType;
+  severity: AlertSeverity;
+  status: AlertStatus;
+  message: string;
+  detectedAt: string;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+}
+
+interface AlertFilters {
+  status: '' | AlertStatus;
+  severity: '' | AlertSeverity;
+  type: '' | AlertType;
+  from: string;
+  to: string;
+}
+
+const EMPTY_FILTERS: AlertFilters = {
+  status: '',
+  severity: '',
+  type: '',
+  from: '',
+  to: '',
+};
+
+const PAGE_SIZE = 20;
+
+function toIso(value: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '' : date.toISOString();
+}
+
+function buildAlertQuery(
+  filters: AlertFilters,
+  pagination: { page: number; pageSize: number }
+) {
+  const params = new URLSearchParams({
+    page: String(pagination.page),
+    pageSize: String(pagination.pageSize),
+  });
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  return `/api/admin/alerts?${params}`;
+}
+
+function formatDate(value: string | null) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf())
+    ? value
+    : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+}
+
+function severityVariant(severity: AlertSeverity) {
+  if (severity === 'critical') return 'destructive' as const;
+  if (severity === 'warning') return 'secondary' as const;
+  return 'outline' as const;
+}
+
+function severityLabel(severity: AlertSeverity) {
+  return { info: '提示', warning: '警告', critical: '严重' }[severity];
+}
+
+function statusLabel(status: AlertStatus) {
+  return status === 'open' ? '未解决' : '已解决';
+}
+
+function typeLabel(type: AlertType) {
+  return {
+    backup_failure: '备份失败',
+    worker_heartbeat: 'Worker 无心跳',
+    media_failure: '媒体连续失败',
+    capacity_threshold: '容量阈值',
+  }[type];
+}
 
 function AlertsPage() {
+  const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
+  const [draftFilters, setDraftFilters] = useState<AlertFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<AlertFilters>(EMPTY_FILTERS);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [resolvingAlert, setResolvingAlert] = useState<Alert | null>(null);
+
+  const listQuery = useQuery({
+    queryKey: ['admin-alerts', page, filters],
+    queryFn: () =>
+      apiGet<PageResult<Alert>>(
+        buildAlertQuery(filters, { page, pageSize: PAGE_SIZE })
+      ),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const resolveMutation = useMutation({
+    mutationFn: (alertId: string) =>
+      apiPost(`/api/admin/alerts/${encodeURIComponent(alertId)}/resolve`),
+    onSuccess: () => {
+      toast.success('告警已解决');
+      setResolvingAlert(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-alerts'] });
+    },
+  });
+
+  function applyFilters(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const dateRangeError = validateDateRange(
+      draftFilters.from,
+      draftFilters.to
+    );
+    if (dateRangeError) {
+      setFilterError(dateRangeError);
+      return;
+    }
+
+    setFilterError(null);
+    setPage(1);
+    setFilters({
+      status: draftFilters.status,
+      severity: draftFilters.severity,
+      type: draftFilters.type,
+      from: toIso(draftFilters.from),
+      to: toIso(draftFilters.to),
+    });
+  }
+
+  function clearFilters() {
+    setDraftFilters(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
+    setFilterError(null);
+    setPage(1);
+  }
+
+  function openResolveDialog(alert: Alert) {
+    resolveMutation.reset();
+    setResolvingAlert(alert);
+  }
+
+  function retryResolve() {
+    if (!resolvingAlert) return;
+    if (
+      resolveMutation.error instanceof ApiError &&
+      resolveMutation.error.isConflict
+    ) {
+      resolveMutation.reset();
+      void queryClient.refetchQueries({ queryKey: ['admin-alerts'] });
+      return;
+    }
+    resolveMutation.mutate(resolvingAlert.id);
+  }
+
+  const columns: Column<Alert>[] = [
+    {
+      id: 'detectedAt',
+      header: '发现时间',
+      className: 'whitespace-nowrap',
+      cell: (alert) => formatDate(alert.detectedAt),
+    },
+    {
+      id: 'severity',
+      header: '级别',
+      cell: (alert) => (
+        <Badge variant={severityVariant(alert.severity)}>
+          {severityLabel(alert.severity)}
+        </Badge>
+      ),
+    },
+    {
+      id: 'status',
+      header: '状态',
+      cell: (alert) => (
+        <Badge variant={alert.status === 'open' ? 'destructive' : 'outline'}>
+          {statusLabel(alert.status)}
+        </Badge>
+      ),
+    },
+    {
+      id: 'type',
+      header: '类型',
+      cell: (alert) => typeLabel(alert.type),
+    },
+    {
+      id: 'message',
+      header: '消息',
+      className: 'max-w-[360px]',
+      cell: (alert) => (
+        <span className="block max-w-[360px] truncate" title={alert.message}>
+          {alert.message}
+        </span>
+      ),
+    },
+    {
+      id: 'resolvedBy',
+      header: '解决人',
+      className: 'max-w-[180px] break-all font-mono text-xs',
+      cell: (alert) => alert.resolvedBy || '—',
+    },
+    {
+      id: 'resolvedAt',
+      header: '解决时间',
+      className: 'whitespace-nowrap',
+      cell: (alert) => formatDate(alert.resolvedAt),
+    },
+    {
+      id: 'actions',
+      header: '操作',
+      enableHiding: false,
+      className: 'w-[88px]',
+      cell: (alert) =>
+        alert.status === 'open' ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 sm:size-8"
+            onClick={() => openResolveDialog(alert)}
+            disabled={resolveMutation.isPending}
+            aria-label={`解决告警 ${alert.id}`}
+            title="解决告警"
+          >
+            <CheckCircle2 className="size-4" />
+          </Button>
+        ) : (
+          <span className="text-muted-foreground text-xs">无操作</span>
+        ),
+    },
+  ];
+
   return (
-    <AdminContractRoutePage
-      title="系统告警"
-      description="查看备份失败、Worker 心跳、媒体失败和容量告警的未解决状态。"
-      endpoint="/api/admin/alerts"
-      queryEndpoint="/api/admin/alerts"
-      fields="分页 items, total, type, severity, status, message, detected_at"
-      errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN / 409 CONFLICT"
-    />
+    <div className="space-y-6 p-6 lg:p-8">
+      <AdminPageHeader
+        eyebrow="内部 Dashboard"
+        title="系统告警"
+        description="查看备份、Worker、媒体和容量告警；解决操作只改变告警状态，不删除告警记录。"
+      />
+
+      {resolveMutation.error && !resolvingAlert && (
+        <AdminErrorState
+          error={resolveMutation.error}
+          onRetry={retryResolve}
+          retrying={resolveMutation.isPending}
+          title="操作失败"
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">筛选条件</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {filterError && (
+            <p className="text-destructive mb-4 text-sm" role="alert">
+              {filterError}
+            </p>
+          )}
+          <form className="space-y-4" onSubmit={applyFilters}>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="alert-status">状态</Label>
+                <Select
+                  value={draftFilters.status || 'all'}
+                  onValueChange={(value) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      status: value === 'all' ? '' : (value as AlertStatus),
+                    }))
+                  }
+                >
+                  <SelectTrigger id="alert-status" className="w-full">
+                    <SelectValue placeholder="全部状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="open">未解决</SelectItem>
+                    <SelectItem value="resolved">已解决</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="alert-severity">级别</Label>
+                <Select
+                  value={draftFilters.severity || 'all'}
+                  onValueChange={(value) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      severity: value === 'all' ? '' : (value as AlertSeverity),
+                    }))
+                  }
+                >
+                  <SelectTrigger id="alert-severity" className="w-full">
+                    <SelectValue placeholder="全部级别" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部级别</SelectItem>
+                    <SelectItem value="info">提示</SelectItem>
+                    <SelectItem value="warning">警告</SelectItem>
+                    <SelectItem value="critical">严重</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="alert-type">类型</Label>
+                <Select
+                  value={draftFilters.type || 'all'}
+                  onValueChange={(value) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      type: value === 'all' ? '' : (value as AlertType),
+                    }))
+                  }
+                >
+                  <SelectTrigger id="alert-type" className="w-full">
+                    <SelectValue placeholder="全部类型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部类型</SelectItem>
+                    <SelectItem value="backup_failure">备份失败</SelectItem>
+                    <SelectItem value="worker_heartbeat">
+                      Worker 无心跳
+                    </SelectItem>
+                    <SelectItem value="media_failure">媒体连续失败</SelectItem>
+                    <SelectItem value="capacity_threshold">容量阈值</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="alert-from">开始时间</Label>
+                <Input
+                  id="alert-from"
+                  type="datetime-local"
+                  value={draftFilters.from}
+                  onChange={(event) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      from: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="alert-to">结束时间</Label>
+                <Input
+                  id="alert-to"
+                  type="datetime-local"
+                  value={draftFilters.to}
+                  onChange={(event) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      to: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit">
+                <Filter className="size-4" />
+                应用筛选
+              </Button>
+              <Button type="button" variant="outline" onClick={clearFilters}>
+                清空
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent>
+          <DataTable
+            columns={columns}
+            data={listQuery.data?.items ?? []}
+            total={listQuery.data?.total ?? 0}
+            page={page}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+            rowKey={(alert) => alert.id}
+            columnPreferenceKey="alerts"
+            tableLabel="系统告警列表"
+            onRefresh={() => listQuery.refetch()}
+            loading={listQuery.isFetching}
+            error={listQuery.error}
+            emptyText="当前筛选范围没有系统告警。"
+          />
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={Boolean(resolvingAlert)}
+        onOpenChange={(open) => {
+          if (!open && !resolveMutation.isPending) {
+            resolveMutation.reset();
+            setResolvingAlert(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>解决系统告警</DialogTitle>
+            <DialogDescription>
+              将告警标记为已解决，不会删除告警记录；发生冲突时保留当前告警并允许重新加载。
+            </DialogDescription>
+          </DialogHeader>
+          {resolveMutation.error && (
+            <AdminErrorState
+              error={resolveMutation.error}
+              onRetry={retryResolve}
+              retrying={resolveMutation.isPending}
+              title="操作失败"
+              compact
+            />
+          )}
+          {resolvingAlert && (
+            <dl className="bg-muted/30 grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-[90px_1fr]">
+              <dt className="text-muted-foreground">类型</dt>
+              <dd>{typeLabel(resolvingAlert.type)}</dd>
+              <dt className="text-muted-foreground">级别</dt>
+              <dd>{severityLabel(resolvingAlert.severity)}</dd>
+              <dt className="text-muted-foreground">消息</dt>
+              <dd className="break-words">{resolvingAlert.message}</dd>
+              <dt className="text-muted-foreground">告警 ID</dt>
+              <dd className="font-mono text-xs break-all">
+                {resolvingAlert.id}
+              </dd>
+            </dl>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                resolveMutation.reset();
+                setResolvingAlert(null);
+              }}
+              disabled={resolveMutation.isPending}
+            >
+              取消
+            </Button>
+            <Button
+              onClick={() =>
+                resolvingAlert && resolveMutation.mutate(resolvingAlert.id)
+              }
+              disabled={!resolvingAlert || resolveMutation.isPending}
+            >
+              <CheckCircle2 className="size-4" />
+              {resolveMutation.isPending ? '处理中' : '确认解决'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 

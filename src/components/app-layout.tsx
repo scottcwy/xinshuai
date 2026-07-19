@@ -5,12 +5,15 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from '@/core/auth/client';
 import { usePathname, useRouter } from '@/core/i18n/navigation';
+import { matchesAdminRoutePattern } from '@/lib/admin-route-match';
 import { ApiError, apiGet } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminContractState,
   AdminErrorState,
   AdminForbiddenState,
+  AdminShellLoadingState,
+  AdminUnavailableRouteState,
 } from '@/components/admin/admin-state';
 import { AppSidebar, type NavItem } from '@/components/app-sidebar';
 import {
@@ -22,7 +25,7 @@ import { UserMenu } from '@/components/user-menu';
 
 export interface AdminRoutePermissionRule {
   href: string;
-  permissions: string[];
+  permissions?: string[];
 }
 
 export function AppLayout({
@@ -37,6 +40,7 @@ export function AppLayout({
   requirePermission,
   requiredPermissions,
   routePermissions,
+  failClosedUnknownRoutes = false,
   permissionEndpoint,
   includeMembershipGate = true,
   unauthorizedRedirect = '/settings',
@@ -52,6 +56,7 @@ export function AppLayout({
   requirePermission?: string;
   requiredPermissions?: string[];
   routePermissions?: AdminRoutePermissionRule[];
+  failClosedUnknownRoutes?: boolean;
   permissionEndpoint?: string;
   includeMembershipGate?: boolean;
   unauthorizedRedirect?: string;
@@ -75,14 +80,17 @@ export function AppLayout({
   const permissionCodes =
     requiredPermissions ?? (requirePermission ? [requirePermission] : []);
   const permissionGate = permissionCodes.length > 0;
-  const pagePermissionRule = routePermissions?.find(
-    (rule) =>
-      pathname === rule.href ||
-      (rule.href !== '/admin' && pathname.startsWith(`${rule.href}/`))
+  const pagePermissionRule = routePermissions?.find((rule) =>
+    matchesAdminRoutePattern(rule.href, pathname)
   );
   const pagePermissionCodes = pagePermissionRule?.permissions;
   const pagePermissionGate = Boolean(pagePermissionCodes?.length);
-  const permissionsEnabled = !!session?.user && permissionGate;
+  const unregisteredRoute =
+    failClosedUnknownRoutes &&
+    !matchesAdminRoutePattern('/admin', pathname) &&
+    !pagePermissionRule;
+  const permissionsEnabled =
+    !!session?.user && (permissionGate || pagePermissionGate);
   const permissionsQuery = useUserPermissions(
     permissionsEnabled,
     permissionEndpoint
@@ -119,18 +127,10 @@ export function AppLayout({
       return;
     }
 
-    if (!permissionGate) return;
-
-    if (permissionsQuery.isError) {
-      const error = permissionsQuery.error;
-      if (error instanceof ApiError && error.isUnauthorized) {
-        redirectingRef.current = true;
-        router.push(`/sign-in?callbackUrl=${encodeURIComponent(pathname)}`);
-      }
-      return;
-    }
+    if (!permissionGate && !pagePermissionGate) return;
 
     if (permissionsQuery.isPending) return;
+    if (permissionsQuery.isError) return;
 
     if (!hasRequiredPermission) {
       router.push(unauthorizedRedirect);
@@ -141,6 +141,7 @@ export function AppLayout({
     router,
     pathname,
     requirePermission,
+    pagePermissionGate,
     unauthorizedRedirect,
     includeMembershipGate,
     userInfoQuery.isPending,
@@ -151,50 +152,28 @@ export function AppLayout({
   ]);
 
   if (isPending || !session?.user) {
-    return (
-      <div className="bg-background flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-3">
-          <div className="bg-muted h-2 w-24 animate-pulse rounded" />
-          <div className="bg-muted h-8 w-48 animate-pulse rounded" />
-          <div className="bg-muted h-4 w-full animate-pulse rounded" />
-        </div>
-      </div>
-    );
+    return <AdminShellLoadingState />;
   }
 
   if (includeMembershipGate && (userInfoQuery.isPending || needsInvite)) {
-    return (
-      <div className="bg-background flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-3">
-          <div className="bg-muted h-2 w-24 animate-pulse rounded" />
-          <div className="bg-muted h-8 w-48 animate-pulse rounded" />
-          <div className="bg-muted h-4 w-full animate-pulse rounded" />
-        </div>
-      </div>
-    );
+    return <AdminShellLoadingState />;
   }
 
-  if (permissionGate && permissionsQuery.isPending) {
-    return (
-      <div className="bg-background flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-3">
-          <div className="bg-muted h-2 w-24 animate-pulse rounded" />
-          <div className="bg-muted h-8 w-48 animate-pulse rounded" />
-          <div className="bg-muted h-4 w-full animate-pulse rounded" />
-        </div>
-      </div>
-    );
+  if ((permissionGate || pagePermissionGate) && permissionsQuery.isPending) {
+    return <AdminShellLoadingState />;
   }
 
-  if (permissionGate && permissionsQuery.isError) {
+  if ((permissionGate || pagePermissionGate) && permissionsQuery.isError) {
     const error = permissionsQuery.error;
     if (error instanceof ApiError && error.status === 404) {
       return (
         <div className="bg-background min-h-screen p-6 lg:p-8">
           <AdminContractState
             endpoint={permissionEndpoint ?? '/api/admin/me/permissions'}
-            fields="permissions: string[]"
+            fields="当前用户 permissions: string[]、roles: string[]、teacher course_teacher 对象范围"
             errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN"
+            onRetry={() => permissionsQuery.refetch()}
+            retrying={permissionsQuery.isFetching}
           />
         </div>
       );
@@ -211,6 +190,7 @@ export function AppLayout({
         <AdminErrorState
           error={error}
           onRetry={() => permissionsQuery.refetch()}
+          retrying={permissionsQuery.isFetching}
         />
       </div>
     );
@@ -228,6 +208,14 @@ export function AppLayout({
     return (
       <div className="bg-background min-h-screen p-6 lg:p-8">
         <AdminForbiddenState />
+      </div>
+    );
+  }
+
+  if (unregisteredRoute) {
+    return (
+      <div className="bg-background min-h-screen p-6 lg:p-8">
+        <AdminUnavailableRouteState pathname={pathname} />
       </div>
     );
   }

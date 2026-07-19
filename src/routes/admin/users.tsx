@@ -1,41 +1,15 @@
 import { useEffect, useState } from 'react';
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { MoreHorizontal, Shield } from 'lucide-react';
-import { toast } from 'sonner';
+import { MoreHorizontal, ShieldAlert } from 'lucide-react';
 
-import { apiGet, apiPut, pageQuery, type PageResult } from '@/lib/api-client';
+import { apiGet, pageQuery, type PageResult } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import { AdminPageHeader } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-
-interface UserRole {
-  id: string;
-  name: string;
-  title: string;
-}
 
 interface User {
   id: string;
@@ -43,25 +17,14 @@ interface User {
   email: string;
   image: string | null;
   createdAt: string;
-  status?: string;
-  roles?: UserRole[];
-  tags?: string[];
-}
-
-interface RoleInfo {
-  id: string;
-  name: string;
-  title: string;
 }
 
 const PAGE_SIZE = 10;
 
 function UsersPage() {
-  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [managingUser, setManagingUser] = useState<User | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -83,55 +46,12 @@ function UsersPage() {
         })
       ),
     placeholderData: keepPreviousData,
+    retry: false,
   });
-
-  const allRolesQuery = useQuery({
-    queryKey: ['admin-roles-all'],
-    queryFn: () =>
-      apiGet<PageResult<RoleInfo>>('/api/admin/roles?page=1&pageSize=100'),
-    enabled: !!managingUser,
-  });
-
-  const userDetailQuery = useQuery({
-    queryKey: ['admin-user', managingUser?.id],
-    queryFn: () =>
-      apiGet<User>(`/api/admin/users/${encodeURIComponent(managingUser!.id)}`),
-    enabled: !!managingUser,
-  });
-
-  const assignedRoles =
-    userDetailQuery.data?.roles ?? managingUser?.roles ?? [];
-  const assignedRoleIds = new Set(assignedRoles.map((role) => role.id));
-  const allRoles = allRolesQuery.data?.items ?? [];
-
-  const updateRolesMutation = useMutation({
-    mutationFn: (vars: { userId: string; roleIds: string[] }) =>
-      apiPut(`/api/admin/users/${encodeURIComponent(vars.userId)}/roles`, {
-        roleIds: vars.roleIds,
-      }),
-    onSuccess: () => {
-      toast.success('用户角色已更新');
-      queryClient.invalidateQueries({
-        queryKey: ['admin-user', managingUser?.id],
-      });
-      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  function toggleRole(roleId: string) {
-    if (!managingUser || updateRolesMutation.isPending) return;
-    const next = new Set(assignedRoleIds);
-    if (next.has(roleId)) next.delete(roleId);
-    else next.add(roleId);
-    updateRolesMutation.mutate({
-      userId: managingUser.id,
-      roleIds: [...next],
-    });
-  }
 
   const columns: Column<User>[] = [
     {
+      id: 'user',
       header: m['admin.users.user_col'](),
       cell: (user) => (
         <div className="flex items-center gap-3">
@@ -146,25 +66,12 @@ function UsersPage() {
       ),
     },
     {
+      id: 'email',
       header: m['admin.users.email_col'](),
       cell: (user) => user.email,
     },
     {
-      header: '状态',
-      cell: (user) => user.status || '—',
-    },
-    {
-      header: '角色',
-      cell: (user) =>
-        user.roles?.length
-          ? user.roles.map((role) => role.title).join('、')
-          : '—',
-    },
-    {
-      header: '标签',
-      cell: (user) => (user.tags?.length ? user.tags.join('、') : '—'),
-    },
-    {
+      id: 'createdAt',
       header: m['admin.users.joined_col'](),
       cell: (user) => (
         <span className="text-muted-foreground">
@@ -173,42 +80,42 @@ function UsersPage() {
       ),
     },
     {
+      id: 'actions',
       header: m['admin.users.actions_col'](),
+      enableHiding: false,
       className: 'w-[80px]',
       cell: (user) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label={`管理 ${user.name || user.email} 的角色`}
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setManagingUser(user)}>
-              <Shield className="size-4" />
-              {m['admin.users.manage_roles_title']()}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-11 sm:size-7"
+          disabled
+          title="角色字段契约尚未冻结"
+          aria-label={`暂不可管理 ${user.name || user.email} 的角色`}
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
       ),
     },
   ];
 
   return (
     <div className="space-y-6 p-6 lg:p-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {m['admin.users.title']()}
-        </h1>
-        <p className="text-muted-foreground mt-2 text-sm">
-          用户状态、管理角色和学员标签；不在 Dashboard 操作通用积分。
-        </p>
+      <AdminPageHeader
+        eyebrow="内部 Dashboard"
+        title={m['admin.users.title']()}
+        description={m['admin.users.description']()}
+      />
+
+      <div className="bg-muted/20 flex items-start gap-3 rounded-lg border border-dashed p-4">
+        <ShieldAlert className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0">
+          <p className="text-sm font-medium">部分用户字段等待后端契约</p>
+          <p className="text-muted-foreground mt-1 text-sm leading-6">
+            当前只展示用户身份字段；status、roles、tags
+            的返回字段和角色绑定写入条件冻结后再开放。
+          </p>
+        </div>
       </div>
 
       <Card>
@@ -221,6 +128,8 @@ function UsersPage() {
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
             rowKey={(user) => user.id}
+            columnPreferenceKey="users"
+            tableLabel="用户列表"
             emptyText={m['admin.users.no_users']()}
             search={search}
             onSearchChange={setSearch}
@@ -230,57 +139,6 @@ function UsersPage() {
           />
         </CardContent>
       </Card>
-
-      <Dialog
-        open={!!managingUser}
-        onOpenChange={(open) => !open && setManagingUser(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{m['admin.users.manage_roles_title']()}</DialogTitle>
-            <DialogDescription>
-              {m['admin.users.manage_roles_description']()}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-64 space-y-3 overflow-y-auto py-4">
-            {allRoles.map((role) => (
-              <label
-                key={role.id}
-                className="flex cursor-pointer items-center gap-3"
-              >
-                <Checkbox
-                  checked={assignedRoleIds.has(role.id)}
-                  onCheckedChange={() => toggleRole(role.id)}
-                  disabled={
-                    userDetailQuery.isPending || updateRolesMutation.isPending
-                  }
-                />
-                <div>
-                  <div className="text-sm font-medium">{role.title}</div>
-                  <div className="text-muted-foreground font-mono text-xs">
-                    {role.name}
-                  </div>
-                </div>
-              </label>
-            ))}
-            {userDetailQuery.isError && (
-              <p className="text-destructive text-sm">
-                {userDetailQuery.error.message}
-              </p>
-            )}
-            {!userDetailQuery.isPending && allRoles.length === 0 && (
-              <p className="text-muted-foreground py-4 text-center text-sm">
-                {m['admin.roles.no_roles']()}
-              </p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setManagingUser(null)}>
-              {m['admin.roles.cancel']()}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

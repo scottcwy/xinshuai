@@ -1,17 +1,115 @@
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 
-import { AdminContractRoutePage } from './-contract-page';
+import { apiGet, pageQuery, type PageResult } from '@/lib/api-client';
+import { m } from '@/paraglide/messages.js';
+import { AdminPageHeader } from '@/components/admin/admin-state';
+import { DataTable, type Column } from '@/components/data-table';
+import { Card, CardContent } from '@/components/ui/card';
+
+interface Permission {
+  code: string;
+  resource: string;
+  action: string;
+  title: string;
+  description?: string;
+}
+
+const PAGE_SIZE = 20;
 
 function PermissionsPage() {
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch]);
+
+  const permissionsQuery = useQuery({
+    queryKey: ['admin-permissions', page, debouncedSearch],
+    queryFn: () =>
+      apiGet<PageResult<Permission>>(
+        pageQuery('/api/admin/permissions', {
+          page,
+          pageSize: PAGE_SIZE,
+          search: debouncedSearch,
+        })
+      ),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const columns: Column<Permission>[] = [
+    {
+      id: 'code',
+      header: m['admin.permissions.code_col'](),
+      className: 'max-w-[260px] break-all font-mono text-xs',
+      cell: (permission) => permission.code,
+    },
+    {
+      id: 'resource',
+      header: m['admin.permissions.resource_col'](),
+      cell: (permission) => permission.resource,
+    },
+    {
+      id: 'action',
+      header: m['admin.permissions.action_col'](),
+      cell: (permission) => permission.action,
+    },
+    {
+      id: 'title',
+      header: m['admin.permissions.title_col'](),
+      cell: (permission) => (
+        <span className="font-medium">{permission.title}</span>
+      ),
+    },
+    {
+      id: 'description',
+      header: '说明',
+      cell: (permission) => (
+        <span className="text-muted-foreground">
+          {permission.description || '—'}
+        </span>
+      ),
+    },
+  ];
+
   return (
-    <AdminContractRoutePage
-      title="权限码"
-      description="只读展示代码和迁移注册的权限码；Dashboard 不提供权限码创建、修改或删除。"
-      endpoint="/api/admin/permissions"
-      queryEndpoint="/api/admin/permissions"
-      fields="分页 items, total, code, resource, action, title"
-      errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN"
-    />
+    <div className="space-y-6 p-6 lg:p-8">
+      <AdminPageHeader
+        eyebrow="内部 Dashboard"
+        title={m['admin.permissions.title']()}
+        description="权限码由代码和迁移注册，Dashboard 只读展示，不提供权限码创建、修改或删除。"
+      />
+      <Card>
+        <CardContent>
+          <DataTable
+            columns={columns}
+            data={permissionsQuery.data?.items ?? []}
+            total={permissionsQuery.data?.total ?? 0}
+            page={page}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+            rowKey={(permission) => permission.code}
+            columnPreferenceKey="permissions"
+            tableLabel="权限码列表"
+            search={search}
+            onSearchChange={setSearch}
+            onRefresh={() => permissionsQuery.refetch()}
+            loading={permissionsQuery.isFetching}
+            error={permissionsQuery.error}
+            emptyText={m['admin.permissions.no_permissions']()}
+          />
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = (path: string) => readFile(new URL(path, root), 'utf8');
+
+test('RBAC navigation uses backend registered read permission codes', async () => {
+  const route = await read('src/routes/admin/route.tsx');
+
+  assert.match(route, /permissions: \['roles\.read'\]/);
+  assert.match(route, /requirePermission: 'roles\.read'/);
+  assert.doesNotMatch(route, /admin\.(roles|permissions)\.read/);
+});
+
+test('admin navigation uses canonical registered codes for implemented resources', async () => {
+  const route = await read('src/routes/admin/route.tsx');
+
+  for (const code of [
+    'site-content.read',
+    'inquiries.read',
+    'courses.read',
+    'submissions.read',
+    'progress.read',
+    'users.read',
+    'course-access.read',
+    'course-orders.read',
+    'media.read',
+    'alerts.read',
+    'audit.read',
+  ]) {
+    assert.match(route, new RegExp(code.replace('.', '\\.')));
+  }
+
+  assert.doesNotMatch(
+    route,
+    /admin\.(site-content|inquiries|courses|submissions|progress|users|course-access|course-orders|media-assets|media-jobs|alerts|audit-logs)\.read/
+  );
+  assert.doesNotMatch(
+    route,
+    /admin\.(portfolio|team|brand|social-accounts|storage|settings)\.read/
+  );
+});
+
+test('unfrozen resource pages use a contract blocker instead of guessed permissions', async () => {
+  const route = await read('src/routes/admin/route.tsx');
+  const layout = await read('src/components/app-layout.tsx');
+  const cases = await read('src/routes/admin/cases.tsx');
+  const storage = await read('src/routes/admin/storage.tsx');
+  const settings = await read('src/routes/admin/settings.tsx');
+
+  assert.match(route, /\{ href: '\/admin\/cases' \}/);
+  assert.match(route, /\{ href: '\/admin\/storage' \}/);
+  assert.match(route, /\{ href: '\/admin\/settings' \}/);
+  assert.doesNotMatch(route, /contract:/);
+  assert.doesNotMatch(layout, /pageContract/);
+  for (const source of [cases, storage, settings]) {
+    assert.match(source, /AdminContractRoutePage/);
+    assert.match(source, /workflow=/);
+  }
+});
+
+test('admin shell gates entry with the explicit Dashboard permission', async () => {
+  const route = await read('src/routes/admin/route.tsx');
+
+  assert.match(route, /requiredPermissions=\{\['admin\.access'\]\}/);
+  assert.doesNotMatch(
+    route,
+    /requiredPermissions=\{\[[\s\S]*admin\.courses\.read/
+  );
+});
+
+test('business billing navigation is absent from the admin shell', async () => {
+  const route = await read('src/routes/admin/route.tsx');
+
+  assert.doesNotMatch(
+    route,
+    /admin\.nav\.(billing|payments|subscriptions|credits|invite_codes)/
+  );
+  assert.doesNotMatch(
+    route,
+    /\/admin\/(payments|subscriptions|credits|invite-codes)/
+  );
+});
+
+test('shared Dashboard errors redirect 401 with the current callback path', async () => {
+  const state = await read('src/components/admin/admin-state.tsx');
+  const table = await read('src/components/data-table.tsx');
+
+  assert.match(state, /error\.isUnauthorized/);
+  assert.match(state, /callbackUrl/);
+  assert.match(state, /router\.push\(/);
+  assert.match(table, /<AdminErrorState/);
+  assert.match(table, /onRetry=\{onRefresh \? handleRefresh : undefined\}/);
+  assert.doesNotMatch(table, /error\.isUnauthorized/);
+  assert.doesNotMatch(table, /usePathname|useRouter/);
+});
+
+test('shared Dashboard errors distinguish a missing resource from a failed request', async () => {
+  const state = await read('src/components/admin/admin-state.tsx');
+
+  assert.match(state, /status === 404/);
+  assert.match(state, /资源不存在/);
+});
+
+test('AppLayout delegates permission-query 401 handling to the shared error state', async () => {
+  const layout = await read('src/components/app-layout.tsx');
+
+  assert.doesNotMatch(
+    layout,
+    /if \(permissionsQuery\.isError\) \{[\s\S]*?error\.isUnauthorized[\s\S]*?router\.push\(/
+  );
+  assert.match(
+    layout,
+    /<AdminErrorState[\s\S]*onRetry=\{\(\) => permissionsQuery\.refetch\(\)\}/
+  );
+  assert.match(layout, /retrying=\{permissionsQuery\.isFetching\}/);
+  assert.match(
+    layout,
+    /if \(permissionsQuery\.isPending\) return;\s*if \(permissionsQuery\.isError\) return;/
+  );
+});
+
+test('permission bootstrap contract failures can be rechecked in place', async () => {
+  const layout = await read('src/components/app-layout.tsx');
+  const state = await read('src/components/admin/admin-state.tsx');
+  const notFoundStart = layout.indexOf(
+    'if (error instanceof ApiError && error.status === 404)'
+  );
+  const forbiddenStart = layout.indexOf(
+    'if (error instanceof ApiError && error.isForbidden)',
+    notFoundStart
+  );
+  const notFoundBranch = layout.slice(notFoundStart, forbiddenStart);
+  const contractStart = state.indexOf('export function AdminContractState');
+  const unavailableStart = state.indexOf(
+    'export function AdminUnavailableRouteState',
+    contractStart
+  );
+  const contractState = state.slice(contractStart, unavailableStart);
+
+  assert.match(
+    notFoundBranch,
+    /<AdminContractState[\s\S]*onRetry=\{\(\) => permissionsQuery\.refetch\(\)\}[\s\S]*retrying=\{permissionsQuery\.isFetching\}/
+  );
+  assert.match(contractState, /onRetry\?: \(\) => void/);
+  assert.match(contractState, /aria-label="重新检查接口"/);
+});
+
+test('the shared admin entry is gated by the concrete admin.access permission', async () => {
+  const menu = await read('src/components/site-user-menu.tsx');
+
+  assert.match(menu, /hasPermission\('admin\.access'\)/);
+  assert.doesNotMatch(menu, /data\?\.isAdmin/);
+});
+
+test('permission queries default to the Dashboard bootstrap endpoint', async () => {
+  const hook = await read('src/hooks/use-user-permissions.ts');
+
+  assert.match(hook, /endpoint = '\/api\/admin\/me\/permissions'/);
+  assert.doesNotMatch(hook, /\/api\/user\/permissions/);
+});
+
+test('permission compatibility metadata derives admin access from the concrete code', async () => {
+  const hook = await read('src/hooks/use-user-permissions.ts');
+
+  assert.match(hook, /matchPermission\('admin\.access', codes\)/);
+  assert.doesNotMatch(hook, /matchPermission\('admin\.\*', codes\)/);
+});
+
+test('Dashboard auth and list queries fail fast for stable error states', async () => {
+  const hook = await read('src/hooks/use-user-permissions.ts');
+  const pages = await Promise.all([
+    read('src/routes/admin/users.tsx'),
+    read('src/routes/admin/courses.tsx'),
+    read('src/routes/admin/permissions.tsx'),
+    read('src/routes/admin/roles.tsx'),
+  ]);
+
+  assert.match(hook, /retry: false/);
+  for (const page of pages) assert.match(page, /retry: false/);
+});
+
+test('roles page uses only frozen RBAC endpoints and current-password writes', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /apiGet<PageResult<Role>>/);
+  assert.match(roles, /pageQuery\('\/api\/admin\/roles'/);
+  assert.match(roles, /apiPost\('\/api\/admin\/roles'/);
+  assert.match(roles, /apiPatch\(`\/api\/admin\/roles\/\$\{/);
+  assert.match(roles, /apiDelete\(`\/api\/admin\/roles\/\$\{/);
+  assert.match(roles, /currentPassword/);
+  assert.match(roles, /roles\.permissions\.write/);
+  assert.doesNotMatch(roles, /\/api\/admin\/roles\/permissions/);
+  assert.match(
+    roles,
+    /<AdminErrorState[\s\S]*onRetry=\{\(\) => permissionRegistryQuery\.refetch\(\)\}[\s\S]*retrying=\{permissionRegistryQuery\.isFetching\}[\s\S]*compact/
+  );
+});
+
+test('role permission writes fail closed and refresh the role query', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /if \(!canWriteRolePermissions\) return;/);
+  assert.match(
+    roles,
+    /setPermissionPassword\(''\);[\s\S]*queryClient\.invalidateQueries\(\{ queryKey: \['admin-roles'\] \}\)/
+  );
+});
+
+test('role permission dialog does not render unknown assignments as unchecked', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /AdminContractState/);
+  assert.match(
+    roles,
+    /permissionAssignmentReady &&[\s\S]*?permissionRegistryQuery\.isSuccess &&[\s\S]*?permissionItems\.map/
+  );
+  assert.match(roles, /角色已有 permissionIds/);
+});
+
+test('role deletion confirmation names the target and consequence before password entry', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /deletingRole\.title/);
+  assert.match(roles, /deletingRole\.name/);
+  assert.match(roles, /delete_confirm/);
+  assert.match(roles, /delete-role-password/);
+  assert.match(roles, /variant="destructive"/);
+});
+
+test('role writes expose conflicts with an explicit reload action', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /AdminConflictState/);
+  assert.match(roles, /error\.isConflict/);
+  assert.match(roles, /refetchQueries\(\{ queryKey: \['admin-roles'\] \}\)/);
+});
+
+test('role write failures use shared status handling and keep retry variables', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /const \[writeError, setWriteError\]/);
+  assert.match(roles, /title="操作失败"/);
+  assert.match(roles, /function retryWrite\(\)/);
+  assert.match(roles, /\.variables/);
+  assert.match(roles, /setWriteError\(error\)/);
+  assert.doesNotMatch(roles, /toast\.error\(error\.message\)/);
+  assert.match(roles, /createMutation\.error === writeError[\s\S]*compact/);
+  assert.match(roles, /editMutation\.error === writeError[\s\S]*compact/);
+  assert.match(roles, /deleteMutation\.error === writeError[\s\S]*compact/);
+  assert.match(
+    roles,
+    /savePermissionsMutation\.error === writeError[\s\S]*compact/
+  );
+});
+
+test('role action icons expose hover labels and clear stale feedback', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /aria-label=\{`管理 \$\{r\.title\} 的权限`\}/);
+  assert.match(roles, /title=\{`管理 \$\{r\.title\} 的权限`\}/);
+  assert.match(roles, /function clearWriteFeedback\(\)/);
+  assert.match(
+    roles,
+    /function openEdit\(r: Role\) \{\s*clearWriteFeedback\(\)/
+  );
+  assert.match(
+    roles,
+    /function openDelete\(r: Role\) \{\s*clearWriteFeedback\(\)/
+  );
+  assert.match(
+    roles,
+    /function openPermissions\(r: Role\) \{\s*clearWriteFeedback\(\)/
+  );
+});
+
+test('permissions page is a read-only paginated table', async () => {
+  const permissions = await read('src/routes/admin/permissions.tsx');
+
+  assert.match(permissions, /pageQuery\('\/api\/admin\/permissions'/);
+  assert.match(permissions, /DataTable/);
+  assert.doesNotMatch(permissions, /apiPost|apiPut|apiPatch|apiDelete/);
+  assert.doesNotMatch(permissions, /AdminContractRoutePage/);
+});

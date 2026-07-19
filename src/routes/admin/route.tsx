@@ -1,12 +1,10 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router';
 import {
-  Bell,
   Globe,
   GraduationCap,
   HardDrive,
   Home,
   LayoutDashboard,
-  Settings,
   Shield,
   ShoppingCart,
   Users,
@@ -27,27 +25,28 @@ function pending(label: string) {
 }
 
 const adminPagePermissions: AdminRoutePermissionRule[] = [
-  { href: '/admin/site-config', permissions: ['admin.site-content.read'] },
-  { href: '/admin/home-content', permissions: ['admin.site-content.read'] },
-  { href: '/admin/cases', permissions: ['admin.portfolio.read'] },
-  { href: '/admin/team', permissions: ['admin.team.read'] },
-  { href: '/admin/brand', permissions: ['admin.brand.read'] },
-  { href: '/admin/social-links', permissions: ['admin.social-accounts.read'] },
-  { href: '/admin/inquiries', permissions: ['admin.inquiries.read'] },
-  { href: '/admin/courses', permissions: ['admin.courses.read'] },
-  { href: '/admin/grading', permissions: ['admin.submissions.read'] },
-  { href: '/admin/learner-progress', permissions: ['admin.progress.read'] },
-  { href: '/admin/users', permissions: ['admin.users.read'] },
-  { href: '/admin/course-access', permissions: ['admin.course-access.read'] },
-  { href: '/admin/course-orders', permissions: ['admin.course-orders.read'] },
-  { href: '/admin/media', permissions: ['admin.media-assets.read'] },
-  { href: '/admin/media-tasks', permissions: ['admin.media-jobs.read'] },
-  { href: '/admin/storage', permissions: ['admin.storage.read'] },
-  { href: '/admin/alerts', permissions: ['admin.alerts.read'] },
-  { href: '/admin/audit-log', permissions: ['admin.audit-logs.read'] },
-  { href: '/admin/roles', permissions: ['admin.roles.read'] },
-  { href: '/admin/permissions', permissions: ['admin.permissions.read'] },
-  { href: '/admin/settings', permissions: ['admin.settings.read'] },
+  { href: '/admin/site-config', permissions: ['site-content.read'] },
+  { href: '/admin/home-content', permissions: ['site-content.read'] },
+  { href: '/admin/cases' },
+  { href: '/admin/team' },
+  { href: '/admin/brand' },
+  { href: '/admin/social-links' },
+  { href: '/admin/inquiries', permissions: ['inquiries.read'] },
+  { href: '/admin/courses', permissions: ['courses.read'] },
+  { href: '/admin/courses/:courseId', permissions: ['courses.read'] },
+  { href: '/admin/grading', permissions: ['submissions.read'] },
+  { href: '/admin/learner-progress', permissions: ['progress.read'] },
+  { href: '/admin/users', permissions: ['users.read'] },
+  { href: '/admin/course-access', permissions: ['course-access.read'] },
+  { href: '/admin/course-orders', permissions: ['course-orders.read'] },
+  { href: '/admin/media', permissions: ['media.read'] },
+  { href: '/admin/media-tasks', permissions: ['media.read'] },
+  { href: '/admin/storage' },
+  { href: '/admin/alerts', permissions: ['alerts.read'] },
+  { href: '/admin/audit-log', permissions: ['audit.read'] },
+  { href: '/admin/roles', permissions: ['roles.read'] },
+  { href: '/admin/permissions', permissions: ['roles.read'] },
+  { href: '/admin/settings' },
 ];
 
 export const Route = createFileRoute('/admin')({
@@ -81,37 +80,17 @@ function AdminLayout() {
         {
           href: '/admin/site-config',
           label: pending(m['admin.nav.site_config']()),
-          requirePermission: 'admin.site-content.read',
+          requirePermission: 'site-content.read',
         },
         {
           href: '/admin/home-content',
           label: pending(m['admin.nav.home_content']()),
-          requirePermission: 'admin.site-content.read',
-        },
-        {
-          href: '/admin/cases',
-          label: pending(m['admin.nav.cases']()),
-          requirePermission: 'admin.portfolio.read',
-        },
-        {
-          href: '/admin/team',
-          label: pending(m['admin.nav.team']()),
-          requirePermission: 'admin.team.read',
-        },
-        {
-          href: '/admin/brand',
-          label: pending(m['admin.nav.brand']()),
-          requirePermission: 'admin.brand.read',
-        },
-        {
-          href: '/admin/social-links',
-          label: pending(m['admin.nav.social_links']()),
-          requirePermission: 'admin.social-accounts.read',
+          requirePermission: 'site-content.read',
         },
         {
           href: '/admin/inquiries',
-          label: m['admin.nav.inquiries'](),
-          requirePermission: 'admin.inquiries.read',
+          label: pending(m['admin.nav.inquiries']()),
+          requirePermission: 'inquiries.read',
         },
       ],
     },
@@ -125,18 +104,18 @@ function AdminLayout() {
       items: [
         {
           href: '/admin/courses',
-          label: pending(m['admin.nav.courses']()),
-          requirePermission: 'admin.courses.read',
+          label: m['admin.nav.courses'](),
+          requirePermission: 'courses.read',
         },
         {
           href: '/admin/grading',
           label: pending(m['admin.nav.grading']()),
-          requirePermission: 'admin.submissions.read',
+          requirePermission: 'submissions.read',
         },
         {
           href: '/admin/learner-progress',
           label: pending(m['admin.nav.learner_progress']()),
-          requirePermission: 'admin.progress.read',
+          requirePermission: 'progress.read',
         },
       ],
     },
@@ -151,12 +130,12 @@ function AdminLayout() {
         {
           href: '/admin/users',
           label: m['admin.nav.users'](),
-          requirePermission: 'admin.users.read',
+          requirePermission: 'users.read',
         },
         {
           href: '/admin/course-access',
-          label: pending(m['admin.nav.course_access']()),
-          requirePermission: 'admin.course-access.read',
+          label: m['admin.nav.course_access'](),
+          requirePermission: 'course-access.read',
         },
       ],
     },
@@ -170,8 +149,8 @@ function AdminLayout() {
       items: [
         {
           href: '/admin/course-orders',
-          label: pending(m['admin.nav.course_orders']()),
-          requirePermission: 'admin.course-orders.read',
+          label: m['admin.nav.course_orders'](),
+          requirePermission: 'course-orders.read',
         },
       ],
     },
@@ -186,27 +165,22 @@ function AdminLayout() {
         {
           href: '/admin/media',
           label: pending(m['admin.nav.media_assets']()),
-          requirePermission: 'admin.media-assets.read',
+          requirePermission: 'media.read',
         },
         {
           href: '/admin/media-tasks',
           label: pending(m['admin.nav.media_tasks']()),
-          requirePermission: 'admin.media-jobs.read',
-        },
-        {
-          href: '/admin/storage',
-          label: pending(m['admin.nav.storage_capacity']()),
-          requirePermission: 'admin.storage.read',
+          requirePermission: 'media.read',
         },
         {
           href: '/admin/alerts',
-          label: pending(m['admin.nav.alerts']()),
-          requirePermission: 'admin.alerts.read',
+          label: m['admin.nav.alerts'](),
+          requirePermission: 'alerts.read',
         },
         {
           href: '/admin/audit-log',
-          label: pending(m['admin.nav.audit_log']()),
-          requirePermission: 'admin.audit-logs.read',
+          label: m['admin.nav.audit_log'](),
+          requirePermission: 'audit.read',
         },
       ],
     },
@@ -221,24 +195,18 @@ function AdminLayout() {
         {
           href: '/admin/roles',
           label: m['admin.nav.roles'](),
-          requirePermission: 'admin.roles.read',
+          requirePermission: 'roles.read',
         },
         {
           href: '/admin/permissions',
           label: m['admin.nav.permissions'](),
-          requirePermission: 'admin.permissions.read',
+          requirePermission: 'roles.read',
         },
       ],
     },
   ];
 
   const footerNavItems: NavItem[] = [
-    {
-      href: '/admin/settings',
-      label: m['admin.nav.settings'](),
-      icon: Settings,
-      requirePermission: 'admin.settings.read',
-    },
     { href: '/', label: m['common.systems.home'](), icon: Home, newTab: true },
   ];
 
@@ -249,14 +217,9 @@ function AdminLayout() {
       brand={envConfigs.app_name}
       brandHref="/admin"
       profileHref="/settings/profile"
-      requiredPermissions={[
-        'admin.access',
-        'admin.courses.read',
-        'admin.submissions.read',
-        'admin.progress.read',
-        'admin.media-assets.read',
-      ]}
+      requiredPermissions={['admin.access']}
       routePermissions={adminPagePermissions}
+      failClosedUnknownRoutes
       permissionEndpoint="/api/admin/me/permissions"
       includeMembershipGate={false}
     >

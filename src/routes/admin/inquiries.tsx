@@ -10,7 +10,8 @@ function InquiriesPage() {
       endpoint="/api/admin/inquiries"
       queryEndpoint="/api/admin/inquiries"
       fields="分页 items, total, is_read, read_at, deleted_at"
-      errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN / 409 CONFLICT"
+      errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN / 409（稳定错误码待契约冻结）"
+      workflow={['查询筛选', '标记已读', '软删除']}
     />
   );
 }
