@@ -38,6 +38,16 @@ test('backend integration preflight assets are explicit and contract-safe', asyn
     '/api/admin/audit-logs',
     '/api/admin/alerts',
     '/api/admin/exports/audit-logs.csv',
+    '/api/me/permissions',
+    '/api/me/profile',
+    '/api/admin/roles/:roleId/permissions',
+    '/api/admin/users/:userId',
+    '/api/admin/site-content/site-config/preview',
+    '/api/admin/site-content/site-config/versions',
+    '/api/public/courses',
+    '/api/public/courses/:courseId',
+    '/api/public/site-config',
+    '/api/public/home-content',
   ]) {
     assert.equal(doc.includes(endpoint), true, 'missing endpoint: ' + endpoint);
   }
@@ -72,6 +82,13 @@ test('backend integration preflight assets are explicit and contract-safe', asyn
   assert.match(smoke, /400/);
   assert.doesNotMatch(smoke, /Authorization\s*:\s*Bearer/i);
   assert.doesNotMatch(smoke, /\/api\/admin\/me\/permissions/);
+  assert.match(smoke, /\/api\/me\/permissions/);
+  assert.match(smoke, /\/api\/me\/profile/);
+  assert.match(smoke, /\/api\/admin\/users\//);
+  assert.match(smoke, /\/api\/admin\/roles\/.*\/permissions/);
+  assert.match(smoke, /\/api\/public\/courses/);
+  assert.match(smoke, /\/api\/public\/site-config/);
+  assert.match(smoke, /\/api\/public\/home-content/);
 
   assert.match(packageJson, /integration:seed/);
   assert.match(packageJson, /integration:smoke/);

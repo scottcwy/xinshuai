@@ -183,6 +183,27 @@ async function main() {
   const adminOptions = { method: 'GET', cookie: adminCookie };
   const learnerOptions = { method: 'GET', cookie: learnerCookie };
 
+  // identity slices
+  await expectEnvelope(
+    '/api/me/permissions',
+    adminOptions,
+    200,
+    'admin permissions'
+  );
+  await expectEnvelope(
+    '/api/me/permissions',
+    learnerOptions,
+    200,
+    'learner permissions'
+  );
+  await expectEnvelope('/api/me/profile', adminOptions, 200, 'admin profile');
+  await expectEnvelope(
+    '/api/me/profile',
+    learnerOptions,
+    200,
+    'learner profile'
+  );
+
   for (const path of [
     '/api/admin/permissions',
     '/api/admin/roles',
@@ -208,6 +229,85 @@ async function main() {
   ]) {
     await expectEnvelope(path, adminOptions, 200, 'admin GET ' + path);
   }
+  // admin user detail + role-permissions (resolve id from list responses)
+  const profileResult = await expectEnvelope(
+    '/api/me/profile',
+    adminOptions,
+    200,
+    'admin profile detail'
+  );
+  const adminUserId = profileResult.json.data?.id;
+  if (adminUserId) {
+    await expectEnvelope(
+      '/api/admin/users/' + adminUserId,
+      adminOptions,
+      200,
+      'admin user detail'
+    );
+  }
+  const rolesResult = await expectPageEnvelope(
+    '/api/admin/roles',
+    adminOptions,
+    'admin roles page'
+  );
+  const firstRoleId = rolesResult.json.data?.items?.[0]?.id;
+  if (firstRoleId) {
+    await expectEnvelope(
+      '/api/admin/roles/' + firstRoleId + '/permissions',
+      adminOptions,
+      200,
+      'admin role permissions'
+    );
+  }
+
+  // site-content preview + versions
+  for (const key of ['site-config', 'home-content']) {
+    await expectEnvelope(
+      '/api/admin/site-content/' + key + '/preview',
+      adminOptions,
+      200,
+      'preview ' + key
+    );
+    await expectEnvelope(
+      '/api/admin/site-content/' + key + '/versions',
+      adminOptions,
+      200,
+      'versions ' + key
+    );
+  }
+
+  // public endpoints (no cookie)
+  const noAuthOptions = { method: 'GET' };
+  await expectPageEnvelope(
+    '/api/public/courses',
+    noAuthOptions,
+    'public courses'
+  );
+  await expectEnvelope(
+    '/api/public/courses/' + FIXTURE.restrictedCourseId,
+    noAuthOptions,
+    200,
+    'public course detail'
+  );
+  await expectEnvelope(
+    '/api/public/site-config',
+    noAuthOptions,
+    200,
+    'public site-config'
+  );
+  await expectEnvelope(
+    '/api/public/home-content',
+    noAuthOptions,
+    200,
+    'public home-content'
+  );
+  await expectEnvelope(
+    '/api/public/courses/00000000-0000-4000-8000-000000009999',
+    noAuthOptions,
+    404,
+    'missing public course'
+  );
+
   await expectCsv('/api/admin/exports/audit-logs.csv', adminCookie);
 
   for (const path of [
@@ -292,6 +392,13 @@ async function main() {
         checks: [
           'health',
           'cookie-session',
+          'me-permissions',
+          'me-profile',
+          'admin-user-detail',
+          'role-permissions',
+          'site-content-preview',
+          'site-content-versions',
+          'public-endpoints',
           'admin-read',
           'learner-read',
           'csv-export',

@@ -150,6 +150,18 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 - GET /api/admin/audit-logs
 - GET /api/admin/alerts
 - GET /api/admin/exports/audit-logs.csv
+- GET /api/me/permissions (admin + learner)
+- GET /api/me/profile (admin + learner)
+- GET /api/admin/users/:userId (resolved from /api/me/profile)
+- GET /api/admin/roles/:roleId/permissions (resolved from /api/admin/roles)
+- GET /api/admin/site-content/site-config/preview
+- GET /api/admin/site-content/site-config/versions
+- GET /api/admin/site-content/home-content/preview
+- GET /api/admin/site-content/home-content/versions
+- GET /api/public/courses (no Cookie)
+- GET /api/public/courses/:courseId (no Cookie)
+- GET /api/public/site-config (no Cookie)
+- GET /api/public/home-content (no Cookie)
 - GET /api/me/courses
 - GET /api/me/courses/:courseId
 - GET /api/me/lessons/:lessonId
@@ -164,6 +176,7 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 | 未带 Cookie 读取 admin 权限       | 401  |
 | learner 读取 admin 权限           | 403  |
 | learner 读取不存在课程            | 404  |
+| 公开读取不存在课程（无 Cookie）   | 404  |
 | admin 创建空标题课程              | 400  |
 | learner 使用错误 Origin 写进度    | 403  |
 | 取消 paid 订单                    | 409  |
