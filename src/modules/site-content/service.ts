@@ -10,6 +10,7 @@ import { getUuid } from '@/lib/hash';
 
 import {
   assertSiteContentKey,
+  parseSiteContentForKey,
   parseSiteContentPayload,
   parseStoredSiteContent,
   type SiteContentKey,
@@ -28,8 +29,8 @@ function siteContentError(code: string, message: string): SiteContentError {
   return error;
 }
 
-function serializeContent(value: unknown) {
-  const content = parseSiteContentPayload(value);
+function serializeContent(key: SiteContentKey, value: unknown) {
+  const content = parseSiteContentForKey(key, value);
   return { content, json: JSON.stringify(content) };
 }
 
@@ -155,7 +156,7 @@ export async function updateSiteContentDraft(input: {
   assertSiteContentKey(input.key);
   const contentKey = input.key;
   const expectedVersion = parseExpectedVersion(input.version);
-  const { content, json } = serializeContent(input.content);
+  const { content, json } = serializeContent(contentKey, input.content);
 
   return db().transaction(async (tx: any) => {
     const document = await getOrCreateDocument(tx, contentKey);
