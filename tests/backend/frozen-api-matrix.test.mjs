@@ -212,8 +212,6 @@ function parseApiMd(md) {
     'DELETE /api/admin/inquiries',
     // Storage capacity
     'GET /api/admin/storage/capacity',
-    // Email change — API.md says "补齐契约仍为 REQUIRED / PLANNED"
-    'POST /api/me/email-change',
     // Public portfolio/team/brands/social-accounts/inquiries — listed in API.md
     // but no IMPLEMENTED/VERIFIED status marker
     'GET /api/public/portfolio',

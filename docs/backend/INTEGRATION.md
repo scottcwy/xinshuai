@@ -10,7 +10,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 
 以下能力不属于当前已实现联调基线：
 
-- `GET /api/me/permissions` 已实现；真实 Cookie Session Smoke 仍需在联调环境执行
+- `GET /api/me/permissions`、profile 和邮箱变更已实现；真实 Cookie Session Smoke 仍需在联调环境执行。邮箱变更成功路径不纳入默认 Smoke，必须使用真实邮件 provider 和一次性验证链接单独验证
 - 媒体上传、附件上传、Media Worker、HLS 和播放 token
 - 案例、团队、品牌、社交账号和商务留言 CRUD
 - R2 容量读取 API
@@ -162,6 +162,7 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 - GET /api/public/courses/:courseId (no Cookie)
 - GET /api/public/site-config (no Cookie)
 - GET /api/public/home-content (no Cookie)
+- `POST /api/me/email-change`（已实现；需手工验证真实投递、当前密码和验证链接消费）
 - GET /api/me/courses
 - GET /api/me/courses/:courseId
 - GET /api/me/lessons/:lessonId
@@ -185,11 +186,13 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 高风险操作的真实成功联调必须在确认当前密码和测试订单后单独进行，不由默认 Smoke Test 自动确认、退款或撤销。
 课程发布由 seed 在事务外调用现有 `publishCourse` 完成并校验；默认 Smoke 不重复发布已发布课程，避免产生无意义审计写入。
 
+邮箱变更的手工联调必须使用已验证 learner 的 Cookie Session、与 `SMOKE_BASE_URL` 同源的 `Origin` 和当次当前密码。成功请求返回 `202` 与 `{ status: "pending" }`，只有邮件实际投递成功才会保留 pending；邮件 provider 不可用时应返回 `503 EMAIL_DELIVERY_UNAVAILABLE`。点击新邮箱收到的 better-auth `/api/auth/verify-email` 链接后，旧邮箱继续登录的窗口才会关闭；验证成功会撤销该用户全部 Session，重复链接返回 `400 EMAIL_CHANGE_LINK_INVALID`。Smoke 不打印邮箱完整值、密码、Cookie 或 token。
+
 ## 联调矩阵
 
 | 领域         | 可联调事实                                                               | 主要阻塞                                                   |
 | ------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Auth         | better-auth Cookie、邮箱验证、401                                        | 邮件 provider 必须可用                                     |
+| Auth         | better-auth Cookie、邮箱验证、邮箱变更、401                              | 真实邮件 provider 和验证链接必须可用                       |
 | RBAC         | roles、permissions、admin/teacher、course_teacher、`/api/me/permissions` | 契约测试已通过，真实 Cookie Session Smoke 需在联调环境执行 |
 | Courses      | courses、chapters、lessons、assignments、publish                         | 课程详情筛选字段仍按 API.md                                |
 | Grants       | grant 流水、来源、生效区间、撤销                                         | 不使用标签鉴权                                             |
@@ -211,14 +214,16 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 
 ## 验证记录
 
-当前后端基线为 commit a6735b3；本联调资产切片已完成以下静态/构建验收：
+当前后端分支已包含身份/RBAC、邮箱变更和联调资产切片；本轮已完成以下静态/构建验收：
 
-- `rtk pnpm test:backend`：122/122 通过。
+- `rtk pnpm test:backend`：161/161 通过（含冻结 API 矩阵）。
 - `DATABASE_PROVIDER=postgres rtk pnpm build`：通过。
 - `DATABASE_PROVIDER=postgres rtk pnpm db:setup`：通过，schema 对齐 PostgreSQL。
 - `DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts`：通过。
 - `rtk pnpm exec tsc --noEmit --pretty false`：仅报告既有前端文件错误。
 - `rtk git diff --check` 和新增文件 Prettier check：通过。
+
+冻结 API 矩阵结果：48 个 `IMPLEMENTED/VERIFIED` endpoint 全部有对应 route，19 个 `PLANNED` endpoint 全部没有对应 route；Smoke 脚本语法和 integration preflight 契约测试通过。
 
 `integration:seed` 和 `integration:smoke` 尚未完成真实运行，因为当前工作树没有 `.env.local`、`DATABASE_URL`、本地 PostgreSQL 实例或四个已由 better-auth 创建的测试账号。seed 会在缺少显式 `INTEGRATION_SEED_ALLOW=true`、账号 ID 或数据库连接时拒绝执行，不会伪造用户、session、account 或管理员 Cookie。
 
