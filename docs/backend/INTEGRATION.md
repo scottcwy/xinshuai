@@ -128,7 +128,7 @@ rtk pnpm integration:smoke
 
 Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保留 credentials: include。不会发送 Authorization Bearer。
 
-成功读取路径（Smoke 会校验成功 envelope；带分页的路径还会校验 `data.items`、`data.total`、`data.page`、`data.pageSize`）：
+默认 Smoke 成功路径（Smoke 会校验成功 envelope；带分页的路径还会校验 `data.items`、`data.total`、`data.page`、`data.pageSize`）：
 
 - GET /health/live
 - GET /health/ready

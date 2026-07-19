@@ -1,7 +1,6 @@
 /**
- * Frozen email-change contract. These tests intentionally start red until the
- * route, pending service, delivery boundary, and better-auth verification hook
- * are implemented together.
+ * Frozen email-change contract. These tests guard the route, pending service,
+ * delivery boundary, and better-auth verification hook as one slice.
  */
 
 import assert from 'node:assert/strict';
