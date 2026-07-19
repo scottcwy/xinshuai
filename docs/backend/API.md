@@ -11,14 +11,14 @@
 - `/api/auth/token`、`/api/config/public`、`/api/user/*` 和权限码写 API 已移除。
 - 写请求 Origin 校验工具和后端契约测试已建立；阶段 1 的身份与 RBAC 写路由已接入。
 
-### 阶段 1 状态：`IN_PROGRESS`
+### 阶段 1 状态：`VERIFIED`
 
 - better-auth 邮箱认证强制验证邮箱，注册不再依赖邀请码；管理 API 只接受活动且已验证的 Cookie Session。
 - `admin/teacher` 由初始化代码注册，权限码来自代码注册表，`/api/admin/permissions` 只读。
 - 角色权限映射和用户角色映射均为事务操作；影响用户的 Session 会撤销，最后一名有效管理员受保护。
 - 高风险 RBAC 写操作校验当次 `currentPassword` 和 Origin；错误码使用统一 HTTP 状态映射。
 - `course_teacher` Schema、教师绑定 API 和课程对象级权限 service 已实现；课程结构管理子切片已实现，课程发布已接入 `media_asset` 的 ready 状态校验。
-- 当前用户资料、有效权限读取、完整用户读取/状态管理和角色权限读取已实现；邮箱变更补齐契约仍为 `REQUIRED / PLANNED`，不得把契约冻结误记为接口已实现。
+- 当前用户资料、邮箱变更、有效权限读取、完整用户读取/状态管理和角色权限读取已实现；身份/RBAC 关键路径已通过后端契约测试，真实邮件投递仍依赖联调环境配置。
 
 ### 命名空间
 
@@ -74,7 +74,7 @@
 
 better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
 
-当前身份补齐切片状态：`FROZEN / IMPLEMENTED`（邮箱变更除外）。以下 `/api/me/*` 接口统一要求 active、`emailVerified=true` 的 better-auth Cookie Session；未验证用户只能调用 better-auth 的验证和重发验证流程。认证失败统一返回 `401 UNAUTHORIZED`。
+当前身份补齐切片状态：`FROZEN / IMPLEMENTED`。以下 `/api/me/*` 接口统一要求 active、`emailVerified=true` 的 better-auth Cookie Session；未验证用户只能调用 better-auth 的验证和重发验证流程。认证失败统一返回 `401 UNAUTHORIZED`。
 
 ### 当前用户资料
 
@@ -84,6 +84,8 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 - `image` 本轮只读；在头像上传与媒体资产来源冻结前，不接受本人修改。邮箱只能走邮箱变更流程。
 
 ### 当前用户邮箱变更
+
+当前邮箱变更切片状态：`FROZEN / IMPLEMENTED`。
 
 `POST /api/me/email-change` 请求体固定为 `{ newEmail, currentPassword }`，要求同源 Origin 和当次密码校验。`newEmail` 与当前邮箱相同返回 `400 EMAIL_CHANGE_INVALID`。服务端只向新邮箱发送验证链接；验证完成前旧邮箱继续作为登录标识。
 

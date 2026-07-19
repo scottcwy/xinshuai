@@ -58,7 +58,7 @@ test('effective permission contract uses the current-user namespace without coup
   assert.match(api, /没有有效.*管理角色.*permissionCodes.*空数组/s);
   assert.match(api, /自定义角色.*不能.*后台/s);
   assert.match(api, /课程对象级权限.*具体课程 API.*实时检查/s);
-  assert.match(api, /FROZEN \/ PLANNED/);
+  assert.match(api, /FROZEN \/ IMPLEMENTED/);
   assert.doesNotMatch(api, /\/api\/admin\/me\/permissions/);
   assert.match(architecture, /\/api\/me\/permissions/);
   assert.match(architecture, /身份.*授权|授权.*身份/s);

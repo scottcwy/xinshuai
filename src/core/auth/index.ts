@@ -1,15 +1,18 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { createAuthMiddleware } from 'better-auth/api';
 import { oneTap } from 'better-auth/plugins';
 
 import { db } from '@/core/db';
-import type { EmailProvider } from '@/core/email';
-import { CloudflareEmailProvider } from '@/core/email/cloudflare';
-import { ResendProvider } from '@/core/email/resend';
+import { createEmailProvider } from '@/core/email/provider';
 import { VerifyEmail } from '@/core/email/templates/verify-email';
 import { AUTH_SECRET_PLACEHOLDER, envConfigs } from '@/config';
 import * as schema from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
+import {
+  completeEmailChangeFromToken,
+  isEmailChangeVerificationToken,
+} from '@/modules/user/email-change-service';
 import { getUuid } from '@/lib/hash';
 
 function assertProductionAuthSecret() {
@@ -96,37 +99,6 @@ function getSocialSignature(configs: Record<string, string>) {
   ].join('|');
 }
 
-/**
- * Build the configured email provider from admin settings.
- * Returns null if the chosen provider is not fully configured.
- */
-function getEmailProvider(
-  configs: Record<string, string>
-): { provider: EmailProvider; from: string } | null {
-  const selected = configs.email_provider || 'resend';
-
-  if (selected === 'cloudflare') {
-    const apiToken = configs.cloudflare_email_api_token;
-    const accountId = configs.cloudflare_email_account_id;
-    const from = configs.cloudflare_email_sender_email;
-    if (!apiToken || !accountId || !from) return null;
-    return {
-      provider: new CloudflareEmailProvider({
-        apiToken,
-        accountId,
-        defaultFrom: from,
-      }),
-      from,
-    };
-  }
-
-  // Default: resend
-  const apiKey = configs.resend_api_key;
-  const from = configs.resend_sender_email;
-  if (!apiKey || !from) return null;
-  return { provider: new ResendProvider({ apiKey, defaultFrom: from }), from };
-}
-
 function getAuthPlugins(configs: Record<string, string> | undefined) {
   if (!configs) return [];
   const plugins: any[] = [];
@@ -134,6 +106,49 @@ function getAuthPlugins(configs: Record<string, string> | undefined) {
     plugins.push(oneTap());
   }
   return plugins;
+}
+
+function emailChangeVerificationPlugin() {
+  return {
+    id: 'floating-email-change',
+    hooks: {
+      before: [
+        {
+          matcher: (context: { path?: string }) =>
+            context.path === '/verify-email',
+          handler: createAuthMiddleware(async (ctx) => {
+            const token =
+              typeof ctx.query?.token === 'string' ? ctx.query.token : '';
+            if (!token || !isEmailChangeVerificationToken(token)) return;
+
+            try {
+              await completeEmailChangeFromToken(token, ctx.request);
+              return ctx.json(
+                {
+                  status: true,
+                  message: '邮箱已更新，请使用新邮箱重新登录',
+                },
+                { status: 200 }
+              );
+            } catch (error) {
+              const code = (error as { code?: unknown } | null)?.code;
+              if (code === 'EMAIL_CHANGE_LINK_INVALID') {
+                return ctx.json(
+                  {
+                    code,
+                    message: '邮箱变更链接无效或已使用',
+                    data: null,
+                  },
+                  { status: 400 }
+                );
+              }
+              throw error;
+            }
+          }),
+        },
+      ],
+    },
+  };
 }
 
 export function getAuth(configs?: Record<string, string>) {
@@ -185,7 +200,7 @@ export function getAuth(configs?: Record<string, string>) {
       schema,
     }),
     socialProviders,
-    plugins: getAuthPlugins(configs),
+    plugins: [...getAuthPlugins(configs), emailChangeVerificationPlugin()],
     user: {
       additionalFields: {
         utmSource: {
@@ -212,7 +227,7 @@ export function getAuth(configs?: Record<string, string>) {
       autoSignIn: false,
       sendResetPassword: async ({ user, url }) => {
         const all = await getAllConfigs();
-        const emailCtx = getEmailProvider(all);
+        const emailCtx = createEmailProvider(all);
         if (!emailCtx) {
           console.error(
             '[auth] sendResetPassword: No email provider configured'
@@ -256,7 +271,7 @@ export function getAuth(configs?: Record<string, string>) {
           if (key) recentVerificationEmailSentAt.set(key, now);
 
           const all = await getAllConfigs();
-          const emailCtx = getEmailProvider(all);
+          const emailCtx = createEmailProvider(all);
           if (!emailCtx) {
             console.error(
               '[auth] sendVerificationEmail: No email provider configured'
