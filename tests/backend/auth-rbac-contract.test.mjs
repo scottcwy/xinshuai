@@ -42,6 +42,35 @@ test('permissions are registered in code and exposed as a read-only registry', a
   assert.doesNotMatch(route, /handlers:\s*\{[^}]*\bDELETE\b/s);
 });
 
+test('effective permission contract uses the current-user namespace without coupling RBAC to auth session', async () => {
+  const [api, architecture, context, integration] = await Promise.all([
+    read('docs/backend/API.md'),
+    read('docs/backend/ARCHITECTURE.md'),
+    read('docs/backend/CONTEXT.md'),
+    read('docs/backend/INTEGRATION.md'),
+  ]);
+
+  assert.match(api, /GET \/api\/me\/permissions/);
+  assert.match(api, /managementRoles/);
+  assert.match(api, /permissionCodes/);
+  assert.match(api, /Cache-Control:\s*no-store/);
+  assert.match(api, /普通 User.*空数组/s);
+  assert.match(api, /没有有效.*管理角色.*permissionCodes.*空数组/s);
+  assert.match(api, /自定义角色.*不能.*后台/s);
+  assert.match(api, /课程对象级权限.*具体课程 API.*实时检查/s);
+  assert.match(api, /FROZEN \/ PLANNED/);
+  assert.doesNotMatch(api, /\/api\/admin\/me\/permissions/);
+  assert.match(architecture, /\/api\/me\/permissions/);
+  assert.match(architecture, /身份.*授权|授权.*身份/s);
+  assert.match(context, /权限注册表/);
+  assert.match(context, /有效权限/);
+  assert.match(integration, /\/api\/me\/permissions/);
+  assert.equal(
+    await exists('docs/backend/adr/0008-current-user-effective-permissions.md'),
+    true
+  );
+});
+
 test('better-auth always requires email verification for product accounts', async () => {
   const auth = await read('src/core/auth/index.ts');
 

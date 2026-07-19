@@ -9,6 +9,7 @@ ADR 只记录难以逆转、存在真实权衡且仅看代码无法理解原因�
 - [ADR-0004：官网不承载课程在线支付](./0004-no-public-course-payment.md)
 - [ADR-0006：废弃旧后台兼容并统一 Cookie API](./0006-cookie-only-admin-api.md)
 - [ADR-0007：R2 使用三个权限隔离 Bucket](./0007-three-isolated-r2-buckets.md)
+- [ADR-0008：当前用户有效权限使用 `/api/me` 投影](./0008-current-user-effective-permissions.md)
 
 ## 已被替代决策
 

@@ -8,9 +8,9 @@
 
 Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据库、R2 或 modules。
 
-以下能力不属于本次联调准备：
+以下能力不属于当前已实现联调基线：
 
-- /api/admin/me/permissions
+- `GET /api/me/permissions` 已冻结但仍待后端实现和 Smoke 覆盖
 - 媒体上传、附件上传、Media Worker、HLS 和播放 token
 - 案例、团队、品牌、社交账号和商务留言 CRUD
 - R2 容量读取 API
@@ -29,6 +29,7 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 - `POST /api/me/attachments`
 - `GET /api/admin/storage/capacity`
 - `GET/PATCH/DELETE /api/admin/inquiries`
+- `GET /api/me/permissions`（契约已冻结，当前实现仍为 `PLANNED`）
 - `/api/admin/me/permissions`（明确禁止实现和调用）
 
 案例、团队、品牌、社交账号和商务留言 CRUD 也保持 `PLANNED`；API.md 未冻结的路径一律不得调用。
@@ -174,17 +175,17 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 
 ## 联调矩阵
 
-| 领域         | 可联调事实                                        | 主要阻塞                       |
-| ------------ | ------------------------------------------------- | ------------------------------ |
-| Auth         | better-auth Cookie、邮箱验证、401                 | 邮件 provider 必须可用         |
-| RBAC         | roles、permissions、admin/teacher、course_teacher | 当前用户实际权限读取接口未冻结 |
-| Courses      | courses、chapters、lessons、assignments、publish  | 课程详情筛选字段仍按 API.md    |
-| Grants       | grant 流水、来源、生效区间、撤销                  | 不使用标签鉴权                 |
-| Orders       | pending、paid、cancelled、refunded、幂等冲突      | 只使用 course_order            |
-| Learning     | me courses、lesson、progress、历史进度            | playback-token 保持 PLANNED    |
-| Submissions  | 本人提交、历史读取、管理员查看和批改              | 附件上传保持 PLANNED           |
-| Site content | draft、preview、publish、versions、rollback       | 字段级固定 Schema 保持 PLANNED |
-| Operations   | audit、alerts、CSV                                | R2 容量读取保持 PLANNED        |
+| 领域         | 可联调事实                                        | 主要阻塞                                           |
+| ------------ | ------------------------------------------------- | -------------------------------------------------- |
+| Auth         | better-auth Cookie、邮箱验证、401                 | 邮件 provider 必须可用                             |
+| RBAC         | roles、permissions、admin/teacher、course_teacher | `/api/me/permissions` 已冻结，等待实现与真实 Smoke |
+| Courses      | courses、chapters、lessons、assignments、publish  | 课程详情筛选字段仍按 API.md                        |
+| Grants       | grant 流水、来源、生效区间、撤销                  | 不使用标签鉴权                                     |
+| Orders       | pending、paid、cancelled、refunded、幂等冲突      | 只使用 course_order                                |
+| Learning     | me courses、lesson、progress、历史进度            | playback-token 保持 PLANNED                        |
+| Submissions  | 本人提交、历史读取、管理员查看和批改              | 附件上传保持 PLANNED                               |
+| Site content | draft、preview、publish、versions、rollback       | 字段级固定 Schema 保持 PLANNED                     |
+| Operations   | audit、alerts、CSV                                | R2 容量读取保持 PLANNED                            |
 
 ## 前端请求约定
 

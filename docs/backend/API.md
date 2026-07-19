@@ -11,13 +11,14 @@
 - `/api/auth/token`、`/api/config/public`、`/api/user/*` 和权限码写 API 已移除。
 - 写请求 Origin 校验工具和后端契约测试已建立；阶段 1 的身份与 RBAC 写路由已接入。
 
-### 阶段 1 状态：`IMPLEMENTED`
+### 阶段 1 状态：`IN_PROGRESS`
 
 - better-auth 邮箱认证强制验证邮箱，注册不再依赖邀请码；管理 API 只接受活动且已验证的 Cookie Session。
 - `admin/teacher` 由初始化代码注册，权限码来自代码注册表，`/api/admin/permissions` 只读。
 - 角色权限映射和用户角色映射均为事务操作；影响用户的 Session 会撤销，最后一名有效管理员受保护。
 - 高风险 RBAC 写操作校验当次 `currentPassword` 和 Origin；错误码使用统一 HTTP 状态映射。
 - `course_teacher` Schema、教师绑定 API 和课程对象级权限 service 已实现；课程结构管理子切片已实现，课程发布已接入 `media_asset` 的 ready 状态校验。
+- 当前用户资料、有效权限读取、完整用户管理和邮箱变更补齐契约已冻结为 `REQUIRED / PLANNED`，不得把契约冻结误记为接口已实现。
 
 ### 命名空间
 
@@ -73,29 +74,80 @@
 
 better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
 
-- `GET /api/me/profile`
-- `PATCH /api/me/profile`
-- `POST /api/me/email-change`：向新邮箱发送验证，验证完成前不改变登录标识。
-- `GET /api/admin/users`
-- `GET /api/admin/users/:userId`
-- `PATCH /api/admin/users/:userId/status`
-- `POST /api/admin/users/:userId/email-reset`：只发起重置流程，不直接改邮箱。
+当前身份补齐切片状态：`FROZEN / PLANNED`。以下 `/api/me/*` 接口统一要求 active、`emailVerified=true` 的 better-auth Cookie Session；未验证用户只能调用 better-auth 的验证和重发验证流程。认证失败统一返回 `401 UNAUTHORIZED`。
 
-禁用用户时立即撤销所有活动 Session，但不删除订单、资格、进度、提交或审计。
+### 当前用户资料
+
+- `GET /api/me/profile` 返回 `id, name, email, emailVerified, image, createdAt, updatedAt`。不返回 `isActive, utmSource, ip, locale, roles, permissions`。
+- `PATCH /api/me/profile` 请求体只接受 `{ name }`，必须显式包含 `name`，空对象不能成功。服务端 trim 后长度为 `1..100`，允许中文、英文、空格和常见符号，拒绝纯空白、控制字符和 HTML 标签；非法输入返回 `400 PROFILE_NAME_INVALID`。成功返回与 GET 相同的资料对象。
+- PATCH 要求同源 Origin。名称真实变化时写 `profile.update` 审计；无变化时返回 HTTP `200` 当前资料，不重复写业务审计。
+- `image` 本轮只读；在头像上传与媒体资产来源冻结前，不接受本人修改。邮箱只能走邮箱变更流程。
+
+### 当前用户邮箱变更
+
+`POST /api/me/email-change` 请求体固定为 `{ newEmail, currentPassword }`，要求同源 Origin 和当次密码校验。`newEmail` 与当前邮箱相同返回 `400 EMAIL_CHANGE_INVALID`。服务端只向新邮箱发送验证链接；验证完成前旧邮箱继续作为登录标识。
+
+- 邮件发送成功返回 HTTP `202`：`{ "status": "pending" }`。
+- 目标邮箱已占用时，为防止邮箱枚举，同样返回 HTTP `202` 和相同 data；不发送邮件、不创建可消费 pending，只写脱敏安全审计。
+- 邮件发送失败返回 `503 EMAIL_DELIVERY_UNAVAILABLE`，不保留可消费 pending，但本次仍计入限流并写脱敏安全审计，不得返回 202 假装已发送。
+- 同一用户 60 秒最多发起 1 次、滚动 1 小时最多 5 次；可用、已占用和发送失败都计入尝试次数。超限返回 `429 EMAIL_CHANGE_RATE_LIMITED`。V1 使用 PostgreSQL 的审计/verification 时间记录判定，不引入 Redis。
+- pending 复用 better-auth `verification` 表和 `/api/auth/verify-email` 原生签名 token，不新增第二套验证路由或自制 token。TTL 固定为 1 小时；新请求原子替换旧请求，只有最后一次请求有效。
+- 验证成功时一次性消费 pending、原子切换邮箱、写 `email_change.completed` 审计并撤销该用户全部 Session，包括发起请求的当前 Session。验证页显示“邮箱已更新，请使用新邮箱重新登录”。
+- 过期、被替换或已经消费的链接统一返回稳定的 `EMAIL_CHANGE_LINK_INVALID` 语义，不泄露具体失效原因。
+- 审计事件为 `email_change.requested` 和 `email_change.completed`；邮箱只记录掩码或哈希，不记录 currentPassword、验证 token、Cookie 或完整请求体。
+
+管理员不具有直接修改用户邮箱或查看待更换邮箱的能力。V1 不提供 `/api/admin/users/:userId/email-reset`：邮箱可用时走本人邮箱变更，忘记密码走 better-auth password reset，失去当前邮箱时不提供管理员绕过验证的人工恢复通道。
+
+### 管理用户
+
+以下接口先通过管理角色门禁，再按权限码鉴权：用户读取要求 `users.read`，状态修改要求 `users.write`。
+
+- `GET /api/admin/users` 支持 `page, pageSize, search, isActive, emailVerified, roleId`。`search` trim 后最大 100 字符且只匹配 name/email；排序固定为 `createdAt DESC, id DESC`，V1 不开放客户端排序。后端必须先分页用户，再用第二条批量查询加载本页角色，禁止逐用户 N+1。
+- `GET /api/admin/users/:userId` 返回单个用户详情。
+- 列表项和详情字段固定为 `id, name, email, emailVerified, isActive, image, createdAt, updatedAt, roles`。`roles` 只包含有效角色的 `roleId, roleName, roleTitle, expiresAt`；不返回密码、Session、IP、UTM、locale、tags、订单或资格聚合。
+- `PATCH /api/admin/users/:userId/status` 请求体固定为 `{ isActive, currentPassword }`，要求同源 Origin 和操作人当次密码。不存在返回 `404 USER_NOT_FOUND`，非法请求返回 `400 USER_STATUS_INVALID`。
+- 操作人不能把自己的 `isActive` 改为 false；任何操作都不能让系统失去最后一名 active + verified + admin 用户，分别返回 `409 SELF_DEACTIVATION_FORBIDDEN` 和 `409 LAST_ADMIN_REQUIRED`。
+- 状态真实变化时，必须在一个事务中完成 `user.isActive` 更新、目标用户全部 Session 撤销和 `user.status_changed` 审计。重新启用不创建 Session，用户必须重新登录。目标状态与当前状态相同时返回 HTTP `200` 当前用户详情，不撤销 Session，也不重复写状态变更审计。
+- 最后一名管理员检查必须在事务内按稳定顺序 `SELECT ... FOR UPDATE` 锁定所有有效 admin 角色映射及对应用户，重新计算后再执行状态更新；不得使用进程内锁或 Redis。
+
+禁用用户不删除订单、资格、进度、提交或审计。
 
 ## 角色与权限
 
+- 所有 `/api/admin/*` 先要求当前用户拥有 active 的 `admin` 或 `teacher` 系统角色，再汇总其全部有效角色权限码并检查接口所需权限。自定义角色只能作为附加权限包；普通 User 即使被错误分配自定义角色，也不能进入后台。
 - `GET /api/admin/roles`
 - `POST /api/admin/roles`：只创建自定义角色。
 - `PATCH /api/admin/roles/:roleId`
 - `DELETE /api/admin/roles/:roleId`：不得删除 `admin/teacher` 内置角色。
-- `GET /api/admin/permissions`：权限码只读。
+- `GET /api/admin/permissions`：返回代码权限注册表，只读；它不表示当前用户拥有哪些权限。
+- `GET /api/admin/roles/:roleId/permissions`：要求 `roles.read`，返回 `{ roleId, permissionIds: string[] }`。只返回代码注册表中仍有效的权限 ID，按 permission code ASC 稳定排序；角色不存在返回 `404 ROLE_NOT_FOUND`。
 - `PUT /api/admin/roles/:roleId/permissions`
 - `PUT /api/admin/users/:userId/roles`
 
-`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, currentPassword }`。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。
+`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, currentPassword }`。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
 
-修改角色权限、删除角色、移除 `admin` 角色是高风险操作。系统必须阻止删除最后一名有效管理员。权限码无 POST/PATCH/DELETE API。
+`admin/teacher` 的权限集合由代码注册并在初始化时同步，不能通过 API 修改；对系统角色执行权限 PUT 返回 `409 SYSTEM_ROLE_IMMUTABLE`。需要给教师额外权限时，为用户附加自定义角色。
+
+修改自定义角色权限、删除角色、移除 `admin` 角色是高风险操作。系统必须阻止删除最后一名有效管理员。权限码无 POST/PATCH/DELETE API。普通 GET 不写审计。
+
+### 当前用户有效权限
+
+`GET /api/me/permissions` 状态：`FROZEN / PLANNED`。接口要求 active、`emailVerified=true` 的 Cookie Session，不要求管理角色；普通 User 也返回 HTTP `200`。
+
+成功 data 固定为：
+
+```json
+{
+  "managementRoles": ["admin", "teacher"],
+  "permissionCodes": ["admin.access", "courses.read"]
+}
+```
+
+- `managementRoles` 只包含当前用户有效的 `admin/teacher` 系统角色，按 `admin, teacher` 固定顺序返回；普通 User 返回空数组。
+- 当前用户没有有效 `admin/teacher` 管理角色时，`permissionCodes` 固定返回空数组，即使数据库中误挂了自定义角色也不能暴露为后台有效权限。通过管理角色门禁后，才汇总当前用户全部有效系统角色和自定义角色权限，仅保留代码注册表中仍有效的 permission code，去重后按 code ASC 排序。
+- 响应不返回 role ID、自定义角色名称、课程 ID 或 `course_teacher` 绑定。课程对象级权限继续由具体课程 API 实时检查。
+- 响应必须设置 `Cache-Control: no-store`。该接口仅供 Dashboard 决定展示哪些导航和操作入口，不是安全边界；每个 `/api/admin/*` 仍必须重新执行管理角色门禁、权限码和必要的对象级鉴权。
+- 该投影不写入或扩展 better-auth Session，身份认证与业务授权保持分离。不得在 admin 命名空间新增第二个当前用户权限接口。
 
 ## 公开内容与留言
 

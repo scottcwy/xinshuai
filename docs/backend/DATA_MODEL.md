@@ -1,6 +1,6 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC、`course_teacher`、章节/小节/作业结构、`media_asset/media_job` 基础模型、站点内容版本生命周期、提交/附件/批改、restricted 提交所需的资格只读校验、学习目录与进度、人工 `course_access_grant` 流水、课程订单和订单驱动资格生命周期已为 `REQUIRED / VERIFIED`；阶段 6 的审计查询、告警读取/解决和当前筛选 CSV 已为 `REQUIRED / VERIFIED`；媒体 Worker/HLS、站点内容字段级 Schema 和上传/播放 API 仍为 `REQUIRED / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准。
+> 状态：身份/RBAC 核心 Schema 已为 `REQUIRED / VERIFIED`，当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约为 `REQUIRED / PLANNED`；`course_teacher`、章节/小节/作业结构、`media_asset/media_job` 基础模型、站点内容版本生命周期、提交/附件/批改、restricted 提交所需的资格只读校验、学习目录与进度、人工 `course_access_grant` 流水、课程订单和订单驱动资格生命周期已为 `REQUIRED / VERIFIED`；阶段 6 的审计查询、告警读取/解决和当前筛选 CSV 已为 `REQUIRED / VERIFIED`；媒体 Worker/HLS、站点内容字段级 Schema 和上传/播放 API 仍为 `REQUIRED / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准。
 
 ## Schema 原则
 
@@ -22,14 +22,18 @@
 | `role_permission` | 角色与已注册权限的关系                               |
 | `user_role`       | 用户与管理角色的关系                                 |
 | `user_tag`        | 可选运营标签，不参与鉴权                             |
+| `verification`    | 复用 better-auth；保存一小时有效的邮箱变更 pending   |
 
 约束：
 
 - `user.email` 唯一；只有验证后邮箱才能学习。
-- `role.name` 唯一；`admin/teacher` 的 `is_system=true`，不得删除或修改内部名称。
+- `role.name` 唯一；`admin/teacher` 的 `is_system=true`，不得删除或修改内部名称，其权限映射由代码初始化同步且 API 不可修改。
 - `permission.code` 唯一，Dashboard 无写入权限码的能力。
 - `role_permission(role_id, permission_id)` 和 `user_role(user_id, role_id)` 唯一。
 - 移除角色后撤销受影响用户的活动 Session；始终保留至少一名有效管理员。
+- 有效角色要求 `role.status=active` 且 `user_role.expires_at` 为空或晚于当前时间；只有存在有效 `admin/teacher` 管理角色时才汇总有效权限，否则当前用户权限投影返回空集合。通过门禁后只汇总未软删除且仍存在于代码注册表的权限码。
+- 邮箱变更 pending 复用 `verification`，TTL 固定为 1 小时，同一用户新请求原子替换旧请求。成功验证一次性消费记录；已占用邮箱或邮件发送失败不保留可消费 pending。
+- 邮箱变更尝试次数通过 PostgreSQL 审计/verification 时间记录判断，不新增 Redis 限流状态。
 
 ## 课程与教学
 
@@ -177,7 +181,9 @@ pending --cancel---> cancelled
 - 课程订单确认、课程资格创建和审计。
 - 整单退款登记、对应资格撤销和审计。
 - 角色与角色权限变更、必要 Session 撤销和审计。
-- 最后一名有效管理员校验与角色更新。
+- 最后一名有效管理员校验与角色/用户状态更新：按稳定顺序锁定有效 admin 映射及对应用户后重新计算。
+- 用户状态真实变更、目标用户 Session 撤销和审计。
+- 邮箱变更 pending 替换；验证成功时 pending 消费、邮箱切换、全部 Session 撤销和审计。
 - 媒体任务领取和租约写入。
 - 站点内容发布/回滚、版本更新和审计。
 
