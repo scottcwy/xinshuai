@@ -1,69 +1,47 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { and, count, desc, like, or, type SQL } from 'drizzle-orm';
 
-import { getAuth } from '@/core/auth';
-import { db } from '@/core/db';
-import { user } from '@/config/db/schema';
-import { getBalance } from '@/modules/credits/service';
-import { hasPermission } from '@/modules/rbac/service';
-import { respErr, respPage } from '@/lib/resp';
+import { requirePermission } from '@/core/auth/session';
+import { listAdminUsers } from '@/modules/users/service';
+import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
+
+function respondError(error: unknown) {
+  const typed = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR';
+  const message =
+    typeof typed?.message === 'string' ? typed.message : '服务器内部错误';
+  return respErr(code, message);
+}
+
+function parseOptionalBoolean(value: string | null) {
+  if (value === null) return undefined;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error('VALIDATION_ERROR');
+}
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
-
-    const isAdmin = await hasPermission(session.user.id, 'admin.*');
-    if (!isAdmin) return respErr('Forbidden');
+    await requirePermission(request, 'users.read');
 
     const { searchParams } = new URL(request.url);
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
-    const pageSize = Math.min(
-      100,
-      Math.max(1, parseInt(searchParams.get('pageSize') || '10'))
-    );
-    const offset = (page - 1) * pageSize;
-    const search = searchParams.get('search');
-
-    const conditions: SQL[] = [];
-    if (search) {
-      conditions.push(
-        or(like(user.email, `%${search}%`), like(user.name, `%${search}%`))!
-      );
+    const { page, pageSize } = parsePageParams(searchParams);
+    const searchValue = searchParams.get('search');
+    const search = searchValue?.trim() || undefined;
+    if (search && search.length > 100) {
+      return respErr('VALIDATION_ERROR', 'search 不能超过100个字符');
     }
-    const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const [totalResult] = await db()
-      .select({ count: count() })
-      .from(user)
-      .where(where);
-    const total = totalResult.count;
-
-    const users = await db()
-      .select({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        image: user.image,
-        createdAt: user.createdAt,
-      })
-      .from(user)
-      .where(where)
-      .orderBy(desc(user.createdAt))
-      .limit(pageSize)
-      .offset(offset);
-
-    const withCredits = await Promise.all(
-      users.map(async (u: (typeof users)[number]) => ({
-        ...u,
-        credits: await getBalance(u.id),
-      }))
-    );
-
-    return respPage(withCredits, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    const result = await listAdminUsers({
+      page,
+      pageSize,
+      search,
+      isActive: parseOptionalBoolean(searchParams.get('isActive')),
+      emailVerified: parseOptionalBoolean(searchParams.get('emailVerified')),
+      roleId: searchParams.get('roleId')?.trim() || undefined,
+    });
+    return respPage(result.items, result.total, page, pageSize);
+  } catch (error) {
+    return respondError(error);
   }
 }
 

@@ -55,9 +55,22 @@ test('PATCH /api/me/profile validates name field shape', async () => {
   );
 });
 
+test('PATCH /api/me/profile accepts exactly the frozen name-only body', async () => {
+  const route = await read(ROUTE_PATH);
+  assert.match(route, /Object\.keys\(/);
+  assert.match(route, /name/);
+  assert.doesNotMatch(route, /Object\.keys\([^)]*\)\.some\([^)]*email/);
+});
+
 test('PATCH /api/me/profile uses requireSafeMutationOrigin', async () => {
   const route = await read(ROUTE_PATH);
   assert.match(route, /requireSafeMutationOrigin/);
+});
+
+test('profile name validation rejects every ASCII control character', async () => {
+  const service = await read(SERVICE_PATH);
+  assert.match(service, /\\x00-\\x1F/);
+  assert.match(service, /\\x7F/);
 });
 
 // ─── GET response shape ---------------------------------------------------

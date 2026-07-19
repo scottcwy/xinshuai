@@ -11,7 +11,13 @@ import {
 } from 'drizzle-orm';
 
 import { REGISTERED_PERMISSION_CODES } from '@/core/auth/permissions';
-import { matchAnyPermission, matchPermission, ROLES } from '@/core/auth/rbac';
+import {
+  isManagementRole,
+  MANAGEMENT_ROLES,
+  matchAnyPermission,
+  matchPermission,
+  ROLES,
+} from '@/core/auth/rbac';
 import { db } from '@/core/db';
 import {
   session as authSession,
@@ -21,6 +27,10 @@ import {
   user,
   userRole,
 } from '@/config/db/schema';
+import {
+  writeAuditLogInTransaction,
+  type AuditContext,
+} from '@/modules/audit/service';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -75,7 +85,7 @@ async function getRoleOrThrow(tx: any, roleId: string) {
     .from(role)
     .where(eq(role.id, roleId))
     .limit(1);
-  if (!result) throw rbacError('NOT_FOUND', '角色不存在');
+  if (!result) throw rbacError('ROLE_NOT_FOUND', '角色不存在');
   return result;
 }
 
@@ -145,7 +155,8 @@ export async function getPermissions() {
 
 export async function assignPermissionsToRole(
   roleId: string,
-  permissionIds: string[]
+  permissionIds: string[],
+  audit?: { actorId: string; auditContext?: AuditContext }
 ) {
   const ids = [...new Set(permissionIds.filter(Boolean))];
 
@@ -154,6 +165,24 @@ export async function assignPermissionsToRole(
     if (targetRole.status !== 'active') {
       throw rbacError('RESOURCE_IN_USE', '已删除或停用的角色不能修改权限');
     }
+    if (targetRole.isSystem || isManagementRole(targetRole.name)) {
+      throw rbacError('SYSTEM_ROLE_IMMUTABLE', '系统角色不可修改');
+    }
+
+    const beforePermissions = await tx
+      .select({
+        permissionId: rolePermission.permissionId,
+        code: permission.code,
+      })
+      .from(rolePermission)
+      .innerJoin(permission, eq(rolePermission.permissionId, permission.id))
+      .where(
+        and(
+          eq(rolePermission.roleId, roleId),
+          inArray(permission.code, [...REGISTERED_PERMISSION_CODES])
+        )
+      )
+      .orderBy(asc(permission.code), asc(rolePermission.permissionId));
 
     const permissions = ids.length
       ? await tx
@@ -165,6 +194,9 @@ export async function assignPermissionsToRole(
       throw rbacError('PERMISSION_NOT_FOUND', '存在不存在的权限码记录');
     }
     assertPermissionCodesRegistered(permissions.map((item: any) => item.code));
+    permissions.sort((left: any, right: any) =>
+      left.code < right.code ? -1 : left.code > right.code ? 1 : 0
+    );
 
     await tx.delete(rolePermission).where(eq(rolePermission.roleId, roleId));
     if (permissions.length > 0) {
@@ -185,6 +217,24 @@ export async function assignPermissionsToRole(
       tx,
       affectedUsers.map((item: any) => item.userId)
     );
+
+    if (audit) {
+      await writeAuditLogInTransaction(tx, {
+        actorId: audit.actorId,
+        action: 'role.permissions_changed',
+        resourceType: 'role',
+        resourceId: roleId,
+        before: {
+          permissionIds: beforePermissions.map(
+            (item: any) => item.permissionId
+          ),
+        },
+        after: {
+          permissionIds: permissions.map((item: any) => item.id),
+        },
+        auditContext: audit.auditContext,
+      });
+    }
 
     return permissions;
   });
@@ -305,7 +355,14 @@ export async function deleteRole(id: string) {
 }
 
 export async function getRolePermissions(roleId: string) {
-  return db()
+  const [targetRole] = await db()
+    .select({ id: role.id })
+    .from(role)
+    .where(eq(role.id, roleId))
+    .limit(1);
+  if (!targetRole) throw rbacError('ROLE_NOT_FOUND', '角色不存在');
+
+  const rows = (await db()
     .select({ permissionId: rolePermission.permissionId })
     .from(rolePermission)
     .innerJoin(permission, eq(rolePermission.permissionId, permission.id))
@@ -314,7 +371,15 @@ export async function getRolePermissions(roleId: string) {
         eq(rolePermission.roleId, roleId),
         inArray(permission.code, [...REGISTERED_PERMISSION_CODES])
       )
-    );
+    )
+    .orderBy(asc(permission.code), asc(rolePermission.permissionId))) as Array<{
+    permissionId: string;
+  }>;
+
+  return {
+    roleId,
+    permissionIds: rows.map((row) => row.permissionId),
+  };
 }
 
 export async function getUserRoles(userId: string) {
@@ -359,7 +424,68 @@ export async function getUserPermissionCodes(
       )
     )) as Array<{ code: string }>;
 
-  return [...new Set<string>(perms.map((item) => item.code))];
+  return [...new Set<string>(perms.map((item) => item.code))].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0
+  );
+}
+
+export async function getCurrentUserPermissions(userId: string): Promise<{
+  managementRoles: string[];
+  permissionCodes: string[];
+}> {
+  const now = new Date();
+  const activeRoles = (await db()
+    .select({
+      roleName: role.name,
+      isSystem: role.isSystem,
+    })
+    .from(userRole)
+    .innerJoin(role, eq(userRole.roleId, role.id))
+    .innerJoin(user, eq(userRole.userId, user.id))
+    .where(
+      and(
+        eq(userRole.userId, userId),
+        eq(user.isActive, true),
+        eq(role.status, 'active'),
+        activeRoleAssignmentCondition(now)
+      )
+    )) as Array<{ roleName: string; isSystem: boolean }>;
+
+  const managementRoles = [
+    MANAGEMENT_ROLES.ADMIN,
+    MANAGEMENT_ROLES.TEACHER,
+  ].filter((name) =>
+    activeRoles.some(
+      (assignment) => assignment.isSystem && assignment.roleName === name
+    )
+  );
+  if (managementRoles.length === 0) {
+    return { managementRoles: [], permissionCodes: [] };
+  }
+
+  const permissionRows = (await db()
+    .select({ code: permission.code })
+    .from(userRole)
+    .innerJoin(role, eq(role.id, userRole.roleId))
+    .innerJoin(rolePermission, eq(rolePermission.roleId, userRole.roleId))
+    .innerJoin(permission, eq(permission.id, rolePermission.permissionId))
+    .innerJoin(user, eq(user.id, userRole.userId))
+    .where(
+      and(
+        eq(userRole.userId, userId),
+        eq(user.isActive, true),
+        eq(role.status, 'active'),
+        activeRoleAssignmentCondition(now),
+        inArray(permission.code, [...REGISTERED_PERMISSION_CODES])
+      )
+    )) as Array<{ code: string }>;
+
+  return {
+    managementRoles,
+    permissionCodes: [...new Set(permissionRows.map((item) => item.code))].sort(
+      (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+    ),
+  };
 }
 
 export async function hasPermission(

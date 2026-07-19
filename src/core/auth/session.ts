@@ -37,11 +37,24 @@ export async function requireActiveSessionUser(request: Request) {
   return { session, user: currentUser };
 }
 
+export async function requireManagementRole(request: Request) {
+  const current = await requireActiveSessionUser(request);
+  const roles = await getUserRoles(current.user.id);
+  const hasManagementRole = roles.some(
+    (role: { roleName: string }) =>
+      role.roleName === ROLES.ADMIN || role.roleName === ROLES.TEACHER
+  );
+  if (!hasManagementRole) {
+    throw authError('FORBIDDEN', '无权进入管理后台');
+  }
+  return current;
+}
+
 export async function requirePermission(
   request: Request,
   permissionCode: string
 ) {
-  const current = await requireActiveSessionUser(request);
+  const current = await requireManagementRole(request);
   if (!(await hasPermission(current.user.id, permissionCode))) {
     throw authError('FORBIDDEN', '无权执行此操作');
   }

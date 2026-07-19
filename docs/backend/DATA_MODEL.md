@@ -1,6 +1,6 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC 核心 Schema 已为 `REQUIRED / VERIFIED`，当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约为 `REQUIRED / PLANNED`；`course_teacher`、章节/小节/作业结构、`media_asset/media_job` 基础模型、站点内容版本生命周期、提交/附件/批改、restricted 提交所需的资格只读校验、学习目录与进度、人工 `course_access_grant` 流水、课程订单和订单驱动资格生命周期已为 `REQUIRED / VERIFIED`；阶段 6 的审计查询、告警读取/解决和当前筛选 CSV 已为 `REQUIRED / VERIFIED`；媒体 Worker/HLS、站点内容字段级 Schema 和上传/播放 API 仍为 `REQUIRED / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准。
+> 状态：身份/RBAC 核心 Schema 已为 `REQUIRED / VERIFIED`；当前用户资料、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / IMPLEMENTED`，邮箱变更仍为 `REQUIRED / PLANNED`；`course_teacher`、章节/小节/作业结构、`media_asset/media_job` 基础模型、站点内容版本生命周期、提交/附件/批改、restricted 提交所需的资格只读校验、学习目录与进度、人工 `course_access_grant` 流水、课程订单和订单驱动资格生命周期已为 `REQUIRED / VERIFIED`；阶段 6 的审计查询、告警读取/解决和当前筛选 CSV 已为 `REQUIRED / VERIFIED`；媒体 Worker/HLS、站点内容字段级 Schema 和上传/播放 API 仍为 `REQUIRED / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准。
 
 ## Schema 原则
 

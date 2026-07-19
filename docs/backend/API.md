@@ -18,7 +18,7 @@
 - 角色权限映射和用户角色映射均为事务操作；影响用户的 Session 会撤销，最后一名有效管理员受保护。
 - 高风险 RBAC 写操作校验当次 `currentPassword` 和 Origin；错误码使用统一 HTTP 状态映射。
 - `course_teacher` Schema、教师绑定 API 和课程对象级权限 service 已实现；课程结构管理子切片已实现，课程发布已接入 `media_asset` 的 ready 状态校验。
-- 当前用户资料、有效权限读取、完整用户管理和邮箱变更补齐契约已冻结为 `REQUIRED / PLANNED`，不得把契约冻结误记为接口已实现。
+- 当前用户资料、有效权限读取、完整用户读取/状态管理和角色权限读取已实现；邮箱变更补齐契约仍为 `REQUIRED / PLANNED`，不得把契约冻结误记为接口已实现。
 
 ### 命名空间
 
@@ -74,7 +74,7 @@
 
 better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
 
-当前身份补齐切片状态：`FROZEN / PLANNED`。以下 `/api/me/*` 接口统一要求 active、`emailVerified=true` 的 better-auth Cookie Session；未验证用户只能调用 better-auth 的验证和重发验证流程。认证失败统一返回 `401 UNAUTHORIZED`。
+当前身份补齐切片状态：`FROZEN / IMPLEMENTED`（邮箱变更除外）。以下 `/api/me/*` 接口统一要求 active、`emailVerified=true` 的 better-auth Cookie Session；未验证用户只能调用 better-auth 的验证和重发验证流程。认证失败统一返回 `401 UNAUTHORIZED`。
 
 ### 当前用户资料
 
@@ -132,7 +132,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ### 当前用户有效权限
 
-`GET /api/me/permissions` 状态：`FROZEN / PLANNED`。接口要求 active、`emailVerified=true` 的 Cookie Session，不要求管理角色；普通 User 也返回 HTTP `200`。
+`GET /api/me/permissions` 状态：`FROZEN / IMPLEMENTED`。接口要求 active、`emailVerified=true` 的 Cookie Session，不要求管理角色；普通 User 也返回 HTTP `200`。
 
 成功 data 固定为：
 

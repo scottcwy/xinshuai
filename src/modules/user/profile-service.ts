@@ -43,10 +43,10 @@ function toProfile(row: typeof user.$inferSelect): Profile {
 
 // ─── Name validation ──────────────────────────────────────────────────────
 
-// Reject: empty after trim, whitespace-only, control chars (< 0x20 except
-// 0x09, 0x0A, 0x0D), HTML tags.
+// Reject: empty after trim, whitespace-only, every ASCII control character,
+// and HTML tags.
 const HTML_TAG = /<\/?[a-zA-Z][^>]*>/;
-const CONTROL = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
+const CONTROL = /[\x00-\x1F\x7F]/;
 
 function validateName(raw: unknown): string {
   if (typeof raw !== 'string') {
@@ -91,7 +91,7 @@ export async function updateProfile(
 ): Promise<Profile> {
   const newName = validateName(body.name);
 
-  const row = await db().transaction(async (tx) => {
+  const row = await db().transaction(async (tx: any) => {
     const [current] = await tx
       .select()
       .from(user)

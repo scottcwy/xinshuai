@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { verifyCurrentPassword } from '@/core/auth/security';
 import { requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import {
   assignPermissionsToRole,
   getRolePermissions,
@@ -41,7 +42,7 @@ async function PUT({
   params: { roleId: string };
 }) {
   try {
-    await requirePermission(request, 'roles.permissions.write');
+    const current = await requirePermission(request, 'roles.permissions.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json();
@@ -64,7 +65,11 @@ async function PUT({
     await verifyCurrentPassword(request, currentPassword);
     const permissions = await assignPermissionsToRole(
       params.roleId,
-      permissionIds as string[]
+      permissionIds as string[],
+      {
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
+      }
     );
     return respData(permissions);
   } catch (error) {

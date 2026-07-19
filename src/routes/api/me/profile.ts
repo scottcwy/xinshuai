@@ -11,9 +11,9 @@ import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr } from '@/lib/resp';
 
 function isNameBody(value: unknown): value is { name: string } {
+  if (!value || typeof value !== 'object') return false;
+  if (Object.keys(value).length !== 1) return false;
   return (
-    Boolean(value) &&
-    typeof value === 'object' &&
     'name' in (value as object) &&
     typeof (value as { name: unknown }).name === 'string'
   );
