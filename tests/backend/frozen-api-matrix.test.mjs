@@ -117,44 +117,22 @@ function parseApiMd(md) {
 
   const lines = md.split('\n');
   for (const line of lines) {
-    // Detect section status declarations
+    // Detect plain and compound declarations such as
+    // `VERIFIED`, `FROZEN / IMPLEMENTED`, and `FROZEN / PLANNED`.
     const statusMatch = line.match(
-      /状态[：:]\s*(IMPLEMENTED|VERIFIED|PLANNED|FROZEN)/
+      /状态[：:]\s*`?((?:FROZEN\s*\/\s*)?(?:IMPLEMENTED|VERIFIED|PLANNED)|FROZEN)`?/i
     );
     if (statusMatch) {
-      sectionStatus = statusMatch[1];
-      continue;
-    }
-
-    // Detect "状态：`FROZEN / IMPLEMENTED`"  etc.
-    const altStatus = line.match(
-      /状态[：:]\s*`?(FROZEN\s*\/\s*(IMPLEMENTED|VERIFIED)|IMPLEMENTED|VERIFIED)`?/i
-    );
-    if (altStatus) {
-      const inner = altStatus[1];
-      if (inner.includes('IMPLEMENTED') || inner === 'IMPLEMENTED') {
+      const value = statusMatch[1].toUpperCase();
+      if (value.includes('PLANNED')) {
+        sectionStatus = 'PLANNED';
+      } else if (value.includes('IMPLEMENTED')) {
         sectionStatus = 'IMPLEMENTED';
-      } else if (inner.includes('VERIFIED') || inner === 'VERIFIED') {
+      } else if (value.includes('VERIFIED')) {
         sectionStatus = 'VERIFIED';
+      } else {
+        sectionStatus = null;
       }
-      continue;
-    }
-
-    // Detect sub-slice status: "当前纵向切片状态：`VERIFIED`"
-    const subStatus = line.match(
-      /当前.*切片状态[：:]\s*`?(IMPLEMENTED|VERIFIED)`?/
-    );
-    if (subStatus) {
-      sectionStatus = subStatus[1];
-      continue;
-    }
-
-    // Also detect "阶段 X 状态：`VERIFIED`"
-    const phaseStatus = line.match(
-      /阶段\s*\d+\s*状态[：:]\s*`(IMPLEMENTED|VERIFIED)`/
-    );
-    if (phaseStatus) {
-      sectionStatus = phaseStatus[1];
       continue;
     }
 
@@ -183,49 +161,14 @@ function parseApiMd(md) {
 
     if (effectiveStatus === 'IMPLEMENTED' || effectiveStatus === 'VERIFIED') {
       implemented.set(key, { method, path, status: effectiveStatus });
+      planned.delete(key);
       frozenPaths.add(path);
     }
 
     if (effectiveStatus === 'PLANNED') {
       planned.add(key);
+      implemented.delete(key);
     }
-  }
-
-  // Hard-override specific endpoints that API.md explicitly calls out
-  // as PLANNED regardless of section status:
-
-  // Media routes explicitly PLANNED
-  const explicitPlanned = [
-    'POST /api/admin/media-assets',
-    'GET /api/admin/media-assets',
-    'GET /api/admin/media-assets/:assetId',
-    'PATCH /api/admin/media-assets/:assetId',
-    'DELETE /api/admin/media-assets/:assetId',
-    'GET /api/admin/media-jobs/:jobId',
-    'POST /api/admin/media-jobs/:jobId/retry',
-    'POST /api/me/attachments',
-    // Playback token — API.md says "保持 PLANNED，本切片不实现"
-    'POST /api/me/lessons/:lessonId/playback-token',
-    // Inquiries — API.md says "仍为 PLANNED"
-    'GET /api/admin/inquiries',
-    'PATCH /api/admin/inquiries',
-    'DELETE /api/admin/inquiries',
-    // Storage capacity
-    'GET /api/admin/storage/capacity',
-    // Public portfolio/team/brands/social-accounts/inquiries — listed in API.md
-    // but no IMPLEMENTED/VERIFIED status marker
-    'GET /api/public/portfolio',
-    'GET /api/public/portfolio/:caseId',
-    'GET /api/public/team',
-    'GET /api/public/brands',
-    'GET /api/public/social-accounts',
-    'POST /api/public/inquiries',
-  ];
-
-  for (const plannedEp of explicitPlanned) {
-    planned.add(plannedEp);
-    implemented.delete(plannedEp);
-    // Don't remove from frozenPaths — they're still in the contract, just not yet implemented
   }
 
   return { implemented, planned, frozenPaths };

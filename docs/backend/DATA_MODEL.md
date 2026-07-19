@@ -1,6 +1,8 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC 核心 Schema 已为 `REQUIRED / VERIFIED`；当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`；`course_teacher`、章节/小节/作业结构、`media_asset/media_job` 基础模型、站点内容版本生命周期、提交/附件/批改、restricted 提交所需的资格只读校验、学习目录与进度、人工 `course_access_grant` 流水、课程订单和订单驱动资格生命周期已为 `REQUIRED / VERIFIED`；阶段 6 的审计查询、告警读取/解决和当前筛选 CSV 已为 `REQUIRED / VERIFIED`；媒体 Worker/HLS、站点内容字段级 Schema 和上传/播放 API 仍为 `REQUIRED / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准。
+> 状态：身份/RBAC、课程、学习、提交、订单、审计和现有媒体基础模型已为 `REQUIRED / VERIFIED`；媒体上传/Worker/HLS、pending 附件、固定公开内容、商务留言和容量快照模型已为 `REQUIRED / FROZEN / PLANNED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
+
+当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
 ## Schema 原则
 
@@ -143,38 +145,50 @@ pending --cancel---> cancelled
 
 ## 站点内容
 
-| 表                      | 关键字段                                                                            |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| `site_content_document` | `key, draft_json, schema_version, version, updated_by, updated_at`                  |
-| `site_content_version`  | `document_id, version, content_json, published_by, published_at, source_version_id` |
-| `portfolio_case`        | 结构化案例字段、`video_asset_id, sort_index, deleted_at`                            |
-| `team_member`           | 团队字段、`sort_order, is_active, deleted_at`                                       |
-| `team_member_portfolio` | `team_member_id, media_asset_id, sort_order`                                        |
-| `brand`                 | `name, logo_asset_id, sort_order, is_active, deleted_at`                            |
-| `social_account`        | `name, logo_asset_id, link, sort_order, is_active, deleted_at`                      |
-| `inquiry`               | 联系人字段、`dedupe_key, is_read, read_at, deleted_at`                              |
+| 表                           | 关键字段                                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `site_content_document`      | `key, draft_json, schema_version, version, updated_by, updated_at`                                                                                                 |
+| `site_content_version`       | `document_id, version, content_json, published_by, published_at, source_version_id`                                                                                |
+| `portfolio_case`             | `category, classification, title, client, completed_month, lead, cover_image_asset_id, video_asset_id, overview, sections_json, sort_order, is_active, deleted_at` |
+| `team_member`                | `name, role, location, experience, education, honors, bio, experience_items_json, portrait_image_asset_id, sort_order, is_active, deleted_at`                      |
+| `team_member_portfolio_case` | `member_id, case_id, sort_order`                                                                                                                                   |
+| `brand`                      | `name, logo_image_asset_id, website_url, sort_order, is_active, deleted_at`                                                                                        |
+| `social_account`             | `name, logo_image_asset_id, url, sort_order, is_active, deleted_at`                                                                                                |
+| `inquiry`                    | `email, name, company, service, budget, message, dedupe_key, is_read, read_at, notification_status, notification_error_code, deleted_at, purge_after`              |
 
 - V1 仅中文，模型不包含 `locale`。
 - `site_content_document.key` 唯一且只允许 `site-config/home-content`。
 - 公开内容通过文档指向的当前发布版本读取；回滚生成新发布版本，不删除历史。
-- 当前实现只校验结构化 JSON 对象；字段级固定 Schema 待冻结文档补充后再加入服务层。
+- `site-config/home-content` 的字段级 JSON Schema 以 API.md 为准；每个发布版本保存其 `schema_version`，V1 固定为 `1`，不接受组件、CSS、HTML 模板或任意 section type。
+- 案例、团队、品牌和社交账号统一创建为 `is_active=false`；`is_active=true` 表示立即公开，不进入站点内容版本体系。
+- `team_member_portfolio_case(member_id, case_id)` 唯一；团队作品只能引用案例，不能直接公开裸媒体资产。
+- 所有公开图片外键必须引用 `kind=image, bucket_class=public-assets, status=ready` 且未删除的资产；案例视频必须引用 ready 的私有 video 资产。
+- `inquiry.dedupe_key` 保存规范化内容 hash，不保存 Turnstile token 或验证响应。软删除时设置 `purge_after=deleted_at+30 days`；未删除记录的最晚清理时间为 `created_at+365 days`。
 
 ## 媒体、附件与审计
 
-| 表             | 关键字段                                                                                                                           |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `media_asset`  | `kind, bucket_class, title, source_key, manifest_key, status, error_code, error_message, duration_seconds, size_bytes, deleted_at` |
-| `media_job`    | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, error_code, error_message, started_at, finished_at`              |
-| `audit_log`    | `actor_id, action, resource_type, resource_id, before_json, after_json, ip, user_agent, created_at`                                |
-| `system_alert` | `type, severity, status, message, detected_at, resolved_by, resolved_at`                                                           |
+| 表                          | 关键字段                                                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `media_asset`               | `kind, bucket_class, title, source_key, manifest_key, status, original_name, mime_type, sha256, created_by, owner_user_id, pending_expires_at, error_code, error_message, duration_seconds, size_bytes, deleted_at` |
+| `media_job`                 | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, error_code, error_message, started_at, finished_at`                                                                                               |
+| `media_upload_request`      | `actor_id, endpoint_scope, idempotency_key, request_hash, kind, status, response_status, response_json, lease_expires_at, expires_at, created_at, updated_at`                                                       |
+| `worker_heartbeat`          | `worker_name, worker_id, last_seen_at, metadata_json`                                                                                                                                                               |
+| `storage_capacity_snapshot` | `public_assets_bytes, course_media_bytes, attachments_bytes, backups_bytes, total_bytes, collected_at`                                                                                                              |
+| `audit_log`                 | `actor_id, action, resource_type, resource_id, before_json, after_json, ip, user_agent, created_at`                                                                                                                 |
+| `system_alert`              | `type, severity, status, message, detected_at, resolved_by, resolved_at`                                                                                                                                            |
 
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
 - `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
+- `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
+- 附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`。未绑定附件具有 `pending_expires_at`；绑定 submission 时在同一事务中写 `submission_attachment` 并清空该字段，不移动 R2 对象。
+- `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
+- `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert，监控根据 `last_seen_at` 判定无心跳。
+- 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持读取最新快照，超过 60 分钟由 service 计算为 stale。
 - `audit_log(resource_type, resource_id, created_at)` 和 `audit_log(actor_id, created_at)` 支持追溯。
 - 审计日志至少保留两年，应用 API 不提供修改或删除。
 
-容量阈值是 service 层策略，不新增数据库快照表：采集器提供三个 Bucket 的字节数，`evaluateBucketCapacity` 计算总预算、80% 告警和 90% 视频上传阻断；数据库备份在容量阻断状态下仍允许执行。容量快照持久化和读取 API 尚未冻结。
+容量采集器分页列举三个 R2 Bucket，并按 Key 前缀汇总公开资源、课程媒体、附件和备份。`evaluateBucketCapacity` 继续计算总预算、80% 告警和 90% 视频上传阻断；数据库备份在容量阻断状态下仍允许执行。
 
 ## 必须的事务边界
 
@@ -185,6 +199,8 @@ pending --cancel---> cancelled
 - 用户状态真实变更、目标用户 Session 撤销和审计。
 - 邮箱变更 pending 替换；验证成功时 pending 消费、邮箱切换、全部 Session 撤销和审计。
 - 媒体任务领取和租约写入。
+- 上传幂等键占用、请求状态和上传槽位租约更新。
+- submission 创建、附件绑定和 pending 到期时间清除。
 - 站点内容发布/回滚、版本更新和审计。
 
 R2 操作不能加入数据库事务。使用确定性对象 Key、可重试写入和数据库状态补偿。

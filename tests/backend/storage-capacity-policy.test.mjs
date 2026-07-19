@@ -57,7 +57,7 @@ test('capacity policy rejects negative or fractional byte counts', () => {
   );
 });
 
-test('capacity thresholds are documented without inventing a storage read API', async () => {
+test('capacity snapshot collection and the frozen storage read API are documented', async () => {
   const media = await fs.readFile(
     path.join(root, 'docs/backend/MEDIA.md'),
     'utf8'
@@ -70,6 +70,10 @@ test('capacity thresholds are documented without inventing a storage read API', 
 
   assert.match(media, /80%.*告警.*90%.*禁止/s);
   assert.match(media, /evaluateBucketCapacity/);
-  assert.match(api, /容量采集.*尚未冻结|容量.*读数.*PLANNED/s);
+  assert.match(api, /GET \/api\/admin\/storage\/capacity/);
+  assert.match(api, /storage_capacity_snapshot/);
+  assert.match(api, /30 分钟.*ListObjectsV2/s);
+  assert.match(api, /超过 60 分钟.*stale/s);
   assert.match(roadmap, /容量阈值策略.*IMPLEMENTED/s);
+  assert.match(roadmap, /容量.*FROZEN \/ PLANNED/s);
 });

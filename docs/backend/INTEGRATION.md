@@ -18,20 +18,27 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 
 ## Dashboard 当前不得调用
 
-以下接口仍是 `PLANNED` 或未冻结能力，Dashboard 不得为了联调自行猜测字段，也不得通过旧路径替代：
+以下接口契约已经 `FROZEN`、生产实现仍为 `PLANNED`，Dashboard 不得在实现验收前调用，也不得通过旧路径替代：
 
 - `POST /api/me/lessons/:lessonId/playback-token`
 - `POST /api/admin/media-assets`
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
+- `POST /api/admin/media-assets/:assetId/playback-token`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
 - `POST /api/me/attachments`
+- `POST /api/me/submission-attachments/:attachmentId/download-token`
+- `POST /api/admin/submission-attachments/:attachmentId/download-token`
 - `GET /api/admin/storage/capacity`
-- `GET/PATCH/DELETE /api/admin/inquiries`
+- `GET/POST/PATCH/DELETE /api/admin/portfolio*`
+- `GET/POST/PATCH/DELETE /api/admin/team*`
+- `GET/POST/PATCH/DELETE /api/admin/brands*`
+- `GET/POST/PATCH/DELETE /api/admin/social-accounts*`
+- `GET/PATCH/DELETE /api/admin/inquiries*`
 - `/api/admin/me/permissions`（明确禁止实现和调用）
 
-案例、团队、品牌、社交账号和商务留言 CRUD 也保持 `PLANNED`；API.md 未冻结的路径一律不得调用。
+`POST /api/public/inquiries` 和公开案例/团队/品牌/社交账号契约也已冻结，但对应实现完成前不得用于联调。API.md 未列出的路径一律不得调用。
 
 ## 账号准备
 
@@ -197,10 +204,10 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 | Courses      | courses、chapters、lessons、assignments、publish                         | 课程详情筛选字段仍按 API.md                                |
 | Grants       | grant 流水、来源、生效区间、撤销                                         | 不使用标签鉴权                                             |
 | Orders       | pending、paid、cancelled、refunded、幂等冲突                             | 只使用 course_order                                        |
-| Learning     | me courses、lesson、progress、历史进度                                   | playback-token 保持 PLANNED                                |
-| Submissions  | 本人提交、历史读取、管理员查看和批改                                     | 附件上传保持 PLANNED                                       |
-| Site content | draft、preview、publish、versions、rollback                              | 字段级固定 Schema 保持 PLANNED                             |
-| Operations   | audit、alerts、CSV                                                       | R2 容量读取保持 PLANNED                                    |
+| Learning     | me courses、lesson、progress、历史进度                                   | playback-token 契约已冻结，实现仍 PLANNED                  |
+| Submissions  | 本人提交、历史读取、管理员查看和批改                                     | 附件上传/下载契约已冻结，实现仍 PLANNED                    |
+| Site content | draft、preview、publish、versions、rollback                              | 固定 Schema 与结构化资源契约已冻结，实现仍 PLANNED         |
+| Operations   | audit、alerts、CSV                                                       | R2 容量快照与读取契约已冻结，实现仍 PLANNED                |
 
 ## 前端请求约定
 

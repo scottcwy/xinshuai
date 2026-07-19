@@ -153,18 +153,198 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ## 公开内容与留言
 
+当前剩余内容字段契约已经冻结，生产实现仍为 PLANNED，可直接据此编写 RED 测试；实现不得增加兼容字段、通用媒体查询接口或第二套发布模型。
+
+站点内容公开读取接口状态：`IMPLEMENTED`。
+
 - `GET /api/public/site-config`
 - `GET /api/public/home-content`
+
+公开课程接口状态：`VERIFIED`。
+
 - `GET /api/public/courses`
 - `GET /api/public/courses/:courseId`
+
+以下结构化内容与留言接口状态：`FROZEN / PLANNED`。
+
 - `GET /api/public/portfolio`
 - `GET /api/public/portfolio/:caseId`
+- `POST /api/public/portfolio/:caseId/playback-token`
+- `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`
 - `GET /api/public/team`
 - `GET /api/public/brands`
 - `GET /api/public/social-accounts`
 - `POST /api/public/inquiries`
 
-公开接口只返回已发布且未删除的中文内容。课程详情只返回公开介绍和目录摘要，不返回受限小节、作业答案或私有媒体地址。留言接口需要限流、参数校验和短时间去重。
+公开接口只返回已发布或 `isActive=true` 且未删除的中文内容。管理写接口只保存公开图片资产 ID；本节新增内容资源的公开响应将图片字段解析为 `{ id, url }`，且只接受 `bucketClass=public-assets`、`status=ready`、未删除的图片资产。已冻结的公开课程 `coverAssetId` 契约保持不变。不得新增可枚举的 `/api/public/media-assets/:assetId`，也不得返回 R2 Key 或私有媒体地址。
+
+### 固定站点内容 Schema
+
+`site-config` V1 data 固定为：
+
+```json
+{
+  "brandName": "浮光AIGC",
+  "logoImageAssetId": null,
+  "contactEmail": "hello@staraigc.cn",
+  "contactPhone": null,
+  "address": "南京市",
+  "footerText": "浮光AIGC",
+  "icpNumber": null,
+  "icpUrl": null,
+  "inquiryServices": [
+    { "id": "ai-workflow", "label": "企业 AI 工作流", "sortOrder": 0 }
+  ]
+}
+```
+
+- `brandName, footerText` 为 `1..200` 字符；`contactEmail` 为有效邮箱且最长 254 字符。
+- `contactPhone, address, icpNumber` 可为空；非空时分别最多 `50/500/100` 字符。
+- `icpUrl` 只允许 `https`；`logoImageAssetId` 可为空，非空时必须引用 ready 的公开图片。
+- `inquiryServices` 为 `1..20` 项；`id` 为唯一的 `^[a-z0-9-]{1,50}$`，`label` 为 `1..100` 字符，`sortOrder` 为 `0..100000` 整数。
+- 该文档只控制官网公开内容，不控制 better-auth 应用名、认证回调地址、邮件发件人、服务域名或部署配置。
+
+`home-content` V1 data 固定为：
+
+```json
+{
+  "hero": {
+    "eyebrow": "南京 · 服务全国",
+    "positioning": "让 AI 进入真实业务现场",
+    "title": "让 AI 进入",
+    "accent": "真实业务现场。",
+    "outline": "从概念到落地",
+    "description": "首页说明",
+    "primaryAction": { "label": "预约业务咨询", "href": "/contact" },
+    "secondaryAction": { "label": "查看项目案例", "href": "/portfolio" },
+    "note": "企业客户 · 内容团队 · AI 应用落地",
+    "imageAssetId": null
+  },
+  "company": {
+    "label": "浮光AIGC的工作方式",
+    "title": "工作方式标题",
+    "description": "工作方式说明",
+    "principles": [
+      {
+        "id": "business-goal",
+        "title": "业务目标",
+        "description": "说明",
+        "sortOrder": 0
+      }
+    ]
+  },
+  "businesses": [
+    {
+      "id": "ai-workflow",
+      "title": "企业 AI 工作流",
+      "description": "说明",
+      "detail": "需求分析 · 流程设计",
+      "href": "/portfolio",
+      "actionLabel": "查看案例",
+      "sortOrder": 0
+    }
+  ],
+  "faq": {
+    "label": "合作问答",
+    "title": "关于合作",
+    "description": "说明",
+    "items": [
+      {
+        "id": "data-boundary",
+        "question": "如何处理资料？",
+        "answer": "回答",
+        "sortOrder": 0
+      }
+    ]
+  },
+  "cta": {
+    "label": "业务咨询",
+    "title": "让 AI 从想法走向执行。",
+    "description": "说明",
+    "action": { "label": "预约业务咨询", "href": "/contact" },
+    "notes": ["从业务问题出发"]
+  }
+}
+```
+
+- 所有必填短标题和按钮文案为 `1..200` 字符，普通说明为 `1..2000` 字符；FAQ answer 最长 5000 字符。
+- `principles` 为 `1..6` 项，`businesses` 为 `1..8` 项，FAQ 为 `0..20` 项，CTA notes 为 `0..6` 项；重复项 `id` 在各自数组内唯一，格式与服务 ID 相同。
+- `href` 只允许以 `/` 开头的站内路径或 `https` URL，拒绝 `javascript:、data:` 和协议相对 URL。
+- 只允许文案、受限链接、公开图片资产引用和排序；不接受 HTML、组件名、CSS、图标代码、视觉 token、任意 section type 或自定义路由。
+- 两个站点内容公开读取接口返回当前发布版本的 data；尚未发布统一返回 `404 NOT_FOUND`。`site-config.logoImageAssetId` 在公开响应中改为 `logoImage: { id, url } | null`，`home-content.hero.imageAssetId` 改为 `image: { id, url } | null`；公开响应不保留这两个内部 ID 字段。
+
+### 案例、团队、品牌和社交账号
+
+四类资源使用独立结构化表和 `isActive` 即时公开，不进入 `site-content` 草稿、版本或回滚。创建默认 `isActive=false`；激活和已激活记录的修改立即影响公开响应。所有管理列表使用通用分页，支持 `isActive` 筛选，按 `sortOrder ASC, id ASC` 稳定排序；管理读取需要 `site-content.read`，写入需要 `site-content.write` 和同源 Origin。
+
+- `GET /api/admin/portfolio`
+- `POST /api/admin/portfolio`
+- `GET /api/admin/portfolio/:caseId`
+- `PATCH /api/admin/portfolio/:caseId`
+- `DELETE /api/admin/portfolio/:caseId`
+- `GET /api/admin/team`
+- `POST /api/admin/team`
+- `GET /api/admin/team/:memberId`
+- `PATCH /api/admin/team/:memberId`
+- `DELETE /api/admin/team/:memberId`
+- `GET /api/admin/brands`
+- `POST /api/admin/brands`
+- `GET /api/admin/brands/:brandId`
+- `PATCH /api/admin/brands/:brandId`
+- `DELETE /api/admin/brands/:brandId`
+- `GET /api/admin/social-accounts`
+- `POST /api/admin/social-accounts`
+- `GET /api/admin/social-accounts/:accountId`
+- `PATCH /api/admin/social-accounts/:accountId`
+- `DELETE /api/admin/social-accounts/:accountId`
+
+案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有 `kind=video` 资产；公开封面必须是 ready 的公开图片。
+
+团队成员写入字段固定为 `name, role, location, experience, education, honors, bio, experienceItems, portraitImageAssetId, portfolioCaseIds, sortOrder, isActive`。`experienceItems` 最多 20 项；`portfolioCaseIds` 最多 20 个且不可重复，只关联未删除案例。公开团队响应只内联当前 active 案例摘要，不直接公开裸媒体资产。
+
+品牌写入字段固定为 `name, logoImageAssetId, websiteUrl, sortOrder, isActive`；社交账号写入字段固定为 `name, logoImageAssetId, url, sortOrder, isActive`。`websiteUrl/url` 可为空或为 `https` URL，Logo 必须是 ready 的公开图片。
+
+写接口返回完整资源。DELETE 先执行引用检查，再软删除并写审计；重复删除返回当前已删除状态，不重复审计。不存在或已删除的公开资源统一返回 `404 NOT_FOUND`，不得暴露 inactive 记录存在性。
+
+`GET /api/public/portfolio` 支持通用分页和 `category` 白名单筛选；列表元素返回 `id, category, classification, title, client, completedMonth, lead, coverImage, overview, sortOrder`。详情额外返回 `hasVideo, sections`，不返回 `videoAssetId`、播放 URL、R2 Key 或内部状态。
+
+`GET /api/public/team` 返回通用分页，元素固定为 `id, name, role, location, experience, education, honors, bio, experienceItems, portraitImage, portfolioCases, sortOrder`；`portfolioCases` 只包含 active 案例的 `id, title, category, coverImage, sortOrder`。`GET /api/public/brands` 元素固定为 `id, name, logoImage, websiteUrl, sortOrder`。`GET /api/public/social-accounts` 元素固定为 `id, name, logoImage, url, sortOrder`。图片描述字段均为 `{ id, url } | null`。
+
+`POST /api/public/portfolio/:caseId/playback-token` 仅允许 active 案例关联的 ready 视频，返回 `{ playbackToken, manifestUrl, expiresAt }`。token 有效期 10 分钟，仅绑定 `caseId + assetId`，无需 Cookie；对应 manifest 路径为 `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`，每次请求重新检查案例和资产状态。
+
+### 商务留言
+
+`POST /api/public/inquiries` 请求体固定为：
+
+```json
+{
+  "email": "customer@example.com",
+  "name": "联系人",
+  "company": "公司名称",
+  "service": "ai-workflow",
+  "budget": "预算范围",
+  "message": "需求描述",
+  "turnstileToken": "cloudflare-token"
+}
+```
+
+- `email, name, service, turnstileToken` 必填；`company, budget, message` 可为空。trim 后上限依次为 `254/100/200/50/100/10000` 字符，拒绝控制字符和 HTML 标签；`service` 必须匹配当前已发布 `site-config.inquiryServices[].id`。
+- 后端验证 Turnstile 的 `success、hostname、action=inquiry-submit`。失败返回 `400 INQUIRY_CHALLENGE_INVALID`；验证服务不可用返回 `503 INQUIRY_CHALLENGE_UNAVAILABLE`，不写留言。
+- 所有尝试先按 PostgreSQL 限流：同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局滚动 1 小时最多 100 次；超限返回 `429 INQUIRY_RATE_LIMITED`。不引入 Redis。
+- 对规范化后的 `email + service + message` 计算 dedupe hash；10 分钟内重复请求不创建第二条记录或通知邮件，但仍返回与首次相同的 HTTP `201` 和 `{ status: "received" }`。
+- 数据库成功持久化决定 HTTP 成功。提交后尝试发送管理员通知邮件；邮件失败不回滚、不向访客暴露，只生成脱敏 `system_alert`。
+
+管理接口固定为：
+
+- `GET /api/admin/inquiries`：需要 `inquiries.read`，支持 `page, pageSize, search, service, isRead, deleted, from, to`；`search` 只匹配 name/email/company，按 `createdAt DESC, id DESC` 排序。列表元素固定为 `id, email, name, company, service, budget, messagePreview, isRead, readAt, notificationStatus, createdAt, deletedAt, purgeAfter`，`messagePreview` 最多 200 字符。
+- `GET /api/admin/inquiries/:inquiryId`：需要 `inquiries.read`，返回 `id, email, name, company, service, budget, message, isRead, readAt, notificationStatus, notificationErrorCode, createdAt, updatedAt, deletedAt, purgeAfter`；不返回 Turnstile token、dedupe key 或原始安全验证响应。`notificationStatus` 只允许 `pending/sent/failed`。
+- `PATCH /api/admin/inquiries/:inquiryId`：需要 `inquiries.write`，请求体只接受 `{ isRead }`；真实变化时写 `inquiry.read_state_changed` 审计。
+- `DELETE /api/admin/inquiries/:inquiryId`：需要 `inquiries.write`，软删除并写 `inquiry.deleted` 审计。
+- `POST /api/admin/inquiries/:inquiryId/restore`：需要 `inquiries.write`，只恢复软删除未满 30 天的记录并写 `inquiry.restored` 审计。
+
+状态未变化的 PATCH/DELETE/restore 返回 HTTP `200` 当前记录，不重复业务审计。软删除满 30 天或创建满 365 天的留言由系统物理清除；审计不复制姓名、邮箱、公司或正文。普通 GET 不审计。
+
+本节稳定错误码包括 `SITE_CONTENT_SCHEMA_INVALID, PUBLIC_ASSET_INVALID, PORTFOLIO_INVALID, TEAM_MEMBER_INVALID, BRAND_INVALID, SOCIAL_ACCOUNT_INVALID, INQUIRY_INVALID, INQUIRY_CHALLENGE_INVALID, INQUIRY_CHALLENGE_UNAVAILABLE, INQUIRY_RATE_LIMITED`。资源引用不合法返回 `400`，被引用资源删除冲突返回 `409 RESOURCE_IN_USE`。
 
 ### 公开课程目录
 
@@ -209,7 +389,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ## 站点内容管理
 
-当前纵向切片状态：`IMPLEMENTED`。Key 白名单、草稿版本、发布历史、乐观锁、审计和回滚密码校验已接入；字段级固定 JSON Schema 仍为 `PLANNED`，本切片只接受结构化 JSON 对象，不擅自定义 Dashboard 字段。
+当前纵向切片状态：生命周期 `IMPLEMENTED`，字段 Schema `FROZEN / PLANNED`。Key 白名单、草稿版本、发布历史、乐观锁、审计和回滚密码校验已接入；后续实现必须按本文件“固定站点内容 Schema”验证，不再接受任意结构化 JSON。
 
 - `GET /api/admin/site-content/:key`
 - `PUT /api/admin/site-content/:key/draft`
@@ -220,7 +400,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 `key` 只允许 `site-config` 和 `home-content`。更新草稿、发布和回滚都提交当前 `version`，冲突返回 `409 VERSION_CONFLICT`。发布和回滚写审计，回滚需要当前密码。
 
-案例、团队、品牌和社交账号均使用 `/api/admin/{resource}` REST 接口。写入使用结构化 Schema，删除默认软删除，链接只允许 `https`。
+案例、团队、品牌和社交账号的接口、字段和公开语义见“公开内容与留言”，不参与本节版本生命周期。
 
 ## 课程、结构与教师
 
@@ -240,14 +420,13 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ## 学习与进度
 
-当前纵向切片状态：`VERIFIED`。本节已冻结并实现课程目录、本人小节读取和学习进度；播放 token 属于未冻结媒体 API，本切片不实现。
+当前纵向切片状态：学习目录与进度 `VERIFIED`，播放授权 `FROZEN / PLANNED`。
 
 - `GET /api/me/courses`
 - `GET /api/me/courses/:courseId`
 - `GET /api/me/lessons/:lessonId`
 - `PUT /api/me/lessons/:lessonId/progress`
 - `GET /api/me/courses/:courseId/progress`
-- `POST /api/me/lessons/:lessonId/playback-token`
 
 ### 课程列表
 
@@ -354,7 +533,24 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 学习接口错误码：未认证为 `401 UNAUTHORIZED`，无有效受限资格为 `403 COURSE_ACCESS_REQUIRED`，资源不存在为 `404 NOT_FOUND`，课程未发布为 `409 COURSE_NOT_PUBLISHED`，进度字段或范围无效为 `400 PROGRESS_INVALID`。
 
-`POST /api/me/lessons/:lessonId/playback-token` 的请求/响应字段和错误语义尚未在 MEDIA.md 冻结，保持 `PLANNED`，本切片不实现。
+播放授权接口状态：`FROZEN / PLANNED`。
+
+- `POST /api/me/lessons/:lessonId/playback-token`
+- `GET /api/me/playback/:playbackToken/manifest.m3u8`
+
+`POST /api/me/lessons/:lessonId/playback-token` 要求 active、已验证邮箱的 Cookie Session，请求体为空。课程和小节必须已发布，视频资产必须为 `kind=video, status=ready`；restricted 课程还必须有当前有效资格。成功返回 HTTP `200`：
+
+```json
+{
+  "playbackToken": "signed-token",
+  "manifestUrl": "/api/me/playback/signed-token/manifest.m3u8",
+  "expiresAt": "2026-07-19T12:10:00.000Z"
+}
+```
+
+token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 `Authorization: Bearer` 使用。`GET /api/me/playback/:playbackToken/manifest.m3u8` 仍要求同一用户 Cookie Session，并重新检查课程发布状态和当前资格；成功返回 `application/vnd.apple.mpegurl`，将分片改写为 15 分钟 R2 签名 URL，不使用 JSON envelope。资格撤销立即阻断新 token 和新 manifest，已经签发的分片 URL 最多继续有效 15 分钟。
+
+错误码包括 `403 COURSE_ACCESS_REQUIRED`、`404 NOT_FOUND`、`409 COURSE_NOT_PUBLISHED`、`409 MEDIA_NOT_READY` 和 `400 PLAYBACK_TOKEN_INVALID`；过期、签名错误、用户不匹配或资源不匹配统一使用 `PLAYBACK_TOKEN_INVALID`，不得泄露 token 内容。
 
 ## 课程访问资格
 
@@ -400,6 +596,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 - `contentHtml` 为必填非空字符串，服务端清洗后保存，最大 200000 字符。
 - `attachmentAssetIds` 可选，只能引用当前用户拥有、`kind=attachment`、私有业务 Bucket 且状态为 `ready` 的媒体资产。
+- 单次 submission 最多绑定 5 个附件，附件总大小不超过 200 MB；ID 不得重复。附件必须仍处于未绑定状态，创建 submission 时在同一数据库事务内写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, userId, attemptNo, contentHtml, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, createdAt`。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
 
@@ -439,30 +636,113 @@ pending --cancel---> cancelled
 
 ## 媒体与附件
 
-当前媒体基础子切片状态：`VERIFIED`。`media_asset/media_job` Schema、三 Bucket Key policy、上传大小/MIME/ClamAV/FFprobe 边界、临时文件清理适配器和 service 层租约/重试校验已实现并通过 backend 契约测试；上传接口的请求/响应字段尚未在本契约中冻结，因此 `/api/admin/media-assets` 等接口仍为 `PLANNED`，本轮不新增路由。
+当前媒体基础模型状态：`VERIFIED`；上传、Worker、HLS、附件和播放 API 状态：`FROZEN / PLANNED`。以下契约可直接用于 RED 测试，禁止通过旧 `/api/storage/upload-image` 或其他兼容路径调用。
 
-上传 API 的冻结缺口：
-
-- `POST /api/admin/media-assets` 的传输方式（multipart 字段名或原始流）、必填字段、`kind/title` 语义和成功响应是否包含 `assetId/jobId/status`。
-- MIME、大小、ClamAV、FFprobe、R2 失败时的稳定错误码和 HTTP 状态映射。
-- `GET /api/admin/media-assets` 的筛选字段、排序字段、分页输出和私有 Key 的返回规则。
-- `PATCH/DELETE /api/admin/media-assets/:assetId` 的可变字段、引用检查、软删除语义和审计要求。
-- `GET /api/admin/media-jobs/:jobId` 与 `POST /api/admin/media-jobs/:jobId/retry` 的响应字段、重试权限和幂等语义。
-
-以上字段冻结前，后端不得新增这些路由，也不得由 Dashboard 通过旧 `/api/storage/upload-image` 兼容调用课程媒体接口。
+以下媒体接口实现状态：`FROZEN / PLANNED`。
 
 - `POST /api/admin/media-assets`
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
+- `POST /api/admin/media-assets/:assetId/playback-token`
+- `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
 - `POST /api/me/attachments`
+- `POST /api/me/submission-attachments/:attachmentId/download-token`
+- `POST /api/admin/submission-attachments/:attachmentId/download-token`
 
-视频上传立即返回资产 ID 和 `processing`，HTTP 请求不等待转码。私有附件只返回资源 ID，不返回永久 R2 URL。完整处理和播放契约见 [MEDIA.md](./MEDIA.md)。
+### 管理媒体上传
+
+`POST /api/admin/media-assets` 需要 `media.write`、同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data`，字段固定为 `file, kind, title`。`kind` 只允许 `image/video`，`title` trim 后为 `1..200` 字符并拒绝控制字符和 HTML 标签；客户端不得提交 Bucket、对象 Key、状态、创建者或 MIME 探测结果。
+
+- `image` 只允许 JPEG、PNG、GIF、WebP，最大 10 MB，服务端固定写入 `public-assets`。扫描和 R2 写入成功后同步成为 `ready`，返回 HTTP `201`。
+- `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。
+- 所有文件流式写入临时文件并同步计算 SHA-256，禁止完整读入内存。ClamAV 不可用或超时统一 fail closed，不上传 R2、不创建可用资产。
+- V1 全局最多同时接收 1 个视频上传，图片和附件合计最多 4 个；槽位使用 PostgreSQL 带过期时间的租约。超限返回 `429 MEDIA_UPLOAD_BUSY` 和 `Retry-After`。
+- 视频开始接收前必须确认临时卷可用空间不少于请求体大小加 8 GB；不足返回 `503 MEDIA_TEMP_STORAGE_UNAVAILABLE`。
+
+成功 data 固定为：
+
+```json
+{
+  "asset": {
+    "id": "asset-id",
+    "kind": "video",
+    "title": "课程视频",
+    "status": "processing",
+    "originalName": "lesson.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 1000,
+    "durationSeconds": 600,
+    "createdBy": "user-id",
+    "publicUrl": null,
+    "errorCode": null,
+    "errorMessage": null,
+    "createdAt": "2026-07-19T12:00:00.000Z",
+    "updatedAt": "2026-07-19T12:00:00.000Z"
+  },
+  "job": {
+    "id": "job-id",
+    "assetId": "asset-id",
+    "kind": "transcode",
+    "status": "pending",
+    "attempts": 0,
+    "errorCode": null,
+    "errorMessage": null,
+    "startedAt": null,
+    "finishedAt": null,
+    "createdAt": "2026-07-19T12:00:00.000Z"
+  }
+}
+```
+
+图片响应的 `job` 固定为 null，`publicUrl` 为公开自定义域名 URL；视频和任何私有资源的 `publicUrl` 固定为 null。任何响应都不得包含 `bucketClass, sourceKey, manifestKey, leaseOwner` 或永久私有 URL。
+
+`Idempotency-Key` 按“用户 + endpoint + key”保留 24 小时。相同文件 hash 与元数据重复提交返回首次成功的 HTTP 状态和 data；首次请求仍在处理时返回 `409 MEDIA_UPLOAD_IN_PROGRESS`；同一 key 用于不同文件或元数据返回 `409 IDEMPOTENCY_CONFLICT`。失败请求允许使用同一 key 重新发起，已产生的临时文件和不完整 R2 对象必须先补偿清理。
+
+### 媒体查询、修改、删除和任务
+
+`GET /api/admin/media-assets` 需要 `media.read`，支持 `page, pageSize, kind=image|video, status=processing|ready|failed, createdBy`，按 `createdAt DESC, id DESC` 排序。管理员可读取全部；教师只能读取自己创建的资产，以及当前负责课程已引用资产的只读元数据。列表元素与上传响应中的 asset 字段一致。
+
+`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`。无引用时先软删除并写 `media.asset_deleted` 审计，再由可重试清理任务删除 R2 对象。
+
+`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing 并创建新的 pending job，不覆盖旧 job。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计。
+
+`POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查。
+
+### 学员附件
+
+`POST /api/me/attachments` 要求 active、已验证邮箱的 Cookie Session、同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP 和 PDF，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。成功返回 HTTP `201`：
+
+```json
+{
+  "id": "asset-id",
+  "originalName": "work.pdf",
+  "mimeType": "application/pdf",
+  "sizeBytes": 1000,
+  "status": "ready",
+  "pendingExpiresAt": "2026-07-20T12:00:00.000Z"
+}
+```
+
+附件资产记录 `ownerUserId`，上传后先处于未绑定状态。每名用户同时最多 10 个未绑定附件且总计不超过 500 MB，滚动 1 小时最多发起 20 次上传，失败尝试也计数；超限分别返回 `409 ATTACHMENT_PENDING_LIMIT` 或 `429 ATTACHMENT_RATE_LIMITED`。24 小时未绑定附件由清理任务软删除并清除 R2 对象。幂等语义与管理媒体上传一致。
+
+附件下载授权接口请求体为空，成功返回 `{ downloadUrl, expiresAt }`，R2 URL 有效期 10 分钟并设置安全的下载文件名。`/api/me` 只允许 submission 所有者下载，资格结束后仍按历史提交读取语义允许；`/api/admin` 需要 `submissions.read`，管理员可全局访问，教师必须仍负责对应课程。不得提供裸 `media_asset` 通用下载接口。
+
+### 上传和播放错误
+
+- `400`：`MEDIA_KIND_INVALID, MEDIA_TITLE_INVALID, MEDIA_MIME_MISMATCH, MEDIA_MIME_UNKNOWN, MEDIA_VIDEO_STREAM_MISSING, MEDIA_DURATION_INVALID, PLAYBACK_TOKEN_INVALID`。
+- `413`：`MEDIA_SIZE_LIMIT`。
+- `422`：`MEDIA_MALWARE_DETECTED`。
+- `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
+- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, STORAGE_CAPACITY_UNAVAILABLE`。
+- `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
+
+完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
 
 ## 审计、告警与导出
 
-当前阶段 6 运维首个纵向切片状态：`VERIFIED`。留言 CRUD 的字段 Schema 尚未冻结，继续保持 `PLANNED`；审计查询、系统告警读取/解决和审计 CSV 导出已实现。
+当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`；容量读取和商务留言状态：`FROZEN / PLANNED`。
 
 ### 审计查询
 
@@ -481,6 +761,26 @@ pending --cancel---> cancelled
 
 以上接口错误码包括 `AUDIT_INVALID`、`ALERT_INVALID`、`ALERT_STATE_CONFLICT` 和 `EXPORT_INVALID`。
 
-容量阈值策略已在后端 service 实现：总预算 100 GB，80% 生成告警，90% 禁止新视频上传但允许数据库备份。容量采集和容量读数 API 尚未冻结，保持 `PLANNED`；在字段、数据来源和权限冻结前，不新增 `/api/admin/storage/capacity` 或其他兼容路径。
+### R2 容量
 
-`GET/PATCH/DELETE /api/admin/inquiries` 仍为 `PLANNED`，待商务留言字段和状态契约冻结后实现。
+容量读取接口状态：`FROZEN / PLANNED`。
+
+`GET /api/admin/storage/capacity` 需要 `media.read`，只读取 PostgreSQL 最新快照，不在 HTTP 请求中遍历 R2。成功 data 固定为：
+
+```json
+{
+  "publicAssetsBytes": 0,
+  "courseMediaBytes": 0,
+  "attachmentsBytes": 0,
+  "backupsBytes": 0,
+  "totalBytes": 0,
+  "budgetBytes": 107374182400,
+  "warningThresholdBytes": 85899345920,
+  "videoBlockThresholdBytes": 96636764160,
+  "videoUploadsBlocked": false,
+  "collectedAt": "2026-07-19T12:00:00.000Z",
+  "stale": false
+}
+```
+
+容量采集任务每 30 分钟分页执行 R2 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。超过 60 分钟的最新快照返回 `stale=true`；没有快照返回 `503 STORAGE_CAPACITY_UNAVAILABLE`。采集失败不得写入零值或覆盖旧快照，只生成/更新脱敏 `capacity_threshold` 告警。总预算仍为 100 GB，80% 告警，90% 阻止新视频上传；备份不受应用阈值阻断。容量无新鲜快照时视频上传 fail closed，图片和附件继续受各自配额控制。

@@ -10,6 +10,8 @@ ADR 只记录难以逆转、存在真实权衡且仅看代码无法理解原因�
 - [ADR-0006：废弃旧后台兼容并统一 Cookie API](./0006-cookie-only-admin-api.md)
 - [ADR-0007：R2 使用三个权限隔离 Bucket](./0007-three-isolated-r2-buckets.md)
 - [ADR-0008：当前用户有效权限使用 `/api/me` 投影](./0008-current-user-effective-permissions.md)
+- [ADR-0009：服务端媒体入口与 scoped 访问授权](./0009-media-ingress-and-scoped-access.md)
+- [ADR-0010：结构化公开内容与持久化容量快照](./0010-structured-public-content-and-capacity-snapshots.md)
 
 ## 已被替代决策
 

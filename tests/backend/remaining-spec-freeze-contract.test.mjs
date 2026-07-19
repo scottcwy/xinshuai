@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+const read = (path) => readFile(new URL(path, root), 'utf8');
+
+test('remaining backend slices are frozen without claiming implementation', async () => {
+  const [api, dataModel, media, security, deployment, roadmap] =
+    await Promise.all([
+      read('docs/backend/API.md'),
+      read('docs/backend/DATA_MODEL.md'),
+      read('docs/backend/MEDIA.md'),
+      read('docs/backend/SECURITY.md'),
+      read('docs/backend/DEPLOYMENT.md'),
+      read('docs/backend/ROADMAP.md'),
+    ]);
+
+  assert.match(api, /媒体接口实现状态：`FROZEN \/ PLANNED`/);
+  assert.match(api, /容量读取接口状态：`FROZEN \/ PLANNED`/);
+  assert.match(api, /结构化内容与留言接口状态：`FROZEN \/ PLANNED`/);
+  assert.match(roadmap, /字段级固定 JSON Schema.*FROZEN \/ PLANNED/s);
+
+  assert.match(api, /multipart\/form-data/);
+  assert.match(api, /Idempotency-Key/);
+  assert.match(api, /MEDIA_UPLOAD_BUSY/);
+  assert.match(media, /视频上传并发为 1/);
+  assert.match(deployment, /临时卷；该卷不得小于 20 GB/);
+  assert.match(security, /ClamAV.*失败关闭/s);
+
+  assert.match(
+    media,
+    /attachments\/\{userId\}\/\{assetId\}\/original\.\{ext\}/
+  );
+  assert.doesNotMatch(media, /attachments\/\{userId\}\/\{submissionId\}/);
+  assert.match(dataModel, /pending_expires_at/);
+  assert.match(dataModel, /team_member_portfolio_case/);
+
+  assert.match(api, /POST \/api\/me\/lessons\/:lessonId\/playback-token/);
+  assert.match(api, /GET \/api\/me\/playback\/:playbackToken\/manifest\.m3u8/);
+  assert.match(api, /POST \/api\/public\/portfolio\/:caseId\/playback-token/);
+  assert.match(
+    api,
+    /GET \/api\/public\/portfolio-playback\/:playbackToken\/manifest\.m3u8/
+  );
+  assert.match(
+    api,
+    /POST \/api\/admin\/media-assets\/:assetId\/playback-token/
+  );
+  assert.match(
+    api,
+    /GET \/api\/admin\/media-playback\/:playbackToken\/manifest\.m3u8/
+  );
+  assert.match(api, /最多继续有效 15 分钟/);
+  assert.match(api, /submission-attachments\/:attachmentId\/download-token/);
+
+  assert.match(api, /logoImage: \{ id, url \} \| null/);
+  assert.match(api, /不得新增可枚举的 `\/api\/public\/media-assets\/:assetId`/);
+  assert.match(api, /Turnstile/);
+  assert.match(api, /success、hostname、action=inquiry-submit/);
+  assert.match(api, /INQUIRY_CHALLENGE_INVALID/);
+  assert.match(api, /INQUIRY_CHALLENGE_UNAVAILABLE/);
+  assert.match(api, /软删除满 30 天.*创建满 365 天/s);
+
+  assert.match(dataModel, /storage_capacity_snapshot/);
+  assert.match(api, /30 分钟.*ListObjectsV2/s);
+  assert.match(api, /超过 60 分钟.*stale/s);
+  assert.match(deployment, /每月至少一次恢复演练/);
+  assert.match(deployment, /重大数据库迁移上线前额外执行/);
+});

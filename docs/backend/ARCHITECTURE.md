@@ -80,6 +80,16 @@ V1 仅支持中文，不定义英文内容实体。底层 Paraglide 和现有英
 
 每个内容文档保留草稿、当前已发布版本和发布历史。预览仅内部可见；官网只读已发布版本；发布和回滚都使用乐观锁并写入审计。
 
+案例、团队、品牌和社交账号使用 `isActive` 即时公开，不加入内容文档版本体系。团队作品只关联案例。管理写入保存公开图片资产 ID，公开 API 由服务端校验后内联公开 URL；不存在通用公开媒体查询接口。
+
+## 媒体边界
+
+管理媒体与学员附件都经 API 流式落盘、ClamAV/FFprobe 校验和服务端 Bucket 选择。附件先成为本人 pending asset，再在 Submission 事务中绑定；R2 Key 不包含尚未生成的 Submission ID。
+
+Media Worker 是同仓库独立长驻进程，通过 PostgreSQL 租约单并发转码。课程、管理预览和公开案例分别使用 scoped playback token；API 只返回动态 manifest 和短时 R2 地址，不代理视频分片字节。
+
+R2 容量由定时任务采集并写 PostgreSQL snapshot，Dashboard 读取快照而不是同步扫描对象列表。
+
 ## 订单与资格
 
 - 官网不创建课程订单，不提供课程在线支付。
