@@ -5,7 +5,7 @@
 - `media_asset/media_job` 三方言 Schema、状态转移策略、三 Bucket 确定性 Key policy、上传大小/MIME 边界、ClamAV/FFprobe 适配接口和临时文件清理已实现并有 backend 契约测试。
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
-- 管理图片上传和学员附件上传已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2 与 ClamAV 的联调环境执行 HTTP Smoke。视频上传、pending 附件清理、独立 Worker、HLS、播放授权和容量采集仍为 `FROZEN / PLANNED`；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 管理图片、视频上传和学员附件上传，以及独立 Media Worker 已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。pending 附件清理、HLS、播放授权和容量采集仍为 `FROZEN / PLANNED`；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 
 ## V1 目标
 
@@ -30,6 +30,8 @@ Media Worker
   -> media_asset(ready), media_job(succeeded)
   -> delete temporary files
 ```
+
+当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，FFmpeg 最长运行两小时；失败任务最多自动重试三次，最终失败会把资产置为 `failed` 并创建 `media_failure` 告警。HLS 源文件下载、产物上传和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。
 
 图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频上传请求不等待 FFmpeg。所有文件必须流式落盘，禁止把大文件完整读入内存。
 

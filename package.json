@@ -8,6 +8,7 @@
     "prebuild": "node scripts/db-setup.mjs",
     "build": "vite build",
     "start": "node .output/server/index.mjs",
+    "worker:media": "tsx src/workers/media.ts",
     "precf:build": "node scripts/db-setup.mjs",
     "cf:build": "NITRO_PRESET=cloudflare_module vite build",
     "cf:deploy": "sh -c 'set -a && [ -f .env.production ] && . ./.env.production; set +a && pnpm cf:build && exec wrangler deploy'",

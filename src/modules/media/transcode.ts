@@ -1,15 +1,6 @@
-/**
- * V1 FFmpeg / HLS transcode policy module.
- *
- * Pure functions — no database, no R2, no worker lease logic.
- * Contract: MEDIA.md "简单 HLS" section + API.md media playback specs.
- *
- * - H.264 + AAC, single rendition, no master playlist
- * - Max 1920×1080, no upscaling
- * - Max 30 fps, AAC 128kbps
- * - HLS segment target ~6 seconds
- * - Deterministic output path from assetId
- */
+/** Pure V1 FFmpeg/HLS policy. It has no database, R2, or worker concerns. */
+
+import { isAbsolute, join, relative, resolve } from 'node:path';
 
 export const TRANSCODE_POLICY = {
   videoCodec: 'libx264' as const,
@@ -19,7 +10,6 @@ export const TRANSCODE_POLICY = {
   maxHeight: 1080,
   maxFps: 30,
   segmentTargetSeconds: 6,
-  maxDurationSeconds: 86400,
   minDurationSeconds: 1,
 } as const;
 
@@ -53,7 +43,8 @@ function transcodePolicyError(
 
 /**
  * Validate that input metadata is suitable for video transcode.
- * Rejects non-video kinds, invalid durations, and non-integer dimensions/fps.
+ * Rejects non-video kinds and malformed FFprobe metadata. V1 does not invent
+ * a maximum duration beyond the upload and infrastructure limits in API.md.
  */
 export function validateTranscodeInput(input: TranscodeValidationInput): void {
   if (input.kind !== 'video') {
@@ -64,12 +55,11 @@ export function validateTranscodeInput(input: TranscodeValidationInput): void {
     input.durationSeconds === undefined ||
     input.durationSeconds === null ||
     !Number.isFinite(input.durationSeconds) ||
-    input.durationSeconds < TRANSCODE_POLICY.minDurationSeconds ||
-    input.durationSeconds > TRANSCODE_POLICY.maxDurationSeconds
+    input.durationSeconds < TRANSCODE_POLICY.minDurationSeconds
   ) {
     throw transcodePolicyError(
       'MEDIA_DURATION_INVALID',
-      `视频时长必须为 ${TRANSCODE_POLICY.minDurationSeconds}..${TRANSCODE_POLICY.maxDurationSeconds} 秒`
+      `视频时长必须不小于 ${TRANSCODE_POLICY.minDurationSeconds} 秒`
     );
   }
 
@@ -92,7 +82,7 @@ export function validateTranscodeInput(input: TranscodeValidationInput): void {
   }
 
   if (input.sourceFps !== undefined && input.sourceFps !== null) {
-    if (!Number.isInteger(input.sourceFps) || input.sourceFps <= 0) {
+    if (!Number.isFinite(input.sourceFps) || input.sourceFps <= 0) {
       throw transcodePolicyError('MEDIA_FPS_INVALID', '视频帧率必须为正整数');
     }
   }
@@ -105,11 +95,11 @@ export function validateTranscodeInput(input: TranscodeValidationInput): void {
  *   {outputDir}/index.m3u8        — HLS playlist
  *   {outputDir}/segment-%05d.ts   — MPEG-TS segments
  *
- * Scale: min(sourceW, 1920) : min(sourceH, 1080) — never upscale.
- * FPS:   min(sourceFps, 30) — never increase framerate.
+ * Scale: force_original_aspect_ratio=decrease — never upscale or distort.
+ * FPS:   -fpsmax 30 — caps high frame rates without increasing low ones.
  * Audio: AAC 128kbps.
  * Encoder: libx264 with yuv420p pixel format for wide compatibility.
- * HLS:    ~6s segments, hls_init_time 6 for consistent initial segment.
+ * HLS:    ~6s VOD segments with a complete playlist.
  */
 export function buildFfmpegArgs(input: TranscodeInput): string[] {
   const args: string[] = [
@@ -130,37 +120,20 @@ export function buildFfmpegArgs(input: TranscodeInput): string[] {
     '+faststart',
   ];
 
-  // Scale filter: never upscale beyond source dimensions
-  if (
-    input.sourceWidth != null &&
-    input.sourceHeight != null &&
-    Number.isInteger(input.sourceWidth) &&
-    Number.isInteger(input.sourceHeight) &&
-    input.sourceWidth > 0 &&
-    input.sourceHeight > 0
-  ) {
-    const targetW = Math.min(input.sourceWidth, TRANSCODE_POLICY.maxWidth);
-    const targetH = Math.min(input.sourceHeight, TRANSCODE_POLICY.maxHeight);
-    args.push('-vf', `scale=${targetW}:${targetH}`);
-  }
-
-  // FPS cap: never increase framerate
-  if (
-    input.sourceFps != null &&
-    Number.isInteger(input.sourceFps) &&
-    input.sourceFps > 0
-  ) {
-    const targetFps = Math.min(input.sourceFps, TRANSCODE_POLICY.maxFps);
-    args.push('-r', String(targetFps));
-  }
+  args.push(
+    '-vf',
+    `scale=w='min(${TRANSCODE_POLICY.maxWidth},iw)':h='min(${TRANSCODE_POLICY.maxHeight},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+    '-fpsmax',
+    String(TRANSCODE_POLICY.maxFps)
+  );
 
   // HLS output
   const segmentTarget = TRANSCODE_POLICY.segmentTargetSeconds;
   args.push(
     '-hls_time',
     String(segmentTarget),
-    '-hls_init_time',
-    String(segmentTarget),
+    '-hls_playlist_type',
+    'vod',
     '-hls_list_size',
     '0',
     '-hls_segment_filename',
@@ -176,7 +149,13 @@ export function buildFfmpegArgs(input: TranscodeInput): string[] {
  * and assetId. Used so that retries always produce output in the same place.
  */
 export function buildHlsOutputPath(workDir: string, assetId: string): string {
-  return `${workDir.replace(/\/+$/, '')}/${assetId}`;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(assetId)) {
+    throw transcodePolicyError('MEDIA_OUTPUT_PATH_INVALID', '媒体资产 ID 无效');
+  }
+  const root = resolve(workDir);
+  const output = join(root, assetId);
+  assertSafeOutputPath(output, root);
+  return output;
 }
 
 /**
@@ -194,17 +173,21 @@ export function assertSafeOutputPath(
     );
   }
 
-  const normalized = outputPath.replace(/\/+$/, '');
-  const rootNorm = allowedRoot.replace(/\/+$/, '');
-
-  if (!normalized.startsWith(rootNorm + '/') && normalized !== rootNorm) {
+  const normalized = resolve(outputPath);
+  const rootNorm = resolve(allowedRoot);
+  const relativePath = relative(rootNorm, normalized);
+  if (
+    relativePath.startsWith('..') ||
+    relativePath === '..' ||
+    isAbsolute(relativePath)
+  ) {
     throw transcodePolicyError(
       'MEDIA_OUTPUT_PATH_INVALID',
       '输出路径必须在允许的工作目录内'
     );
   }
 
-  if (outputPath.includes('..')) {
+  if (outputPath.split('/').some((segment) => segment === '..')) {
     throw transcodePolicyError(
       'MEDIA_OUTPUT_PATH_INVALID',
       '输出路径不允许包含路径穿越'

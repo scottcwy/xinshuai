@@ -206,23 +206,55 @@ function defaultFfprobeInspector(): FfprobeInspector {
           '-select_streams',
           'v:0',
           '-show_entries',
-          'stream=codec_type:format=duration,format_name',
+          'stream=codec_type,width,height,avg_frame_rate,r_frame_rate:format=duration,format_name',
           '-of',
           'json',
           filePath,
         ]);
         const parsed = JSON.parse(stdout) as {
-          streams?: Array<{ codec_type?: string }>;
+          streams?: Array<{
+            codec_type?: string;
+            width?: number;
+            height?: number;
+            avg_frame_rate?: string;
+            r_frame_rate?: string;
+          }>;
           format?: { duration?: string; format_name?: string };
         };
+        const stream = parsed.streams?.find(
+          (candidate) => candidate.codec_type === 'video'
+        );
+        const sourceWidth = stream?.width;
+        const sourceHeight = stream?.height;
+        const validWidth =
+          typeof sourceWidth === 'number' &&
+          Number.isInteger(sourceWidth) &&
+          sourceWidth > 0
+            ? sourceWidth
+            : null;
+        const validHeight =
+          typeof sourceHeight === 'number' &&
+          Number.isInteger(sourceHeight) &&
+          sourceHeight > 0
+            ? sourceHeight
+            : null;
+        const parseRate = (value?: string) => {
+          if (!value || value === '0/0') return null;
+          const [numerator, denominator] = value.split('/').map(Number);
+          if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
+            return null;
+          }
+          if (denominator === 0) return null;
+          const rate = numerator / denominator;
+          return Number.isFinite(rate) && rate > 0 ? rate : null;
+        };
         return {
-          hasVideoStream: parsed.streams?.some(
-            (stream) => stream.codec_type === 'video'
-          )
-            ? true
-            : false,
+          hasVideoStream: Boolean(stream),
           durationSeconds: Number(parsed.format?.duration),
           container: parsed.format?.format_name || '',
+          sourceWidth: validWidth,
+          sourceHeight: validHeight,
+          sourceFps: parseRate(stream?.avg_frame_rate || stream?.r_frame_rate),
         };
       } catch {
         throw uploadError('MEDIA_VIDEO_STREAM_MISSING', 'FFprobe 校验失败');

@@ -652,14 +652,14 @@ pending --cancel---> cancelled
 
 当前媒体基础模型状态：`VERIFIED`。
 
-Worker、HLS 和播放 API 状态：`FROZEN / PLANNED`。
+Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / PLANNED`。
 
-管理媒体上传（image）和附件上传已实现，状态：`FROZEN / IMPLEMENTED`。
+管理媒体上传（image/video）和附件上传已实现，状态：`FROZEN / IMPLEMENTED`。
 禁止通过旧 `/api/storage/upload-image` 或其他兼容路径调用。
 
 已实现接口状态：`FROZEN / IMPLEMENTED`。
 
-- `POST /api/admin/media-assets`（image 流程）
+- `POST /api/admin/media-assets`（image/video 流程）
 - `POST /api/me/attachments`
 
 以下接口实现状态：`FROZEN / PLANNED`。

@@ -182,6 +182,9 @@ export type FfprobeResult = {
   hasVideoStream: boolean;
   durationSeconds: number;
   container: string;
+  sourceWidth?: number | null;
+  sourceHeight?: number | null;
+  sourceFps?: number | null;
 };
 
 export type FfprobeInspector = {

@@ -1,5 +1,7 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import { envConfigs } from '@/config';
 
@@ -19,6 +21,12 @@ export type R2ObjectInput = {
   filePath: string;
   contentType: string;
   disposition?: 'inline' | 'attachment';
+};
+
+export type R2ObjectDownloadInput = {
+  bucketClass: R2BucketClass;
+  key: string;
+  filePath: string;
 };
 
 export type R2ObjectStore = {
@@ -118,6 +126,20 @@ export const r2ObjectStore: R2ObjectStore = {
     }
   },
 };
+
+export async function downloadR2Object(input: R2ObjectDownloadInput) {
+  const { url } = objectUrl(input.bucketClass, input.key);
+  const client = await clientFor(input.bucketClass);
+  const response = await client.fetch(new Request(url, { method: 'GET' }));
+  if (!response.ok || !response.body) {
+    throw r2Error(`R2 下载失败（${response.status}）`);
+  }
+
+  await pipeline(
+    Readable.fromWeb(response.body as any),
+    createWriteStream(input.filePath)
+  );
+}
 
 export function getPublicAssetUrl(key: string) {
   const domain = envConfigs.r2_public_domain.trim().replace(/\/$/, '');
