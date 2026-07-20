@@ -88,8 +88,6 @@ function SignUpPage() {
   const emailEnabled = configs.email_auth_enabled !== 'false';
   const googleEnabled = configs.google_auth_enabled === 'true';
   const githubEnabled = configs.github_auth_enabled === 'true';
-  const emailVerificationEnabled =
-    configs.email_verification_enabled === 'true';
   const inviteCodeRequired = configs.invite_code_required === 'true';
   const hasSocial = googleEnabled || githubEnabled;
   const hasAnyMethod = emailEnabled || hasSocial;
@@ -143,7 +141,12 @@ function SignUpPage() {
           } catch {}
         }
 
-        if (emailVerificationEnabled) {
+        if (result.data?.token) {
+          // Optional verification mode lets Better Auth create a real session
+          // for the newly registered user; preserve that Cookie Session.
+          navigatingRef.current = true;
+          window.location.assign(localizeHref(afterLoginUrl));
+        } else {
           const verifyPath = `/verify-email?sent=1&email=${encodeURIComponent(
             value.email
           )}&callbackUrl=${encodeURIComponent(afterLoginUrl)}`;
@@ -152,12 +155,6 @@ function SignUpPage() {
             callbackURL: localizeHref(afterLoginUrl),
           });
           router.push(verifyPath);
-        } else {
-          // Hard navigation so the destination reloads with a fresh session
-          // cookie — a client push would let the guard read a stale (logged-out)
-          // session store and bounce straight back to /sign-in.
-          navigatingRef.current = true;
-          window.location.assign(localizeHref(afterLoginUrl));
         }
       } catch (err: any) {
         setError(err.message || 'Sign up failed');

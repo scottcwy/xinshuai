@@ -4,6 +4,10 @@ import { getAuth } from '@/core/auth';
 import { ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
 import { user } from '@/config/db/schema';
+import {
+  getAllConfigs,
+  isEmailVerificationEnabled,
+} from '@/modules/config/service';
 import { getChapterCourseId } from '@/modules/courses/content-service';
 import { hasManagedCoursePermission } from '@/modules/courses/service';
 import { getUserRoles, hasPermission } from '@/modules/rbac/service';
@@ -17,20 +21,23 @@ function authError(code: string, message: string): AuthError {
 }
 
 export async function requireActiveSessionUser(request: Request) {
-  const session = await getAuth().api.getSession({ headers: request.headers });
+  const configs = await getAllConfigs();
+  const requireEmailVerification = isEmailVerificationEnabled(configs);
+  const session = await getAuth(configs).api.getSession({
+    headers: request.headers,
+  });
   const userId = session?.user?.id;
   if (!userId) throw authError('UNAUTHORIZED', '请先登录');
+
+  const conditions = [eq(user.id, userId), eq(user.isActive, true)];
+  if (requireEmailVerification) {
+    conditions.push(eq(user.emailVerified, true));
+  }
 
   const [currentUser] = await db()
     .select()
     .from(user)
-    .where(
-      and(
-        eq(user.id, userId),
-        eq(user.isActive, true),
-        eq(user.emailVerified, true)
-      )
-    )
+    .where(and(...conditions))
     .limit(1);
 
   if (!currentUser) throw authError('UNAUTHORIZED', '登录已失效');

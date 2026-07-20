@@ -13,7 +13,7 @@
 
 ### 阶段 1 状态：`VERIFIED`
 
-- better-auth 邮箱认证强制验证邮箱，注册不再依赖邀请码；管理 API 只接受活动且已验证的 Cookie Session。
+- better-auth 邮箱认证是否强制验证由 `email_verification_enabled` 统一策略决定，注册不再依赖邀请码；管理 API 始终只接受 active 的 Cookie Session 和真实 RBAC 角色/权限。策略开启时管理 API 还要求 `emailVerified=true`，策略关闭时 active 未验证用户也可使用其授权 API；`emailVerified` 字段始终保持真实状态。
 - `admin/teacher` 由初始化代码注册，权限码来自代码注册表，`/api/admin/permissions` 只读。
 - 角色权限映射和用户角色映射均为事务操作；影响用户的 Session 会撤销，最后一名有效管理员受保护。
 - 高风险 RBAC 写操作校验当次 `currentPassword` 和 Origin；错误码使用统一 HTTP 状态映射。
@@ -72,9 +72,9 @@
 
 ## 认证与用户
 
-better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
+better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
 
-当前身份补齐切片状态：`FROZEN / IMPLEMENTED`。以下 `/api/me/*` 接口统一要求 active、`emailVerified=true` 的 better-auth Cookie Session；未验证用户只能调用 better-auth 的验证和重发验证流程。认证失败统一返回 `401 UNAUTHORIZED`。
+当前身份补齐切片状态：`FROZEN / IMPLEMENTED`。以下 `/api/me/*` 接口统一要求 active 的 better-auth Cookie Session；当 `email_verification_enabled=true` 时同时要求 `emailVerified=true`，关闭时 active 未验证用户也可访问授权 API。认证失败统一返回 `401 UNAUTHORIZED`；邮箱验证策略关闭不改变 `emailVerified` 的真实字段。
 
 ### 当前用户资料
 
@@ -134,7 +134,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ### 当前用户有效权限
 
-`GET /api/me/permissions` 状态：`FROZEN / IMPLEMENTED`。接口要求 active、`emailVerified=true` 的 Cookie Session，不要求管理角色；普通 User 也返回 HTTP `200`。
+`GET /api/me/permissions` 状态：`FROZEN / IMPLEMENTED`。接口要求 active Cookie Session；邮箱验证策略开启时同时要求 `emailVerified=true`，不要求管理角色；普通 User 也返回 HTTP `200`。
 
 成功 data 固定为：
 

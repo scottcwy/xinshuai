@@ -71,14 +71,12 @@ test('effective permission contract uses the current-user namespace without coup
   );
 });
 
-test('better-auth always requires email verification for product accounts', async () => {
+test('better-auth reads the unified email verification policy', async () => {
   const auth = await read('src/core/auth/index.ts');
 
-  assert.match(auth, /requireEmailVerification:\s*true/);
-  assert.doesNotMatch(
-    auth,
-    /requireEmailVerification:\s*emailVerificationEnabled/
-  );
+  assert.match(auth, /isEmailVerificationEnabled/);
+  assert.match(auth, /requireEmailVerification:\s*emailVerificationEnabled/);
+  assert.doesNotMatch(auth, /requireEmailVerification:\s*true/);
 });
 
 test('registration flow has no invite-code gate while legacy invite tools remain isolated', async () => {

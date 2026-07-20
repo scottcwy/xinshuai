@@ -24,16 +24,18 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 
 ## 账号准备
 
-账号必须先通过 better-auth 创建。邮箱验证必须走本地邮件 provider 或真实验证链接；seed 脚本不会插入 user、session 或 account，也不会伪造登录态。
+账号必须先通过 better-auth 创建。需要验证时，邮箱验证必须走本地邮件 provider 或真实验证链接；seed 脚本不会插入 user、session 或 account，也不会伪造登录态。
+
+邮箱验证策略唯一来源为现有 `email_verification_enabled` Setting：数据库 Settings 优先于 `EMAIL_VERIFICATION_ENABLED` 环境变量，未配置时默认 `true`。策略开启时，admin、teacher、learner 必须真实验证邮箱；策略关闭时，三者只需 active，`emailVerified=false` 仍保持真实并可参与本地 seed。`INTEGRATION_UNVERIFIED_USER_ID` 无论策略如何都必须保持 `emailVerified=false`。
 
 至少准备以下账号：
 
-| 环境变量                       | 要求                                          |
-| ------------------------------ | --------------------------------------------- |
-| INTEGRATION_ADMIN_USER_ID      | active、emailVerified=true、拥有 admin 角色   |
-| INTEGRATION_TEACHER_USER_ID    | active、emailVerified=true、拥有 teacher 角色 |
-| INTEGRATION_LEARNER_USER_ID    | active、emailVerified=true                    |
-| INTEGRATION_UNVERIFIED_USER_ID | active、emailVerified=false                   |
+| 环境变量                       | 要求                                                          |
+| ------------------------------ | ------------------------------------------------------------- |
+| INTEGRATION_ADMIN_USER_ID      | 策略开启时 emailVerified=true；始终 active、拥有 admin 角色   |
+| INTEGRATION_TEACHER_USER_ID    | 策略开启时 emailVerified=true；始终 active、拥有 teacher 角色 |
+| INTEGRATION_LEARNER_USER_ID    | 策略开启时 emailVerified=true；始终 active                    |
+| INTEGRATION_UNVERIFIED_USER_ID | active、emailVerified=false                                   |
 
 Smoke Test 还需要：
 
@@ -55,6 +57,7 @@ Smoke Test 不会输出密码、Cookie 或完整响应内容。
 DATABASE_PROVIDER=postgres
 DATABASE_URL=postgresql://...
 AUTH_SECRET=local-integration-secret
+EMAIL_VERIFICATION_ENABLED=false
 VITE_APP_URL=http://localhost:3000
 ```
 
@@ -106,6 +109,8 @@ seed 会校验账号和角色，然后创建或更新：
 - learner 的历史进度、提交和批改记录。
 - site-config、home-content 的草稿和已发布版本。
 - open/resolved 告警和 seed 审计记录。
+
+seed 不会因关闭邮箱验证而修改任何用户的 `emailVerified`；它只根据当前策略调整 admin、teacher、learner 的验证门禁。
 
 固定 fixture ID 会由脚本输出。默认 Smoke Test 使用这些 ID，也可以通过同名 INTEGRATION\_\*\_ID 环境变量覆盖。
 
@@ -207,7 +212,7 @@ rtk pnpm integration:smoke
 
 | 领域         | 可联调事实                                                                      | 主要阻塞                                                   |
 | ------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Auth         | better-auth Cookie、邮箱验证、邮箱变更、401                                     | 真实邮件 provider 和验证链接必须可用                       |
+| Auth         | better-auth Cookie、可选邮箱验证、邮箱变更、401                                 | 开启策略或邮箱变更时，真实邮件 provider 和验证链接必须可用 |
 | RBAC         | roles、permissions、admin/teacher、course_teacher、`/api/me/permissions`        | 契约测试已通过，真实 Cookie Session Smoke 需在联调环境执行 |
 | Courses      | courses、chapters、lessons、assignments、publish                                | 课程详情筛选字段仍按 API.md                                |
 | Grants       | grant 流水、来源、生效区间、撤销                                                | 不使用标签鉴权                                             |
@@ -232,7 +237,7 @@ rtk pnpm integration:smoke
 
 当前后端分支已包含身份/RBAC、邮箱变更、媒体和联调资产切片；本轮已完成以下静态/构建验收：
 
-- `rtk pnpm test:backend`：325/325 通过（含冻结 API 矩阵）。
+- `rtk pnpm test:backend`：331/331 通过（含冻结 API 矩阵和邮箱验证策略双模式契约）。
 - `DATABASE_PROVIDER=postgres rtk pnpm build`：通过。
 - `DATABASE_PROVIDER=postgres rtk pnpm db:setup`：通过，schema 对齐 PostgreSQL。
 - `DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts`：通过。
@@ -241,7 +246,7 @@ rtk pnpm integration:smoke
 
 冻结 API 矩阵结果以 `rtk pnpm test:backend` 的当前输出为准；矩阵检查按 method + path 区分同一 route 文件上的不同 HTTP 方法。媒体管理、播放、附件下载和容量读取已经从 PLANNED 列表移除；默认 Smoke 与可选媒体 Smoke 的脚本契约必须同时通过。
 
-`integration:seed` 和 `integration:smoke` 尚未完成真实运行，因为当前工作树没有 `.env.local`、`DATABASE_URL`、本地 PostgreSQL 实例或四个已由 better-auth 创建的测试账号。seed 会在缺少显式 `INTEGRATION_SEED_ALLOW=true`、账号 ID 或数据库连接时拒绝执行，不会伪造用户、session、account 或管理员 Cookie。
+`integration:seed` 和 `integration:smoke` 尚未完成真实运行，因为联调环境仍需可用的 `DATABASE_URL`、本地 PostgreSQL 实例和四个已由 better-auth 创建的测试账号。seed 会在缺少显式 `INTEGRATION_SEED_ALLOW=true`、账号 ID 或数据库连接时拒绝执行，不会伪造用户、session、account 或管理员 Cookie。
 
 本轮安全拒绝检查的真实输出为：seed 在 `INTEGRATION_SEED_ALLOW=true DATABASE_PROVIDER=postgres` 但没有 `DATABASE_URL` 时报告 `DATABASE_URL is required`；Smoke 在没有 `SMOKE_BASE_URL` 时报告 `SMOKE_BASE_URL is required`。这两个失败都发生在写库/发 HTTP 请求之前。
 

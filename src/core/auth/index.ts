@@ -8,7 +8,10 @@ import { createEmailProvider } from '@/core/email/provider';
 import { VerifyEmail } from '@/core/email/templates/verify-email';
 import { AUTH_SECRET_PLACEHOLDER, envConfigs } from '@/config';
 import * as schema from '@/config/db/schema';
-import { getAllConfigs } from '@/modules/config/service';
+import {
+  getAllConfigs,
+  isEmailVerificationEnabled,
+} from '@/modules/config/service';
 import {
   completeEmailChangeFromToken,
   isEmailChangeVerificationToken,
@@ -66,6 +69,8 @@ const canCacheAuthInstance = !(
 let authInstance: any;
 let socialConfigsSignature = '';
 let emailEnabledLoaded = true;
+let emailVerificationLoaded = true;
+let activeAuthConfigs: Record<string, string> | null = null;
 
 function getSocialProviders(configs: Record<string, string>) {
   const providers: Record<string, any> = {};
@@ -153,33 +158,39 @@ function emailChangeVerificationPlugin() {
 
 export function getAuth(configs?: Record<string, string>) {
   assertProductionAuthSecret();
+  const resolvedConfigs = {
+    ...envConfigs,
+    ...(configs ?? activeAuthConfigs ?? {}),
+  };
+  if (configs) activeAuthConfigs = resolvedConfigs;
+
   // Rebuild if any social provider credential changed
-  if (configs) {
-    const nextSignature = getSocialSignature(configs);
-    if (nextSignature !== socialConfigsSignature) {
-      authInstance = null;
-      socialConfigsSignature = nextSignature;
-    }
+  const nextSignature = getSocialSignature(resolvedConfigs);
+  if (nextSignature !== socialConfigsSignature) {
+    authInstance = null;
+    socialConfigsSignature = nextSignature;
   }
 
-  // Rebuild if the email-auth flag changed
-  if (configs) {
-    const nextEmailEnabled = configs.email_auth_enabled !== 'false';
-    if (nextEmailEnabled !== emailEnabledLoaded) {
-      authInstance = null;
-      emailEnabledLoaded = nextEmailEnabled;
-    }
+  // Rebuild if either auth policy flag changed.
+  const nextEmailEnabled = resolvedConfigs.email_auth_enabled !== 'false';
+  const emailVerificationEnabled = isEmailVerificationEnabled(resolvedConfigs);
+  const nextEmailVerificationEnabled = emailVerificationEnabled;
+  if (nextEmailEnabled !== emailEnabledLoaded) {
+    authInstance = null;
+    emailEnabledLoaded = nextEmailEnabled;
+  }
+  if (nextEmailVerificationEnabled !== emailVerificationLoaded) {
+    authInstance = null;
+    emailVerificationLoaded = nextEmailVerificationEnabled;
   }
 
   if (authInstance) return authInstance;
 
-  const socialProviders = configs ? getSocialProviders(configs) : {};
-  const emailAndPasswordEnabled = configs
-    ? configs.email_auth_enabled !== 'false'
-    : true;
-  const appName = configs?.app_name || envConfigs.app_name;
-  const appUrl = configs?.app_url || envConfigs.app_url;
-  const authUrl = configs?.auth_url || envConfigs.auth_url || appUrl;
+  const socialProviders = getSocialProviders(resolvedConfigs);
+  const emailAndPasswordEnabled = nextEmailEnabled;
+  const appName = resolvedConfigs.app_name || envConfigs.app_name;
+  const appUrl = resolvedConfigs.app_url || envConfigs.app_url;
+  const authUrl = resolvedConfigs.auth_url || envConfigs.auth_url || appUrl;
 
   const instance = betterAuth({
     appName,
@@ -200,7 +211,10 @@ export function getAuth(configs?: Record<string, string>) {
       schema,
     }),
     socialProviders,
-    plugins: [...getAuthPlugins(configs), emailChangeVerificationPlugin()],
+    plugins: [
+      ...getAuthPlugins(resolvedConfigs),
+      emailChangeVerificationPlugin(),
+    ],
     user: {
       additionalFields: {
         utmSource: {
@@ -223,8 +237,8 @@ export function getAuth(configs?: Record<string, string>) {
     },
     emailAndPassword: {
       enabled: emailAndPasswordEnabled,
-      requireEmailVerification: true,
-      autoSignIn: false,
+      requireEmailVerification: emailVerificationEnabled,
+      autoSignIn: !emailVerificationEnabled,
       sendResetPassword: async ({ user, url }) => {
         const all = await getAllConfigs();
         const emailCtx = createEmailProvider(all);

@@ -20,6 +20,10 @@ import {
   systemAlert,
   user,
 } from '@/config/db/schema';
+import {
+  getAllConfigs,
+  isEmailVerificationEnabled,
+} from '@/modules/config/service';
 import { publishCourse } from '@/modules/courses/content-service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { defaultSiteContent } from '@/modules/site-content/policy';
@@ -109,6 +113,9 @@ type IntegrationUserRow = {
 type IntegrationRoleRow = { roleName: string };
 
 async function assertExistingUsers(): Promise<IntegrationUsers> {
+  const requireEmailVerification = isEmailVerificationEnabled(
+    await getAllConfigs()
+  );
   const ids = {
     adminId: requiredEnv('INTEGRATION_ADMIN_USER_ID'),
     teacherId: requiredEnv('INTEGRATION_TEACHER_USER_ID'),
@@ -136,14 +143,16 @@ async function assertExistingUsers(): Promise<IntegrationUsers> {
     if (!row.isActive) throw new Error(label + ' must be active: ' + row.email);
   }
 
-  if (byId.get(ids.adminId)?.emailVerified !== true) {
-    throw new Error('admin user must have a verified email');
-  }
-  if (byId.get(ids.teacherId)?.emailVerified !== true) {
-    throw new Error('teacher user must have a verified email');
-  }
-  if (byId.get(ids.learnerId)?.emailVerified !== true) {
-    throw new Error('learner user must have a verified email');
+  if (requireEmailVerification) {
+    if (byId.get(ids.adminId)?.emailVerified !== true) {
+      throw new Error('admin user must have a verified email');
+    }
+    if (byId.get(ids.teacherId)?.emailVerified !== true) {
+      throw new Error('teacher user must have a verified email');
+    }
+    if (byId.get(ids.learnerId)?.emailVerified !== true) {
+      throw new Error('learner user must have a verified email');
+    }
   }
   if (byId.get(ids.unverifiedId)?.emailVerified !== false) {
     throw new Error('unverified user must remain unverified');
