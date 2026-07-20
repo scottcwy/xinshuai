@@ -173,7 +173,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 - `GET /api/public/brands`
 - `GET /api/public/social-accounts`
 
-公开案例播放授权接口状态：`FROZEN / PLANNED`。
+公开案例播放授权接口状态：`FROZEN / IMPLEMENTED`。
 
 - `POST /api/public/portfolio/:caseId/playback-token`
 - `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`
@@ -318,7 +318,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 `GET /api/public/team` 返回通用分页，元素固定为 `id, name, role, location, experience, education, honors, bio, experienceItems, portraitImage, portfolioCases, sortOrder`；`portfolioCases` 只包含 active 案例的 `id, title, category, coverImage, sortOrder`。`GET /api/public/brands` 元素固定为 `id, name, logoImage, websiteUrl, sortOrder`。`GET /api/public/social-accounts` 元素固定为 `id, name, logoImage, url, sortOrder`。图片描述字段均为 `{ id, url } | null`。
 
-公开案例播放授权实现状态：`FROZEN / PLANNED`。
+公开案例播放授权实现状态：`FROZEN / IMPLEMENTED`。
 
 `POST /api/public/portfolio/:caseId/playback-token` 仅允许 active 案例关联的 ready 视频，返回 `{ playbackToken, manifestUrl, expiresAt }`。token 有效期 10 分钟，仅绑定 `caseId + assetId`，无需 Cookie；对应 manifest 路径为 `GET /api/public/portfolio-playback/:playbackToken/manifest.m3u8`，每次请求重新检查案例和资产状态。
 
@@ -434,7 +434,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 ## 学习与进度
 
-当前纵向切片状态：学习目录与进度 `VERIFIED`，播放授权 `FROZEN / PLANNED`。
+当前纵向切片状态：学习目录与进度 `VERIFIED`，播放授权 `FROZEN / IMPLEMENTED`。
 
 - `GET /api/me/courses`
 - `GET /api/me/courses/:courseId`
@@ -547,7 +547,7 @@ better-auth 负责邮箱注册、强制邮箱验证、登录、退出、密码�
 
 学习接口错误码：未认证为 `401 UNAUTHORIZED`，无有效受限资格为 `403 COURSE_ACCESS_REQUIRED`，资源不存在为 `404 NOT_FOUND`，课程未发布为 `409 COURSE_NOT_PUBLISHED`，进度字段或范围无效为 `400 PROGRESS_INVALID`。
 
-播放授权接口状态：`FROZEN / PLANNED`。
+播放授权接口状态：`FROZEN / IMPLEMENTED`。
 
 - `POST /api/me/lessons/:lessonId/playback-token`
 - `GET /api/me/playback/:playbackToken/manifest.m3u8`
@@ -652,7 +652,7 @@ pending --cancel---> cancelled
 
 当前媒体基础模型状态：`VERIFIED`。
 
-Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / PLANNED`。
+Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IMPLEMENTED`。
 
 管理媒体上传（image/video）和附件上传已实现，状态：`FROZEN / IMPLEMENTED`。
 禁止通过旧 `/api/storage/upload-image` 或其他兼容路径调用。
@@ -662,14 +662,17 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / PL
 - `POST /api/admin/media-assets`（image/video 流程）
 - `POST /api/me/attachments`
 
-以下接口实现状态：`FROZEN / PLANNED`。
+以下管理媒体查询、修改、删除和任务接口实现状态：`FROZEN / IMPLEMENTED`。
 
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
-- `POST /api/admin/media-assets/:assetId/playback-token`
-- `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
+
+播放与附件下载授权接口实现状态：`FROZEN / IMPLEMENTED`。
+
+- `POST /api/admin/media-assets/:assetId/playback-token`
+- `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`
 - `POST /api/me/submission-attachments/:attachmentId/download-token`
 - `POST /api/admin/submission-attachments/:attachmentId/download-token`
 
@@ -764,7 +767,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / PL
 
 ## 审计、告警与导出
 
-当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`；容量读取状态：`FROZEN / PLANNED`。商务留言状态：`FROZEN / IMPLEMENTED`。
+当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`；容量读取状态：`FROZEN / IMPLEMENTED`。商务留言状态：`FROZEN / IMPLEMENTED`。
 
 ### 审计查询
 
@@ -785,7 +788,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / PL
 
 ### R2 容量
 
-容量读取接口状态：`FROZEN / PLANNED`。
+容量读取接口状态：`FROZEN / IMPLEMENTED`。
 
 `GET /api/admin/storage/capacity` 需要 `media.read`，只读取 PostgreSQL 最新快照，不在 HTTP 请求中遍历 R2。成功 data 固定为：
 

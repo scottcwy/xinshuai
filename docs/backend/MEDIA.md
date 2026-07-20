@@ -5,7 +5,7 @@
 - `media_asset/media_job` 三方言 Schema、状态转移策略、三 Bucket 确定性 Key policy、上传大小/MIME 边界、ClamAV/FFprobe 适配接口和临时文件清理已实现并有 backend 契约测试。
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
-- 管理图片、视频上传和学员附件上传，以及独立 Media Worker 已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。pending 附件清理、HLS、播放授权和容量采集仍为 `FROZEN / PLANNED`；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权、附件下载授权和容量采集已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。pending 附件清理仍需部署清理调度；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 
 ## V1 目标
 

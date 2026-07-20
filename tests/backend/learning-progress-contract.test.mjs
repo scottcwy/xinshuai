@@ -126,8 +126,8 @@ test('learning routes expose only the frozen me endpoints and auth boundaries', 
   assert.match(progressRoute, /PUT/);
   assert.equal(
     await exists('src/routes/api/me/lessons/$lessonId/playback-token.ts'),
-    false,
-    'media playback route remains out of scope'
+    true,
+    'media playback route must be implemented for the frozen API'
   );
 });
 

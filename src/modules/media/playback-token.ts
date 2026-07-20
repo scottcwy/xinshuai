@@ -84,7 +84,10 @@ function readUint32(buf: Buffer, offset: number): number {
   );
 }
 
-function readVarStr(buf: Buffer, offset: number): { value: string; next: number } {
+function readVarStr(
+  buf: Buffer,
+  offset: number
+): { value: string; next: number } {
   const len = buf[offset];
   const value = buf.toString('utf8', offset + 1, offset + 1 + len);
   return { value, next: offset + 1 + len };
@@ -146,11 +149,13 @@ export interface PlaybackTokenService {
   signMePlaybackToken(fields: MeFields): string;
   signAdminPlaybackToken(fields: AdminFields): string;
   signPublicPlaybackToken(fields: PublicFields): string;
-  verifyPlaybackToken(token: string): {
-    scope: Scope;
-    expiresAt: number; // epoch ms for uniform comparison with Date.now()
-  } & Record<string, string>;
+  verifyPlaybackToken(token: string): PlaybackTokenClaims;
 }
+
+export type PlaybackTokenClaims =
+  | ({ scope: 'me'; expiresAt: number } & MeFields)
+  | ({ scope: 'admin'; expiresAt: number } & AdminFields)
+  | ({ scope: 'public'; expiresAt: number } & PublicFields);
 
 /**
  * Create an injectable playback token service.
@@ -160,7 +165,7 @@ export interface PlaybackTokenService {
  */
 export function createPlaybackTokenService(
   secret: string,
-  overrideTtlMs?: number,
+  overrideTtlMs?: number
 ): PlaybackTokenService {
   if (!secret.trim()) {
     throw secretError('MEDIA_PLAYBACK_SECRET must be a non-empty string');
@@ -183,9 +188,7 @@ export function createPlaybackTokenService(
     return `${payloadB64}.${sigB64}`;
   }
 
-  function verify(
-    token: string,
-  ): { scope: Scope; expiresAt: number } & Record<string, string> {
+  function verify(token: string): PlaybackTokenClaims {
     // Must be exactly two dot-separated parts
     const dotIdx = token.indexOf('.');
     if (dotIdx === -1 || dotIdx === 0 || dotIdx === token.length - 1) {
@@ -237,7 +240,7 @@ export function createPlaybackTokenService(
       scope: unpacked.scope,
       expiresAt: unpacked.expiresAt * 1000, // convert to epoch ms
       ...unpacked.fields,
-    };
+    } as PlaybackTokenClaims;
   }
 
   return {
@@ -266,7 +269,7 @@ function validateScopeFields(scope: Scope, fields: Record<string, string>) {
 function packPayloadWithTtl(
   scope: Scope,
   fields: Record<string, string>,
-  ttlMs: number,
+  ttlMs: number
 ): Buffer {
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + Math.floor(ttlMs / 1000);

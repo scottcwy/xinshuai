@@ -1,5 +1,6 @@
 const BASE_URL = required('SMOKE_BASE_URL').replace(/\/$/, '');
 const ORIGIN = new URL(BASE_URL).origin;
+const MEDIA_SMOKE = process.env.INTEGRATION_MEDIA_SMOKE === 'true';
 
 const FIXTURE = {
   freeCourseId:
@@ -25,6 +26,11 @@ const FIXTURE = {
   submissionId:
     process.env.INTEGRATION_SUBMISSION_ID ||
     '00000000-0000-4000-8000-000000000401',
+  mediaAssetId: process.env.INTEGRATION_MEDIA_ASSET_ID || '',
+  videoAssetId: process.env.INTEGRATION_VIDEO_ASSET_ID || '',
+  submissionAttachmentId:
+    process.env.INTEGRATION_SUBMISSION_ATTACHMENT_ID || '',
+  portfolioCaseId: process.env.INTEGRATION_PORTFOLIO_CASE_ID || '',
 };
 
 function required(name) {
@@ -157,6 +163,112 @@ async function expectCsv(path, cookie) {
   if (!result.text.startsWith('"id"')) {
     throw new Error('audit CSV export has an unexpected header');
   }
+}
+
+function requireMediaFixture(name, value) {
+  if (!value) {
+    throw new Error(name + ' is required when INTEGRATION_MEDIA_SMOKE=true');
+  }
+  return value;
+}
+
+async function expectPlaybackToken(path, options, label) {
+  const result = await expectEnvelope(path, options, 200, label);
+  const data = result.json.data;
+  if (
+    !data ||
+    typeof data.playbackToken !== 'string' ||
+    typeof data.manifestUrl !== 'string' ||
+    typeof data.expiresAt !== 'string'
+  ) {
+    throw new Error(label + ' returned an invalid playback authorization');
+  }
+  return data;
+}
+
+async function runMediaSmoke(adminCookie, learnerCookie) {
+  if (!MEDIA_SMOKE) return [];
+
+  const checks = [];
+  await expectPageEnvelope(
+    '/api/admin/media-assets?page=1&pageSize=20',
+    { method: 'GET', cookie: adminCookie },
+    'admin media assets'
+  );
+  checks.push('media-assets');
+
+  await expectEnvelope(
+    '/api/admin/storage/capacity',
+    { method: 'GET', cookie: adminCookie },
+    200,
+    'storage capacity'
+  );
+  checks.push('storage-capacity');
+
+  const videoAssetId = requireMediaFixture(
+    'INTEGRATION_VIDEO_ASSET_ID',
+    FIXTURE.videoAssetId || FIXTURE.mediaAssetId
+  );
+  const adminPlayback = await expectPlaybackToken(
+    '/api/admin/media-assets/' + videoAssetId + '/playback-token',
+    { method: 'POST', cookie: adminCookie, headers: { origin: ORIGIN } },
+    'admin media playback token'
+  );
+  await expectStatus(
+    adminPlayback.manifestUrl,
+    { method: 'GET', cookie: adminCookie },
+    200,
+    'admin media manifest'
+  );
+  checks.push('admin-playback');
+
+  const learnerPlayback = await expectPlaybackToken(
+    '/api/me/lessons/' + FIXTURE.restrictedLessonId + '/playback-token',
+    { method: 'POST', cookie: learnerCookie, headers: { origin: ORIGIN } },
+    'learner playback token'
+  );
+  await expectStatus(
+    learnerPlayback.manifestUrl,
+    { method: 'GET', cookie: learnerCookie },
+    200,
+    'learner media manifest'
+  );
+  checks.push('learner-playback');
+
+  const attachmentId = requireMediaFixture(
+    'INTEGRATION_SUBMISSION_ATTACHMENT_ID',
+    FIXTURE.submissionAttachmentId
+  );
+  const attachment = await expectEnvelope(
+    '/api/admin/submission-attachments/' + attachmentId + '/download-token',
+    { method: 'POST', cookie: adminCookie, headers: { origin: ORIGIN } },
+    200,
+    'admin attachment download token'
+  );
+  if (
+    typeof attachment.json.data?.downloadUrl !== 'string' ||
+    typeof attachment.json.data?.expiresAt !== 'string'
+  ) {
+    throw new Error('admin attachment download token returned invalid data');
+  }
+  checks.push('attachment-download');
+
+  if (FIXTURE.portfolioCaseId) {
+    const publicPlayback = await expectPlaybackToken(
+      '/api/public/portfolio/' + FIXTURE.portfolioCaseId + '/playback-token',
+      { method: 'POST', headers: { origin: ORIGIN } },
+      'public portfolio playback token'
+    );
+    await expectStatus(
+      publicPlayback.manifestUrl,
+      { method: 'GET' },
+      200,
+      'public portfolio manifest'
+    );
+    checks.push('public-playback');
+  }
+
+  return checks;
 }
 
 async function main() {
@@ -384,6 +496,8 @@ async function main() {
     'invalid current password'
   );
 
+  const mediaChecks = await runMediaSmoke(adminCookie, learnerCookie);
+
   console.log(
     JSON.stringify(
       {
@@ -407,7 +521,9 @@ async function main() {
           '404',
           '409',
           '400',
+          ...mediaChecks,
         ],
+        mediaSmoke: MEDIA_SMOKE,
       },
       null,
       2

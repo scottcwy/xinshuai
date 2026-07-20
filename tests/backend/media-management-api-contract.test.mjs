@@ -16,11 +16,13 @@ test('media management routes expose the frozen read, patch, delete, and job bou
   await exists('src/routes/api/admin/media-assets/index.ts');
   await exists('src/routes/api/admin/media-assets/$assetId.ts');
   await exists('src/routes/api/admin/media-jobs/$jobId.ts');
+  await exists('src/routes/api/admin/media-jobs/$jobId/retry.ts');
 
-  const [assetIndex, assetDetail, jobDetail] = await Promise.all([
+  const [assetIndex, assetDetail, jobDetail, jobRetry] = await Promise.all([
     read('src/routes/api/admin/media-assets/index.ts'),
     read('src/routes/api/admin/media-assets/$assetId.ts'),
     read('src/routes/api/admin/media-jobs/$jobId.ts'),
+    read('src/routes/api/admin/media-jobs/$jobId/retry.ts'),
   ]);
 
   assert.match(assetIndex, /handlers:\s*\{[^}]*POST[^}]*GET/s);
@@ -30,8 +32,10 @@ test('media management routes expose the frozen read, patch, delete, and job bou
     assetDetail,
     /requirePermission\(request, ['"]media\.write['"]\)/
   );
-  assert.match(jobDetail, /handlers:\s*\{[^}]*GET[^}]*POST/s);
+  assert.match(jobDetail, /handlers:\s*\{[^}]*GET/s);
   assert.match(jobDetail, /media-jobs/);
+  assert.match(jobRetry, /handlers:\s*\{[^}]*POST/s);
+  assert.match(jobRetry, /retryMediaJob/);
 });
 
 test('media management service exposes object-scoped list, mutation, and job operations', async () => {

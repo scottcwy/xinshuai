@@ -75,5 +75,5 @@ test('capacity snapshot collection and the frozen storage read API are documente
   assert.match(api, /30 分钟.*ListObjectsV2/s);
   assert.match(api, /超过 60 分钟.*stale/s);
   assert.match(roadmap, /容量阈值策略.*IMPLEMENTED/s);
-  assert.match(roadmap, /容量.*FROZEN \/ PLANNED/s);
+  assert.match(roadmap, /容量.*FROZEN \/ IMPLEMENTED/s);
 });

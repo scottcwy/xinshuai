@@ -29,6 +29,19 @@ export type R2ObjectDownloadInput = {
   filePath: string;
 };
 
+export type R2SignedGetInput = {
+  bucketClass: R2BucketClass;
+  key: string;
+  expiresInSeconds?: number;
+  responseContentDisposition?: string;
+};
+
+export type R2ListClient = {
+  endpoint: string;
+  bucket: string;
+  fetch(request: Request): Promise<Response>;
+};
+
 export type R2ObjectStore = {
   putObject(input: R2ObjectInput): Promise<void>;
   deleteObject(
@@ -92,6 +105,21 @@ async function clientFor(bucketClass: R2BucketClass) {
   });
 }
 
+export async function createR2ListClient(
+  bucketClass: R2BucketClass
+): Promise<R2ListClient> {
+  const config = bucketConfig(bucketClass);
+  if (!config.bucket || !config.endpoint) {
+    throw r2Error('R2 Bucket 配置不完整');
+  }
+  const client = await clientFor(bucketClass);
+  return {
+    endpoint: config.endpoint,
+    bucket: config.bucket,
+    fetch: (request) => client.fetch(request),
+  };
+}
+
 export const r2ObjectStore: R2ObjectStore = {
   async putObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
@@ -139,6 +167,44 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
     Readable.fromWeb(response.body as any),
     createWriteStream(input.filePath)
   );
+}
+
+export async function readR2ObjectText(input: {
+  bucketClass: R2BucketClass;
+  key: string;
+}) {
+  const { url } = objectUrl(input.bucketClass, input.key);
+  const client = await clientFor(input.bucketClass);
+  const response = await client.fetch(new Request(url, { method: 'GET' }));
+  if (!response.ok) {
+    throw r2Error(`R2 读取失败（${response.status}）`);
+  }
+  return response.text();
+}
+
+export async function createR2SignedGetUrl(input: R2SignedGetInput) {
+  const expiresInSeconds = input.expiresInSeconds ?? 900;
+  if (
+    !Number.isInteger(expiresInSeconds) ||
+    expiresInSeconds < 1 ||
+    expiresInSeconds > 604800
+  ) {
+    throw r2Error('R2 签名 URL 有效期无效');
+  }
+  const { url } = objectUrl(input.bucketClass, input.key);
+  url.searchParams.set('X-Amz-Expires', String(expiresInSeconds));
+  if (input.responseContentDisposition) {
+    url.searchParams.set(
+      'response-content-disposition',
+      input.responseContentDisposition
+    );
+  }
+  const client = await clientFor(input.bucketClass);
+  const signed = await client.sign(url, {
+    method: 'GET',
+    aws: { signQuery: true },
+  });
+  return signed.url.toString();
 }
 
 export function getPublicAssetUrl(key: string) {

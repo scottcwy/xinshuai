@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { listAdminMediaAssets } from '@/modules/media/management-service';
 import {
   claimMediaUploadRequest,
   failMediaUploadRequest,
@@ -18,7 +19,7 @@ import {
   type ParsedUpload,
 } from '@/modules/media/upload-service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
-import { respData, respErr } from '@/lib/resp';
+import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
 function uploadErrorResponse(error: unknown) {
   const typed = error as { code?: unknown } | null;
@@ -195,8 +196,54 @@ async function POST({ request }: { request: Request }) {
   }
 }
 
+function respondManagementError(error: unknown) {
+  const typed = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR';
+  const message =
+    typeof typed?.message === 'string' ? typed.message : '服务器内部错误';
+  return respErr(code, message);
+}
+
+async function GET({ request }: { request: Request }) {
+  try {
+    const current = await requirePermission(request, 'media.read');
+    const { page, pageSize } = parsePageParams(
+      new URL(request.url).searchParams
+    );
+    const searchParams = new URL(request.url).searchParams;
+    const kind = searchParams.get('kind');
+    const status = searchParams.get('status');
+    if (kind && kind !== 'image' && kind !== 'video') {
+      return respErr('MEDIA_KIND_INVALID');
+    }
+    if (
+      status &&
+      status !== 'processing' &&
+      status !== 'ready' &&
+      status !== 'failed'
+    ) {
+      return respErr('MEDIA_ASSET_STATUS_INVALID');
+    }
+    const createdBy = searchParams.get('createdBy')?.trim() || undefined;
+    if (createdBy && createdBy.length > 191) {
+      return respErr('VALIDATION_ERROR');
+    }
+    const result = await listAdminMediaAssets({
+      userId: current.user.id,
+      page,
+      pageSize,
+      kind: kind as 'image' | 'video' | undefined,
+      status: status as 'processing' | 'ready' | 'failed' | undefined,
+      createdBy,
+    });
+    return respPage(result.items, result.total, page, pageSize);
+  } catch (error) {
+    return respondManagementError(error);
+  }
+}
+
 export const Route = createFileRoute('/api/admin/media-assets/')({
   server: {
-    handlers: { POST },
+    handlers: { POST, GET },
   },
 });

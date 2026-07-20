@@ -212,10 +212,6 @@ test('API.md exists and is parseable', async () => {
     apiData.implemented.size > 0,
     'Must find at least one IMPLEMENTED/VERIFIED endpoint'
   );
-  assert.ok(
-    apiData.planned.size > 0,
-    'Must find at least one PLANNED endpoint'
-  );
 });
 
 // ---------------------------------------------------------------------------

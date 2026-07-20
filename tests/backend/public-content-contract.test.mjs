@@ -22,7 +22,8 @@
  *  - Schema tables exist in schema.postgres.ts
  *
  * These tests started as RED tests and now verify the implemented slice.
- * Media playback remains outside this slice and stays PLANNED in API.md.
+ * Media playback is implemented in the media slice and remains covered here
+ * only for the public portfolio route boundary.
  */
 
 import assert from 'node:assert/strict';
@@ -190,24 +191,24 @@ test('public inquiry endpoint exists and is no-auth', async () => {
   );
 });
 
-test('public portfolio playback remains explicitly planned', async () => {
+test('public portfolio playback exposes the frozen implemented route boundary', async () => {
   const routes = await glob('src/routes/api/public/');
   assert.equal(
     routes.includes(
       'src/routes/api/public/portfolio/$caseId/playback-token.ts'
     ),
-    false,
-    'Playback token remains PLANNED and must not be exposed by this slice'
+    true,
+    'Playback token route must be exposed for the frozen API'
   );
   assert.equal(
     routes.includes(
-      'src/routes/api/public/portfolio-playback/$playbackToken/manifest.m3u8.ts'
+      'src/routes/api/public/portfolio-playback/$playbackToken/manifest[.]m3u8.ts'
     ),
-    false,
-    'Playback manifest remains PLANNED and must not be exposed by this slice'
+    true,
+    'Playback manifest route must be exposed for the frozen API'
   );
   const api = await readIfPresent('docs/backend/API.md');
-  assert.match(api, /公开案例播放授权接口状态：`FROZEN \/ PLANNED`/);
+  assert.match(api, /公开案例播放授权接口状态：`FROZEN \/ IMPLEMENTED`/);
 });
 
 // ---------------------------------------------------------------------------

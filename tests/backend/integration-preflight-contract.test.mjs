@@ -89,6 +89,11 @@ test('backend integration preflight assets are explicit and contract-safe', asyn
   assert.match(smoke, /\/api\/public\/courses/);
   assert.match(smoke, /\/api\/public\/site-config/);
   assert.match(smoke, /\/api\/public\/home-content/);
+  assert.match(smoke, /INTEGRATION_MEDIA_SMOKE/);
+  assert.match(smoke, /\/api\/admin\/media-assets/);
+  assert.match(smoke, /\/api\/admin\/storage\/capacity/);
+  assert.match(smoke, /submission-attachments/);
+  assert.match(smoke, /playback-token/);
 
   assert.match(packageJson, /integration:seed/);
   assert.match(packageJson, /integration:smoke/);
