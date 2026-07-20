@@ -29,7 +29,24 @@ test('overview consumes its contract endpoint with shared loading and error stat
   assert.match(overview, /AdminErrorState/);
   assert.match(overview, /onRetry=\{\(\) => overviewQuery\.refetch\(\)\}/);
   assert.match(overview, /AdminContractState[\s\S]*connected/);
-  assert.doesNotMatch(overview, /query\.data\.[a-zA-Z_]+/);
+  assert.doesNotMatch(overview, /overviewQuery\.data\.[a-zA-Z_]+/);
+});
+
+test('overview consumes the frozen storage capacity endpoint for its storage summary', async () => {
+  const overview = await read('src/routes/admin/index.tsx');
+
+  assert.match(overview, /apiGet<AdminStorageCapacity \| null>/);
+  assert.match(overview, /'\/api\/admin\/storage\/capacity'/);
+  assert.match(overview, /queryKey: \['admin-storage-capacity'\]/);
+  assert.match(overview, /query\.isPending/);
+  assert.match(overview, /query\.isError/);
+  assert.match(overview, /query\.refetch\(\)/);
+  assert.match(overview, /publicAssetsBytes/);
+  assert.match(overview, /courseMediaBytes/);
+  assert.match(overview, /attachmentsBytes/);
+  assert.match(overview, /backupsBytes/);
+  assert.match(overview, /budgetBytes/);
+  assert.match(overview, /!overviewQuery\.isSuccess/);
 });
 
 test('shared admin status states expose accessible alert semantics', async () => {
@@ -91,33 +108,45 @@ test('frozen contract queries keep 404 as a missing resource state', async () =>
   );
 });
 
-test('site content routes expose the frozen workflow as contract states', async () => {
+test('site content routes expose the real version workflow and fixed schema editors', async () => {
   const siteConfig = await read('src/routes/admin/site-config.tsx');
   const homeContent = await read('src/routes/admin/home-content.tsx');
-  const state = await read('src/components/admin/admin-state.tsx');
+  const page = await read('src/routes/admin/-site-content-page.tsx');
+  const editor = await read('src/routes/admin/-site-content-editor.tsx');
+  const types = await read('src/routes/admin/-site-content-types.ts');
 
   for (const source of [siteConfig, homeContent]) {
-    assert.match(source, /workflow=/);
-    for (const operation of ['草稿', '预览', '发布', '版本', '回滚']) {
-      assert.match(source, new RegExp(operation));
-    }
+    assert.match(source, /SiteContentPage/);
+    assert.doesNotMatch(source, /AdminContractRoutePage/);
   }
-  assert.match(state, /AdminContractWorkflowState/);
-  assert.match(state, /字段契约待接入/);
+  for (const operation of ['草稿', '预览', '发布', '版本', '回滚']) {
+    assert.match(page, new RegExp(operation));
+  }
+  assert.match(page, /SiteContentDraftEditor/);
+  assert.match(page, /HomeContentDraftEditor/);
+  assert.match(editor, /apiPut/);
+  assert.match(editor, /siteConfigDraftSchema/);
+  assert.match(editor, /homeContentDraftSchema/);
+  assert.match(types, /export const siteConfigDraftSchema/);
+  assert.match(types, /export const homeContentDraftSchema/);
+  for (const field of [
+    'brandName',
+    'inquiryServices',
+    'hero',
+    'businesses',
+    'faq',
+    'cta',
+  ]) {
+    assert.match(types, new RegExp(field));
+  }
+  for (const endpoint of ['/preview', '/publish', '/versions', '/rollback']) {
+    assert.match(page, new RegExp(endpoint.replace('/', '\\/')));
+  }
 });
 
-test('blocked dashboard routes expose their workflow stages without enabling writes', async () => {
+test('learner progress and settings remain explicit contract blockers', async () => {
   const workflows: Record<string, string[]> = {
-    'cases.tsx': ['结构化字段', '排序与显隐', '软删除'],
-    'team.tsx': ['结构化字段', '排序与显隐', '软删除'],
-    'brand.tsx': ['结构化字段', '排序与显隐', '软删除'],
-    'social-links.tsx': ['结构化字段', '排序与显隐', 'HTTPS 链接'],
-    'inquiries.tsx': ['查询筛选', '标记已读', '软删除'],
-    'grading.tsx': ['提交列表', '提交版本', '批改历史'],
     'learner-progress.tsx': ['课程筛选', '学习进度', '历史提交与反馈'],
-    'media.tsx': ['资产列表', '处理状态', '错误与引用', '软删除'],
-    'media-tasks.tsx': ['任务状态', '租约与尝试次数', '脱敏错误', '人工重试'],
-    'storage.tsx': ['容量视图', '阈值状态', '备份预留'],
     'settings.tsx': ['脱敏读取', '固定 Schema 写入', '审计记录'],
   };
 
@@ -131,35 +160,141 @@ test('blocked dashboard routes expose their workflow stages without enabling wri
   }
 });
 
-test('contract risk workflows expose impact and keep password actions disabled', async () => {
-  const state = await read('src/components/admin/admin-state.tsx');
-  const paths = [
-    'src/routes/admin/site-config.tsx',
-    'src/routes/admin/home-content.tsx',
-  ];
+test('storage capacity page consumes the frozen read-only contract', async () => {
+  const storage = await read('src/routes/admin/storage.tsx');
 
-  assert.match(state, /export function AdminContractRiskState/);
-  assert.match(state, /当前密码/);
-  assert.match(state, /字段契约待接入/);
-  assert.match(state, /role="group"[\s\S]*aria-disabled="true"/);
-  for (const path of paths) {
-    const source = await read(path);
-    assert.match(source, /riskOperations=\{/);
+  assert.match(storage, /\/api\/admin\/storage\/capacity/);
+  for (const field of [
+    'publicAssetsBytes',
+    'courseMediaBytes',
+    'attachmentsBytes',
+    'backupsBytes',
+    'totalBytes',
+    'budgetBytes',
+    'warningThresholdBytes',
+    'videoBlockThresholdBytes',
+    'videoUploadsBlocked',
+    'collectedAt',
+    'stale',
+  ]) {
+    assert.match(storage, new RegExp(field));
   }
+  assert.match(storage, /AdminLoadingState/);
+  assert.match(storage, /AdminErrorState/);
+  assert.match(storage, /AdminEmptyState/);
+  assert.match(storage, /videoUploadsBlocked/);
+  assert.match(storage, /warningThresholdBytes/);
+  assert.match(storage, /videoBlockThresholdBytes/);
+  assert.doesNotMatch(storage, /AdminContractRoutePage/);
+  assert.doesNotMatch(storage, /api(Post|Put|Patch|Delete)\(/);
+});
+
+test('course lesson video selection uses the frozen ready media filter', async () => {
+  const picker = await read('src/routes/admin/-media-asset-picker.tsx');
+  const detail = await read('src/routes/admin/courses/$courseId.tsx');
+
+  assert.match(picker, /\/api\/admin\/media-assets/);
+  assert.match(picker, /params\.set\('kind', kind\)/);
+  assert.match(picker, /kind\?: 'image' \| 'video'/);
+  assert.match(picker, /params\.set\('status', 'ready'\)/);
+  assert.match(picker, /value: string \| null/);
+  assert.match(picker, /onChange: \(assetId: string \| null\)/);
+  assert.match(picker, /AdminErrorState/);
+  assert.match(picker, /AdminEmptyState/);
+  assert.match(picker, /aria-label=\{`清除已选\$\{assetLabel\}资产`\}/);
+  assert.match(detail, /MediaAssetPicker/);
+  assert.doesNotMatch(detail, /媒体上传尚未接入/);
+});
+
+test('media pages consume frozen management APIs without inventing a job list', async () => {
+  const media = await read('src/routes/admin/media.tsx');
+  const tasks = await read('src/routes/admin/media-tasks.tsx');
+
+  assert.match(media, /\/api\/admin\/media-assets/);
+  assert.match(media, /FormData/);
+  assert.match(media, /Idempotency-Key/);
+  assert.match(media, /playback-token/);
+  assert.match(media, /AdminConflictState/);
+  assert.match(media, /AdminErrorState/);
+  assert.match(media, /isConflict/);
+  assert.match(media, /reloadAfterConflict/);
+  assert.match(media, /idempotencyKey/);
+  assert.match(media, /media\.write/);
+
+  assert.match(
+    tasks,
+    /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(jobId\)\}/
+  );
+  assert.match(
+    tasks,
+    /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(id\)\}\/retry/
+  );
+  assert.match(tasks, /当前 API 未提供全量任务列表/);
+  assert.doesNotMatch(tasks, /\/api\/admin\/media-jobs\?/);
+  assert.match(tasks, /AdminConflictState/);
+  assert.match(tasks, /AdminErrorState/);
+  assert.match(tasks, /media\.write/);
+});
+
+test('media assets expose the frozen createdBy server-side filter', async () => {
+  const media = await read('src/routes/admin/media.tsx');
+
+  assert.match(media, /createdBy/);
+  assert.match(media, /params\.set\('createdBy'/);
+  assert.match(media, /media-created-by/);
+  assert.match(media, /应用筛选/);
+});
+
+test('media assets expose a detail view backed by the frozen single-asset endpoint', async () => {
+  const media = await read('src/routes/admin/media.tsx');
+
+  assert.match(media, /selectedAsset/);
+  assert.match(
+    media,
+    /\/api\/admin\/media-assets\/\$\{encodeURIComponent\(selectedAsset!\.id\)\}/
+  );
+  assert.match(media, /queryKey: \['admin-media-asset', selectedAsset\?\.id\]/);
+  assert.match(media, /详情/);
+  assert.match(media, /AdminErrorState/);
+  assert.match(media, /detailQuery\.refetch\(\)/);
+  assert.match(media, /errorCode/);
+  assert.match(media, /durationSeconds/);
+});
+
+test('media task detail can load the related asset through the frozen asset endpoint', async () => {
+  const tasks = await read('src/routes/admin/media-tasks.tsx');
+
+  assert.match(tasks, /assetQuery/);
+  assert.match(
+    tasks,
+    /\/api\/admin\/media-assets\/\$\{encodeURIComponent\(job!?\.assetId\)\}/
+  );
+  assert.match(tasks, /queryKey: \['admin-media-asset', job\?\.assetId\]/);
+  assert.match(tasks, /资产详情/);
+  assert.match(tasks, /normalizeAdminMediaAsset/);
+  assert.match(tasks, /assetQuery\.refetch\(\)/);
+});
+
+test('site content rollback exposes impact and requires current password', async () => {
+  const page = await read('src/routes/admin/-site-content-page.tsx');
+
+  assert.match(page, /当前密码/);
+  assert.match(page, /目标版本/);
+  assert.match(page, /操作后果/);
+  assert.match(page, /sourceVersion/);
+  assert.match(page, /variant="destructive"/);
+  assert.match(page, /AdminConflictState/);
 });
 
 test('unfrozen contract pages do not invent stable error codes', async () => {
   const paths = [
     'src/routes/admin/route.tsx',
     'src/routes/admin/brand.tsx',
-    'src/routes/admin/cases.tsx',
     'src/routes/admin/courses.tsx',
     'src/routes/admin/grading.tsx',
-    'src/routes/admin/inquiries.tsx',
     'src/routes/admin/media-tasks.tsx',
     'src/routes/admin/media.tsx',
     'src/routes/admin/social-links.tsx',
-    'src/routes/admin/team.tsx',
   ];
 
   for (const path of paths) {

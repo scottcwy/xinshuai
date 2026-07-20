@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const read = () =>
-  readFile(new URL('src/routes/admin/course-orders.tsx', root), 'utf8');
+const read = (path = 'src/routes/admin/course-orders.tsx') =>
+  readFile(new URL(path, root), 'utf8');
 
 test('course orders use the frozen list endpoint and filter allowlist', async () => {
   const source = await read();
@@ -85,4 +85,27 @@ test('course order mutations invalidate orders and qualification queries', async
     /invalidateQueries\(\{ queryKey: \['admin-course-orders'\] \}\)/
   );
   assert.match(source, /queryKey: \['admin-course-access-grants'\]/);
+});
+
+test('course order creation offers existing user and restricted course candidates', async () => {
+  const source = await read();
+  const picker = await read('src/routes/admin/-admin-entity-pickers.tsx');
+
+  assert.match(source, /AdminUserSearchPicker/);
+  assert.match(source, /AdminCoursePicker/);
+  assert.match(picker, /users\.read/);
+  assert.match(picker, /courses\.read/);
+  assert.match(picker, /保留手动输入用户 ID/);
+  assert.match(picker, /保留手动输入课程[\s\S]*?ID；订单接口/);
+});
+
+test('course order picker IDs do not collide with the filter controls', async () => {
+  const source = await read();
+
+  assert.match(source, /id="course-order-create-user"/);
+  assert.match(source, /id="course-order-create-course"/);
+  assert.doesNotMatch(
+    source,
+    /<AdminUserSearchPicker[\s\S]*?id="course-order-user"/
+  );
 });

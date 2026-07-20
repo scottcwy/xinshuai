@@ -49,3 +49,10 @@ test('alert resolution renders an action failure state and validates date ranges
   assert.match(alerts, /role="alert"/);
   assert.match(state, /title\?: string/);
 });
+
+test('alerts expose the complete frozen alert type allowlist', async () => {
+  const source = await read('src/routes/admin/alerts.tsx');
+
+  assert.match(source, /inquiry_notification_failure/);
+  assert.match(source, /留言通知失败/);
+});

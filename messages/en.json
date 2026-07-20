@@ -339,6 +339,7 @@
   "admin.users.manage_roles": "Manage Roles",
   "admin.users.manage_roles_title": "Manage User Roles",
   "admin.users.manage_roles_description": "Assign or remove roles for this user",
+  "admin.users.roles_saved": "User roles updated",
   "admin.users.role_assigned": "Role assigned",
   "admin.users.role_removed": "Role removed",
   "admin.users.manage_credits_title": "Manage Credits",

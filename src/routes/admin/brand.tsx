@@ -25,10 +25,12 @@ import {
   apiPost,
   type PageResult,
 } from '@/lib/api-client';
+import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
   AdminErrorState,
   AdminPageHeader,
+  AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
@@ -47,6 +49,7 @@ import {
 import { Input } from '@/components/ui/input';
 
 import type { AdminBrand } from './-brand-types';
+import { MediaAssetField } from './-media-asset-picker';
 
 const PAGE_SIZE = 10;
 
@@ -83,6 +86,9 @@ type IsActiveFilter = 'all' | 'active' | 'inactive';
 
 function BrandPage() {
   const queryClient = useQueryClient();
+  const permissionsQuery = useUserPermissions();
+  const canWrite =
+    permissionsQuery.data?.hasPermission('site-content.write') ?? false;
   const [page, setPage] = useState(1);
   const [isActiveFilter, setIsActiveFilter] = useState<IsActiveFilter>('all');
   const [createOpen, setCreateOpen] = useState(false);
@@ -326,30 +332,33 @@ function BrandPage() {
       header: '操作',
       enableHiding: false,
       className: 'w-[100px]',
-      cell: (brand) => (
-        <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 sm:size-7"
-            onClick={() => openEdit(brand)}
-            aria-label={`编辑 ${brand.name}`}
-            title={`编辑 ${brand.name}`}
-          >
-            <Pencil className="size-3" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 sm:size-7"
-            onClick={() => openDelete(brand)}
-            aria-label={`删除 ${brand.name}`}
-            title={`删除 ${brand.name}`}
-          >
-            <Trash2 className="size-3" />
-          </Button>
-        </div>
-      ),
+      cell: (brand) =>
+        canWrite ? (
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 sm:size-7"
+              onClick={() => openEdit(brand)}
+              aria-label={`编辑 ${brand.name}`}
+              title={`编辑 ${brand.name}`}
+            >
+              <Pencil className="size-3" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 sm:size-7"
+              onClick={() => openDelete(brand)}
+              aria-label={`删除 ${brand.name}`}
+              title={`删除 ${brand.name}`}
+            >
+              <Trash2 className="size-3" />
+            </Button>
+          </div>
+        ) : (
+          <span className="text-muted-foreground text-xs">仅可查看</span>
+        ),
     },
   ];
 
@@ -363,11 +372,7 @@ function BrandPage() {
         </form.Field>
         <form.Field name="logoImageAssetId">
           {(field) => (
-            <TextField
-              field={field}
-              label="Logo 资产 ID"
-              placeholder="公开图片资产 ID，空白表示不使用 Logo"
-            />
+            <MediaAssetField field={field} label="Logo 图片资产" kind="image" />
           )}
         </form.Field>
         <form.Field name="websiteUrl">
@@ -401,66 +406,72 @@ function BrandPage() {
         title="品牌信息"
         description="维护官网展示的品牌名称、Logo 资产引用、官网链接、排序和显隐。"
         action={
-          <Dialog
-            open={createOpen}
-            onOpenChange={(open) => {
-              if (open) clearWriteFeedback();
-              setCreateOpen(open);
-            }}
-          >
-            <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
-              <Plus className="size-4" />
-              新建品牌
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>新建品牌</DialogTitle>
-                <DialogDescription>
-                  创建后默认为未激活状态，需要手动激活才能在官网展示。
-                </DialogDescription>
-              </DialogHeader>
-              {createMutation.error === writeConflict && writeConflict && (
-                <AdminConflictState
-                  message={writeConflict.message}
-                  onReload={reloadAfterWriteConflict}
-                  retrying={listQuery.isFetching}
-                  compact
-                />
-              )}
-              {createMutation.error === writeError && writeError && (
-                <AdminErrorState
-                  error={writeError}
-                  onRetry={retryLastWrite}
-                  retrying={createMutation.isPending}
-                  title="操作失败"
-                  compact
-                />
-              )}
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  void createForm.handleSubmit();
-                }}
-              >
-                {renderBrandFields(createForm)}
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setCreateOpen(false)}
-                  >
-                    取消
-                  </Button>
-                  <Button type="submit" disabled={createMutation.isPending}>
-                    保存
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          canWrite ? (
+            <Dialog
+              open={createOpen}
+              onOpenChange={(open) => {
+                if (open) clearWriteFeedback();
+                setCreateOpen(open);
+              }}
+            >
+              <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
+                <Plus className="size-4" />
+                新建品牌
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>新建品牌</DialogTitle>
+                  <DialogDescription>
+                    创建后默认为未激活状态，需要手动激活才能在官网展示。
+                  </DialogDescription>
+                </DialogHeader>
+                {createMutation.error === writeConflict && writeConflict && (
+                  <AdminConflictState
+                    message={writeConflict.message}
+                    onReload={reloadAfterWriteConflict}
+                    retrying={listQuery.isFetching}
+                    compact
+                  />
+                )}
+                {createMutation.error === writeError && writeError && (
+                  <AdminErrorState
+                    error={writeError}
+                    onRetry={retryLastWrite}
+                    retrying={createMutation.isPending}
+                    title="操作失败"
+                    compact
+                  />
+                )}
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void createForm.handleSubmit();
+                  }}
+                >
+                  {renderBrandFields(createForm)}
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setCreateOpen(false)}
+                    >
+                      取消
+                    </Button>
+                    <Button type="submit" disabled={createMutation.isPending}>
+                      保存
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          ) : undefined
         }
       />
+
+      {!canWrite && permissionsQuery.isSuccess && (
+        <AdminReadOnlyNotice resource="品牌信息" />
+      )}
 
       {writeConflict && !hasOpenWriteDialog && (
         <AdminConflictState

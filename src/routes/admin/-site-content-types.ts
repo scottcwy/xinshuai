@@ -1,0 +1,596 @@
+import { z } from 'zod';
+
+type UnknownRecord = Record<string, unknown>;
+
+function record(value: unknown): UnknownRecord {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as UnknownRecord)
+    : {};
+}
+
+function valueOf(input: UnknownRecord, camel: string, snake: string) {
+  return input[camel] ?? input[snake];
+}
+
+function stringValue(value: unknown, fallback = '') {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function nullableString(value: unknown) {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function integerValue(value: unknown, fallback = 0) {
+  return typeof value === 'number' && Number.isInteger(value)
+    ? value
+    : fallback;
+}
+
+function nullableInteger(value: unknown) {
+  return typeof value === 'number' && Number.isInteger(value) ? value : null;
+}
+
+export type SiteContentKey = 'site-config' | 'home-content';
+
+export interface SiteContentDocument {
+  key: string;
+  draft: unknown;
+  schemaVersion: number;
+  version: number;
+  publishedVersion: number | null;
+  publishedAt: string | null;
+  published: unknown;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface SiteContentVersion {
+  id: string;
+  version: number;
+  content: unknown;
+  publishedBy: string | null;
+  publishedAt: string | null;
+  sourceVersionId: string | null;
+}
+
+export function normalizeSiteContentDocument(
+  input: unknown
+): SiteContentDocument {
+  const item = record(input);
+  return {
+    key: stringValue(item.key),
+    draft: valueOf(item, 'draft', 'draft_json') ?? {},
+    schemaVersion: integerValue(
+      valueOf(item, 'schemaVersion', 'schema_version'),
+      1
+    ),
+    version: integerValue(item.version),
+    publishedVersion: nullableInteger(
+      valueOf(item, 'publishedVersion', 'published_version')
+    ),
+    publishedAt: nullableString(valueOf(item, 'publishedAt', 'published_at')),
+    published: valueOf(item, 'published', 'published_json') ?? null,
+    updatedBy: nullableString(valueOf(item, 'updatedBy', 'updated_by')),
+    updatedAt: nullableString(valueOf(item, 'updatedAt', 'updated_at')),
+  };
+}
+
+export function normalizeSiteContentVersion(
+  input: unknown
+): SiteContentVersion {
+  const item = record(input);
+  return {
+    id: stringValue(item.id),
+    version: integerValue(item.version),
+    content: valueOf(item, 'content', 'content_json') ?? {},
+    publishedBy: nullableString(valueOf(item, 'publishedBy', 'published_by')),
+    publishedAt: nullableString(valueOf(item, 'publishedAt', 'published_at')),
+    sourceVersionId: nullableString(
+      valueOf(item, 'sourceVersionId', 'source_version_id')
+    ),
+  };
+}
+
+export function normalizeSiteContentVersions(input: unknown) {
+  const items = Array.isArray(input) ? input : record(input).items;
+  return Array.isArray(items) ? items.map(normalizeSiteContentVersion) : [];
+}
+
+export interface SiteConfigInquiryService {
+  id: string;
+  label: string;
+  sortOrder: number;
+}
+
+export interface SiteConfigDraft {
+  brandName: string;
+  logoImageAssetId: string | null;
+  contactEmail: string;
+  contactPhone: string | null;
+  address: string | null;
+  footerText: string;
+  icpNumber: string | null;
+  icpUrl: string | null;
+  inquiryServices: SiteConfigInquiryService[];
+}
+
+export interface SiteContentAction {
+  label: string;
+  href: string;
+}
+
+export interface HomeContentHero {
+  eyebrow: string;
+  positioning: string;
+  title: string;
+  accent: string;
+  outline: string;
+  description: string;
+  primaryAction: SiteContentAction;
+  secondaryAction: SiteContentAction;
+  note: string;
+  imageAssetId: string | null;
+}
+
+export interface HomeContentPrinciple {
+  id: string;
+  title: string;
+  description: string;
+  sortOrder: number;
+}
+
+export interface HomeContentBusiness {
+  id: string;
+  title: string;
+  description: string;
+  detail: string;
+  href: string;
+  actionLabel: string;
+  sortOrder: number;
+}
+
+export interface HomeContentFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  sortOrder: number;
+}
+
+export interface HomeContentDraft {
+  hero: HomeContentHero;
+  company: {
+    label: string;
+    title: string;
+    description: string;
+    principles: HomeContentPrinciple[];
+  };
+  businesses: HomeContentBusiness[];
+  faq: {
+    label: string;
+    title: string;
+    description: string;
+    items: HomeContentFaqItem[];
+  };
+  cta: {
+    label: string;
+    title: string;
+    description: string;
+    action: SiteContentAction;
+    notes: string[];
+  };
+}
+
+const serviceIdSchema = z
+  .string()
+  .min(1)
+  .max(50)
+  .regex(/^[a-z0-9-]+$/, 'ID 只能包含小写字母、数字和连字符');
+const contentTextSchema = z
+  .string()
+  .refine(
+    (value) =>
+      !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value) &&
+      !/<[^>]*>/.test(value),
+    '文案不得包含控制字符或 HTML 标签'
+  );
+const shortTextSchema = contentTextSchema.min(1).max(200);
+const longTextSchema = contentTextSchema.min(1).max(2000);
+const safeHrefSchema = z
+  .string()
+  .min(1)
+  .refine((value) => {
+    if (value.startsWith('/') && !value.startsWith('//')) return true;
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, '链接必须是站内路径或 HTTPS URL');
+const imageAssetSchema = z.string().min(1).max(128).nullable();
+const sortOrderSchema = z.number().int().min(0).max(100000);
+const actionSchema = z
+  .object({
+    label: shortTextSchema,
+    href: safeHrefSchema,
+  })
+  .strict();
+
+function assertUniqueIds(
+  items: readonly { id: string }[],
+  context: z.RefinementCtx,
+  label: string
+) {
+  const ids = new Set<string>();
+  items.forEach((item, index) => {
+    if (ids.has(item.id)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label} ID 必须唯一`,
+        path: [index, 'id'],
+      });
+    }
+    ids.add(item.id);
+  });
+}
+
+export const siteConfigDraftSchema = z
+  .object({
+    brandName: shortTextSchema,
+    logoImageAssetId: imageAssetSchema,
+    contactEmail: z.string().email('请输入有效邮箱').max(254),
+    contactPhone: contentTextSchema.max(50).nullable(),
+    address: contentTextSchema.max(500).nullable(),
+    footerText: shortTextSchema,
+    icpNumber: contentTextSchema.max(100).nullable(),
+    icpUrl: z
+      .string()
+      .url()
+      .refine(
+        (value) => value.startsWith('https://'),
+        'ICP备案链接必须使用 HTTPS'
+      )
+      .nullable(),
+    inquiryServices: z
+      .array(
+        z
+          .object({
+            id: serviceIdSchema,
+            label: contentTextSchema.min(1).max(100),
+            sortOrder: sortOrderSchema,
+          })
+          .strict()
+      )
+      .min(1, '至少保留一项留言服务')
+      .max(20)
+      .superRefine((items, context) =>
+        assertUniqueIds(items, context, '留言服务')
+      ),
+  })
+  .strict();
+
+const principleSchema = z
+  .object({
+    id: serviceIdSchema,
+    title: shortTextSchema,
+    description: longTextSchema,
+    sortOrder: sortOrderSchema,
+  })
+  .strict();
+const businessSchema = z
+  .object({
+    id: serviceIdSchema,
+    title: shortTextSchema,
+    description: longTextSchema,
+    detail: shortTextSchema,
+    href: safeHrefSchema,
+    actionLabel: shortTextSchema,
+    sortOrder: sortOrderSchema,
+  })
+  .strict();
+const faqItemSchema = z
+  .object({
+    id: serviceIdSchema,
+    question: shortTextSchema,
+    answer: contentTextSchema.min(1).max(5000),
+    sortOrder: sortOrderSchema,
+  })
+  .strict();
+
+export const homeContentDraftSchema = z
+  .object({
+    hero: z
+      .object({
+        eyebrow: shortTextSchema,
+        positioning: shortTextSchema,
+        title: shortTextSchema,
+        accent: shortTextSchema,
+        outline: shortTextSchema,
+        description: longTextSchema,
+        primaryAction: actionSchema,
+        secondaryAction: actionSchema,
+        note: shortTextSchema,
+        imageAssetId: imageAssetSchema,
+      })
+      .strict(),
+    company: z
+      .object({
+        label: shortTextSchema,
+        title: shortTextSchema,
+        description: longTextSchema,
+        principles: z
+          .array(principleSchema)
+          .min(1)
+          .max(6)
+          .superRefine((items, context) =>
+            assertUniqueIds(items, context, '原则')
+          ),
+      })
+      .strict(),
+    businesses: z
+      .array(businessSchema)
+      .min(1)
+      .max(8)
+      .superRefine((items, context) => assertUniqueIds(items, context, '业务')),
+    faq: z
+      .object({
+        label: shortTextSchema,
+        title: shortTextSchema,
+        description: longTextSchema,
+        items: z
+          .array(faqItemSchema)
+          .max(20)
+          .superRefine((items, context) =>
+            assertUniqueIds(items, context, 'FAQ')
+          ),
+      })
+      .strict(),
+    cta: z
+      .object({
+        label: shortTextSchema,
+        title: shortTextSchema,
+        description: longTextSchema,
+        action: actionSchema,
+        notes: z.array(contentTextSchema.min(1).max(200)).max(6),
+      })
+      .strict(),
+  })
+  .strict();
+
+const DEFAULT_SITE_CONFIG: SiteConfigDraft = {
+  brandName: '浮光AIGC',
+  logoImageAssetId: null,
+  contactEmail: 'hello@staraigc.cn',
+  contactPhone: null,
+  address: null,
+  footerText: '浮光AIGC',
+  icpNumber: null,
+  icpUrl: null,
+  inquiryServices: [
+    { id: 'ai-workflow', label: '企业 AI 工作流', sortOrder: 0 },
+  ],
+};
+
+const DEFAULT_HOME_CONTENT: HomeContentDraft = {
+  hero: {
+    eyebrow: '南京 · 服务全国',
+    positioning: '让 AI 进入真实业务现场',
+    title: '让 AI 进入',
+    accent: '真实业务现场。',
+    outline: '从概念到落地',
+    description: '首页说明',
+    primaryAction: { label: '预约业务咨询', href: '/contact' },
+    secondaryAction: { label: '查看项目案例', href: '/portfolio' },
+    note: '企业客户 · 内容团队 · AI 应用落地',
+    imageAssetId: null,
+  },
+  company: {
+    label: '浮光AIGC的工作方式',
+    title: '工作方式标题',
+    description: '工作方式说明',
+    principles: [
+      {
+        id: 'business-goal',
+        title: '业务目标',
+        description: '说明',
+        sortOrder: 0,
+      },
+    ],
+  },
+  businesses: [
+    {
+      id: 'ai-workflow',
+      title: '企业 AI 工作流',
+      description: '说明',
+      detail: '需求分析 · 流程设计',
+      href: '/portfolio',
+      actionLabel: '查看案例',
+      sortOrder: 0,
+    },
+  ],
+  faq: {
+    label: '合作问答',
+    title: '关于合作',
+    description: '说明',
+    items: [
+      {
+        id: 'data-boundary',
+        question: '如何处理资料？',
+        answer: '回答',
+        sortOrder: 0,
+      },
+    ],
+  },
+  cta: {
+    label: '业务咨询',
+    title: '让 AI 从想法走向执行。',
+    description: '说明',
+    action: { label: '预约业务咨询', href: '/contact' },
+    notes: ['从业务问题出发'],
+  },
+};
+
+function stringOr(value: unknown, fallback: string) {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function nullableStringOr(value: unknown, fallback: string | null = null) {
+  return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
+function numberOr(value: unknown, fallback: number) {
+  return typeof value === 'number' && Number.isInteger(value)
+    ? value
+    : fallback;
+}
+
+function normalizeAction(input: unknown, fallback: SiteContentAction) {
+  const value = record(input);
+  return {
+    label: stringOr(value.label, fallback.label),
+    href: stringOr(value.href, fallback.href),
+  };
+}
+
+export function normalizeSiteConfigDraft(input: unknown): SiteConfigDraft {
+  const value = record(input);
+  const services = Array.isArray(value.inquiryServices)
+    ? value.inquiryServices.map((item, index) => {
+        const service = record(item);
+        const fallback = DEFAULT_SITE_CONFIG.inquiryServices[index] ?? {
+          id: `service-${index + 1}`,
+          label: '留言服务',
+          sortOrder: index,
+        };
+        return {
+          id: stringOr(service.id, fallback.id),
+          label: stringOr(service.label, fallback.label),
+          sortOrder: numberOr(service.sortOrder, fallback.sortOrder),
+        };
+      })
+    : DEFAULT_SITE_CONFIG.inquiryServices;
+  return {
+    brandName: stringOr(value.brandName, DEFAULT_SITE_CONFIG.brandName),
+    logoImageAssetId: nullableStringOr(value.logoImageAssetId),
+    contactEmail: stringOr(
+      value.contactEmail,
+      DEFAULT_SITE_CONFIG.contactEmail
+    ),
+    contactPhone: nullableStringOr(value.contactPhone),
+    address: nullableStringOr(value.address),
+    footerText: stringOr(value.footerText, DEFAULT_SITE_CONFIG.footerText),
+    icpNumber: nullableStringOr(value.icpNumber),
+    icpUrl: nullableStringOr(value.icpUrl),
+    inquiryServices:
+      services.length > 0 ? services : DEFAULT_SITE_CONFIG.inquiryServices,
+  };
+}
+
+export function normalizeHomeContentDraft(input: unknown): HomeContentDraft {
+  const value = record(input);
+  const hero = record(value.hero);
+  const company = record(value.company);
+  const faq = record(value.faq);
+  const cta = record(value.cta);
+  const defaultHero = DEFAULT_HOME_CONTENT.hero;
+  const defaultCompany = DEFAULT_HOME_CONTENT.company;
+  const defaultFaq = DEFAULT_HOME_CONTENT.faq;
+  const defaultCta = DEFAULT_HOME_CONTENT.cta;
+  const actions = (key: 'primaryAction' | 'secondaryAction') =>
+    normalizeAction(hero[key], defaultHero[key]);
+  const principles = Array.isArray(company.principles)
+    ? company.principles.map((item, index) => {
+        const principle = record(item);
+        const fallback = DEFAULT_HOME_CONTENT.company.principles[index] ?? {
+          id: `principle-${index + 1}`,
+          title: '原则',
+          description: '说明',
+          sortOrder: index,
+        };
+        return {
+          id: stringOr(principle.id, fallback.id),
+          title: stringOr(principle.title, fallback.title),
+          description: stringOr(principle.description, fallback.description),
+          sortOrder: numberOr(principle.sortOrder, fallback.sortOrder),
+        };
+      })
+    : defaultCompany.principles;
+  const businesses = Array.isArray(value.businesses)
+    ? value.businesses.map((item, index) => {
+        const business = record(item);
+        const fallback = DEFAULT_HOME_CONTENT.businesses[index] ?? {
+          id: `business-${index + 1}`,
+          title: '业务服务',
+          description: '说明',
+          detail: '服务细节',
+          href: '/portfolio',
+          actionLabel: '查看案例',
+          sortOrder: index,
+        };
+        return {
+          id: stringOr(business.id, fallback.id),
+          title: stringOr(business.title, fallback.title),
+          description: stringOr(business.description, fallback.description),
+          detail: stringOr(business.detail, fallback.detail),
+          href: stringOr(business.href, fallback.href),
+          actionLabel: stringOr(business.actionLabel, fallback.actionLabel),
+          sortOrder: numberOr(business.sortOrder, fallback.sortOrder),
+        };
+      })
+    : DEFAULT_HOME_CONTENT.businesses;
+  const faqItems = Array.isArray(faq.items)
+    ? faq.items.map((item, index) => {
+        const faqItem = record(item);
+        const fallback = defaultFaq.items[index] ?? {
+          id: `faq-${index + 1}`,
+          question: '合作问题',
+          answer: '回答',
+          sortOrder: index,
+        };
+        return {
+          id: stringOr(faqItem.id, fallback.id),
+          question: stringOr(faqItem.question, fallback.question),
+          answer: stringOr(faqItem.answer, fallback.answer),
+          sortOrder: numberOr(faqItem.sortOrder, fallback.sortOrder),
+        };
+      })
+    : defaultFaq.items;
+  const notes = Array.isArray(cta.notes)
+    ? cta.notes.filter((item): item is string => typeof item === 'string')
+    : defaultCta.notes;
+  return {
+    hero: {
+      eyebrow: stringOr(hero.eyebrow, defaultHero.eyebrow),
+      positioning: stringOr(hero.positioning, defaultHero.positioning),
+      title: stringOr(hero.title, defaultHero.title),
+      accent: stringOr(hero.accent, defaultHero.accent),
+      outline: stringOr(hero.outline, defaultHero.outline),
+      description: stringOr(hero.description, defaultHero.description),
+      primaryAction: actions('primaryAction'),
+      secondaryAction: actions('secondaryAction'),
+      note: stringOr(hero.note, defaultHero.note),
+      imageAssetId: nullableStringOr(hero.imageAssetId),
+    },
+    company: {
+      label: stringOr(company.label, defaultCompany.label),
+      title: stringOr(company.title, defaultCompany.title),
+      description: stringOr(company.description, defaultCompany.description),
+      principles:
+        principles.length > 0 ? principles : defaultCompany.principles,
+    },
+    businesses:
+      businesses.length > 0 ? businesses : DEFAULT_HOME_CONTENT.businesses,
+    faq: {
+      label: stringOr(faq.label, defaultFaq.label),
+      title: stringOr(faq.title, defaultFaq.title),
+      description: stringOr(faq.description, defaultFaq.description),
+      items: faqItems,
+    },
+    cta: {
+      label: stringOr(cta.label, defaultCta.label),
+      title: stringOr(cta.title, defaultCta.title),
+      description: stringOr(cta.description, defaultCta.description),
+      action: normalizeAction(cta.action, defaultCta.action),
+      notes,
+    },
+  };
+}

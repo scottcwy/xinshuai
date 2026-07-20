@@ -32,6 +32,26 @@ test('navigation status suffixes match the current Dashboard implementation stat
   );
   assert.match(
     route,
-    /href: '\/admin\/inquiries'[\s\S]*?label: pending\(m\['admin\.nav\.inquiries'\]\(\)\)/
+    /href: '\/admin\/inquiries'[\s\S]*?label: m\['admin\.nav\.inquiries'\]\(\)/
+  );
+  assert.match(
+    route,
+    /href: '\/admin\/brand'[\s\S]*?label: m\['admin\.nav\.brand'\]\(\)[\s\S]*?requirePermission: 'site-content\.read'/
+  );
+  assert.match(
+    route,
+    /href: '\/admin\/social-links'[\s\S]*?label: m\['admin\.nav\.social_links'\]\(\)[\s\S]*?requirePermission: 'site-content\.read'/
+  );
+  assert.match(
+    route,
+    /href: '\/admin\/cases'[\s\S]*?label: m\['admin\.nav\.cases'\]\(\)[\s\S]*?requirePermission: 'site-content\.read'/
+  );
+  assert.match(
+    route,
+    /href: '\/admin\/team'[\s\S]*?label: m\['admin\.nav\.team'\]\(\)[\s\S]*?requirePermission: 'site-content\.read'/
+  );
+  assert.match(
+    route,
+    /href: '\/admin\/storage'[\s\S]*?label: m\['admin\.nav\.storage_capacity'\]\(\)[\s\S]*?requirePermission: 'media\.read'/
   );
 });

@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const read = () =>
-  readFile(new URL('src/routes/admin/course-access.tsx', root), 'utf8');
+const read = (path = 'src/routes/admin/course-access.tsx') =>
+  readFile(new URL(path, root), 'utf8');
 
 test('course access page consumes only the frozen grant endpoints', async () => {
   const source = await read();
@@ -42,6 +42,14 @@ test('course access page renders the historical fields and server pagination', a
   assert.match(source, /tableLabel="课程访问资格流水"/);
 });
 
+test('course access selector reads every course page before filtering restricted courses', async () => {
+  const source = await read();
+
+  assert.match(source, /fetchAllPages/);
+  assert.match(source, /pageQuery\('\/api\/admin\/courses'/);
+  assert.doesNotMatch(source, /最多读取前/);
+});
+
 test('manual grants and revocation send the frozen mutation bodies', async () => {
   const source = await read();
 
@@ -74,4 +82,25 @@ test('successful writes invalidate the selected course grant query and errors ke
   assert.match(source, /grantForm\.reset\(\);/);
   assert.match(source, /MutationFeedback/);
   assert.doesNotMatch(source, /onError:\s*\(\)\s*=>\s*grantForm\.reset/);
+});
+
+test('manual grants offer an existing user candidate without removing ID fallback', async () => {
+  const source = await read();
+  const picker = await read('src/routes/admin/-admin-entity-pickers.tsx');
+
+  assert.match(source, /AdminUserSearchPicker/);
+  assert.match(picker, /users\.read/);
+  assert.match(picker, /保留手动输入用户 ID/);
+});
+
+test('manual grant picker preserves TanStack Form blur and validation feedback', async () => {
+  const source = await read();
+  const picker = await read('src/routes/admin/-admin-entity-pickers.tsx');
+
+  assert.match(source, /getAdminFieldError/);
+  assert.match(source, /onBlur=\{field\.handleBlur\}/);
+  assert.match(picker, /error\?: string/);
+  assert.match(picker, /onBlur\?: \(\) => void/);
+  assert.match(picker, /aria-invalid=\{Boolean\(error\)\}/);
+  assert.match(picker, /error &&/);
 });

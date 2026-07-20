@@ -8,13 +8,12 @@ import { AdminPageHeader } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { Card, CardContent } from '@/components/ui/card';
 
-interface Permission {
-  code: string;
-  resource: string;
-  action: string;
-  title: string;
-  description?: string;
-}
+import {
+  normalizeAdminPermission,
+  type AdminPermission,
+} from './-identity-types';
+
+type Permission = AdminPermission;
 
 const PAGE_SIZE = 20;
 
@@ -34,14 +33,19 @@ function PermissionsPage() {
 
   const permissionsQuery = useQuery({
     queryKey: ['admin-permissions', page, debouncedSearch],
-    queryFn: () =>
-      apiGet<PageResult<Permission>>(
+    queryFn: async () => {
+      const result = await apiGet<PageResult<Permission>>(
         pageQuery('/api/admin/permissions', {
           page,
           pageSize: PAGE_SIZE,
           search: debouncedSearch,
         })
-      ),
+      );
+      return {
+        ...result,
+        items: result.items.map(normalizeAdminPermission),
+      };
+    },
     placeholderData: keepPreviousData,
     retry: false,
   });

@@ -24,16 +24,14 @@ test('page permission denial is resolved before route-owned page content', async
   assert.doesNotMatch(layout, /pageContract/);
 });
 
-test('registered contract routes keep their workflow and risk UI reachable', async () => {
+test('registered admin routes keep their page UI reachable', async () => {
   const layout = await read('src/components/app-layout.tsx');
   const cases = await read('src/routes/admin/cases.tsx');
   const orders = await read('src/routes/admin/course-orders.tsx');
 
   assert.doesNotMatch(layout, /if \(pageContract\)/);
-  assert.match(
-    cases,
-    /<AdminContractRoutePage[\s\S]*workflow=\{\['结构化字段'/
-  );
+  assert.doesNotMatch(cases, /AdminContractRoutePage/);
+  assert.match(cases, /\/api\/admin\/portfolio/);
   assert.doesNotMatch(orders, /AdminContractRoutePage/);
   assert.match(orders, /\/api\/admin\/course-orders/);
 });

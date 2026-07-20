@@ -6,12 +6,21 @@ import { AlertTriangle, Ban, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
-import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
+import {
+  ApiError,
+  apiGet,
+  apiPost,
+  fetchAllPages,
+  pageQuery,
+  type PageResult,
+} from '@/lib/api-client';
+import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
   AdminEmptyState,
   AdminErrorState,
   AdminPageHeader,
+  AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
@@ -38,6 +47,11 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 
+import {
+  AdminUserSearchPicker,
+  getAdminFieldError,
+} from './-admin-entity-pickers';
+
 interface CourseOption {
   id: string;
   title: string;
@@ -59,16 +73,6 @@ interface CourseAccessGrant {
   revokedBy: string | null;
   revokeReason: string | null;
   createdAt: string;
-}
-
-interface FieldWithErrors {
-  state: {
-    value: unknown;
-    meta: { isTouched: boolean; errors: unknown[] };
-  };
-  name: string;
-  handleChange: (value: string) => void;
-  handleBlur: () => void;
 }
 
 const PAGE_SIZE = 20;
@@ -102,18 +106,6 @@ function buildGrantQuery(courseId: string, page: number) {
     pageSize: String(PAGE_SIZE),
   });
   return `/api/admin/courses/${encodeURIComponent(courseId)}/access-grants?${params}`;
-}
-
-function fieldError(field: FieldWithErrors) {
-  if (!field.state.meta.isTouched || field.state.meta.errors.length === 0) {
-    return null;
-  }
-  const error = field.state.meta.errors[0];
-  if (typeof error === 'string') return error;
-  if (error && typeof error === 'object' && 'message' in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error);
 }
 
 function formatDate(value: string | null) {
@@ -182,6 +174,9 @@ function MutationFeedback({
 
 function CourseAccessPage() {
   const queryClient = useQueryClient();
+  const permissionsQuery = useUserPermissions();
+  const canWrite =
+    permissionsQuery.data?.hasPermission('course-access.write') ?? false;
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [page, setPage] = useState(1);
   const [grantOpen, setGrantOpen] = useState(false);
@@ -194,8 +189,12 @@ function CourseAccessPage() {
   const coursesQuery = useQuery({
     queryKey: ['admin-courses', 'course-access-options'],
     queryFn: () =>
-      apiGet<PageResult<CourseOption>>(
-        `/api/admin/courses?page=1&pageSize=${COURSE_PAGE_SIZE}`
+      fetchAllPages(
+        (page, pageSize) =>
+          apiGet<PageResult<CourseOption>>(
+            pageQuery('/api/admin/courses', { page, pageSize })
+          ),
+        COURSE_PAGE_SIZE
       ),
     retry: false,
   });
@@ -395,7 +394,7 @@ function CourseAccessPage() {
       enableHiding: false,
       className: 'w-[80px]',
       cell: (grant) =>
-        grant.revokedAt ? (
+        grant.revokedAt || !canWrite ? (
           <span className="text-muted-foreground text-xs">无操作</span>
         ) : (
           <Button
@@ -420,18 +419,24 @@ function CourseAccessPage() {
         title="课程资格"
         description="按来源查看课程访问资格历史；人工赠送会新增独立记录，撤销只影响当前记录。"
         action={
-          <Button
-            onClick={() => {
-              grantMutation.reset();
-              setGrantOpen(true);
-            }}
-            disabled={!selectedCourseId || grantMutation.isPending}
-          >
-            <Plus className="size-4" />
-            人工赠送资格
-          </Button>
+          canWrite ? (
+            <Button
+              onClick={() => {
+                grantMutation.reset();
+                setGrantOpen(true);
+              }}
+              disabled={!selectedCourseId || grantMutation.isPending}
+            >
+              <Plus className="size-4" />
+              人工赠送资格
+            </Button>
+          ) : undefined
         }
       />
+
+      {!canWrite && permissionsQuery.isSuccess && (
+        <AdminReadOnlyNotice resource="课程资格流水" />
+      )}
 
       {coursesQuery.isPending && (
         <div
@@ -486,12 +491,6 @@ function CourseAccessPage() {
                   ))}
                 </SelectContent>
               </Select>
-              {coursesQuery.data.total > COURSE_PAGE_SIZE && (
-                <p className="text-muted-foreground text-xs leading-5">
-                  当前选择器最多读取前 {COURSE_PAGE_SIZE}{' '}
-                  门课程；请先确认课程列表接口返回范围后再扩展选择器。
-                </p>
-              )}
               {selectedCourse && !selectedCourse.isPublished && (
                 <p className="text-destructive text-xs" role="alert">
                   当前课程尚未发布，后端不会接受人工资格写入。
@@ -573,11 +572,12 @@ function CourseAccessPage() {
           >
             <grantForm.Field name="userId">
               {(field) => (
-                <TextField
-                  field={field}
-                  label="用户 ID"
-                  placeholder="输入要授予资格的用户 ID"
-                  required
+                <AdminUserSearchPicker
+                  id="course-access-user"
+                  value={String(field.state.value ?? '')}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  error={getAdminFieldError(field)}
                   disabled={grantMutation.isPending}
                 />
               )}
@@ -596,7 +596,7 @@ function CourseAccessPage() {
             </grantForm.Field>
             <grantForm.Field name="reason">
               {(field) => {
-                const error = fieldError(field);
+                const error = getAdminFieldError(field);
                 return (
                   <div className="space-y-2">
                     <Label htmlFor={field.name}>赠送原因</Label>

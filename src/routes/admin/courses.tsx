@@ -1,30 +1,207 @@
 import { useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useForm, type ReactFormExtendedApi } from '@tanstack/react-form';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { z } from 'zod';
 
 import { Link } from '@/core/i18n/navigation';
-import { apiGet, pageQuery, type PageResult } from '@/lib/api-client';
-import { AdminPageHeader } from '@/components/admin/admin-state';
+import {
+  ApiError,
+  apiGet,
+  apiPost,
+  pageQuery,
+  type PageResult,
+} from '@/lib/api-client';
+import { useUserPermissions } from '@/hooks/use-user-permissions';
+import {
+  AdminConflictState,
+  AdminErrorState,
+  AdminPageHeader,
+  AdminReadOnlyNotice,
+} from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
+import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 
-import type { AdminCourse } from './-course-types';
+import { normalizeAdminCourseList, type AdminCourse } from './-course-types';
+import { MediaAssetField } from './-media-asset-picker';
 
 const PAGE_SIZE = 10;
 
+const courseSchema = z.object({
+  title: z.string().trim().min(1, '请输入课程标题'),
+  category: z.string(),
+  excerpt: z.string(),
+  contentHtml: z.string(),
+  coverAssetId: z.string(),
+  accessPolicy: z.enum(['free', 'restricted']),
+  accessDays: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === '' || /^\d+$/.test(value),
+      '资格天数必须是正整数或留空'
+    )
+    .refine(
+      (value) => value === '' || Number(value) > 0,
+      '资格天数必须是正整数'
+    ),
+  sortOrder: z
+    .string()
+    .trim()
+    .regex(/^-?\d+$/, '排序必须是整数'),
+});
+
+type CourseFormValues = z.infer<typeof courseSchema>;
+
+const EMPTY_COURSE_FORM: CourseFormValues = {
+  title: '',
+  category: '',
+  excerpt: '',
+  contentHtml: '',
+  coverAssetId: '',
+  accessPolicy: 'free',
+  accessDays: '',
+  sortOrder: '0',
+};
+
+function coursePayload(value: CourseFormValues) {
+  return {
+    title: value.title.trim(),
+    category: value.category.trim(),
+    excerpt: value.excerpt.trim(),
+    contentHtml: value.contentHtml,
+    coverAssetId: value.coverAssetId.trim() || null,
+    accessPolicy: value.accessPolicy,
+    accessDays: value.accessDays.trim() ? Number(value.accessDays) : null,
+    sortOrder: Number(value.sortOrder),
+  };
+}
+
+function courseFormValues(course: AdminCourse): CourseFormValues {
+  return {
+    title: course.title,
+    category: course.category,
+    excerpt: course.excerpt,
+    contentHtml: course.contentHtml,
+    coverAssetId: course.coverAssetId ?? '',
+    accessPolicy: course.accessPolicy,
+    accessDays: course.accessDays == null ? '' : String(course.accessDays),
+    sortOrder: String(course.sortOrder),
+  };
+}
+
+function MutationFeedback({
+  error,
+  onRetry,
+  onReload,
+  retrying,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onReload: () => void;
+  retrying: boolean;
+}) {
+  if (!error) return null;
+  if (error instanceof ApiError && error.isConflict) {
+    return (
+      <AdminConflictState
+        message={error.message}
+        onReload={onReload}
+        retrying={retrying}
+        compact
+      />
+    );
+  }
+  return (
+    <AdminErrorState
+      error={error}
+      onRetry={onRetry}
+      retrying={retrying}
+      title="课程操作失败"
+      compact
+    />
+  );
+}
+
 function CoursesPage() {
+  const queryClient = useQueryClient();
+  const permissionsQuery = useUserPermissions();
+  const isAdmin = permissionsQuery.data?.hasManagementRole('admin') ?? false;
+  const canWrite =
+    permissionsQuery.data?.hasPermission('courses.write') ?? false;
+  const canCreate = isAdmin && canWrite;
   const [page, setPage] = useState(1);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState<unknown>(null);
 
   const listQuery = useQuery({
     queryKey: ['admin-courses', page],
-    queryFn: () =>
-      apiGet<PageResult<AdminCourse>>(
+    queryFn: async () => {
+      const result = await apiGet<PageResult<unknown>>(
         pageQuery('/api/admin/courses', { page, pageSize: PAGE_SIZE })
-      ),
+      );
+      return normalizeAdminCourseList(result);
+    },
     placeholderData: keepPreviousData,
     retry: false,
   });
+
+  const createForm = useForm({
+    defaultValues: EMPTY_COURSE_FORM,
+    validators: { onSubmit: courseSchema },
+    onSubmit: async ({ value }) => {
+      await createMutation.mutateAsync(coursePayload(value));
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (value: ReturnType<typeof coursePayload>) =>
+      apiPost<AdminCourse>('/api/admin/courses', value),
+    onSuccess: () => {
+      toast.success('课程已创建');
+      setCreateOpen(false);
+      setCreateError(null);
+      createForm.reset();
+      queryClient.invalidateQueries({ queryKey: ['admin-courses'] });
+    },
+    onError: setCreateError,
+  });
+
+  function closeCreateDialog() {
+    if (createMutation.isPending) return;
+    createMutation.reset();
+    setCreateError(null);
+    createForm.reset();
+    setCreateOpen(false);
+  }
 
   const columns: Column<AdminCourse>[] = [
     {
@@ -56,7 +233,7 @@ function CoursesPage() {
       header: '访问策略',
       cell: (course) => (
         <Badge variant="outline">
-          {course.access_policy === 'free' ? '免费' : '受限'}
+          {course.accessPolicy === 'free' ? '免费' : '受限'}
         </Badge>
       ),
     },
@@ -64,23 +241,23 @@ function CoursesPage() {
       id: 'accessDays',
       header: '资格天数',
       cell: (course) =>
-        course.access_policy === 'restricted' && course.access_days != null
-          ? `${course.access_days} 天`
+        course.accessPolicy === 'restricted' && course.accessDays != null
+          ? `${course.accessDays} 天`
           : '不限制',
     },
     {
       id: 'status',
       header: '状态',
       cell: (course) => (
-        <Badge variant={course.is_published ? 'default' : 'secondary'}>
-          {course.is_published ? '已发布' : '草稿'}
+        <Badge variant={course.isPublished ? 'default' : 'secondary'}>
+          {course.isPublished ? '已发布' : '草稿'}
         </Badge>
       ),
     },
     {
       id: 'sortOrder',
       header: '排序',
-      cell: (course) => course.sort_order,
+      cell: (course) => course.sortOrder,
     },
   ];
 
@@ -89,16 +266,43 @@ function CoursesPage() {
       <AdminPageHeader
         eyebrow="内部 Dashboard"
         title="课程管理"
-        description="查看课程草稿、访问策略、发布状态和排序；结构编排将在详情契约接入后开放。"
+        description="管理课程草稿、访问策略、结构内容和发布状态；teacher 只会看到后端授权的绑定课程。"
+        action={
+          canCreate && (
+            <Button
+              onClick={() => {
+                createMutation.reset();
+                setCreateError(null);
+                createForm.reset();
+                setCreateOpen(true);
+              }}
+              disabled={createMutation.isPending}
+            >
+              <Plus data-icon="inline-start" />
+              创建课程
+            </Button>
+          )
+        }
       />
 
-      <div className="bg-muted/20 rounded-lg border border-dashed p-4 text-sm">
-        <p className="font-medium">课程列表已接入</p>
-        <p className="text-muted-foreground mt-1 leading-6">
-          当前只读取 API.md
-          已冻结的课程字段；章节、小节、作业、视频和教师绑定需要课程详情字段契约。
-        </p>
-      </div>
+      {!canWrite && permissionsQuery.isSuccess && (
+        <AdminReadOnlyNotice resource="课程" />
+      )}
+
+      {createError !== null && (
+        <MutationFeedback
+          error={createError}
+          onRetry={() => {
+            if (createMutation.variables)
+              createMutation.mutate(createMutation.variables);
+          }}
+          onReload={() => {
+            createMutation.reset();
+            void listQuery.refetch();
+          }}
+          retrying={createMutation.isPending}
+        />
+      )}
 
       <Card>
         <CardContent>
@@ -119,9 +323,182 @@ function CoursesPage() {
           />
         </CardContent>
       </Card>
+
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) =>
+          open ? setCreateOpen(true) : closeCreateDialog()
+        }
+      >
+        <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>创建课程</DialogTitle>
+            <DialogDescription>
+              新课程默认是草稿；保存不会自动发布，也不会触发媒体上传。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              void createForm.handleSubmit();
+            }}
+          >
+            <CourseFormFields
+              form={createForm}
+              disabled={createMutation.isPending}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeCreateDialog}
+              >
+                取消
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? '保存中' : '保存草稿'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
+function CourseFormFields({
+  form,
+  disabled,
+}: {
+  form: DashboardForm<CourseFormValues>;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      <form.Field name="title">
+        {(field) => (
+          <TextField
+            field={field}
+            label="课程标题"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="category">
+        {(field) => (
+          <TextField field={field} label="分类" disabled={disabled} />
+        )}
+      </form.Field>
+      <form.Field name="excerpt">
+        {(field) => (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={field.name}>公开简介</Label>
+            <Textarea
+              id={field.name}
+              name={field.name}
+              value={field.state.value}
+              onChange={(event) => field.handleChange(event.target.value)}
+              onBlur={field.handleBlur}
+              disabled={disabled}
+              rows={3}
+            />
+          </div>
+        )}
+      </form.Field>
+      <form.Field name="contentHtml">
+        {(field) => (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={field.name}>正文 HTML</Label>
+            <Textarea
+              id={field.name}
+              name={field.name}
+              value={field.state.value}
+              onChange={(event) => field.handleChange(event.target.value)}
+              onBlur={field.handleBlur}
+              disabled={disabled}
+              rows={5}
+            />
+          </div>
+        )}
+      </form.Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <form.Field name="accessPolicy">
+          {(field) => (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={field.name}>访问策略</Label>
+              <Select
+                value={field.state.value}
+                onValueChange={(value) =>
+                  field.handleChange(value as 'free' | 'restricted')
+                }
+                disabled={disabled}
+              >
+                <SelectTrigger id={field.name} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="free">免费</SelectItem>
+                  <SelectItem value="restricted">受限</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </form.Field>
+        <form.Field name="accessDays">
+          {(field) => (
+            <TextField
+              field={field}
+              label="资格天数"
+              type="number"
+              placeholder="受限课程可填写"
+              disabled={disabled}
+            />
+          )}
+        </form.Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <form.Field name="coverAssetId">
+          {(field) => (
+            <MediaAssetField
+              field={field}
+              label="封面图片资产"
+              kind="image"
+              disabled={disabled}
+            />
+          )}
+        </form.Field>
+        <form.Field name="sortOrder">
+          {(field) => (
+            <TextField
+              field={field}
+              label="排序"
+              type="number"
+              disabled={disabled}
+            />
+          )}
+        </form.Field>
+      </div>
+    </>
+  );
+}
+
+type DashboardForm<T> = ReactFormExtendedApi<
+  T,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any
+>;
 
 export const Route = createFileRoute('/admin/courses')({
   component: CoursesPage,

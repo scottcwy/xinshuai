@@ -93,7 +93,7 @@ export function AdminLoadingState({ label = '正在加载' }: { label?: string }
 }
 
 export function AdminShellLoadingState({
-  label = '正在加载 Dashboard',
+  label = '正在加载管理后台',
 }: {
   label?: string;
 }) {
@@ -162,6 +162,28 @@ export function AdminForbiddenState({
         </p>
       </div>
     </AdminStateSurface>
+  );
+}
+
+export function AdminReadOnlyNotice({
+  resource = '此页面',
+}: {
+  resource?: string;
+}) {
+  return (
+    <div
+      className="bg-muted/20 flex min-w-0 items-start gap-3 rounded-lg border border-dashed p-4"
+      role="status"
+    >
+      <LockKeyhole className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0">
+        <p className="text-sm font-medium">只有读取权限</p>
+        <p className="text-muted-foreground mt-1 text-sm leading-6">
+          当前账号可以查看{resource}
+          ，但没有写入权限；创建、编辑、删除和状态操作入口已隐藏。
+        </p>
+      </div>
+    </div>
   );
 }
 

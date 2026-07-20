@@ -10,6 +10,8 @@ test('AppLayout uses one shared skeleton for every shell loading gate', async ()
   const layout = await read('src/components/app-layout.tsx');
 
   assert.match(state, /export function AdminShellLoadingState/);
+  assert.match(state, /label = '正在加载管理后台'/);
+  assert.doesNotMatch(state, /正在加载 Dashboard/);
   assert.match(layout, /AdminShellLoadingState/);
   assert.doesNotMatch(
     layout,

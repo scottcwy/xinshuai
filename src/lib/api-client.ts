@@ -47,7 +47,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     res = await fetch(url, {
       ...init,
       headers: {
-        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.body && !(init.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
         ...init?.headers,
       },
     });
@@ -75,17 +77,29 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 export const apiGet = <T>(url: string, init?: RequestInit) =>
   request<T>(url, init);
 
-export const apiPost = <T = void>(url: string, body?: unknown) =>
+export const apiPost = <T = void>(
+  url: string,
+  body?: unknown,
+  options?: Omit<RequestInit, 'method' | 'body'>
+) =>
   request<T>(url, {
+    ...options,
     method: 'POST',
-    body: body == null ? undefined : JSON.stringify(body),
+    body:
+      body == null || body instanceof FormData ? body : JSON.stringify(body),
   });
 
 export const apiPut = <T = void>(url: string, body?: unknown) =>
-  request<T>(url, { method: 'PUT', body: JSON.stringify(body) });
+  request<T>(url, {
+    method: 'PUT',
+    body: body instanceof FormData ? body : JSON.stringify(body),
+  });
 
 export const apiPatch = <T = void>(url: string, body?: unknown) =>
-  request<T>(url, { method: 'PATCH', body: JSON.stringify(body) });
+  request<T>(url, {
+    method: 'PATCH',
+    body: body instanceof FormData ? body : JSON.stringify(body),
+  });
 
 export const apiDelete = <T = void>(url: string, body?: unknown) =>
   request<T>(url, {
@@ -155,4 +169,26 @@ export function pageQuery(base: string, p: PageParams) {
   });
   if (p.search) params.set('search', p.search);
   return `${base}?${params}`;
+}
+
+/** Read every page for a selector or other bounded client-side option list. */
+export async function fetchAllPages<T>(
+  fetchPage: (page: number, pageSize: number) => Promise<PageResult<T>>,
+  pageSize: number
+): Promise<PageResult<T>> {
+  const items: T[] = [];
+  let page = 1;
+  let total = 0;
+
+  while (true) {
+    const result = await fetchPage(page, pageSize);
+    items.push(...result.items);
+    total = result.total;
+
+    if (result.items.length === 0 || items.length >= total) {
+      return { items, total };
+    }
+
+    page += 1;
+  }
 }

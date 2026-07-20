@@ -7,52 +7,79 @@ const read = (path: string) => readFile(new URL(path, root), 'utf8');
 
 test('courses page consumes the frozen paginated list contract', async () => {
   const courses = await read('src/routes/admin/courses.tsx');
+  const detail = await read('src/routes/admin/courses/$courseId.tsx');
 
-  assert.match(courses, /apiGet<PageResult<AdminCourse>>/);
+  assert.match(courses, /apiGet<PageResult<unknown>>/);
   assert.match(courses, /pageQuery\('\/api\/admin\/courses'/);
   assert.match(courses, /queryKey: \['admin-courses', page\]/);
-  assert.match(courses, /access_policy/);
-  assert.match(courses, /access_days/);
-  assert.match(courses, /is_published/);
-  assert.match(courses, /sort_order/);
+  assert.match(courses, /normalizeAdminCourse/);
+  assert.match(courses, /accessPolicy/);
+  assert.match(courses, /accessDays/);
+  assert.match(courses, /isPublished/);
+  assert.match(courses, /sortOrder/);
   assert.match(courses, /<DataTable/);
   assert.match(courses, /loading=\{listQuery\.isFetching\}/);
   assert.match(courses, /error=\{listQuery\.error\}/);
   assert.match(courses, /onRefresh=\{\(\) => listQuery\.refetch\(\)\}/);
-  assert.doesNotMatch(courses, /debouncedSearch|onSearchChange/);
+  assert.match(courses, /apiPost<AdminCourse>\('\/api\/admin\/courses'/);
+  assert.match(courses, /useForm/);
+  assert.match(detail, /apiDelete/);
   assert.doesNotMatch(courses, /AdminContractRoutePage/);
 });
 
-test('course detail consumes frozen fields and keeps structure editing contract-bound', async () => {
-  const courses = await read('src/routes/admin/courses.tsx');
+test('course types normalize the documented and implemented field spellings', async () => {
+  const types = await read('src/routes/admin/-course-types.ts');
+
+  assert.match(types, /normalizeAdminCourse/);
+  assert.match(types, /accessPolicy/);
+  assert.match(types, /access_policy/);
+  assert.match(types, /coverAssetId/);
+  assert.match(types, /cover_asset_id/);
+  assert.match(types, /isPublished/);
+  assert.match(types, /is_published/);
+});
+
+test('course detail consumes frozen fields and real structure endpoints', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
 
-  assert.match(courses, /Link/);
-  assert.match(courses, /\/admin\/courses\/\$\{/);
   assert.match(detail, /createFileRoute\('\/admin\/courses\/\$courseId'\)/);
   assert.match(detail, /apiGet<AdminCourse>/);
   assert.match(detail, /queryKey: \['admin-course', courseId\]/);
   for (const field of [
-    'content_html',
-    'cover_asset_id',
-    'access_policy',
-    'access_days',
-    'is_published',
-    'sort_order',
+    'contentHtml',
+    'coverAssetId',
+    'accessPolicy',
+    'accessDays',
+    'isPublished',
+    'sortOrder',
   ]) {
     assert.match(detail, new RegExp(field));
   }
-  assert.match(detail, /AdminContractState/);
-  assert.match(detail, /AdminContractWorkflowState/);
-  for (const operation of [
-    '章节与小节',
-    '视频与作业',
-    '教师绑定',
-    '发布前校验',
-  ]) {
-    assert.match(detail, new RegExp(operation));
-  }
-  assert.match(detail, /章节、小节、视频、作业引用、教师绑定/);
-  assert.match(detail, /retrying=\{query\.isFetching\}/);
-  assert.doesNotMatch(detail, /apiPost|apiPut|apiPatch|apiDelete/);
+  assert.match(
+    detail,
+    /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/chapters/
+  );
+  assert.match(
+    detail,
+    /\/api\/admin\/chapters\/\$\{encodeURIComponent\(chapterId\)\}\/lessons/
+  );
+  assert.match(detail, /\/api\/admin\/assignments/);
+  assert.match(
+    detail,
+    /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/teachers/
+  );
+  assert.match(
+    detail,
+    /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/publish/
+  );
+  assert.match(detail, /apiPatch/);
+  assert.match(detail, /apiDelete/);
+  assert.match(detail, /useQueries/);
+  assert.match(detail, /useMutation/);
+  assert.match(
+    detail,
+    /retrying=\{courseQuery\.isFetching\}|retrying=\{queryFetching\}/
+  );
+  assert.match(detail, /invalidateQueries/);
+  assert.doesNotMatch(detail, /AdminContractRoutePage/);
 });

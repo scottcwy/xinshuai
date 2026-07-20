@@ -27,21 +27,22 @@ function pending(label: string) {
 const adminPagePermissions: AdminRoutePermissionRule[] = [
   { href: '/admin/site-config', permissions: ['site-content.read'] },
   { href: '/admin/home-content', permissions: ['site-content.read'] },
-  { href: '/admin/cases' },
-  { href: '/admin/team' },
-  { href: '/admin/brand' },
-  { href: '/admin/social-links' },
+  { href: '/admin/cases', permissions: ['site-content.read'] },
+  { href: '/admin/team', permissions: ['site-content.read'] },
+  { href: '/admin/brand', permissions: ['site-content.read'] },
+  { href: '/admin/social-links', permissions: ['site-content.read'] },
   { href: '/admin/inquiries', permissions: ['inquiries.read'] },
   { href: '/admin/courses', permissions: ['courses.read'] },
   { href: '/admin/courses/:courseId', permissions: ['courses.read'] },
   { href: '/admin/grading', permissions: ['submissions.read'] },
   { href: '/admin/learner-progress', permissions: ['progress.read'] },
   { href: '/admin/users', permissions: ['users.read'] },
+  { href: '/admin/users/:userId', permissions: ['users.read'] },
   { href: '/admin/course-access', permissions: ['course-access.read'] },
   { href: '/admin/course-orders', permissions: ['course-orders.read'] },
   { href: '/admin/media', permissions: ['media.read'] },
   { href: '/admin/media-tasks', permissions: ['media.read'] },
-  { href: '/admin/storage' },
+  { href: '/admin/storage', permissions: ['media.read'] },
   { href: '/admin/alerts', permissions: ['alerts.read'] },
   { href: '/admin/audit-log', permissions: ['audit.read'] },
   { href: '/admin/roles', permissions: ['roles.read'] },
@@ -79,17 +80,37 @@ function AdminLayout() {
       items: [
         {
           href: '/admin/site-config',
-          label: pending(m['admin.nav.site_config']()),
+          label: m['admin.nav.site_config'](),
           requirePermission: 'site-content.read',
         },
         {
           href: '/admin/home-content',
-          label: pending(m['admin.nav.home_content']()),
+          label: m['admin.nav.home_content'](),
+          requirePermission: 'site-content.read',
+        },
+        {
+          href: '/admin/cases',
+          label: m['admin.nav.cases'](),
+          requirePermission: 'site-content.read',
+        },
+        {
+          href: '/admin/team',
+          label: m['admin.nav.team'](),
+          requirePermission: 'site-content.read',
+        },
+        {
+          href: '/admin/brand',
+          label: m['admin.nav.brand'](),
+          requirePermission: 'site-content.read',
+        },
+        {
+          href: '/admin/social-links',
+          label: m['admin.nav.social_links'](),
           requirePermission: 'site-content.read',
         },
         {
           href: '/admin/inquiries',
-          label: pending(m['admin.nav.inquiries']()),
+          label: m['admin.nav.inquiries'](),
           requirePermission: 'inquiries.read',
         },
       ],
@@ -109,7 +130,7 @@ function AdminLayout() {
         },
         {
           href: '/admin/grading',
-          label: pending(m['admin.nav.grading']()),
+          label: m['admin.nav.grading'](),
           requirePermission: 'submissions.read',
         },
         {
@@ -164,12 +185,17 @@ function AdminLayout() {
       items: [
         {
           href: '/admin/media',
-          label: pending(m['admin.nav.media_assets']()),
+          label: m['admin.nav.media_assets'](),
           requirePermission: 'media.read',
         },
         {
           href: '/admin/media-tasks',
-          label: pending(m['admin.nav.media_tasks']()),
+          label: m['admin.nav.media_tasks'](),
+          requirePermission: 'media.read',
+        },
+        {
+          href: '/admin/storage',
+          label: m['admin.nav.storage_capacity'](),
           requirePermission: 'media.read',
         },
         {
@@ -220,7 +246,6 @@ function AdminLayout() {
       requiredPermissions={['admin.access']}
       routePermissions={adminPagePermissions}
       failClosedUnknownRoutes
-      permissionEndpoint="/api/admin/me/permissions"
       includeMembershipGate={false}
     >
       <Outlet />

@@ -45,19 +45,28 @@ test('admin navigation uses canonical registered codes for implemented resources
 test('unfrozen resource pages use a contract blocker instead of guessed permissions', async () => {
   const route = await read('src/routes/admin/route.tsx');
   const layout = await read('src/components/app-layout.tsx');
-  const cases = await read('src/routes/admin/cases.tsx');
   const storage = await read('src/routes/admin/storage.tsx');
   const settings = await read('src/routes/admin/settings.tsx');
 
-  assert.match(route, /\{ href: '\/admin\/cases' \}/);
-  assert.match(route, /\{ href: '\/admin\/storage' \}/);
+  assert.match(
+    route,
+    /\{ href: '\/admin\/cases', permissions: \['site-content\.read'\] \}/
+  );
+  assert.match(
+    route,
+    /\{ href: '\/admin\/team', permissions: \['site-content\.read'\] \}/
+  );
+  assert.match(
+    route,
+    /\{ href: '\/admin\/storage', permissions: \['media\.read'\] \}/
+  );
   assert.match(route, /\{ href: '\/admin\/settings' \}/);
   assert.doesNotMatch(route, /contract:/);
   assert.doesNotMatch(layout, /pageContract/);
-  for (const source of [cases, storage, settings]) {
-    assert.match(source, /AdminContractRoutePage/);
-    assert.match(source, /workflow=/);
-  }
+  assert.doesNotMatch(storage, /AdminContractRoutePage/);
+  assert.match(storage, /\/api\/admin\/storage\/capacity/);
+  assert.match(settings, /AdminContractRoutePage/);
+  assert.match(settings, /workflow=/);
 });
 
 test('admin shell gates entry with the explicit Dashboard permission', async () => {
@@ -154,11 +163,14 @@ test('the shared admin entry is gated by the concrete admin.access permission', 
   assert.doesNotMatch(menu, /data\?\.isAdmin/);
 });
 
-test('permission queries default to the Dashboard bootstrap endpoint', async () => {
+test('permission queries default to the frozen current-user projection endpoint', async () => {
   const hook = await read('src/hooks/use-user-permissions.ts');
 
-  assert.match(hook, /endpoint = '\/api\/admin\/me\/permissions'/);
-  assert.doesNotMatch(hook, /\/api\/user\/permissions/);
+  assert.match(hook, /endpoint = '\/api\/me\/permissions'/);
+  assert.doesNotMatch(
+    hook,
+    /\/api\/admin\/me\/permissions|\/api\/user\/permissions/
+  );
 });
 
 test('permission compatibility metadata derives admin access from the concrete code', async () => {
@@ -194,18 +206,27 @@ test('roles page uses only frozen RBAC endpoints and current-password writes', a
   assert.doesNotMatch(roles, /\/api\/admin\/roles\/permissions/);
   assert.match(
     roles,
-    /<AdminErrorState[\s\S]*onRetry=\{\(\) => permissionRegistryQuery\.refetch\(\)\}[\s\S]*retrying=\{permissionRegistryQuery\.isFetching\}[\s\S]*compact/
+    /<AdminErrorState[\s\S]*permissionRegistryQuery\.refetch\(\)[\s\S]*rolePermissionsQuery\.refetch\(\)[\s\S]*retrying=\{[\s\S]*permissionRegistryQuery\.isFetching[\s\S]*rolePermissionsQuery\.isFetching[\s\S]*\}[\s\S]*compact/
   );
 });
 
 test('role permission writes fail closed and refresh the role query', async () => {
   const roles = await read('src/routes/admin/roles.tsx');
 
-  assert.match(roles, /if \(!canWriteRolePermissions\) return;/);
+  assert.match(roles, /if \(!canEditRolePermissions\) return;/);
+  assert.match(roles, /permRole\?\.isSystem !== true/);
   assert.match(
     roles,
     /setPermissionPassword\(''\);[\s\S]*queryClient\.invalidateQueries\(\{ queryKey: \['admin-roles'\] \}\)/
   );
+});
+
+test('system role permissions remain read-only in the Dashboard', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+
+  assert.match(roles, /内置角色的权限由系统维护/);
+  assert.match(roles, /!canEditRolePermissions/);
+  assert.match(roles, /admin\/teacher/);
 });
 
 test('role permission dialog does not render unknown assignments as unchecked', async () => {
@@ -216,7 +237,10 @@ test('role permission dialog does not render unknown assignments as unchecked', 
     roles,
     /permissionAssignmentReady &&[\s\S]*?permissionRegistryQuery\.isSuccess &&[\s\S]*?permissionItems\.map/
   );
-  assert.match(roles, /角色已有 permissionIds/);
+  assert.match(
+    roles,
+    /权限注册表 id: string 与角色已分配的 permissionId: string/
+  );
 });
 
 test('role deletion confirmation names the target and consequence before password entry', async () => {

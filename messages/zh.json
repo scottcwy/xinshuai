@@ -339,6 +339,7 @@
   "admin.users.manage_roles": "管理角色",
   "admin.users.manage_roles_title": "管理用户角色",
   "admin.users.manage_roles_description": "为此用户分配或移除角色",
+  "admin.users.roles_saved": "用户角色已更新",
   "admin.users.role_assigned": "角色已分配",
   "admin.users.role_removed": "角色已移除",
   "admin.users.manage_credits_title": "管理积分",

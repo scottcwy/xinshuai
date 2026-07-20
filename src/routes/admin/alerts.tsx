@@ -11,9 +11,11 @@ import { toast } from 'sonner';
 
 import { validateDateRange } from '@/lib/admin-filters';
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
+import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminErrorState,
   AdminPageHeader,
+  AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
@@ -43,7 +45,8 @@ type AlertType =
   | 'backup_failure'
   | 'worker_heartbeat'
   | 'media_failure'
-  | 'capacity_threshold';
+  | 'capacity_threshold'
+  | 'inquiry_notification_failure';
 
 interface Alert {
   id: string;
@@ -122,11 +125,15 @@ function typeLabel(type: AlertType) {
     worker_heartbeat: 'Worker 无心跳',
     media_failure: '媒体连续失败',
     capacity_threshold: '容量阈值',
+    inquiry_notification_failure: '留言通知失败',
   }[type];
 }
 
 function AlertsPage() {
   const queryClient = useQueryClient();
+  const permissionsQuery = useUserPermissions();
+  const canWrite =
+    permissionsQuery.data?.hasPermission('alerts.write') ?? false;
   const [page, setPage] = useState(1);
   const [draftFilters, setDraftFilters] = useState<AlertFilters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<AlertFilters>(EMPTY_FILTERS);
@@ -258,7 +265,7 @@ function AlertsPage() {
       enableHiding: false,
       className: 'w-[88px]',
       cell: (alert) =>
-        alert.status === 'open' ? (
+        alert.status === 'open' && canWrite ? (
           <Button
             variant="ghost"
             size="icon"
@@ -283,6 +290,10 @@ function AlertsPage() {
         title="系统告警"
         description="查看备份、Worker、媒体和容量告警；解决操作只改变告警状态，不删除告警记录。"
       />
+
+      {!canWrite && permissionsQuery.isSuccess && (
+        <AdminReadOnlyNotice resource="系统告警" />
+      )}
 
       {resolveMutation.error && !resolvingAlert && (
         <AdminErrorState
@@ -370,6 +381,9 @@ function AlertsPage() {
                     </SelectItem>
                     <SelectItem value="media_failure">媒体连续失败</SelectItem>
                     <SelectItem value="capacity_threshold">容量阈值</SelectItem>
+                    <SelectItem value="inquiry_notification_failure">
+                      留言通知失败
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>

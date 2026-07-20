@@ -10,13 +10,17 @@ import { apiGet } from '@/lib/api-client';
 export { matchPermission, matchAnyPermission, matchAllPermissions };
 
 export interface UserPermissions {
-  isAdmin?: boolean;
-  permissions?: string[];
+  managementRoles?: string[];
+  permissionCodes?: string[];
 }
 
 export interface ResolvedPermissions {
   /** The permission codes returned by the permission API. */
   codes: string[];
+  /** The active management roles returned by the permission API. */
+  managementRoles: string[];
+  /** True when the current user has the active teacher management role. */
+  hasManagementRole: (role: string) => boolean;
   /** Legacy convenience for non-Dashboard callers. */
   isAdmin: boolean;
   /** Match a single permission code with wildcard semantics (core/auth/rbac). */
@@ -28,11 +32,18 @@ export interface ResolvedPermissions {
 }
 
 export function resolvePermissions(raw: UserPermissions): ResolvedPermissions {
-  const codes = Array.isArray(raw.permissions) ? raw.permissions : [];
+  const codes = Array.isArray(raw.permissionCodes) ? raw.permissionCodes : [];
+  const managementRoles = Array.isArray(raw.managementRoles)
+    ? raw.managementRoles.filter(
+        (role): role is string => typeof role === 'string'
+      )
+    : [];
 
   return {
     codes,
-    isAdmin: raw.isAdmin === true || matchPermission('admin.access', codes),
+    managementRoles,
+    hasManagementRole: (role: string) => managementRoles.includes(role),
+    isAdmin: matchPermission('admin.access', codes),
     hasPermission: (code: string) => matchPermission(code, codes),
     hasAnyPermission: (cs: string[]) => matchAnyPermission(cs, codes),
     hasAllPermissions: (cs: string[]) => matchAllPermissions(cs, codes),
@@ -40,12 +51,12 @@ export function resolvePermissions(raw: UserPermissions): ResolvedPermissions {
 }
 
 /**
- * Current user's permission summary. The Dashboard-specific endpoint is still
- * a backend contract blocker, so callers must fail closed until it responds.
+ * Current user's effective permission projection. This is the only current-user
+ * permission endpoint; management data continues to use /api/admin/*.
  */
 export function useUserPermissions(
   enabled = true,
-  endpoint = '/api/admin/me/permissions'
+  endpoint = '/api/me/permissions'
 ) {
   return useQuery({
     queryKey: ['user-permissions', endpoint],

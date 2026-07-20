@@ -19,10 +19,12 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
+import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
   AdminErrorState,
   AdminPageHeader,
+  AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
@@ -47,6 +49,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+
+import {
+  AdminCoursePicker,
+  AdminUserSearchPicker,
+  getAdminFieldError,
+} from './-admin-entity-pickers';
 
 type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded';
 type OrderActionKind = 'confirm' | 'cancel' | 'refund';
@@ -225,6 +233,9 @@ function MutationFeedback({
 
 function CourseOrdersPage() {
   const queryClient = useQueryClient();
+  const permissionsQuery = useUserPermissions();
+  const canWrite =
+    permissionsQuery.data?.hasPermission('course-orders.write') ?? false;
   const [page, setPage] = useState(1);
   const [draftFilters, setDraftFilters] = useState<OrderFilters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<OrderFilters>(EMPTY_FILTERS);
@@ -440,7 +451,7 @@ function CourseOrdersPage() {
       className: 'w-[130px]',
       cell: (order) => (
         <div className="flex flex-wrap gap-1">
-          {order.status === 'pending' && (
+          {canWrite && order.status === 'pending' && (
             <>
               <Button
                 variant="ghost"
@@ -466,7 +477,7 @@ function CourseOrdersPage() {
               </Button>
             </>
           )}
-          {order.status === 'paid' && (
+          {canWrite && order.status === 'paid' && (
             <Button
               variant="ghost"
               size="icon"
@@ -506,18 +517,24 @@ function CourseOrdersPage() {
         title="线下课程订单"
         description="手工创建一人一课订单；创建只产生 pending，确认收款和整单退款分别执行。"
         action={
-          <Button
-            onClick={() => {
-              createMutation.reset();
-              setCreateOpen(true);
-            }}
-            disabled={createMutation.isPending}
-          >
-            <Plus className="size-4" />
-            创建 pending 订单
-          </Button>
+          canWrite ? (
+            <Button
+              onClick={() => {
+                createMutation.reset();
+                setCreateOpen(true);
+              }}
+              disabled={createMutation.isPending}
+            >
+              <Plus className="size-4" />
+              创建 pending 订单
+            </Button>
+          ) : undefined
         }
       />
+
+      {!canWrite && permissionsQuery.isSuccess && (
+        <AdminReadOnlyNotice resource="线下课程订单" />
+      )}
 
       <Card>
         <CardHeader>
@@ -650,23 +667,26 @@ function CourseOrdersPage() {
           >
             <createForm.Field name="userId">
               {(field) => (
-                <TextField
-                  field={field}
-                  label="用户 ID"
-                  placeholder="输入购买课程的用户 ID"
-                  required
+                <AdminUserSearchPicker
+                  id="course-order-create-user"
+                  value={String(field.state.value ?? '')}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  error={getAdminFieldError(field)}
                   disabled={createMutation.isPending}
                 />
               )}
             </createForm.Field>
             <createForm.Field name="courseId">
               {(field) => (
-                <TextField
-                  field={field}
-                  label="课程 ID"
-                  placeholder="输入已发布 restricted 课程的 ID"
-                  required
+                <AdminCoursePicker
+                  id="course-order-create-course"
+                  value={String(field.state.value ?? '')}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  error={getAdminFieldError(field)}
                   disabled={createMutation.isPending}
+                  restrictedOnly
                 />
               )}
             </createForm.Field>

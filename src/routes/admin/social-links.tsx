@@ -26,10 +26,12 @@ import {
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
+import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
   AdminErrorState,
   AdminPageHeader,
+  AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
@@ -47,6 +49,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 
+import { MediaAssetField } from './-media-asset-picker';
 import type { AdminSocialAccount } from './-social-account-types';
 
 const PAGE_SIZE = 10;
@@ -83,6 +86,9 @@ type IsActiveFilter = 'all' | 'active' | 'inactive';
 
 function SocialLinksPage() {
   const queryClient = useQueryClient();
+  const permissionsQuery = useUserPermissions();
+  const canWrite =
+    permissionsQuery.data?.hasPermission('site-content.write') ?? false;
   const [page, setPage] = useState(1);
   const [isActiveFilter, setIsActiveFilter] = useState<IsActiveFilter>('all');
 
@@ -342,30 +348,33 @@ function SocialLinksPage() {
       header: '操作',
       enableHiding: false,
       className: 'w-[100px]',
-      cell: (account) => (
-        <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 sm:size-7"
-            onClick={() => openEdit(account)}
-            aria-label={`编辑 ${account.name}`}
-            title={`编辑 ${account.name}`}
-          >
-            <Pencil className="size-3" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 sm:size-7"
-            onClick={() => openDelete(account)}
-            aria-label={`删除 ${account.name}`}
-            title={`删除 ${account.name}`}
-          >
-            <Trash2 className="size-3" />
-          </Button>
-        </div>
-      ),
+      cell: (account) =>
+        canWrite ? (
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 sm:size-7"
+              onClick={() => openEdit(account)}
+              aria-label={`编辑 ${account.name}`}
+              title={`编辑 ${account.name}`}
+            >
+              <Pencil className="size-3" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 sm:size-7"
+              onClick={() => openDelete(account)}
+              aria-label={`删除 ${account.name}`}
+              title={`删除 ${account.name}`}
+            >
+              <Trash2 className="size-3" />
+            </Button>
+          </div>
+        ) : (
+          <span className="text-muted-foreground text-xs">仅可查看</span>
+        ),
     },
   ];
 
@@ -376,105 +385,111 @@ function SocialLinksPage() {
         title="社交账号"
         description="维护官网展示的社交账号、Logo 资产引用、HTTPS 链接、排序和显隐。"
         action={
-          <Dialog
-            open={createOpen}
-            onOpenChange={(open) => {
-              if (open) clearWriteFeedback();
-              setCreateOpen(open);
-            }}
-          >
-            <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
-              <Plus className="size-4" />
-              新建社交账号
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>新建社交账号</DialogTitle>
-                <DialogDescription>
-                  创建后默认为未激活状态，需要手动激活才能在官网展示。
-                </DialogDescription>
-              </DialogHeader>
-              {createMutation.error === writeConflict && writeConflict && (
-                <AdminConflictState
-                  message={writeConflict.message}
-                  onReload={reloadAfterWriteConflict}
-                  retrying={listQuery.isFetching}
-                  compact
-                />
-              )}
-              {createMutation.error === writeError && writeError && (
-                <AdminErrorState
-                  error={writeError}
-                  onRetry={retryLastWrite}
-                  retrying={createMutation.isPending}
-                  title="操作失败"
-                  compact
-                />
-              )}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  createForm.handleSubmit();
-                }}
-              >
-                <div className="space-y-4 py-4">
-                  <createForm.Field name="name">
-                    {(field) => (
-                      <TextField
-                        field={field}
-                        label="名称"
-                        placeholder="如：微信公众号"
-                      />
-                    )}
-                  </createForm.Field>
-                  <createForm.Field name="logoImageAssetId">
-                    {(field) => (
-                      <TextField
-                        field={field}
-                        label="Logo 资产 ID"
-                        placeholder="公开图片资产 ID，空白表示不使用 Logo"
-                      />
-                    )}
-                  </createForm.Field>
-                  <createForm.Field name="url">
-                    {(field) => (
-                      <TextField
-                        field={field}
-                        label="链接"
-                        placeholder="https://..."
-                        autoComplete="url"
-                      />
-                    )}
-                  </createForm.Field>
-                  <createForm.Field name="sortOrder">
-                    {(field) => (
-                      <TextField
-                        field={field}
-                        label="排序"
-                        type="number"
-                        placeholder="0"
-                      />
-                    )}
-                  </createForm.Field>
-                </div>
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setCreateOpen(false)}
-                  >
-                    取消
-                  </Button>
-                  <Button type="submit" disabled={createMutation.isPending}>
-                    保存
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          canWrite ? (
+            <Dialog
+              open={createOpen}
+              onOpenChange={(open) => {
+                if (open) clearWriteFeedback();
+                setCreateOpen(open);
+              }}
+            >
+              <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
+                <Plus className="size-4" />
+                新建社交账号
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>新建社交账号</DialogTitle>
+                  <DialogDescription>
+                    创建后默认为未激活状态，需要手动激活才能在官网展示。
+                  </DialogDescription>
+                </DialogHeader>
+                {createMutation.error === writeConflict && writeConflict && (
+                  <AdminConflictState
+                    message={writeConflict.message}
+                    onReload={reloadAfterWriteConflict}
+                    retrying={listQuery.isFetching}
+                    compact
+                  />
+                )}
+                {createMutation.error === writeError && writeError && (
+                  <AdminErrorState
+                    error={writeError}
+                    onRetry={retryLastWrite}
+                    retrying={createMutation.isPending}
+                    title="操作失败"
+                    compact
+                  />
+                )}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    createForm.handleSubmit();
+                  }}
+                >
+                  <div className="space-y-4 py-4">
+                    <createForm.Field name="name">
+                      {(field) => (
+                        <TextField
+                          field={field}
+                          label="名称"
+                          placeholder="如：微信公众号"
+                        />
+                      )}
+                    </createForm.Field>
+                    <createForm.Field name="logoImageAssetId">
+                      {(field) => (
+                        <MediaAssetField
+                          field={field}
+                          label="Logo 图片资产"
+                          kind="image"
+                        />
+                      )}
+                    </createForm.Field>
+                    <createForm.Field name="url">
+                      {(field) => (
+                        <TextField
+                          field={field}
+                          label="链接"
+                          placeholder="https://..."
+                          autoComplete="url"
+                        />
+                      )}
+                    </createForm.Field>
+                    <createForm.Field name="sortOrder">
+                      {(field) => (
+                        <TextField
+                          field={field}
+                          label="排序"
+                          type="number"
+                          placeholder="0"
+                        />
+                      )}
+                    </createForm.Field>
+                  </div>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setCreateOpen(false)}
+                    >
+                      取消
+                    </Button>
+                    <Button type="submit" disabled={createMutation.isPending}>
+                      保存
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          ) : undefined
         }
       />
+
+      {!canWrite && permissionsQuery.isSuccess && (
+        <AdminReadOnlyNotice resource="社交账号" />
+      )}
 
       {writeConflict && !hasOpenWriteDialog && (
         <AdminConflictState
@@ -579,10 +594,10 @@ function SocialLinksPage() {
               </editForm.Field>
               <editForm.Field name="logoImageAssetId">
                 {(field) => (
-                  <TextField
+                  <MediaAssetField
                     field={field}
-                    label="Logo 资产 ID"
-                    placeholder="公开图片资产 ID，空白表示不使用 Logo"
+                    label="Logo 图片资产"
+                    kind="image"
                   />
                 )}
               </editForm.Field>

@@ -18,6 +18,7 @@ import {
   apiPatch,
   apiPost,
   apiPut,
+  fetchAllPages,
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
@@ -28,6 +29,7 @@ import {
   AdminContractState,
   AdminErrorState,
   AdminPageHeader,
+  AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
@@ -46,24 +48,18 @@ import {
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 
-interface Role {
-  id: string;
-  name: string;
-  title: string;
-  description: string | null;
-  status: string;
-  isSystem?: boolean;
-  permissionIds?: string[];
-}
+import {
+  normalizeAdminPermission,
+  normalizeAdminRole,
+  normalizeAdminRolePermissions,
+  type AdminPermission,
+  type AdminRole,
+  type AdminRolePermissions,
+} from './-identity-types';
 
-interface Permission {
-  id?: string;
-  code: string;
-  resource?: string;
-  action?: string;
-  title: string;
-  description?: string;
-}
+type Role = AdminRole;
+type Permission = AdminPermission;
+type RolePermissionsResponse = AdminRolePermissions;
 
 const PAGE_SIZE = 10;
 
@@ -96,10 +92,7 @@ function RolesPage() {
   const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
   const [writeError, setWriteError] = useState<Error | null>(null);
 
-  const currentUserPermissions = useUserPermissions(
-    true,
-    '/api/admin/me/permissions'
-  );
+  const currentUserPermissions = useUserPermissions();
   const canWriteRoles =
     currentUserPermissions.data?.hasPermission('roles.write') ?? false;
   const canDeleteRoles =
@@ -107,13 +100,24 @@ function RolesPage() {
   const canWriteRolePermissions =
     currentUserPermissions.data?.hasPermission('roles.permissions.write') ??
     false;
+  const canEditRolePermissions =
+    canWriteRolePermissions && permRole?.isSystem !== true;
 
   const permissionRegistryQuery = useQuery({
     queryKey: ['admin-permissions', 'registry', 1, 100],
-    queryFn: () =>
-      apiGet<PageResult<Permission>>(
-        pageQuery('/api/admin/permissions', { page: 1, pageSize: 100 })
-      ),
+    queryFn: async () => {
+      const result = await fetchAllPages(
+        (page, pageSize) =>
+          apiGet<PageResult<Permission>>(
+            pageQuery('/api/admin/permissions', { page, pageSize })
+          ),
+        100
+      );
+      return {
+        ...result,
+        items: result.items.map(normalizeAdminPermission),
+      };
+    },
     enabled: !!permRole,
     retry: false,
   });
@@ -121,12 +125,26 @@ function RolesPage() {
   const permissionIds = permissionItems
     .map((permission) => permission.id)
     .filter((id): id is string => typeof id === 'string');
+
+  // Fetch the role's currently assigned permission IDs from the frozen endpoint
+  const rolePermissionsQuery = useQuery({
+    queryKey: ['admin-role-permissions', permRole?.id],
+    queryFn: async () =>
+      normalizeAdminRolePermissions(
+        await apiGet<RolePermissionsResponse>(
+          `/api/admin/roles/${encodeURIComponent(permRole!.id)}/permissions`
+        )
+      ),
+    enabled: !!permRole,
+    retry: false,
+  });
+  const assignedPermissionIds = rolePermissionsQuery.data?.permissionIds ?? [];
   const permissionAssignmentReady = Boolean(
     permRole &&
     permissionRegistryQuery.isSuccess &&
-    Array.isArray(permRole.permissionIds) &&
+    rolePermissionsQuery.isSuccess &&
     permissionIds.length === permissionItems.length &&
-    permRole.permissionIds.every((id) => permissionIds.includes(id))
+    assignedPermissionIds.every((id) => permissionIds.includes(id))
   );
 
   useEffect(() => {
@@ -137,6 +155,13 @@ function RolesPage() {
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch]);
+
+  // When the role's permissions fetch resolves, populate the checkbox state
+  useEffect(() => {
+    if (rolePermissionsQuery.data) {
+      setAssignedPermIds(new Set(rolePermissionsQuery.data.permissionIds));
+    }
+  }, [rolePermissionsQuery.data]);
 
   function handleWriteError(error: Error) {
     if (error instanceof ApiError && error.isConflict) {
@@ -159,14 +184,19 @@ function RolesPage() {
 
   const listQuery = useQuery({
     queryKey: ['admin-roles', page, debouncedSearch],
-    queryFn: () =>
-      apiGet<PageResult<Role>>(
+    queryFn: async () => {
+      const result = await apiGet<PageResult<Role>>(
         pageQuery('/api/admin/roles', {
           page,
           pageSize: PAGE_SIZE,
           search: debouncedSearch,
         })
-      ),
+      );
+      return {
+        ...result,
+        items: result.items.map(normalizeAdminRole),
+      };
+    },
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -255,6 +285,9 @@ function RolesPage() {
       setWriteConflict(null);
       setWriteError(null);
       queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
+      queryClient.invalidateQueries({
+        queryKey: ['admin-role-permissions'],
+      });
     },
     onError: handleWriteError,
   });
@@ -280,7 +313,8 @@ function RolesPage() {
     clearWriteFeedback();
     setPermRole(r);
     setPermissionPassword('');
-    setAssignedPermIds(new Set(r.permissionIds ?? []));
+    // Seeds will be set when rolePermissionsQuery resolves
+    setAssignedPermIds(new Set());
   }
 
   function togglePermission(permId: string) {
@@ -293,7 +327,7 @@ function RolesPage() {
   }
 
   function handleSavePermissions() {
-    if (!canWriteRolePermissions) return;
+    if (!canEditRolePermissions) return;
     if (!permRole || !permissionAssignmentReady) return;
     if (!permissionPassword) {
       toast.error('请输入当前密码');
@@ -498,6 +532,13 @@ function RolesPage() {
           )
         }
       />
+
+      {!canWriteRoles &&
+        !canDeleteRoles &&
+        !canWriteRolePermissions &&
+        currentUserPermissions.isSuccess && (
+          <AdminReadOnlyNotice resource="角色和角色权限" />
+        )}
 
       {writeConflict && !hasOpenWriteDialog && (
         <AdminConflictState
@@ -757,23 +798,34 @@ function RolesPage() {
             />
           )}
           <div className="max-h-64 space-y-3 overflow-y-auto py-4">
-            {permissionRegistryQuery.isPending &&
+            {(permissionRegistryQuery.isPending ||
+              rolePermissionsQuery.isPending) &&
               Array.from({ length: 5 }, (_, index) => (
                 <div key={index} className="flex items-center gap-3">
                   <Skeleton className="size-4" />
                   <Skeleton className="h-4 w-48" />
                 </div>
               ))}
-            {permissionRegistryQuery.isError && (
+            {(permissionRegistryQuery.isError ||
+              rolePermissionsQuery.isError) && (
               <AdminErrorState
-                error={permissionRegistryQuery.error}
-                onRetry={() => permissionRegistryQuery.refetch()}
-                retrying={permissionRegistryQuery.isFetching}
+                error={
+                  permissionRegistryQuery.error || rolePermissionsQuery.error
+                }
+                onRetry={() => {
+                  permissionRegistryQuery.refetch();
+                  rolePermissionsQuery.refetch();
+                }}
+                retrying={
+                  permissionRegistryQuery.isFetching ||
+                  rolePermissionsQuery.isFetching
+                }
                 compact
               />
             )}
             {permissionAssignmentReady &&
               permissionRegistryQuery.isSuccess &&
+              rolePermissionsQuery.isSuccess &&
               permissionItems.map((perm) => (
                 <label
                   key={perm.id ?? perm.code}
@@ -783,7 +835,7 @@ function RolesPage() {
                     checked={perm.id ? assignedPermIds.has(perm.id) : false}
                     onCheckedChange={() => perm.id && togglePermission(perm.id)}
                     disabled={
-                      !permissionAssignmentReady || !canWriteRolePermissions
+                      !permissionAssignmentReady || !canEditRolePermissions
                     }
                   />
                   <div>
@@ -795,26 +847,30 @@ function RolesPage() {
                 </label>
               ))}
             {permissionRegistryQuery.isSuccess &&
+              rolePermissionsQuery.isSuccess &&
               !permissionAssignmentReady && (
                 <AdminContractState
-                  endpoint="/api/admin/roles; /api/admin/permissions"
-                  fields="角色已有 permissionIds: string[] 与权限注册表 id: string"
-                  errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN / 409 VERSION_CONFLICT"
+                  endpoint="GET /api/admin/roles/:roleId/permissions; GET /api/admin/permissions"
+                  fields="权限注册表 id: string 与角色已分配的 permissionId: string"
+                  errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN"
                   connected
                 />
               )}
             {permissionRegistryQuery.isSuccess &&
+              rolePermissionsQuery.isSuccess &&
               permissionItems.length === 0 && (
                 <p className="text-muted-foreground py-4 text-center text-sm">
                   {m['admin.permissions.no_permissions']()}
                 </p>
               )}
-            {permissionAssignmentReady && !canWriteRolePermissions && (
+            {permissionAssignmentReady && !canEditRolePermissions && (
               <p className="text-muted-foreground border-t pt-3 text-xs leading-5">
-                当前账号没有修改角色权限的权限，只能查看已注册权限码。
+                {permRole?.isSystem
+                  ? 'admin/teacher 内置角色的权限由系统维护，只能查看已注册权限码。'
+                  : '当前账号没有修改角色权限的权限，只能查看已注册权限码。'}
               </p>
             )}
-            {permissionAssignmentReady && canWriteRolePermissions && (
+            {permissionAssignmentReady && canEditRolePermissions && (
               <div className="space-y-1.5 border-t pt-3">
                 <label
                   className="text-sm font-medium"
@@ -842,7 +898,7 @@ function RolesPage() {
               onClick={handleSavePermissions}
               disabled={
                 !permissionAssignmentReady ||
-                !canWriteRolePermissions ||
+                !canEditRolePermissions ||
                 !permissionPassword ||
                 savePermissionsMutation.isPending
               }

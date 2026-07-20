@@ -169,8 +169,8 @@ export function AppLayout({
       return (
         <div className="bg-background min-h-screen p-6 lg:p-8">
           <AdminContractState
-            endpoint={permissionEndpoint ?? '/api/admin/me/permissions'}
-            fields="当前用户 permissions: string[]、roles: string[]、teacher course_teacher 对象范围"
+            endpoint={permissionEndpoint ?? '/api/me/permissions'}
+            fields="当前用户 managementRoles: string[]、permissionCodes: string[]；teacher course_teacher 对象范围由具体管理 API 校验"
             errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN"
             onRetry={() => permissionsQuery.refetch()}
             retrying={permissionsQuery.isFetching}
