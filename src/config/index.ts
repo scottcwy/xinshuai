@@ -31,6 +31,8 @@ export const envConfigs: Record<string, string> = {
   // Auth
   auth_url: procEnv.AUTH_URL ?? publicEnv('VITE_APP_URL') ?? '',
   auth_secret: procEnv.AUTH_SECRET ?? '',
+  // Auth policy: database Settings override this environment fallback.
+  email_verification_enabled: procEnv.EMAIL_VERIFICATION_ENABLED ?? '',
 
   // Cloudflare Turnstile
   turnstile_secret: procEnv.TURNSTILE_SECRET ?? '',

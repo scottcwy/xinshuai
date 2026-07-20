@@ -4,9 +4,11 @@
 
 - 只使用 better-auth Cookie Session；不接受 Bearer 兼容。
 - 生产 Cookie 必须为 `HttpOnly, Secure, SameSite=Lax`，写请求执行 Origin/CSRF 校验。
-- 公众邮箱注册需要强制验证邮箱；登录失败统一提示，按 IP 和邮箱组合限流。
+- 公众邮箱注册是否强制验证由统一 `email_verification_enabled` 策略决定：数据库 Settings > `EMAIL_VERIFICATION_ENABLED` > 默认 `true`。关闭时允许 active 未验证用户登录和使用其真实 RBAC 授权 API；`emailVerified` 始终保持数据库真实状态，不得伪造。
+- 登录失败统一提示，按 IP 和邮箱组合限流。
 - 修改密码、禁用用户、移除管理角色或更改角色关键权限后，撤销受影响的活动 Session。
 - 管理员不能直接修改或重置用户邮箱；本人邮箱变更要求同源 Origin、当次密码和新邮箱验证。
+- 邮箱验证策略开关不适用于邮箱变更：邮箱变更始终要求真实验证链接完成后才切换登录邮箱。
 - 邮箱变更复用 better-auth verification 和原生签名 token，TTL 为 1 小时且 latest-wins。邮件成功前不保留可消费 pending；验证成功后原子切换邮箱并撤销该用户全部 Session。
 - 邮箱变更按用户执行 60 秒 1 次、滚动 1 小时 5 次的 PostgreSQL 限流。可用、已占用和发送失败都计数；已占用邮箱对调用方返回与可用邮箱相同的 202，防止枚举。
 - V1 不实现 MFA，这是明确接受的安全欠账。
@@ -31,7 +33,7 @@
 - 教师只能访问 `course_teacher` 绑定课程的结构、作业、提交和进度。
 - 普通 User 只能读写自己的进度和提交。
 - 学员标签不参与鉴权。
-- `free` 课程检查邮箱已验证；`restricted` 课程检查有效访问资格。
+- `free` 课程在邮箱验证策略开启时检查邮箱已验证；策略关闭时 active 用户可按当前 Session 和 RBAC 使用授权 API；`restricted` 课程始终检查有效访问资格。
 - 媒体播放同时检查用户、课程、小节、资产归属和课程访问策略。
 
 ## 富文本

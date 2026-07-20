@@ -63,6 +63,17 @@ export async function getAllConfigs(): Promise<ConfigMap> {
 }
 
 /**
+ * Resolve the product email verification policy.
+ *
+ * `getAllConfigs()` already applies the required database-over-environment
+ * precedence. Only an explicit false disables verification; missing or
+ * malformed values fail closed to the secure default.
+ */
+export function isEmailVerificationEnabled(configs: ConfigMap): boolean {
+  return configs.email_verification_enabled?.trim().toLowerCase() !== 'false';
+}
+
+/**
  * Keys that must never be written through the admin UI / DB config layer.
  *
  * These are infrastructure-critical or session-signing secrets that should
