@@ -7,8 +7,10 @@ import {
   StrengthSection,
 } from './company-sections';
 import { ContactCTA, StarAIGCFooter } from './conversion';
+import { CustomerFeedbackSection } from './customer-feedback';
 import { StarEcosystemMarquee } from './ecosystem-marquee';
 import { StarFAQ } from './faq';
+import { LearningStatusSection } from './learning-status';
 import { StarHero, StarNavigation } from './navigation-hero';
 
 export function StarAIGCLanding() {
@@ -18,11 +20,13 @@ export function StarAIGCLanding() {
       <StarNavigation />
       <main className="relative z-10">
         <StarHero />
+        <LearningStatusSection />
         <StarEcosystemMarquee />
         <CompanyPositioning />
         <CoreBusinessSection />
         <StrengthSection />
         <FeaturedCasesSection />
+        <CustomerFeedbackSection />
         <StarFAQ />
         <ContactCTA />
         <StarAIGCFooter />

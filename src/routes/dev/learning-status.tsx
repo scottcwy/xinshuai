@@ -37,8 +37,6 @@ const copy: LearningStatusCopy = {
   signalDescription: '基于当前在线状态生成的 60 分钟动态信号视图',
   compositionTitle: '当前会话构成',
   compositionDescription: '学习用户与其他在线访客的实时比例',
-  syncLabel: '已同步最新配置',
-  footer: '数据由后台公开配置提供',
 };
 
 function LearningStatusPlayground() {

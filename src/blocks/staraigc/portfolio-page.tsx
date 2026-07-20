@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { PortfolioFilter } from '@/components/staraigc/portfolio-filter';
-import { PortfolioIntro } from '@/components/staraigc/portfolio-intro';
 import { PortfolioList } from '@/components/staraigc/portfolio-list';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import {
@@ -33,21 +33,29 @@ export function PortfolioPageBlock() {
 
   return (
     <StarPublicShell
-      background={
-        <OrbBackground
-          position="fixed"
-          className="mee-about-orb"
-          speed={0.42}
-          rotationSpeed={0.32}
-          starCount={125}
-          starSpeed={0.35}
+      background={<OrbBackground position="fixed" />}
+      lead={
+        <CloudHero
+          dataSection="tv-hero"
+          titleId="tv-hero-title"
+          eyebrow="AIGC 影像 · 商业表达"
+          title="把想象力"
+          accent="变成可交付的影像。"
+          description={
+            <>
+              从策略、脚本、分镜到生成与后期，我们把创意判断与机器效率组织成真正服务
+              <strong>品牌价值</strong>的影像作品。
+            </>
+          }
+          actionHref="#portfolio-cases"
+          actionLabel="浏览精选案例"
+          scrollLabel="SCROLL TO WATCH"
         />
       }
-      lead={<PortfolioIntro />}
       contentId="portfolio-cases"
-      eyebrow="真实业务成果"
-      title="浮光TV"
-      intro="探索我们的 AI 影像创作与商业落地案例"
+      eyebrow="SELECTED WORKS"
+      title="浮光TV 精选案例"
+      intro="从概念到成片，看见 AI 影像如何进入真实的品牌与商业现场。"
     >
       <PortfolioFilter
         categories={portfolioCategories}

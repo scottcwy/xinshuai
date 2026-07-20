@@ -44,7 +44,7 @@ const pathExists = async (rel) => {
 async function collectTsFiles(dir) {
   const results = [];
   try {
-    const entries = await readdir(dir, { withTypes: true });
+    const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {

@@ -16,5 +16,10 @@ Both keys are public display values exposed by `/api/config/public`. Invalid,
 negative, and decimal values are normalized to non-negative integers by the
 component. The displayed learning share is capped at 100%.
 
+The homepage renders the configured values in `LearningStatusSection`, directly
+after the hero and before the ecosystem marquee. That block owns the public
+configuration query and homepage copy; `LearningStatusCard` remains
+presentation-only.
+
 Use `/dev/learning-status` to preview the saved values and test local overrides
 without writing them back to the database.

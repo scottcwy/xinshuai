@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
+type OrbBackgroundConfig = {
+  speed: number;
+  rotationSpeed: number;
+  hoverIntensity: number;
+  showStars: boolean;
+  starCount: number;
+  starSpeed: number;
+  blurStrength: number;
+  interactive: boolean;
+  reducedMotion: boolean;
+};
+
 export const DEFAULT_ORB_BACKGROUND_PROPS = {
   speed: 1,
   rotationSpeed: 1,
@@ -10,11 +22,9 @@ export const DEFAULT_ORB_BACKGROUND_PROPS = {
   blurStrength: 32,
   interactive: false,
   reducedMotion: false,
-} as const;
+} satisfies OrbBackgroundConfig;
 
-export type OrbBackgroundProps = Partial<
-  typeof DEFAULT_ORB_BACKGROUND_PROPS
-> & {
+export type OrbBackgroundProps = Partial<OrbBackgroundConfig> & {
   className?: string;
   position?: 'fixed' | 'absolute';
   fixedTime?: number;
@@ -334,9 +344,13 @@ export function OrbBackground({
     let targetPointerY = 0;
 
     const resizeCanvas = () => {
-      const devicePixelRatio = window.devicePixelRatio || 1;
       width = window.innerWidth;
       height = window.innerHeight;
+      const isMobile = width <= 767;
+      const devicePixelRatio = Math.min(
+        window.devicePixelRatio || 1,
+        isMobile ? 1.5 : 2
+      );
 
       orbCanvas.width = Math.floor(width * devicePixelRatio);
       orbCanvas.height = Math.floor(height * devicePixelRatio);
@@ -358,7 +372,10 @@ export function OrbBackground({
           0,
           0
         );
-        stars = createStars(starCount, width, height, STAR_SEED);
+        const renderedStarCount = isMobile
+          ? Math.max(24, Math.round(starCount * 0.6))
+          : starCount;
+        stars = createStars(renderedStarCount, width, height, STAR_SEED);
       }
     };
 
@@ -371,10 +388,6 @@ export function OrbBackground({
     };
 
     resizeCanvas();
-    mediaQuery.addEventListener?.('change', onMediaChange);
-    if (!mediaQuery.addEventListener) mediaQuery.addListener(onMediaChange);
-    window.addEventListener('resize', resizeCanvas);
-    if (interactive) window.addEventListener('pointermove', onPointerMove);
 
     const program = gl ? createProgram(gl) : null;
     setShowFallback(!gl || !program);
@@ -408,6 +421,7 @@ export function OrbBackground({
     }
 
     const render = (timestamp: number) => {
+      animationFrame = 0;
       const elapsedSeconds = previousTimestamp
         ? Math.min(0.1, (timestamp - previousTimestamp) / 1000)
         : 1 / 60;
@@ -468,18 +482,52 @@ export function OrbBackground({
         );
       }
 
-      animationFrame = window.requestAnimationFrame(render);
+      if (isReducedMotion) return;
+      if (document.visibilityState === 'visible') {
+        animationFrame = window.requestAnimationFrame(render);
+      }
     };
 
-    animationFrame = window.requestAnimationFrame(render);
+    const startRendering = () => {
+      if (animationFrame || document.visibilityState !== 'visible') return;
+      previousTimestamp = 0;
+      animationFrame = window.requestAnimationFrame(render);
+    };
+    const onMotionPreferenceChange = (event: MediaQueryListEvent) => {
+      onMediaChange(event);
+      window.cancelAnimationFrame(animationFrame);
+      animationFrame = 0;
+      startRendering();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        startRendering();
+      } else {
+        window.cancelAnimationFrame(animationFrame);
+        animationFrame = 0;
+      }
+    };
+    const onResize = () => {
+      resizeCanvas();
+      if (reducedMotion || prefersReducedMotion) startRendering();
+    };
+
+    mediaQuery.addEventListener?.('change', onMotionPreferenceChange);
+    if (!mediaQuery.addEventListener)
+      mediaQuery.addListener(onMotionPreferenceChange);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (interactive) window.addEventListener('pointermove', onPointerMove);
+    startRendering();
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
-      window.removeEventListener('resize', resizeCanvas);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onPointerMove);
-      mediaQuery.removeEventListener?.('change', onMediaChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      mediaQuery.removeEventListener?.('change', onMotionPreferenceChange);
       if (!mediaQuery.removeEventListener)
-        mediaQuery.removeListener(onMediaChange);
+        mediaQuery.removeListener(onMotionPreferenceChange);
       if (gl && buffer) gl.deleteBuffer(buffer);
       if (gl && program) gl.deleteProgram(program);
     };
