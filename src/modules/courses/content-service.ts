@@ -28,6 +28,15 @@ function contentError(code: string, message: string): CourseContentError {
   return error;
 }
 
+function isUniqueConflict(error: unknown) {
+  const typed = error as { code?: unknown; constraint?: unknown } | null;
+  return (
+    typed?.code === '23505' &&
+    (typed.constraint === undefined ||
+      typed.constraint === 'uq_lesson_assignment_active')
+  );
+}
+
 async function getCourseOrThrow(query: any, courseId: string) {
   const [result] = await query
     .select()
@@ -297,23 +306,61 @@ export async function createLesson(input: {
   isRequired?: boolean;
   sortOrder?: number;
 }) {
-  await getChapterOrThrow(db(), input.chapterId);
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '小节标题不能为空');
-  const [result] = await db()
-    .insert(lesson)
-    .values({
-      id: getUuid(),
-      chapterId: input.chapterId,
-      title,
-      description: input.description?.trim() || null,
-      videoAssetId: input.videoAssetId || null,
-      assignmentId: input.assignmentId || null,
-      isRequired: input.isRequired ?? true,
-      sortOrder: input.sortOrder ?? 0,
-    })
-    .returning();
-  return result;
+  try {
+    return await db().transaction(async (tx: any) => {
+      await getChapterOrThrow(tx, input.chapterId);
+      if (input.assignmentId) {
+        const [targetAssignment] = await tx
+          .select({ id: assignment.id })
+          .from(assignment)
+          .where(
+            and(
+              eq(assignment.id, input.assignmentId),
+              isNull(assignment.deletedAt)
+            )
+          )
+          .limit(1);
+        if (!targetAssignment) {
+          throw contentError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+        }
+        const [existingLink] = await tx
+          .select({ id: lesson.id })
+          .from(lesson)
+          .where(
+            and(
+              eq(lesson.assignmentId, input.assignmentId),
+              isNull(lesson.deletedAt)
+            )
+          )
+          .limit(1);
+        if (existingLink) {
+          throw contentError('ASSIGNMENT_IN_USE', '作业已绑定到其他有效小节');
+        }
+      }
+
+      const [result] = await tx
+        .insert(lesson)
+        .values({
+          id: getUuid(),
+          chapterId: input.chapterId,
+          title,
+          description: input.description?.trim() || null,
+          videoAssetId: input.videoAssetId || null,
+          assignmentId: input.assignmentId || null,
+          isRequired: input.isRequired ?? true,
+          sortOrder: input.sortOrder ?? 0,
+        })
+        .returning();
+      return result;
+    });
+  } catch (error) {
+    if (isUniqueConflict(error)) {
+      throw contentError('ASSIGNMENT_IN_USE', '作业已绑定到其他有效小节');
+    }
+    throw error;
+  }
 }
 
 export async function listAssignments(options: {

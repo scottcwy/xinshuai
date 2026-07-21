@@ -45,6 +45,8 @@ const ERROR_STATUS: Record<string, number> = {
   COURSE_ACCESS_REQUIRED: 403,
   SUBMISSION_ATTACHMENT_NOT_OWNED: 403,
   ASSIGNMENT_NOT_FOUND: 404,
+  ASSIGNMENT_IN_USE: 409,
+  ASSIGNMENT_COURSE_CONFLICT: 409,
   SUBMISSION_NOT_FOUND: 404,
   COURSE_NOT_PUBLISHED: 409,
   FREE_COURSE_REVIEW_FORBIDDEN: 409,
@@ -74,6 +76,7 @@ const ERROR_STATUS: Record<string, number> = {
   MEDIA_MALWARE_DETECTED: 422,
   MEDIA_UPLOAD_BUSY: 429,
   ATTACHMENT_RATE_LIMITED: 429,
+  IMAGE_RATE_LIMITED: 429,
   MEDIA_SCAN_UNAVAILABLE: 503,
   MEDIA_TEMP_STORAGE_UNAVAILABLE: 503,
   MEDIA_STORAGE_UNAVAILABLE: 503,
@@ -84,10 +87,12 @@ const ERROR_STATUS: Record<string, number> = {
   MEDIA_ASSET_BUSY: 409,
   MEDIA_JOB_STATE_CONFLICT: 409,
   ATTACHMENT_PENDING_LIMIT: 409,
+  IMAGE_STORAGE_LIMIT: 409,
   MEDIA_UPLOAD_REQUEST_INVALID: 400,
   MEDIA_UPLOAD_REQUEST_STATE_CONFLICT: 409,
   MEDIA_CREATE_FAILED: 500,
   MEDIA_JOB_CREATE_FAILED: 500,
+  LEGACY_UPLOAD_DISABLED: 410,
 };
 
 const ERROR_MESSAGE: Record<string, string> = {
@@ -137,6 +142,8 @@ const ERROR_MESSAGE: Record<string, string> = {
   COURSE_ACCESS_REQUIRED: '受限课程需要有效课程访问资格',
   SUBMISSION_ATTACHMENT_NOT_OWNED: '提交附件无权使用',
   ASSIGNMENT_NOT_FOUND: '作业不存在',
+  ASSIGNMENT_IN_USE: '作业已绑定到其他有效小节',
+  ASSIGNMENT_COURSE_CONFLICT: '作业存在多个课程归属，无法安全授权',
   SUBMISSION_NOT_FOUND: '提交不存在',
   COURSE_NOT_PUBLISHED: '课程尚未发布',
   FREE_COURSE_REVIEW_FORBIDDEN: '免费课程 V1 不允许人工批改',
@@ -166,6 +173,7 @@ const ERROR_MESSAGE: Record<string, string> = {
   MEDIA_MALWARE_DETECTED: '文件未通过安全扫描',
   MEDIA_UPLOAD_BUSY: '媒体上传并发已满，请稍后重试',
   ATTACHMENT_RATE_LIMITED: '附件上传频率超出限制',
+  IMAGE_RATE_LIMITED: '图片上传频率超出限制',
   MEDIA_SCAN_UNAVAILABLE: '安全扫描服务暂不可用',
   MEDIA_TEMP_STORAGE_UNAVAILABLE: '媒体临时存储暂不可用',
   MEDIA_STORAGE_UNAVAILABLE: '媒体存储暂不可用',
@@ -176,10 +184,12 @@ const ERROR_MESSAGE: Record<string, string> = {
   MEDIA_ASSET_BUSY: '媒体资产正在处理中',
   MEDIA_JOB_STATE_CONFLICT: '媒体任务状态已变化',
   ATTACHMENT_PENDING_LIMIT: '未绑定附件已达到数量或容量上限',
+  IMAGE_STORAGE_LIMIT: '用户图片已达到数量或容量上限',
   MEDIA_UPLOAD_REQUEST_INVALID: '媒体上传请求无效',
   MEDIA_UPLOAD_REQUEST_STATE_CONFLICT: '媒体上传请求状态已变化',
   MEDIA_CREATE_FAILED: '媒体资产创建失败',
   MEDIA_JOB_CREATE_FAILED: '媒体任务创建失败',
+  LEGACY_UPLOAD_DISABLED: '旧图片上传接口已停用',
 };
 
 const ERROR_ALIASES: Record<string, string> = {
@@ -225,6 +235,18 @@ export function respErr(
     ...responseInit,
     status,
   });
+}
+
+export function respErrorFromUnknown(error: unknown) {
+  const typed = error as { code?: unknown; message?: unknown } | null;
+  const candidate =
+    typeof typed?.code === 'string' ? normalizeErrorCode(typed.code) : '';
+  if (candidate && ERROR_STATUS[candidate]) {
+    const message =
+      typeof typed?.message === 'string' ? typed.message : undefined;
+    return respErr(candidate, message);
+  }
+  return respErr('INTERNAL_ERROR');
 }
 
 export function respPage(

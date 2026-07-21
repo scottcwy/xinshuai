@@ -2,7 +2,7 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { statfs } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { and, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
@@ -42,6 +42,8 @@ const ATTACHMENT_PENDING_LIMIT = 10;
 const ATTACHMENT_PENDING_BYTES_LIMIT = 500 * 1024 * 1024;
 const ATTACHMENT_RATE_WINDOW_MS = 60 * 60 * 1000;
 const ATTACHMENT_RATE_LIMIT = 20;
+const USER_IMAGE_COUNT_LIMIT = 100;
+const USER_IMAGE_BYTES_LIMIT = 500 * 1024 * 1024;
 
 type UploadServiceError = Error & { code: string };
 
@@ -324,7 +326,7 @@ export type ParsedUpload = MultipartUpload;
 
 export type MediaUploadInput = {
   actorId: string;
-  endpointScope: 'admin-media-assets' | 'me-attachments';
+  endpointScope: 'admin-media-assets' | 'me-attachments' | 'me-images';
   kind: 'image' | 'video' | 'attachment';
   title?: string;
   parsed: ParsedUpload;
@@ -349,6 +351,42 @@ export async function putObjectWithCompensation(
       .deleteObject({ bucketClass: input.bucketClass, key: input.key })
       .catch(() => undefined);
     throw error;
+  }
+}
+
+export async function assertUserImageStorageLimit(
+  tx: any,
+  actorId: string,
+  sizeBytes: number
+) {
+  if (
+    ['postgres', 'postgresql'].includes(
+      envConfigs.database_provider.toLowerCase()
+    )
+  ) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`media-image-storage:${actorId}`}))`
+    );
+  }
+  const [usage] = await tx
+    .select({
+      count: count(),
+      totalBytes:
+        sql<number>`coalesce(sum(${mediaAsset.sizeBytes}), 0)`.mapWith(Number),
+    })
+    .from(mediaAsset)
+    .where(
+      and(
+        eq(mediaAsset.ownerUserId, actorId),
+        eq(mediaAsset.kind, 'image'),
+        sql`${mediaAsset.deletedAt} is null`
+      )
+    );
+  if (
+    Number(usage?.count || 0) + 1 > USER_IMAGE_COUNT_LIMIT ||
+    Number(usage?.totalBytes || 0) + sizeBytes > USER_IMAGE_BYTES_LIMIT
+  ) {
+    throw uploadError('IMAGE_STORAGE_LIMIT', '用户图片已达到数量或容量上限');
   }
 }
 
@@ -416,6 +454,13 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
           now
         );
       }
+      if (input.kind === 'image' && input.endpointScope === 'me-images') {
+        await assertUserImageStorageLimit(
+          tx,
+          input.actorId,
+          input.parsed.file.sizeBytes
+        );
+      }
       const pendingExpiresAt =
         input.kind === 'attachment'
           ? new Date(now.getTime() + ATTACHMENT_PENDING_TTL_MS)
@@ -433,7 +478,10 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
           mimeType: detectedMime,
           sha256: input.parsed.file.sha256,
           createdBy: input.actorId,
-          ownerUserId: input.kind === 'attachment' ? input.actorId : null,
+          ownerUserId:
+            input.kind === 'attachment' || input.endpointScope === 'me-images'
+              ? input.actorId
+              : null,
           pendingExpiresAt,
           status: input.kind === 'video' ? 'processing' : 'ready',
           errorCode: null,
@@ -572,6 +620,17 @@ export async function parseAttachmentUpload(
   return parseMultipartUpload(request, {
     tempDir: tempDirectory(),
     maxFileBytes: 50 * 1024 * 1024,
+    beforeFile,
+  });
+}
+
+export async function parseUserImageUpload(
+  request: Request,
+  beforeFile?: (input: MultipartBeforeFileInput) => Promise<void> | void
+) {
+  return parseMultipartUpload(request, {
+    tempDir: tempDirectory(),
+    maxFileBytes: 10 * 1024 * 1024,
     beforeFile,
   });
 }

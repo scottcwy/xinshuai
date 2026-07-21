@@ -31,6 +31,7 @@ import MarkdownIt from 'markdown-it';
 import { toast } from 'sonner';
 import TurndownService from 'turndown';
 
+import { uploadAdminImage } from '@/lib/media-upload-client';
 import { cn } from '@/lib/utils';
 import { markdownStyles } from '@/components/markdown-content';
 import { Button } from '@/components/ui/button';
@@ -360,26 +361,15 @@ export function RichTextEditor({
     if (!editor || !files?.length || uploadingRef.current) return;
     uploadingRef.current = true;
     try {
-      const formData = new FormData();
-      formData.append('files', files[0]);
-      const res = await fetch('/api/storage/upload-image', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      const url = data?.data?.urls?.[0];
-      if (data.code === 0 && url) {
-        editor.chain().focus().setImage({ src: url }).run();
-      } else {
-        toast.error(
-          localizeUploadMessage(
-            data.message || resolvedLabels.uploadFailed,
-            resolvedLabels.uploadFailed
-          )
-        );
-      }
-    } catch {
-      toast.error(resolvedLabels.uploadFailed);
+      const url = await uploadAdminImage(files[0]);
+      editor.chain().focus().setImage({ src: url }).run();
+    } catch (error) {
+      toast.error(
+        localizeUploadMessage(
+          error instanceof Error ? error.message : resolvedLabels.uploadFailed,
+          resolvedLabels.uploadFailed
+        )
+      );
     } finally {
       uploadingRef.current = false;
       if (fileInputRef.current) fileInputRef.current.value = '';

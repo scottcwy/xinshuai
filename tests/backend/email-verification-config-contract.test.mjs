@@ -63,14 +63,14 @@ test('Better Auth uses the shared policy and auto-signs in only when verificatio
   assert.match(auth, /requireEmailVerification:\s*emailVerificationEnabled/);
   assert.match(auth, /autoSignIn:\s*!emailVerificationEnabled/);
   assert.doesNotMatch(auth, /requireEmailVerification:\s*true/);
-  assert.match(route, /getAllConfigs/);
+  assert.match(route, /getAuthConfigs/);
   assert.doesNotMatch(route, /getDbConfigs/);
 });
 
 test('active session and every RBAC guard share the optional verification policy', async () => {
   const session = await read('src/core/auth/session.ts');
 
-  assert.match(session, /getAllConfigs/);
+  assert.match(session, /getAuthConfigs/);
   assert.match(session, /isEmailVerificationEnabled/);
   assert.match(
     session,

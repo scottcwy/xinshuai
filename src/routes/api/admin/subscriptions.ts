@@ -1,20 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { and, count, desc, eq, type SQL } from 'drizzle-orm';
 
-import { getAuth } from '@/core/auth';
+import { requireAdminPermission } from '@/core/auth/session';
 import { db } from '@/core/db';
 import { subscription } from '@/config/db/schema';
-import { hasPermission } from '@/modules/rbac/service';
-import { respErr, respPage } from '@/lib/resp';
+import { respErrorFromUnknown, respPage } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('登录状态已失效');
-
-    const isAdmin = await hasPermission(session.user.id, 'admin.*');
-    if (!isAdmin) return respErr('无权访问');
+    await requireAdminPermission(request, 'payments.read');
 
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -62,8 +56,9 @@ async function GET({ request }: { request: Request }) {
       .offset(offset);
 
     return respPage(subscriptions, total);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('list subscriptions failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

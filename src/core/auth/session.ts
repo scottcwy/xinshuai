@@ -5,12 +5,16 @@ import { ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
 import { user } from '@/config/db/schema';
 import {
-  getAllConfigs,
+  getAuthConfigs,
   isEmailVerificationEnabled,
 } from '@/modules/config/service';
 import { getChapterCourseId } from '@/modules/courses/content-service';
 import { hasManagedCoursePermission } from '@/modules/courses/service';
-import { getUserRoles, hasPermission } from '@/modules/rbac/service';
+import {
+  getUserRoles,
+  hasAnyPermission,
+  hasPermission,
+} from '@/modules/rbac/service';
 
 export type AuthError = Error & { code: string };
 
@@ -21,7 +25,7 @@ function authError(code: string, message: string): AuthError {
 }
 
 export async function requireActiveSessionUser(request: Request) {
-  const configs = await getAllConfigs();
+  const configs = await getAuthConfigs();
   const requireEmailVerification = isEmailVerificationEnabled(configs);
   const session = await getAuth(configs).api.getSession({
     headers: request.headers,
@@ -41,7 +45,7 @@ export async function requireActiveSessionUser(request: Request) {
     .limit(1);
 
   if (!currentUser) throw authError('UNAUTHORIZED', '登录已失效');
-  return { session, user: currentUser };
+  return { session, user: currentUser, requireEmailVerification };
 }
 
 export async function requireManagementRole(request: Request) {
@@ -63,6 +67,17 @@ export async function requirePermission(
 ) {
   const current = await requireManagementRole(request);
   if (!(await hasPermission(current.user.id, permissionCode))) {
+    throw authError('FORBIDDEN', '无权执行此操作');
+  }
+  return current;
+}
+
+export async function requireAnyPermission(
+  request: Request,
+  permissionCodes: string[]
+) {
+  const current = await requireManagementRole(request);
+  if (!(await hasAnyPermission(current.user.id, permissionCodes))) {
     throw authError('FORBIDDEN', '无权执行此操作');
   }
   return current;

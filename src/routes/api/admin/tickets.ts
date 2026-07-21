@@ -1,24 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
-import { hasPermission } from '@/modules/rbac/service';
+import { requireAdminPermission } from '@/core/auth/session';
 import { listAllTickets, type TicketStatus } from '@/modules/tickets/service';
-import { respErr, respPage } from '@/lib/resp';
+import { respErrorFromUnknown, respPage } from '@/lib/resp';
 
 const VALID_STATUSES: TicketStatus[] = ['open', 'replied', 'closed'];
 
-async function checkAdmin(request: Request) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('登录状态已失效');
-  const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('无权访问');
-  return session;
-}
-
 async function GET({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
+    await requireAdminPermission(request, 'tickets.read');
 
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -36,8 +26,9 @@ async function GET({ request }: { request: Request }) {
       search,
     });
     return respPage(items, total);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('list admin tickets failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

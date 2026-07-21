@@ -56,6 +56,7 @@ async function PATCH({
         actorId: current.user.id,
         userId: params.userId,
         isActive: body.isActive,
+        requireEmailVerification: current.requireEmailVerification,
         request,
       })
     );

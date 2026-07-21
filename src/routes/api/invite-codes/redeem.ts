@@ -1,9 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireActiveSessionUser } from '@/core/auth/session';
+import { envConfigs } from '@/config';
 import { redeemInviteCode } from '@/modules/invite-codes/service';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
-import { respData, respErr } from '@/lib/resp';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { respData, respErr, respErrorFromUnknown } from '@/lib/resp';
 
 async function POST({ request }: { request: Request }) {
   const limited = enforceMinIntervalRateLimit(request, {
@@ -13,27 +15,26 @@ async function POST({ request }: { request: Request }) {
   if (limited) return limited;
 
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
+    const current = await requireActiveSessionUser(request);
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json().catch(() => ({}));
     const code = String(body?.code || '').trim();
-    if (!code) return respErr('Invite code is required');
+    if (!code) return respErr('VALIDATION_ERROR', 'Invite code is required');
 
     const result = await redeemInviteCode({
-      userId: session.user.id,
+      userId: current.user.id,
       code,
     });
 
     if (!result.ok) {
-      return respErr(result.error || 'Invalid invite code');
+      return respErr('VALIDATION_ERROR', result.error || 'Invalid invite code');
     }
 
     return respData({ trialEndsAt: result.trialEndsAt });
-  } catch (e: any) {
+  } catch (e) {
     console.log('redeem invite code failed:', e);
-    return respErr(e?.message || 'Redeem failed');
+    return respErrorFromUnknown(e);
   }
 }
 

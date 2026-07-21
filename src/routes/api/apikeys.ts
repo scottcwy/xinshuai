@@ -1,17 +1,20 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireActiveSessionUser } from '@/core/auth/session';
+import { envConfigs } from '@/config';
 import * as apikeys from '@/modules/apikeys/service';
-import { respData, respErr, respOk, respPage } from '@/lib/resp';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import {
+  respData,
+  respErr,
+  respErrorFromUnknown,
+  respOk,
+  respPage,
+} from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-
-    if (!session?.user) {
-      return respErr('Unauthorized');
-    }
+    const current = await requireActiveSessionUser(request);
 
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -22,64 +25,59 @@ async function GET({ request }: { request: Request }) {
     const search = searchParams.get('search') || undefined;
 
     const { items, total } = await apikeys.list(
-      session.user.id,
+      current.user.id,
       page,
       pageSize,
       search
     );
     return respPage(items, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Failed to list API keys');
+  } catch (error) {
+    console.error('list API keys failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function POST({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-
-    if (!session?.user) {
-      return respErr('Unauthorized');
-    }
+    const current = await requireActiveSessionUser(request);
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json();
     const { title } = body;
 
     if (!title) {
-      return respErr('Title is required');
+      return respErr('VALIDATION_ERROR', 'Title is required');
     }
 
     const key = await apikeys.create({
-      userId: session.user.id,
+      userId: current.user.id,
       title,
     });
 
     return respData(key);
-  } catch (error: any) {
-    return respErr(error.message || 'Failed to create API key');
+  } catch (error) {
+    console.error('create API key failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function DELETE({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-
-    if (!session?.user) {
-      return respErr('Unauthorized');
-    }
+    const current = await requireActiveSessionUser(request);
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const { searchParams } = new URL(request.url);
     const keyId = searchParams.get('id');
 
     if (!keyId) {
-      return respErr('Key ID is required');
+      return respErr('VALIDATION_ERROR', 'Key ID is required');
     }
 
-    await apikeys.remove({ userId: session.user.id, keyId });
+    await apikeys.remove({ userId: current.user.id, keyId });
     return respOk();
-  } catch (error: any) {
-    return respErr(error.message || 'Failed to delete API key');
+  } catch (error) {
+    console.error('delete API key failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

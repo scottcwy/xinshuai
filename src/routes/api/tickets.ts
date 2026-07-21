@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireActiveSessionUser } from '@/core/auth/session';
+import { envConfigs } from '@/config';
 import {
   createTicket,
   listUserTickets,
@@ -8,15 +9,14 @@ import {
   type TicketStatus,
 } from '@/modules/tickets/service';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
-import { respData, respErr, respPage } from '@/lib/resp';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { respData, respErr, respErrorFromUnknown, respPage } from '@/lib/resp';
 
 const VALID_STATUSES: TicketStatus[] = ['open', 'replied', 'closed'];
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
+    const current = await requireActiveSessionUser(request);
 
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -28,51 +28,56 @@ async function GET({ request }: { request: Request }) {
     const search = searchParams.get('keyword') || undefined;
 
     const { items, total } = await listUserTickets({
-      userId: session.user.id,
+      userId: current.user.id,
       page,
       pageSize,
       status: status && VALID_STATUSES.includes(status) ? status : undefined,
       search,
     });
     return respPage(items, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch (error) {
+    console.error('list user tickets failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function POST({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
+    const current = await requireActiveSessionUser(request);
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
     // Prevent ticket spam: at most one creation per 30s per user
     const limited = enforceMinIntervalRateLimit(request, {
       intervalMs: 30_000,
       keyPrefix: 'ticket-create',
-      extraKey: session.user.id,
+      extraKey: current.user.id,
     });
     if (limited) return limited;
 
     const body = await request.json().catch(() => ({}));
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const content = typeof body.content === 'string' ? body.content.trim() : '';
-    if (!title || !content) return respErr('Title and content are required');
-    if (title.length > 200) return respErr('Title is too long');
-    if (content.length > 5000) return respErr('Content is too long');
+    if (!title || !content)
+      return respErr('VALIDATION_ERROR', 'Title and content are required');
+    if (title.length > 200)
+      return respErr('VALIDATION_ERROR', 'Title is too long');
+    if (content.length > 5000)
+      return respErr('VALIDATION_ERROR', 'Content is too long');
 
     const attachments = sanitizeAttachments(body.attachments);
-    if (attachments === null) return respErr('Invalid attachments');
+    if (attachments === null)
+      return respErr('VALIDATION_ERROR', 'Invalid attachments');
 
     const row = await createTicket({
-      userId: session.user.id,
+      userId: current.user.id,
       title,
       content,
       attachments,
     });
     return respData(row);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch (error) {
+    console.error('create user ticket failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
