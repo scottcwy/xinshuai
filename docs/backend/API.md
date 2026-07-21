@@ -597,6 +597,8 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 
 - `POST /api/me/assignments/:assignmentId/submissions`
 - `GET /api/me/assignments/:assignmentId/submissions`
+- `GET /api/me/assignments/:assignmentId`
+- `GET /api/me/courses/:courseId/assignments`
 - `GET /api/me/submissions/:submissionId/reviews`
 - `GET /api/admin/assignments/:assignmentId/submissions`
 - `GET /api/admin/submissions/:submissionId/reviews`
@@ -616,6 +618,27 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 - 单次 submission 最多绑定 5 个附件，附件总大小不超过 200 MB；ID 不得重复。这三项业务限制在同一数据库事务内、完成资产所有权、ready 状态和 `sizeBytes` 查询之后、写入 `submission` 之前校验。重复、超过 5 个或超过 200 MB 均返回 `400 SUBMISSION_ATTACHMENT_INVALID`，message 分别包含“重复”、“最多 5 个”或“不得超过 200 MB”。附件必须仍处于未绑定状态，创建 submission 时写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。单文件 50 MB 和每用户未绑定附件 10 个/500 MB 仍是上传阶段的独立限制。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, userId, attemptNo, contentHtml, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, createdAt`。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
+
+`GET /api/me/assignments/:assignmentId` 返回当前用户可读的作业摘要：
+
+```json
+{
+  "courseId": "course-id",
+  "lessonId": "lesson-id",
+  "lessonTitle": "小节标题",
+  "accessState": "available",
+  "assignment": {
+    "id": "assignment-id",
+    "name": "作业名称",
+    "contentHtml": "<p>作业要求</p>",
+    "contentText": "作业要求"
+  }
+}
+```
+
+`accessState` 只允许 `available/historical`。免费课程或有效 restricted 资格返回 `available`；restricted 资格失效后，只有作业存在本人历史提交时返回 `historical`，否则返回 `403 COURSE_ACCESS_REQUIRED`。接口不返回他人提交或管理字段。
+
+`GET /api/me/courses/:courseId/assignments` 返回 `{ accessState, items }`，`items` 元素与上述作业摘要相同。有效访问返回课程全部未删除作业；historical 访问只返回当前用户已有提交的作业，用于资格失效后发现历史提交和批改。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
 
 `GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；不返回教师邮箱、内部角色、权限或其他管理字段。
 

@@ -35,6 +35,8 @@ drizzle
 !src/**/*.d.ts
 src/routeTree.gen.ts
 src/paraglide
+project.inlang/.meta.json
+project.inlang/README.md
 
 # Public assets
 public

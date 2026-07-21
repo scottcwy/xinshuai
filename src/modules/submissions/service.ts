@@ -44,6 +44,11 @@ function submissionError(
 
 type AssignmentContext = {
   assignmentId: string;
+  assignmentName: string;
+  assignmentContentHtml: string;
+  assignmentContentText: string;
+  lessonId: string;
+  lessonTitle: string;
   courseId: string;
   accessPolicy: string;
   isPublished: boolean;
@@ -53,6 +58,11 @@ async function getAssignmentContext(query: any, assignmentId: string) {
   const [context] = await query
     .select({
       assignmentId: assignment.id,
+      assignmentName: assignment.name,
+      assignmentContentHtml: assignment.contentHtml,
+      assignmentContentText: assignment.contentText,
+      lessonId: lesson.id,
+      lessonTitle: lesson.title,
       courseId: course.id,
       accessPolicy: course.accessPolicy,
       isPublished: course.isPublished,
@@ -77,6 +87,174 @@ async function getAssignmentContext(query: any, assignmentId: string) {
     throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
   }
   return context as AssignmentContext;
+}
+
+function assertPublishedAssignmentCourse(context: AssignmentContext) {
+  if (!context.isPublished) {
+    throw submissionError('COURSE_NOT_PUBLISHED', '课程尚未发布');
+  }
+  if (
+    context.accessPolicy !== 'free' &&
+    context.accessPolicy !== 'restricted'
+  ) {
+    throw submissionError('COURSE_ACCESS_POLICY_INVALID', '课程访问策略无效');
+  }
+}
+
+function learnerAssignmentSummary(
+  context: AssignmentContext,
+  accessState: 'available' | 'historical'
+) {
+  return {
+    courseId: context.courseId,
+    lessonId: context.lessonId,
+    lessonTitle: context.lessonTitle,
+    accessState,
+    assignment: {
+      id: context.assignmentId,
+      name: context.assignmentName,
+      contentHtml: context.assignmentContentHtml,
+      contentText: context.assignmentContentText,
+    },
+  };
+}
+
+export async function getLearnerAssignmentSummary(input: {
+  assignmentId: string;
+  userId: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const context = await getAssignmentContext(tx, input.assignmentId);
+    assertPublishedAssignmentCourse(context);
+    const hasActiveAccess =
+      context.accessPolicy === 'free' ||
+      (await hasActiveCourseAccess(
+        input.userId,
+        context.courseId,
+        new Date(),
+        tx
+      ));
+    if (!hasActiveAccess) {
+      const [ownSubmission] = await tx
+        .select({ id: submission.id })
+        .from(submission)
+        .where(
+          and(
+            eq(submission.assignmentId, input.assignmentId),
+            eq(submission.userId, input.userId)
+          )
+        )
+        .limit(1);
+      if (!ownSubmission) {
+        throw submissionError(
+          'COURSE_ACCESS_REQUIRED',
+          '受限课程需要有效课程访问资格'
+        );
+      }
+    }
+    return learnerAssignmentSummary(
+      context,
+      hasActiveAccess ? 'available' : 'historical'
+    );
+  });
+}
+
+export async function listLearnerCourseAssignments(input: {
+  courseId: string;
+  userId: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const [targetCourse] = await tx
+      .select({
+        id: course.id,
+        accessPolicy: course.accessPolicy,
+        isPublished: course.isPublished,
+      })
+      .from(course)
+      .where(and(eq(course.id, input.courseId), isNull(course.deletedAt)))
+      .limit(1);
+    if (!targetCourse) {
+      throw submissionError('NOT_FOUND', '课程不存在');
+    }
+    if (!targetCourse.isPublished) {
+      throw submissionError('COURSE_NOT_PUBLISHED', '课程尚未发布');
+    }
+    if (
+      targetCourse.accessPolicy !== 'free' &&
+      targetCourse.accessPolicy !== 'restricted'
+    ) {
+      throw submissionError('COURSE_ACCESS_POLICY_INVALID', '课程访问策略无效');
+    }
+
+    const hasActiveAccess =
+      targetCourse.accessPolicy === 'free' ||
+      (await hasActiveCourseAccess(
+        input.userId,
+        input.courseId,
+        new Date(),
+        tx
+      ));
+    const rows = (await tx
+      .select({
+        assignmentId: assignment.id,
+        assignmentName: assignment.name,
+        assignmentContentHtml: assignment.contentHtml,
+        assignmentContentText: assignment.contentText,
+        lessonId: lesson.id,
+        lessonTitle: lesson.title,
+        courseId: course.id,
+        accessPolicy: course.accessPolicy,
+        isPublished: course.isPublished,
+      })
+      .from(assignment)
+      .innerJoin(lesson, eq(lesson.assignmentId, assignment.id))
+      .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
+      .innerJoin(course, eq(course.id, chapter.courseId))
+      .where(
+        and(
+          eq(course.id, input.courseId),
+          isNull(assignment.deletedAt),
+          isNull(lesson.deletedAt),
+          isNull(chapter.deletedAt),
+          isNull(course.deletedAt)
+        )
+      )
+      .orderBy(
+        asc(chapter.sortOrder),
+        asc(lesson.sortOrder),
+        asc(lesson.id)
+      )) as AssignmentContext[];
+
+    let visibleRows = rows;
+    if (!hasActiveAccess) {
+      const courseAssignmentIds = rows.map((item) => item.assignmentId);
+      const submitted = courseAssignmentIds.length
+        ? await tx
+            .select({ assignmentId: submission.assignmentId })
+            .from(submission)
+            .where(
+              and(
+                eq(submission.userId, input.userId),
+                inArray(submission.assignmentId, courseAssignmentIds)
+              )
+            )
+        : [];
+      const submittedIds = new Set(
+        submitted.map((item: { assignmentId: string }) => item.assignmentId)
+      );
+      visibleRows = rows.filter((item) => submittedIds.has(item.assignmentId));
+    }
+
+    return {
+      accessState: hasActiveAccess ? 'available' : 'historical',
+      items: visibleRows.map((item) =>
+        learnerAssignmentSummary(
+          item,
+          hasActiveAccess ? 'available' : 'historical'
+        )
+      ),
+    };
+  });
 }
 
 type SubmissionContext = AssignmentContext & {

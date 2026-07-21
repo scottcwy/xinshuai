@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { ArrowLeft, CalendarClock, History, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarClock,
+  FileCheck2,
+  History,
+  ShieldCheck,
+} from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
 import { ApiError, apiGet, type PageResult } from '@/lib/api-client';
@@ -10,6 +16,7 @@ import {
   latestActiveGrantExpiry,
   mergeLessonProgress,
   type CourseAccessGrant,
+  type LearnerCourseAssignments,
   type LearnerCourseDetail,
   type LessonProgress,
 } from '@/lib/learner-academy';
@@ -64,6 +71,15 @@ function LearnerCoursePage() {
     enabled: Boolean(
       summary && !historical && summary.accessPolicy === 'restricted'
     ),
+    retry: false,
+  });
+  const historicalAssignmentsQuery = useQuery({
+    queryKey: ['learner-course-assignments', courseId],
+    queryFn: () =>
+      apiGet<LearnerCourseAssignments>(
+        `/api/me/courses/${courseId}/assignments`
+      ),
+    enabled: Boolean(summary && historical),
     retry: false,
   });
 
@@ -250,6 +266,59 @@ function LearnerCoursePage() {
           </p>
         )}
       </section>
+
+      {historical ? (
+        <section
+          aria-labelledby="historical-assignments-title"
+          className="mt-8"
+        >
+          <p className="text-xs font-semibold text-[#f59e0b]">历史记录</p>
+          <h2
+            id="historical-assignments-title"
+            className="mt-2 text-xl font-semibold text-white"
+          >
+            历史作业与批改
+          </h2>
+          {historicalAssignmentsQuery.isPending ? (
+            <div className="mt-4">
+              <LearnerLoading label="正在加载历史作业" compact />
+            </div>
+          ) : null}
+          {historicalAssignmentsQuery.isError ? (
+            <div className="mt-4">
+              <LearnerQueryError
+                error={historicalAssignmentsQuery.error}
+                onRetry={() => historicalAssignmentsQuery.refetch()}
+                compact
+              />
+            </div>
+          ) : null}
+          {historicalAssignmentsQuery.data?.items.length === 0 ? (
+            <p className="mt-4 border border-dashed border-white/10 p-5 text-sm text-white/42">
+              该课程没有可查看的历史提交。
+            </p>
+          ) : null}
+          <div className="mt-4 grid gap-3">
+            {historicalAssignmentsQuery.data?.items.map((item) => (
+              <Link
+                key={item.assignment.id}
+                href={`/learn/assignments/${item.assignment.id}`}
+                className="flex min-w-0 items-center gap-3 border border-white/10 p-4 text-white/62 hover:bg-white/5 hover:text-white"
+              >
+                <FileCheck2 className="size-4 shrink-0 text-[#a7a9ff]" />
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-sm break-words text-white">
+                    {item.assignment.name}
+                  </strong>
+                  <span className="mt-1 block text-xs break-words text-white/38">
+                    {item.lessonTitle}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }

@@ -115,7 +115,8 @@ export function AppLayout({
       // pathname is already locale-free; append the live query string.
       const search =
         typeof window !== 'undefined' ? window.location.search : '';
-      const callbackUrl = `${pathname}${search}`;
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      const callbackUrl = `${pathname}${search}${hash}`;
       router.push(`/sign-in?callbackUrl=${encodeURIComponent(callbackUrl)}`);
       return;
     }

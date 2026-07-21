@@ -124,6 +124,24 @@ export interface AssignmentSubmission {
   latestReview?: SubmissionReview | null;
 }
 
+export interface LearnerAssignmentSummary {
+  courseId: string;
+  lessonId: string;
+  lessonTitle: string;
+  accessState: CourseAccessState;
+  assignment: {
+    id: string;
+    name: string;
+    contentHtml: string;
+    contentText: string;
+  };
+}
+
+export interface LearnerCourseAssignments {
+  accessState: CourseAccessState;
+  items: LearnerAssignmentSummary[];
+}
+
 export interface UploadedAttachment {
   id: string;
   originalName: string;
@@ -284,6 +302,33 @@ export function shouldRenewPlaybackToken(
     error.status === 403 ||
     (error.status === 400 && error.code === 'PLAYBACK_TOKEN_INVALID')
   );
+}
+
+export function shouldScheduleProgressSave(input: {
+  lastSavedAt: number;
+  now: number;
+  saving: boolean;
+  intervalMs?: number;
+}) {
+  return (
+    !input.saving &&
+    input.now - input.lastSavedAt >= (input.intervalMs ?? 12_000)
+  );
+}
+
+export function shouldFlushKeepalivePosition(
+  lastPosition: number | null,
+  nextPosition: number
+) {
+  return lastPosition !== nextPosition;
+}
+
+export function shouldRenewNativePlayback(
+  renewalCount: number,
+  mediaErrorCode?: number
+) {
+  const mediaErrorNetwork = 2;
+  return renewalCount < 1 && mediaErrorCode === mediaErrorNetwork;
 }
 
 export function formatChinaDate(value: string | null | undefined) {

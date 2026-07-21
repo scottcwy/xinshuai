@@ -4,7 +4,10 @@ import { AlertTriangle, LoaderCircle, RotateCcw } from 'lucide-react';
 
 import { ApiError, apiPost } from '@/lib/api-client';
 import {
+  shouldFlushKeepalivePosition,
+  shouldRenewNativePlayback,
   shouldRenewPlaybackToken,
+  shouldScheduleProgressSave,
   type PlaybackAuthorization,
 } from '@/lib/learner-academy';
 
@@ -23,12 +26,17 @@ export function HlsLessonPlayer({
 }: {
   lessonId: string;
   initialPosition?: number;
-  onSavePosition: (positionSeconds: number) => Promise<void>;
+  onSavePosition: (
+    positionSeconds: number,
+    options?: { keepalive?: boolean }
+  ) => Promise<void>;
   onSyncError?: (error: unknown) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const positionRef = useRef(Math.max(0, initialPosition));
   const lastSavedAtRef = useRef(0);
+  const lastKeepalivePositionRef = useRef<number | null>(null);
+  const savingPositionRef = useRef(false);
   const renewalCountRef = useRef(0);
   const requestIdRef = useRef(0);
   const [authorization, setAuthorization] =
@@ -36,24 +44,45 @@ export function HlsLessonPlayer({
   const [state, setState] = useState<PlaybackState>('authorizing');
   const [message, setMessage] = useState('');
 
-  const flushPosition = useCallback(async () => {
-    const video = videoRef.current;
-    const duration = Number.isFinite(video?.duration)
-      ? Math.floor(video?.duration ?? 0)
-      : null;
-    const raw = Math.max(
-      0,
-      Math.floor(video?.currentTime ?? positionRef.current)
-    );
-    const position = duration && duration > 0 ? Math.min(raw, duration) : raw;
-    positionRef.current = position;
-    try {
-      await onSavePosition(position);
-      lastSavedAtRef.current = Date.now();
-    } catch (error) {
-      onSyncError?.(error);
-    }
-  }, [onSavePosition, onSyncError]);
+  const flushPosition = useCallback(
+    async (options?: { keepalive?: boolean }) => {
+      const video = videoRef.current;
+      const duration = Number.isFinite(video?.duration)
+        ? Math.floor(video?.duration ?? 0)
+        : null;
+      const raw = Math.max(
+        0,
+        Math.floor(video?.currentTime ?? positionRef.current)
+      );
+      const position = duration && duration > 0 ? Math.min(raw, duration) : raw;
+      positionRef.current = position;
+      const periodic = !options?.keepalive;
+      if (
+        options?.keepalive &&
+        !shouldFlushKeepalivePosition(
+          lastKeepalivePositionRef.current,
+          position
+        )
+      ) {
+        return;
+      }
+      if (periodic && savingPositionRef.current) return;
+      if (periodic) {
+        savingPositionRef.current = true;
+        lastSavedAtRef.current = Date.now();
+      } else {
+        lastKeepalivePositionRef.current = position;
+      }
+      try {
+        await onSavePosition(position, options);
+      } catch (error) {
+        onSyncError?.(error);
+      } finally {
+        if (periodic) savingPositionRef.current = false;
+      }
+    },
+    [onSavePosition, onSyncError]
+  );
 
   const authorize = useCallback(
     async (renewing = false) => {
@@ -101,6 +130,7 @@ export function HlsLessonPlayer({
     let hls: Hls | null = null;
     let nativeMode = false;
     let disposed = false;
+    let handleNativeError: (() => void) | null = null;
 
     const renewOnce = (status?: number) => {
       const error = {
@@ -135,7 +165,22 @@ export function HlsLessonPlayer({
       video.addEventListener('loadedmetadata', setInitialPosition, {
         once: true,
       });
-      video.addEventListener('error', () => renewOnce(403), { once: true });
+      handleNativeError = () => {
+        const mediaErrorCode = video.error?.code;
+        if (
+          shouldRenewNativePlayback(renewalCountRef.current, mediaErrorCode)
+        ) {
+          renewOnce(403);
+          return;
+        }
+        setState('error');
+        setMessage(
+          mediaErrorCode === 2
+            ? '视频授权已失效，自动重试后仍无法播放。'
+            : '视频加载失败，小节文字、作业和完成操作仍可使用。'
+        );
+      };
+      video.addEventListener('error', handleNativeError);
     } else if (Hls.isSupported()) {
       hls = new Hls({ enableWorker: true });
       hls.loadSource(manifestUrl);
@@ -159,20 +204,32 @@ export function HlsLessonPlayer({
 
     const saveDuringPlayback = () => {
       positionRef.current = Math.max(0, Math.floor(video.currentTime));
-      if (Date.now() - lastSavedAtRef.current >= 12_000) {
+      if (
+        shouldScheduleProgressSave({
+          lastSavedAt: lastSavedAtRef.current,
+          now: Date.now(),
+          saving: savingPositionRef.current,
+        })
+      ) {
         void flushPosition();
       }
     };
     const saveOnPause = () => void flushPosition();
+    const saveOnPageHide = () => void flushPosition({ keepalive: true });
     video.addEventListener('timeupdate', saveDuringPlayback);
     video.addEventListener('pause', saveOnPause);
+    window.addEventListener('pagehide', saveOnPageHide);
 
     return () => {
       disposed = true;
-      void flushPosition();
+      void flushPosition({ keepalive: true });
       video.removeEventListener('timeupdate', saveDuringPlayback);
       video.removeEventListener('pause', saveOnPause);
       video.removeEventListener('loadedmetadata', setInitialPosition);
+      if (handleNativeError) {
+        video.removeEventListener('error', handleNativeError);
+      }
+      window.removeEventListener('pagehide', saveOnPageHide);
       if (hls) hls.destroy();
       if (nativeMode) {
         video.pause();

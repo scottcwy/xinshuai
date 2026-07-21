@@ -1,8 +1,15 @@
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import { apiGet } from '@/lib/api-client';
+import type { LearnerAssignmentSummary } from '@/lib/learner-academy';
 import { AssignmentWorkspace } from '@/components/learner/assignment-workspace';
+import {
+  LearnerLoading,
+  LearnerQueryError,
+} from '@/components/learner/query-state';
 
 export const Route = createFileRoute('/learn/assignments/$assignmentId')({
   component: LearnerAssignmentPage,
@@ -10,14 +17,39 @@ export const Route = createFileRoute('/learn/assignments/$assignmentId')({
 
 function LearnerAssignmentPage() {
   const { assignmentId } = Route.useParams();
+  const assignmentQuery = useQuery({
+    queryKey: ['learner-assignment', assignmentId],
+    queryFn: () =>
+      apiGet<LearnerAssignmentSummary>(`/api/me/assignments/${assignmentId}`),
+    retry: false,
+  });
+
+  if (assignmentQuery.isPending) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,900px)] py-8 sm:py-12">
+        <LearnerLoading label="正在加载作业" />
+      </main>
+    );
+  }
+  if (assignmentQuery.isError) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,900px)] py-8 sm:py-12">
+        <LearnerQueryError
+          error={assignmentQuery.error}
+          onRetry={() => assignmentQuery.refetch()}
+        />
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto w-[min(100%-2rem,900px)] py-8 sm:py-12">
       <Link
-        href="/learn"
+        href={`/learn/courses/${assignmentQuery.data.courseId}`}
         className="inline-flex min-h-10 items-center gap-2 text-sm text-white/52 hover:text-white"
       >
         <ArrowLeft className="size-4" />
-        返回我的课程
+        返回课程
       </Link>
       <header className="mt-5 border-b border-white/10 pb-6">
         <p className="text-xs font-semibold text-[#f59e0b]">课程作业</p>
@@ -25,11 +57,15 @@ function LearnerAssignmentPage() {
           作业与提交历史
         </h1>
         <p className="mt-3 text-sm leading-6 text-white/48">
-          作业要求会在关联小节中展示。此页用于长内容编辑、附件和历史批改。
+          关联小节：{assignmentQuery.data.lessonTitle}
         </p>
       </header>
       <div className="py-7">
-        <AssignmentWorkspace assignmentId={assignmentId} />
+        <AssignmentWorkspace
+          assignmentId={assignmentId}
+          assignment={assignmentQuery.data.assignment}
+          historical={assignmentQuery.data.accessState === 'historical'}
+        />
       </div>
     </main>
   );

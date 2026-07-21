@@ -94,12 +94,21 @@ function LearnerLessonPage() {
   });
   const saveProgress = progressMutation.mutateAsync;
   const savePosition = useCallback(
-    async (positionSeconds: number) => {
-      await saveProgress({
+    async (positionSeconds: number, options?: { keepalive?: boolean }) => {
+      const body = {
         positionSeconds: Math.max(0, Math.trunc(positionSeconds)),
-      });
+      };
+      if (options?.keepalive) {
+        await apiPut<LessonProgress>(
+          `/api/me/lessons/${lessonId}/progress`,
+          body,
+          { keepalive: true }
+        );
+        return;
+      }
+      await saveProgress(body);
     },
-    [saveProgress]
+    [lessonId, saveProgress]
   );
 
   if (

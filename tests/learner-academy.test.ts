@@ -10,6 +10,7 @@ import {
   shouldRenewPlaybackToken,
   validateSubmissionFiles,
 } from '../src/lib/learner-academy';
+import * as learnerAcademy from '../src/lib/learner-academy';
 
 describe('learner callback URL', () => {
   it('preserves pathname, search, and hash in the sign-in return URL', () => {
@@ -27,6 +28,52 @@ describe('learner callback URL', () => {
       buildSignInHref(callbackUrl),
       '/sign-in?callbackUrl=%2Flearn%2Fcourses%2Fcourse-1%2Flessons%2Flesson-2%3Fpanel%3Dassignment%23submission-history'
     );
+  });
+});
+
+describe('playback progress scheduling', () => {
+  it('does not start another periodic save while one is in flight', () => {
+    const shouldSchedule = (learnerAcademy as Record<string, unknown>)
+      .shouldScheduleProgressSave;
+
+    assert.equal(typeof shouldSchedule, 'function');
+    assert.equal(
+      (shouldSchedule as (input: unknown) => boolean)({
+        lastSavedAt: 0,
+        now: 20_000,
+        saving: true,
+        intervalMs: 12_000,
+      }),
+      false
+    );
+  });
+
+  it('renews native HLS only for a network media error', () => {
+    const shouldRenew = (learnerAcademy as Record<string, unknown>)
+      .shouldRenewNativePlayback;
+
+    assert.equal(typeof shouldRenew, 'function');
+    const renew = shouldRenew as (
+      renewalCount: number,
+      mediaErrorCode?: number
+    ) => boolean;
+    assert.equal(renew(0, 2), true);
+    assert.equal(renew(0, 3), false);
+    assert.equal(renew(1, 2), false);
+  });
+
+  it('does not send the same keepalive position twice', () => {
+    const shouldFlush = (learnerAcademy as Record<string, unknown>)
+      .shouldFlushKeepalivePosition;
+
+    assert.equal(typeof shouldFlush, 'function');
+    const flush = shouldFlush as (
+      lastPosition: number | null,
+      nextPosition: number
+    ) => boolean;
+    assert.equal(flush(null, 42), true);
+    assert.equal(flush(42, 42), false);
+    assert.equal(flush(42, 43), true);
   });
 });
 
