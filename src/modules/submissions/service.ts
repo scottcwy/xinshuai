@@ -21,6 +21,7 @@ import {
   assertLearnerSubmissionReadAccess,
   assertReviewAllowedForCourse,
   assertReviewPayload,
+  assertSubmissionAttachmentLimits,
   assertSubmissionContent,
   nextAttemptNumber,
 } from './policy';
@@ -187,6 +188,17 @@ function isUniqueConflict(error: unknown) {
   );
 }
 
+function isAttachmentUniqueConflict(error: unknown) {
+  const typed = error as { constraint?: unknown; message?: unknown } | null;
+  return (
+    typed?.constraint === 'uq_submission_attachment_asset' ||
+    (typeof typed?.message === 'string' &&
+      /uq_submission_attachment_asset|submission_attachment\.asset_id/.test(
+        typed.message
+      ))
+  );
+}
+
 export async function createSubmission(input: {
   assignmentId: string;
   userId: string;
@@ -241,18 +253,20 @@ export async function createSubmission(input: {
         previous.map((row: { attemptNo: number }) => row.attemptNo)
       );
 
-      const assets = attachmentAssetIds.length
+      const submittedAt = new Date();
+      const uniqueAttachmentAssetIds = [...new Set(attachmentAssetIds)];
+      const assets = uniqueAttachmentAssetIds.length
         ? await tx
             .select()
             .from(mediaAsset)
             .where(
               and(
-                inArray(mediaAsset.id, attachmentAssetIds),
+                inArray(mediaAsset.id, uniqueAttachmentAssetIds),
                 isNull(mediaAsset.deletedAt)
               )
             )
         : [];
-      if (assets.length !== attachmentAssetIds.length) {
+      if (assets.length !== uniqueAttachmentAssetIds.length) {
         throw submissionError(
           'SUBMISSION_ATTACHMENT_INVALID',
           '提交附件不存在或已删除'
@@ -263,17 +277,20 @@ export async function createSubmission(input: {
           asset.kind !== 'attachment' ||
           asset.bucketClass !== 'private-business' ||
           asset.status !== 'ready' ||
+          asset.ownerUserId !== input.userId ||
+          !(asset.pendingExpiresAt instanceof Date) ||
+          asset.pendingExpiresAt <= submittedAt ||
           !asset.sourceKey.startsWith(`attachments/${input.userId}/`)
         ) {
           throw submissionError(
-            'SUBMISSION_ATTACHMENT_NOT_OWNED',
+            'SUBMISSION_ATTACHMENT_INVALID',
             '提交附件不是当前用户可用的已处理附件'
           );
         }
       }
+      assertSubmissionAttachmentLimits(attachmentAssetIds, assets);
 
       const submissionId = getUuid();
-      const submittedAt = new Date();
       await tx.insert(submission).values({
         id: submissionId,
         assignmentId: input.assignmentId,
@@ -294,6 +311,10 @@ export async function createSubmission(input: {
             createdAt: submittedAt,
           }))
         );
+        await tx
+          .update(mediaAsset)
+          .set({ pendingExpiresAt: null, updatedAt: submittedAt })
+          .where(inArray(mediaAsset.id, uniqueAttachmentAssetIds));
       }
 
       await tx.insert(auditLog).values({
@@ -324,6 +345,12 @@ export async function createSubmission(input: {
       return (await hydrateSubmissions(tx, [created]))[0];
     });
   } catch (error) {
+    if (isAttachmentUniqueConflict(error)) {
+      throw submissionError(
+        'SUBMISSION_ATTACHMENT_INVALID',
+        '提交附件已绑定到其他提交'
+      );
+    }
     if (isUniqueConflict(error)) {
       throw submissionError(
         'SUBMISSION_STATE_CONFLICT',
@@ -427,6 +454,68 @@ export async function listSubmissionReviews(input: {
 }) {
   return db().transaction(async (tx: any) => {
     await getSubmissionContext(tx, input.submissionId);
+    const [totalResult] = await tx
+      .select({ count: count() })
+      .from(submissionReview)
+      .where(eq(submissionReview.submissionId, input.submissionId));
+    const items = await tx
+      .select({
+        id: submissionReview.id,
+        submissionId: submissionReview.submissionId,
+        reviewerId: submissionReview.reviewerId,
+        reviewerName: user.name,
+        grade: submissionReview.grade,
+        feedback: submissionReview.feedback,
+        createdAt: submissionReview.createdAt,
+        invalidatedAt: submissionReview.invalidatedAt,
+      })
+      .from(submissionReview)
+      .innerJoin(user, eq(user.id, submissionReview.reviewerId))
+      .where(eq(submissionReview.submissionId, input.submissionId))
+      .orderBy(desc(submissionReview.createdAt), desc(submissionReview.id))
+      .limit(input.pageSize)
+      .offset((input.page - 1) * input.pageSize);
+    return { items, total: Number(totalResult?.count || 0) };
+  });
+}
+
+export async function listSubmissionReviewsForLearner(input: {
+  submissionId: string;
+  userId: string;
+  page: number;
+  pageSize: number;
+}) {
+  return db().transaction(async (tx: any) => {
+    const [ownedSubmission] = await tx
+      .select({ id: submission.id })
+      .from(submission)
+      .where(
+        and(
+          eq(submission.id, input.submissionId),
+          eq(submission.userId, input.userId)
+        )
+      )
+      .limit(1);
+    if (!ownedSubmission) {
+      throw submissionError('SUBMISSION_NOT_FOUND', '提交不存在');
+    }
+
+    const context = await getSubmissionContext(tx, input.submissionId);
+    const hasActiveAccess =
+      context.accessPolicy === 'restricted'
+        ? await hasActiveCourseAccess(
+            input.userId,
+            context.courseId,
+            new Date(),
+            tx
+          )
+        : true;
+    assertLearnerSubmissionReadAccess(
+      context.accessPolicy,
+      hasActiveAccess,
+      true
+    );
+
     const [totalResult] = await tx
       .select({ count: count() })
       .from(submissionReview)

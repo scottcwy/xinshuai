@@ -11,6 +11,20 @@ export type CourseAccessGrantSourceType =
 
 type CourseAccessGrantPolicyError = Error & { code: string };
 
+export function assertCourseAccessGrantCourseId(
+  value: unknown
+): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
+    const error = new Error(
+      'courseId 参数无效'
+    ) as CourseAccessGrantPolicyError;
+    error.code = 'COURSE_ACCESS_GRANT_INVALID';
+    throw error;
+  }
+  return value;
+}
+
 export function assertCourseAccessGrantSourceType(
   value: unknown
 ): CourseAccessGrantSourceType {

@@ -242,18 +242,24 @@ export async function listCourseAccessGrants(input: {
 
 export async function listMyCourseAccessGrants(input: {
   userId: string;
+  courseId?: string;
   page: number;
   pageSize: number;
 }) {
   return db().transaction(async (tx: any) => {
+    const conditions = [eq(courseAccessGrant.userId, input.userId)];
+    if (input.courseId) {
+      conditions.push(eq(courseAccessGrant.courseId, input.courseId));
+    }
+    const where = and(...conditions);
     const [totalResult] = await tx
       .select({ count: count() })
       .from(courseAccessGrant)
-      .where(eq(courseAccessGrant.userId, input.userId));
+      .where(where);
     const items = await tx
       .select()
       .from(courseAccessGrant)
-      .where(eq(courseAccessGrant.userId, input.userId))
+      .where(where)
       .orderBy(desc(courseAccessGrant.createdAt), desc(courseAccessGrant.id))
       .limit(input.pageSize)
       .offset((input.page - 1) * input.pageSize);

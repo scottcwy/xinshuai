@@ -564,6 +564,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 `Authorization: Bearer` 使用。`GET /api/me/playback/:playbackToken/manifest.m3u8` 仍要求同一用户 Cookie Session，并重新检查课程发布状态和当前资格；成功返回 `application/vnd.apple.mpegurl`，将分片改写为 15 分钟 R2 签名 URL，不使用 JSON envelope。资格撤销立即阻断新 token 和新 manifest，已经签发的分片 URL 最多继续有效 15 分钟。
 
+manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web 应用请求日志只记录 method 和不含 query 的 pathname，并将学员 manifest 路径固定规范化为 `/api/me/playback/[REDACTED]/manifest.m3u8`。应用日志、错误上报、反向代理和 CDN 不得记录原始 token、Cookie、manifest 内容或已签名分片 URL；仓库外的 access log 配置按 `DEPLOYMENT.md` 作为生产阻断项验收。
+
 错误码包括 `403 COURSE_ACCESS_REQUIRED`、`404 NOT_FOUND`、`409 COURSE_NOT_PUBLISHED`、`409 MEDIA_NOT_READY` 和 `400 PLAYBACK_TOKEN_INVALID`；过期、签名错误、用户不匹配或资源不匹配统一使用 `PLAYBACK_TOKEN_INVALID`，不得泄露 token 内容。
 
 ## 课程访问资格
@@ -573,11 +575,11 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 - `GET /api/admin/courses/:courseId/access-grants`：按课程分页读取全部资格流水。
 - `POST /api/admin/courses/:courseId/access-grants`：创建人工资格，只有 `restricted` 课程允许。
 - `POST /api/admin/access-grants/:grantId/revoke`：撤销一条资格。
-- `GET /api/me/course-access-grants`：分页读取当前用户自己的资格历史。
+- `GET /api/me/course-access-grants?courseId=<courseId>&page=1&pageSize=100`：分页读取当前用户自己的资格历史；`courseId` 是可选白名单筛选。
 
 人工资格请求体为 `{ userId, days, reason }`。`days` 为正整数，`reason` 为必填且最多 2000 个字符；每次人工赠送生成独立 `sourceType=manual` 记录。新记录的 `startsAt` 为 `max(now, 当前用户该课程未撤销资格的最晚 expiresAt)`，`expiresAt` 为起点顺延 `days` 天。
 
-资格响应包含 `id, courseId, userId, sourceType, sourceId, startsAt, expiresAt, grantedBy, reason, revokedAt, revokedBy, revokeReason, createdAt`。资格列表使用通用 `{ items, total, page, pageSize }` 分页，后台读取包含已撤销历史。
+资格响应包含 `id, courseId, userId, sourceType, sourceId, startsAt, expiresAt, grantedBy, reason, revokedAt, revokedBy, revokeReason, createdAt`。资格列表使用通用 `{ items, total, page, pageSize }` 分页，按 `createdAt DESC, id DESC` 稳定排序，后台读取包含已撤销历史。学员接口始终强制当前 Session `userId` 条件；传入 `courseId` 时再追加课程条件，不传时保持本人全部资格历史行为。`courseId` 只接受 `1..128` 位 ASCII 字母、数字、`_` 和 `-`；重复 query 参数或非法字符返回 `400 COURSE_ACCESS_GRANT_INVALID`。
 
 撤销请求体为 `{ reason, currentPassword }`。撤销只写入 `revokedAt, revokedBy, revokeReason`，不删除进度、提交或其他资格，并在同一事务内写审计。重复撤销返回 `409 ACCESS_GRANT_STATE_CONFLICT`；无效参数返回 `400 COURSE_ACCESS_GRANT_INVALID`。
 
@@ -595,6 +597,7 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 
 - `POST /api/me/assignments/:assignmentId/submissions`
 - `GET /api/me/assignments/:assignmentId/submissions`
+- `GET /api/me/submissions/:submissionId/reviews`
 - `GET /api/admin/assignments/:assignmentId/submissions`
 - `GET /api/admin/submissions/:submissionId/reviews`
 - `POST /api/admin/submissions/:submissionId/reviews`
@@ -609,10 +612,12 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 ```
 
 - `contentHtml` 为必填非空字符串，服务端清洗后保存，最大 200000 字符。
-- `attachmentAssetIds` 可选，只能引用当前用户拥有、`kind=attachment`、私有业务 Bucket 且状态为 `ready` 的媒体资产。
-- 单次 submission 最多绑定 5 个附件，附件总大小不超过 200 MB；ID 不得重复。附件必须仍处于未绑定状态，创建 submission 时在同一数据库事务内写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。
+- `attachmentAssetIds` 可选，只能引用当前用户拥有、`kind=attachment`、私有业务 Bucket 且状态为 `ready` 的媒体资产。不存在、已删除、非本人、未 ready 或已绑定的附件统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。
+- 单次 submission 最多绑定 5 个附件，附件总大小不超过 200 MB；ID 不得重复。这三项业务限制在同一数据库事务内、完成资产所有权、ready 状态和 `sizeBytes` 查询之后、写入 `submission` 之前校验。重复、超过 5 个或超过 200 MB 均返回 `400 SUBMISSION_ATTACHMENT_INVALID`，message 分别包含“重复”、“最多 5 个”或“不得超过 200 MB”。附件必须仍处于未绑定状态，创建 submission 时写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。单文件 50 MB 和每用户未绑定附件 10 个/500 MB 仍是上传阶段的独立限制。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, userId, attemptNo, contentHtml, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, createdAt`。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
+
+`GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；不返回教师邮箱、内部角色、权限或其他管理字段。
 
 批改请求体：
 

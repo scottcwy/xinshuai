@@ -81,6 +81,15 @@ Registry 并推送镜像。生产环境文件由部署主机或 Compose 运行�
 - TCP 3000/5432/3310：不在安全组和宿主机公开。
 - Caddy 自动维护 HTTPS 证书；中国大陆 CVM 公开域名需满足备案要求。
 
+## Playback access log 脱敏（外部部署阻塞 / BLOCKING）
+
+仓库内 Web 应用日志已在 `src/server.ts` 进入真实请求链路，只记录 method 和脱敏 pathname。这不能覆盖 Caddy、腾讯云负载均衡/边缘服务、Cloudflare/CDN 或宿主机平台在请求进入应用前生成的 access/error log。这些配置不在仓库中，因此下列验收在生产发布前是外部部署阻塞：
+
+- Caddy/反向代理/CDN 必须在写入日志前识别 playback manifest 路径，将学员路径规范化为 `/api/me/playback/[REDACTED]/manifest.m3u8`；管理预览和公开案例 playback 路径同样替换 token。
+- access log 禁止记录原始 request URI（含 query）、playback token 和 Cookie；error log/错误上报禁止携带完整 manifest URL。
+- 禁止记录 manifest 响应内容、响应 body 或 R2 签名分片 URL。日志采样、镜像和 WAF 事件也必须遵守同一规则。
+- 上线前用一枚专用测试 token 请求 manifest，检查 Caddy、宿主机、云平台和 CDN 的所有可查日志；只允许出现 `[REDACTED]` 路径。任一日志面出现完整 token 都阻断发布。
+
 ## 健康检查
 
 - `GET /health/live` 只判断应用进程能否响应，成功返回 HTTP `200` 和 `{ "status": "ok" }`。

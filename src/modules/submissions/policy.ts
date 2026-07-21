@@ -2,6 +2,8 @@ export const SUBMISSION_CONTENT_MAX_LENGTH = 200_000;
 export const REVIEW_FEEDBACK_MAX_LENGTH = 20_000;
 export const REVIEW_GRADE_MIN = 0;
 export const REVIEW_GRADE_MAX = 100;
+export const SUBMISSION_ATTACHMENT_MAX_COUNT = 5;
+export const SUBMISSION_ATTACHMENT_MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
 type SubmissionPolicyError = Error & { code: string };
 
@@ -140,7 +142,43 @@ export function assertAttachmentAssetIds(input: unknown) {
   ) {
     throw policyError('SUBMISSION_ATTACHMENT_INVALID', '附件资产 ID 无效');
   }
-  return [...new Set(input.map((assetId) => assetId.trim()))];
+  return input.map((assetId) => assetId.trim());
+}
+
+export function assertSubmissionAttachmentLimits(
+  assetIds: string[],
+  assets: Array<{ id: string; sizeBytes: number | null }>
+) {
+  if (new Set(assetIds).size !== assetIds.length) {
+    throw policyError('SUBMISSION_ATTACHMENT_INVALID', '附件 ID 不得重复');
+  }
+  if (assetIds.length > SUBMISSION_ATTACHMENT_MAX_COUNT) {
+    throw policyError(
+      'SUBMISSION_ATTACHMENT_INVALID',
+      '单次提交最多允许 5 个附件'
+    );
+  }
+
+  const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  let totalBytes = 0;
+  for (const assetId of assetIds) {
+    const asset = assetsById.get(assetId);
+    if (
+      !asset ||
+      typeof asset.sizeBytes !== 'number' ||
+      !Number.isSafeInteger(asset.sizeBytes) ||
+      asset.sizeBytes < 0
+    ) {
+      throw policyError('SUBMISSION_ATTACHMENT_INVALID', '附件大小数据无效');
+    }
+    totalBytes += asset.sizeBytes;
+  }
+  if (totalBytes > SUBMISSION_ATTACHMENT_MAX_TOTAL_BYTES) {
+    throw policyError(
+      'SUBMISSION_ATTACHMENT_INVALID',
+      '单次提交附件总大小不得超过 200 MB'
+    );
+  }
 }
 
 export function assertReviewPayload(input: {

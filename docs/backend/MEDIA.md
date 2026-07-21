@@ -82,6 +82,8 @@ postgres/{date}/staraigc.dump
 
 Token 默认有效期 10 分钟，R2 分片签名 URL 默认 15 分钟。资格撤销或过期会阻止获取新 token 和 manifest；已经签发的分片 URL 最多保留 15 分钟残余访问窗口。
 
+manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playback 路径中的 token 替换为 `[REDACTED]`，并丢弃 query；不记录 Cookie、M3U8 内容或签名分片 URL。仓库外的反向代理/CDN access log 必须按 `DEPLOYMENT.md` 验收，在此之前不得通过生产播放安全门禁。
+
 ## PostgreSQL 租约队列
 
 - Worker 作为同仓库独立长驻进程运行，命令固定为 `pnpm worker:media`，不嵌入 Web 进程。

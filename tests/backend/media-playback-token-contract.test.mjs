@@ -24,11 +24,11 @@ function makeService(secret = SECRET) {
 test('createPlaybackTokenService rejects empty secret', () => {
   assert.throws(
     () => createPlaybackTokenService(''),
-    (err) => err.code === 'PLAYBACK_TOKEN_SECRET_REQUIRED',
+    (err) => err.code === 'PLAYBACK_TOKEN_SECRET_REQUIRED'
   );
   assert.throws(
     () => createPlaybackTokenService('   '),
-    (err) => err.code === 'PLAYBACK_TOKEN_SECRET_REQUIRED',
+    (err) => err.code === 'PLAYBACK_TOKEN_SECRET_REQUIRED'
   );
 });
 
@@ -72,27 +72,24 @@ test('signMePlaybackToken produces verifiable token with correct scope', () => {
   assert.equal(result.assetId, 'a-99');
   assert.ok(
     typeof result.expiresAt === 'number',
-    'expiresAt must be a number (epoch ms)',
+    'expiresAt must be a number (epoch ms)'
   );
-  assert.ok(
-    result.expiresAt > Date.now(),
-    'expiresAt must be in the future',
-  );
+  assert.ok(result.expiresAt > Date.now(), 'expiresAt must be in the future');
 });
 
 test('signMePlaybackToken rejects missing fields', () => {
   const svc = makeService();
   assert.throws(
     () => svc.signMePlaybackToken({ userId: '', lessonId: 'l', assetId: 'a' }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
   assert.throws(
     () => svc.signMePlaybackToken({ userId: 'u', lessonId: '', assetId: 'a' }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
   assert.throws(
     () => svc.signMePlaybackToken({ userId: 'u', lessonId: 'l', assetId: '' }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -105,7 +102,7 @@ test('signMePlaybackToken rejects scope fields containing colon separator', () =
         lessonId: 'l',
         assetId: 'a',
       }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
   assert.throws(
     () =>
@@ -114,7 +111,7 @@ test('signMePlaybackToken rejects scope fields containing colon separator', () =
         lessonId: 'l:evil',
         assetId: 'a',
       }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -140,11 +137,11 @@ test('signAdminPlaybackToken rejects missing fields', () => {
   const svc = makeService();
   assert.throws(
     () => svc.signAdminPlaybackToken({ userId: '', assetId: 'a' }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
   assert.throws(
     () => svc.signAdminPlaybackToken({ userId: 'u', assetId: '' }),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -182,7 +179,7 @@ test('verifyPlaybackToken rejects expired tokens', async () => {
   await sleep(10); // ensure it expires
   assert.throws(
     () => svc.verifyPlaybackToken(token),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -213,7 +210,7 @@ test('verifyPlaybackToken rejects tampered tokens', () => {
 
   assert.throws(
     () => svc.verifyPlaybackToken(tamperedToken),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -228,24 +225,17 @@ test('verifyPlaybackToken rejects token with wrong secret', () => {
 
   assert.throws(
     () => svcB.verifyPlaybackToken(token),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
 test('verifyPlaybackToken rejects garbage input', () => {
   const svc = makeService();
-  const garbage = [
-    '',
-    'not-a-token',
-    'no-dot',
-    '.',
-    'part1.',
-    '.part2',
-  ];
+  const garbage = ['', 'not-a-token', 'no-dot', '.', 'part1.', '.part2'];
   for (const g of garbage) {
     assert.throws(
       () => svc.verifyPlaybackToken(g),
-      (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+      (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
     );
   }
 });
@@ -264,7 +254,7 @@ test('verifyPlaybackToken rejects tokens with unknown scope', () => {
     Buffer.from(payload).toString('base64url') + '.' + parts[1];
   assert.throws(
     () => svc.verifyPlaybackToken(tamperedToken),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -281,7 +271,7 @@ test('verifyPlaybackToken does not accept Authorization: Bearer tokens', () => {
   const bearerToken = `Bearer ${token}`;
   assert.throws(
     () => svc.verifyPlaybackToken(bearerToken),
-    (err) => err.code === 'PLAYBACK_TOKEN_INVALID',
+    (err) => err.code === 'PLAYBACK_TOKEN_INVALID'
   );
 });
 
@@ -333,7 +323,10 @@ test('public token cannot be used where me scope is expected', () => {
 // ── determinism ──────────────────────────────────────────────────────────
 
 test('same inputs produce same token (deterministic HMAC, no unnecessary nonce)', () => {
-  const svc = createPlaybackTokenService(SECRET, 60_000 /* fixed TTL for test */);
+  const svc = createPlaybackTokenService(
+    SECRET,
+    60_000 /* fixed TTL for test */
+  );
   const fields = { userId: 'u', assetId: 'a' };
   const t1 = svc.signAdminPlaybackToken(fields);
   const t2 = svc.signAdminPlaybackToken(fields);

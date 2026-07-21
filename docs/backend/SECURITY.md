@@ -75,6 +75,12 @@
 - Manifest 每次重新检查业务权限并将分片改写为 15 分钟 R2 签名 URL。资格撤销立即阻断新授权，但已签发分片存在最多 15 分钟残余窗口，这是 V1 明确接受的边界。
 - 作业附件下载 token 必须从 submission attachment 生成；学员只能读取本人历史提交，教师必须仍负责对应课程，管理员按 `submissions.read` 访问。不存在裸媒体通用下载接口。
 
+### Playback 日志脱敏
+
+- `/api/me/playback/:playbackToken/manifest.m3u8` 是 token 出现在 URL 中的唯一课程播放协议例外。`src/server.ts` 的实际 Web 请求日志入口必须先调用路径规范化，只记录 method 和 pathname，输出 `/api/me/playback/[REDACTED]/manifest.m3u8`。
+- 管理预览和公开案例 manifest 路径也执行同等 token 脱敏。日志不记录 query、Cookie、请求/响应 body、manifest 内容或 R2 签名分片 URL。
+- Caddy、宿主机代理、云平台和 CDN 的 access/error log 位于应用进程之外，必须按 `DEPLOYMENT.md` 单独验证脱敏；不能用应用内脱敏代替边缘日志配置。
+
 ## 限流
 
 第一版优先使用 PostgreSQL 限流；上传、留言和邮箱变更不得使用进程内限流。必须覆盖：

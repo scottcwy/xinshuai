@@ -44,7 +44,7 @@
 
 ## 4. 媒体与学习
 
-当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。管理媒体上传（image/video）、附件上传、独立 Worker、媒体管理、HLS、播放与下载授权已实现，状态：`IMPLEMENTED`。
+当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。管理媒体上传（image/video）、附件上传、独立 Worker、媒体管理、HLS、播放与下载授权已实现，状态：`IMPLEMENTED`。学员资格 `courseId` 筛选、提交附件 5 个/200 MB 事务限制和本人批改历史接口已实现；playback 应用请求日志已脱敏，仓库外 Caddy/CDN 验收仍是生产阻断项。
 
 - `media_asset/media_job` 基础模型、入口元数据、三 Bucket Key policy、流式临时文件边界、ClamAV/FFprobe 适配接口、上传幂等/槽位租约、视频上传和租约 Worker、媒体管理 API、人工重试、HLS、公开案例播放和附件下载已实现并通过媒体契约测试，状态为 `IMPLEMENTED`。
 - 单码率 HLS、私有分片和短时播放授权。
@@ -80,6 +80,7 @@
 5. 媒体上传、转码、重试、播放授权和容量限制通过。
 6. 提交/批改历史、内容发布/回滚和高风险密码确认通过。
 7. 格式、类型、构建、集成测试和安全扫描通过。
+8. Caddy、宿主机、云平台和 CDN 的 playback manifest access/error log 脱敏验收通过。
 
 所有项通过后仍需人工批准生产发布，并执行维护窗口、停写、上线前完整备份和 smoke test。
 
