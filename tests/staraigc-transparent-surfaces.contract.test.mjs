@@ -58,6 +58,20 @@ test('featured case cards follow the reference three-column metric-card composit
   );
 });
 
+test('featured case cards reserve a cover image area above their copy', async () => {
+  const [sections, styles] = await Promise.all([
+    read('src/blocks/staraigc/company-sections.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(sections, /<MediaFrame\s+media=\{item\.cover\}/);
+  assert.match(sections, /staraigc-featured-case__content/);
+  assert.match(
+    styles,
+    /\.staraigc-featured-case__media\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*10/s
+  );
+});
+
 test('homepage FAQ reuses the shared glass material instead of a parallel blur recipe', async () => {
   const [faq, styles] = await Promise.all([
     read('src/blocks/staraigc/faq.tsx'),

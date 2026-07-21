@@ -40,6 +40,7 @@ export type LearningStatusCardProps = {
   activeLearners: number | string | null | undefined;
   onlineUsers: number | string | null | undefined;
   copy: LearningStatusCopy;
+  metricLabels?: readonly [string, string, string, string];
   loading?: boolean;
   className?: string;
 };
@@ -103,6 +104,7 @@ export function LearningStatusCard({
   activeLearners,
   onlineUsers,
   copy,
+  metricLabels,
   loading = false,
   className,
 }: LearningStatusCardProps) {
@@ -113,6 +115,13 @@ export function LearningStatusCard({
   const learningShare = calculateLearningShare(active, online);
   const signalSeries = createLearningSignalSeries(active, online);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const [usersLabel, videosLabel, academyLabel, workflowsLabel] =
+    metricLabels ?? [
+      copy.onlineLabel,
+      copy.activeLabel,
+      copy.shareLabel,
+      copy.browsingLabel,
+    ];
 
   return (
     <section
@@ -154,21 +163,21 @@ export function LearningStatusCard({
         <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 sm:px-7 sm:pb-7 xl:grid-cols-4">
           <Metric
             icon={Users}
-            label={copy.onlineLabel}
+            label={usersLabel}
             value={online}
             loading={loading}
             accent="purple"
           />
           <Metric
             icon={GraduationCap}
-            label={copy.activeLabel}
+            label={videosLabel}
             value={boundedActive}
             loading={loading}
             accent="cyan"
           />
           <Metric
             icon={Sparkles}
-            label={copy.shareLabel}
+            label={academyLabel}
             value={learningShare}
             suffix="%"
             decimals={1}
@@ -177,7 +186,7 @@ export function LearningStatusCard({
           />
           <Metric
             icon={Radio}
-            label={copy.browsingLabel}
+            label={workflowsLabel}
             value={browsing}
             loading={loading}
             accent="green"

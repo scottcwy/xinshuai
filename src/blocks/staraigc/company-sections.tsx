@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import { MediaFrame } from '@/components/staraigc/media-frame';
 import { portfolioCases } from '@/content/staraigc/portfolio';
 
 import { companyContent, coreBusinesses, strengthMetrics } from './content';
@@ -185,20 +186,26 @@ export function FeaturedCasesSection() {
                 data-case-tone={presentation.tone}
                 className="staraigc-featured-case staraigc-glass"
               >
-                <span
-                  aria-hidden="true"
-                  className="staraigc-featured-case__icon"
-                >
-                  <Icon strokeWidth={1.7} />
-                </span>
-                <h3>{item.title}</h3>
-                <p className="staraigc-featured-case__meta">
-                  为{item.client}完成的{item.classification}项目，交付于
-                  {item.completedAt}。
-                </p>
-                <span className="staraigc-featured-case__badge">
-                  {item.category}
-                </span>
+                <MediaFrame
+                  media={item.cover}
+                  className="staraigc-featured-case__media"
+                />
+                <div className="staraigc-featured-case__content">
+                  <span
+                    aria-hidden="true"
+                    className="staraigc-featured-case__icon"
+                  >
+                    <Icon strokeWidth={1.7} />
+                  </span>
+                  <h3>{item.title}</h3>
+                  <p className="staraigc-featured-case__meta">
+                    为{item.client}完成的{item.classification}项目，交付于
+                    {item.completedAt}。
+                  </p>
+                  <span className="staraigc-featured-case__badge">
+                    {item.category}
+                  </span>
+                </div>
               </Link>
             );
           })}
