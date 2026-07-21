@@ -183,6 +183,33 @@ test('learner review history route is owner-scoped, paginated, and minimally pro
   assert.doesNotMatch(section, /user\.email|role|permission/);
 });
 
+test('learner assignment metadata routes are owner-scoped and historical-safe', async () => {
+  const service = await read('src/modules/submissions/service.ts');
+  const detailPath = 'src/routes/api/me/assignments/$assignmentId.ts';
+  const coursePath = 'src/routes/api/me/courses/$courseId/assignments.ts';
+
+  assert.equal(await exists(detailPath), true, `${detailPath} must exist`);
+  assert.equal(await exists(coursePath), true, `${coursePath} must exist`);
+
+  const detailRoute = await read(detailPath);
+  const courseRoute = await read(coursePath);
+  assert.match(service, /getLearnerAssignmentSummary/);
+  assert.match(service, /listLearnerCourseAssignments/);
+  assert.match(service, /eq\(submission\.userId, input\.userId\)/);
+  assert.match(
+    service,
+    /inArray\(submission\.assignmentId, courseAssignmentIds\)/
+  );
+  assert.match(
+    service,
+    /accessState: hasActiveAccess \? 'available' : 'historical'/
+  );
+  assert.match(detailRoute, /requireActiveSessionUser/);
+  assert.match(detailRoute, /getLearnerAssignmentSummary/);
+  assert.match(courseRoute, /requireActiveSessionUser/);
+  assert.match(courseRoute, /listLearnerCourseAssignments/);
+});
+
 test('real request logging redacts every playback manifest token', async () => {
   const logging = await import('../../src/lib/request-log.ts');
   const token = 'secret.payload-signature';

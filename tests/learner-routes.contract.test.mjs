@@ -35,6 +35,17 @@ describe('learner route surface', () => {
     assert.match(source, /\/api\/public\/courses\/\$\{courseId\}/);
     assert.match(source, /accessState === 'historical'/);
     assert.match(source, /\/api\/me\/courses\/\$\{courseId\}\/progress/);
+    assert.match(source, /\/api\/me\/courses\/\$\{courseId\}\/assignments/);
+  });
+
+  it('loads standalone assignment metadata and enforces its access state', () => {
+    const source = read('src/routes/learn/assignments/$assignmentId.tsx');
+    assert.match(source, /\/api\/me\/assignments\/\$\{assignmentId\}/);
+    assert.match(
+      source,
+      /historical=\{assignmentQuery\.data\.accessState === 'historical'\}/
+    );
+    assert.match(source, /assignment=\{assignmentQuery\.data\.assignment\}/);
   });
 });
 
@@ -48,6 +59,10 @@ describe('learner playback', () => {
     assert.match(source, /removeAttribute\('src'\)/);
     assert.match(source, /video\.load\(\)/);
     assert.match(source, /shouldRenewPlaybackToken/);
+    assert.match(source, /window\.addEventListener\('pagehide'/);
+    assert.match(source, /window\.removeEventListener\('pagehide'/);
+    assert.match(source, /keepalive: true/);
+    assert.match(source, /removeEventListener\('error', handleNativeError\)/);
   });
 
   it('declares hls.js as a runtime dependency', () => {
@@ -90,5 +105,11 @@ describe('learner assignment and account contracts', () => {
     const source = read('src/routes/(auth)/sign-in.tsx');
     assert.match(source, /sessionPending \|\| !paramsReady/);
     assert.match(source, /router\.push\(afterLoginUrl\)/);
+  });
+
+  it('keeps the hash when the shared settings shell redirects to sign-in', () => {
+    const source = read('src/components/app-layout.tsx');
+    assert.match(source, /window\.location\.hash/);
+    assert.match(source, /`\$\{pathname\}\$\{search\}\$\{hash\}`/);
   });
 });

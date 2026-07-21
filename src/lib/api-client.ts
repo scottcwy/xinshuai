@@ -92,8 +92,13 @@ export const apiPost = <T = void>(
       body == null || body instanceof FormData ? body : JSON.stringify(body),
   });
 
-export const apiPut = <T = void>(url: string, body?: unknown) =>
+export const apiPut = <T = void>(
+  url: string,
+  body?: unknown,
+  options?: Omit<RequestInit, 'method' | 'body'>
+) =>
   request<T>(url, {
+    ...options,
     method: 'PUT',
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
