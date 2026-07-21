@@ -114,6 +114,77 @@ function MediaWriteFeedback({
   );
 }
 
+function AdminHlsPlayer({ src, title }: { src: string; title: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    let disposed = false;
+    let hls: { destroy: () => void } | null = null;
+    const handleNativeError = () =>
+      setError('视频加载失败，请重新获取临时播放地址。');
+
+    setError(null);
+    video.addEventListener('error', handleNativeError);
+
+    video.dataset.playbackEngine = 'hlsjs-loading';
+    void import('hls.js')
+      .then(({ default: Hls }) => {
+        if (disposed) return;
+        if (Hls.isSupported()) {
+          video.dataset.playbackEngine = 'hlsjs';
+          const player = new Hls();
+          hls = player;
+          player.on(Hls.Events.ERROR, (_event, data) => {
+            if (data.fatal) handleNativeError();
+          });
+          player.loadSource(src);
+          player.attachMedia(video);
+          return;
+        }
+
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.dataset.playbackEngine = 'native';
+          video.src = src;
+          return;
+        }
+
+        video.dataset.playbackEngine = 'unsupported';
+        setError('当前浏览器不支持 HLS 视频播放。');
+      })
+      .catch(() => {
+        video.dataset.playbackEngine = 'hlsjs-import-error';
+        handleNativeError();
+      });
+
+    return () => {
+      disposed = true;
+      video.removeEventListener('error', handleNativeError);
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [src]);
+
+  return (
+    <div className="space-y-2">
+      <video
+        ref={videoRef}
+        className="aspect-video w-full rounded-md bg-black"
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={`播放 ${title}`}
+      />
+      {error && <p className="text-destructive text-sm">{error}</p>}
+    </div>
+  );
+}
+
 function MediaPage() {
   const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
@@ -824,7 +895,7 @@ function MediaPage() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>播放授权</DialogTitle>
             <DialogDescription>
@@ -854,15 +925,21 @@ function MediaPage() {
             </Button>
           )}
           {playbackUrl && (
-            <a
-              className="flex items-center gap-2 text-sm break-all underline"
-              href={playbackUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <ExternalLink className="size-4 shrink-0" />
-              打开临时播放地址
-            </a>
+            <div className="space-y-3">
+              <AdminHlsPlayer
+                src={playbackUrl}
+                title={playingAsset?.title || '视频'}
+              />
+              <a
+                className="text-muted-foreground flex items-center gap-2 text-xs break-all underline"
+                href={playbackUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink className="size-4 shrink-0" />
+                在外部播放器中打开 HLS 地址
+              </a>
+            </div>
           )}
         </DialogContent>
       </Dialog>
