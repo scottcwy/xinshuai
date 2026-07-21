@@ -37,22 +37,14 @@ function SignInPage() {
   // callbackUrl: web page URL, goes directly after login
   const [redirectParam, setRedirectParam] = useState<string | null>(null);
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
+  const [paramsReady, setParamsReady] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setRedirectParam(params.get('redirect'));
     setCallbackUrl(params.get('callbackUrl'));
+    setParamsReady(true);
   }, []);
-
-  // Already signed in (visited /sign-in directly, or a stale callbackUrl looped
-  // back here) → go home. The auth pages never gate themselves, so this can't loop.
-  useEffect(() => {
-    if (sessionPending || navigatingRef.current) return;
-    if (session?.user) {
-      navigatingRef.current = true;
-      router.push('/');
-    }
-  }, [sessionPending, session?.user, router]);
 
   // Allow only same-site relative paths, and never an auth page (would loop).
   const safeCallbackUrl =
@@ -66,6 +58,15 @@ function SignInPage() {
   const afterLoginUrl = redirectParam
     ? `/auth-callback?redirect=${encodeURIComponent(redirectParam)}`
     : safeCallbackUrl || '/settings';
+
+  // Wait for query parsing so an authenticated session keeps its requested page.
+  useEffect(() => {
+    if (sessionPending || !paramsReady || navigatingRef.current) return;
+    if (session?.user) {
+      navigatingRef.current = true;
+      router.push(afterLoginUrl);
+    }
+  }, [afterLoginUrl, paramsReady, router, session?.user, sessionPending]);
 
   // Carry callbackUrl/redirect across to sign-up so the destination survives the switch.
   const switchQuery = (() => {

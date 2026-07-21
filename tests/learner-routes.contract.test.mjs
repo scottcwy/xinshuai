@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), 'utf8');
+
+describe('learner route surface', () => {
+  const routes = [
+    'src/routes/learn/route.tsx',
+    'src/routes/learn/index.tsx',
+    'src/routes/learn/courses/$courseId.tsx',
+    'src/routes/learn/courses/$courseId/lessons/$lessonId.tsx',
+    'src/routes/learn/assignments/$assignmentId.tsx',
+    'src/routes/learn/access.tsx',
+  ];
+
+  it('provides every frozen learner route', () => {
+    for (const route of routes) {
+      assert.equal(existsSync(new URL(route, root)), true, route);
+    }
+  });
+
+  it('uses one course list request without card progress requests', () => {
+    const source = `${read('src/routes/learn/index.tsx')}\n${read(
+      'src/hooks/use-learner-courses.ts'
+    )}`;
+    assert.match(source, /\/api\/me\/courses/);
+    assert.doesNotMatch(source, /courses\/\$\{[^}]+\}\/progress/);
+    assert.doesNotMatch(source, /learning-overview/);
+  });
+
+  it('keeps historical courses on public structure and history progress', () => {
+    const source = read('src/routes/learn/courses/$courseId.tsx');
+    assert.match(source, /\/api\/public\/courses\/\$\{courseId\}/);
+    assert.match(source, /accessState === 'historical'/);
+    assert.match(source, /\/api\/me\/courses\/\$\{courseId\}\/progress/);
+  });
+});
+
+describe('learner playback', () => {
+  it('uses hls.js with native HLS fallback and deterministic cleanup', () => {
+    const source = read('src/components/learner/hls-player.tsx');
+    assert.match(source, /from 'hls\.js'/);
+    assert.match(source, /canPlayType\('application\/vnd\.apple\.mpegurl'\)/);
+    assert.match(source, /Hls\.isSupported\(\)/);
+    assert.match(source, /hls\.destroy\(\)/);
+    assert.match(source, /removeAttribute\('src'\)/);
+    assert.match(source, /video\.load\(\)/);
+    assert.match(source, /shouldRenewPlaybackToken/);
+  });
+
+  it('declares hls.js as a runtime dependency', () => {
+    const pkg = JSON.parse(read('package.json'));
+    assert.equal(typeof pkg.dependencies['hls.js'], 'string');
+  });
+});
+
+describe('learner assignment and account contracts', () => {
+  it('uses TanStack Form, zod, and only frozen assignment endpoints', () => {
+    const source = read('src/components/learner/assignment-workspace.tsx');
+    assert.match(source, /@tanstack\/react-form/);
+    assert.match(source, /from 'zod'/);
+    assert.match(
+      source,
+      /\/api\/me\/assignments\/\$\{assignmentId\}\/submissions/
+    );
+    assert.match(source, /\/api\/me\/attachments/);
+    assert.match(
+      source,
+      /\/api\/me\/submissions\/\$\{(?:submissionId|submission\.id)\}\/reviews/
+    );
+    assert.match(
+      source,
+      /\/api\/me\/submission-attachments\/\$\{(?:attachmentId|attachment\.id)\}\/download-token/
+    );
+    assert.doesNotMatch(source, /\/api\/admin\//);
+  });
+
+  it('uses the frozen profile and email-change endpoints', () => {
+    const page = read('src/routes/settings/profile.tsx');
+    const form = read('src/routes/settings/-settings-form.tsx');
+    assert.match(page, /\/api\/me\/profile/);
+    assert.match(form, /\/api\/me\/profile/);
+    assert.match(form, /\/api\/me\/email-change/);
+    assert.doesNotMatch(`${page}\n${form}`, /\/api\/user\//);
+  });
+
+  it('preserves a safe callback for an already authenticated session', () => {
+    const source = read('src/routes/(auth)/sign-in.tsx');
+    assert.match(source, /sessionPending \|\| !paramsReady/);
+    assert.match(source, /router\.push\(afterLoginUrl\)/);
+  });
+});

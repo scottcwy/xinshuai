@@ -1,0 +1,320 @@
+export type CourseAccessPolicy = 'free' | 'restricted';
+export type CourseAccessState = 'available' | 'historical';
+
+export interface LearnerCourseSummary {
+  id: string;
+  title: string;
+  category: string;
+  excerpt: string;
+  coverAssetId: string | null;
+  accessPolicy: CourseAccessPolicy;
+  accessState: CourseAccessState;
+}
+
+export interface CourseLesson {
+  id: string;
+  title: string;
+  description?: string;
+  assignmentId?: string | null;
+  isRequired: boolean;
+  sortOrder: number;
+}
+
+export interface CourseChapter {
+  id: string;
+  title: string;
+  sortOrder: number;
+  lessons: CourseLesson[];
+}
+
+export interface LearnerCourseDetail {
+  id: string;
+  title: string;
+  category: string;
+  excerpt: string;
+  coverAssetId: string | null;
+  accessPolicy: CourseAccessPolicy;
+  chapters: CourseChapter[];
+}
+
+export interface LessonProgress {
+  lessonId: string;
+  completed: boolean;
+  completedAt: string | null;
+  positionSeconds: number;
+  durationSeconds: number | null;
+  lastActivityAt: string;
+  updatedAt: string;
+}
+
+export interface FlatCourseLesson extends CourseLesson {
+  chapterId: string;
+  chapterTitle: string;
+  chapterSortOrder: number;
+  previousLessonId: string | null;
+  nextLessonId: string | null;
+}
+
+export interface LessonWithProgress extends FlatCourseLesson {
+  state: 'completed' | 'in-progress' | 'not-started';
+  positionSeconds: number;
+  completedAt: string | null;
+  durationSeconds: number | null;
+}
+
+export interface LearnerLessonDetail {
+  id: string;
+  chapterId: string;
+  title: string;
+  description: string;
+  assignment: {
+    id: string;
+    name: string;
+    contentHtml: string;
+    contentText: string;
+  } | null;
+  videoAssetId: string | null;
+  isRequired: boolean;
+  sortOrder: number;
+}
+
+export interface CourseAccessGrant {
+  id: string;
+  courseId: string;
+  userId: string;
+  sourceType: 'manual' | 'order' | string;
+  sourceId: string | null;
+  startsAt: string;
+  expiresAt: string;
+  grantedBy: string | null;
+  reason: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeReason: string | null;
+  createdAt: string;
+}
+
+export interface SubmissionAttachment {
+  id: string;
+  assetId: string;
+  originalName: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface SubmissionReview {
+  id: string;
+  submissionId: string;
+  reviewerId: string;
+  reviewerName: string;
+  grade: number;
+  feedback: string;
+  createdAt: string;
+  invalidatedAt: string | null;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  assignmentId: string;
+  userId: string;
+  attemptNo: number;
+  contentHtml: string;
+  submittedAt: string;
+  attachments: SubmissionAttachment[];
+  latestReview?: SubmissionReview | null;
+}
+
+export interface UploadedAttachment {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: 'ready';
+  pendingExpiresAt: string;
+}
+
+export interface PlaybackAuthorization {
+  playbackToken: string;
+  manifestUrl: string;
+  expiresAt: string;
+}
+
+export interface LearnerProfile {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  image: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function buildLearnerCallbackUrl(
+  pathname: string,
+  search = '',
+  hash = ''
+) {
+  const safePath =
+    pathname.startsWith('/') && !pathname.startsWith('//')
+      ? pathname
+      : '/learn';
+  const safeSearch = search && !search.startsWith('?') ? `?${search}` : search;
+  const safeHash = hash && !hash.startsWith('#') ? `#${hash}` : hash;
+  return `${safePath}${safeSearch}${safeHash}`;
+}
+
+export function buildSignInHref(callbackUrl: string) {
+  return `/sign-in?callbackUrl=${encodeURIComponent(callbackUrl)}`;
+}
+
+export function getCourseRequestPlan(
+  course: Pick<LearnerCourseSummary, 'accessPolicy' | 'accessState'>
+) {
+  if (course.accessState === 'historical') {
+    return {
+      structure: 'public' as const,
+      progress: true,
+      grants: false,
+      playback: false,
+      submissions: 'history-only' as const,
+    };
+  }
+
+  return {
+    structure: 'learner' as const,
+    progress: true,
+    grants: course.accessPolicy === 'restricted',
+    playback: true,
+    submissions: 'read-write' as const,
+  };
+}
+
+export function flattenCourseLessons(
+  chapters: CourseChapter[]
+): FlatCourseLesson[] {
+  const sorted = [...chapters]
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+    .flatMap((chapter) =>
+      [...chapter.lessons]
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+        .map((lesson) => ({
+          ...lesson,
+          chapterId: chapter.id,
+          chapterTitle: chapter.title,
+          chapterSortOrder: chapter.sortOrder,
+        }))
+    );
+
+  return sorted.map((lesson, index) => ({
+    ...lesson,
+    previousLessonId: sorted[index - 1]?.id ?? null,
+    nextLessonId: sorted[index + 1]?.id ?? null,
+  }));
+}
+
+export function mergeLessonProgress(
+  lessons: FlatCourseLesson[],
+  progressItems: LessonProgress[]
+): LessonWithProgress[] {
+  const progressByLesson = new Map(
+    progressItems.map((progress) => [progress.lessonId, progress])
+  );
+
+  return lessons.map((lesson) => {
+    const progress = progressByLesson.get(lesson.id);
+    const positionSeconds = Math.max(
+      0,
+      Math.trunc(progress?.positionSeconds ?? 0)
+    );
+    return {
+      ...lesson,
+      state: progress?.completed
+        ? ('completed' as const)
+        : positionSeconds > 0
+          ? ('in-progress' as const)
+          : ('not-started' as const),
+      positionSeconds,
+      completedAt: progress?.completedAt ?? null,
+      durationSeconds: progress?.durationSeconds ?? null,
+    };
+  });
+}
+
+export interface SubmissionFileLike {
+  name: string;
+  size: number;
+  type: string;
+}
+
+const allowedAttachmentTypes = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+]);
+
+export type SubmissionFileError = {
+  code: 'too-many' | 'file-too-large' | 'total-too-large' | 'type-not-allowed';
+  fileName?: string;
+};
+
+export function validateSubmissionFiles(
+  files: SubmissionFileLike[]
+): SubmissionFileError | null {
+  if (files.length > 5) return { code: 'too-many' };
+  const disallowed = files.find(
+    (file) => !allowedAttachmentTypes.has(file.type)
+  );
+  if (disallowed)
+    return { code: 'type-not-allowed', fileName: disallowed.name };
+  const tooLarge = files.find((file) => file.size > 50 * 1024 * 1024);
+  if (tooLarge) return { code: 'file-too-large', fileName: tooLarge.name };
+  const total = files.reduce((sum, file) => sum + Math.max(0, file.size), 0);
+  if (total > 200 * 1024 * 1024) return { code: 'total-too-large' };
+  return null;
+}
+
+export function shouldRenewPlaybackToken(
+  renewalCount: number,
+  error: { status?: number; code?: string | number }
+) {
+  if (renewalCount >= 1) return false;
+  return (
+    error.status === 403 ||
+    (error.status === 400 && error.code === 'PLAYBACK_TOKEN_INVALID')
+  );
+}
+
+export function formatChinaDate(value: string | null | undefined) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
+export function latestActiveGrantExpiry(
+  grants: CourseAccessGrant[],
+  now = new Date()
+) {
+  return (
+    grants
+      .filter(
+        (grant) =>
+          !grant.revokedAt &&
+          new Date(grant.expiresAt).getTime() > now.getTime()
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.expiresAt).getTime() - new Date(a.expiresAt).getTime()
+      )[0]?.expiresAt ?? null
+  );
+}

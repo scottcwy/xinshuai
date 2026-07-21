@@ -1,0 +1,272 @@
+import { useQuery } from '@tanstack/react-query';
+import { createFileRoute } from '@tanstack/react-router';
+import { ArrowLeft, CalendarClock, History, ShieldCheck } from 'lucide-react';
+
+import { Link } from '@/core/i18n/navigation';
+import { ApiError, apiGet, type PageResult } from '@/lib/api-client';
+import {
+  flattenCourseLessons,
+  formatChinaDate,
+  latestActiveGrantExpiry,
+  mergeLessonProgress,
+  type CourseAccessGrant,
+  type LearnerCourseDetail,
+  type LessonProgress,
+} from '@/lib/learner-academy';
+import { useAllLearnerCourses } from '@/hooks/use-learner-courses';
+import { CourseOutline } from '@/components/learner/course-outline';
+import {
+  LearnerLoading,
+  LearnerQueryError,
+  RefreshNotice,
+} from '@/components/learner/query-state';
+
+export const Route = createFileRoute('/learn/courses/$courseId')({
+  component: LearnerCoursePage,
+});
+
+function LearnerCoursePage() {
+  const { courseId } = Route.useParams();
+  const coursesQuery = useAllLearnerCourses();
+  const summary = coursesQuery.data?.items.find(
+    (course) => course.id === courseId
+  );
+  const historical = summary?.accessState === 'historical';
+
+  const learnerDetailQuery = useQuery({
+    queryKey: ['learner-course', courseId],
+    queryFn: () => apiGet<LearnerCourseDetail>(`/api/me/courses/${courseId}`),
+    enabled: Boolean(summary && !historical),
+    retry: false,
+  });
+  const publicDetailQuery = useQuery({
+    queryKey: ['public-course', courseId],
+    queryFn: () =>
+      apiGet<LearnerCourseDetail>(`/api/public/courses/${courseId}`),
+    enabled: Boolean(summary && historical),
+    retry: false,
+  });
+  const progressQuery = useQuery({
+    queryKey: ['learner-course-progress', courseId],
+    queryFn: () =>
+      apiGet<PageResult<LessonProgress>>(
+        `/api/me/courses/${courseId}/progress?page=1&pageSize=100`
+      ),
+    enabled: Boolean(summary),
+    retry: false,
+  });
+  const grantsQuery = useQuery({
+    queryKey: ['learner-course-grants', courseId],
+    queryFn: () =>
+      apiGet<PageResult<CourseAccessGrant>>(
+        `/api/me/course-access-grants?courseId=${encodeURIComponent(courseId)}&page=1&pageSize=100`
+      ),
+    enabled: Boolean(
+      summary && !historical && summary.accessPolicy === 'restricted'
+    ),
+    retry: false,
+  });
+
+  if (
+    coursesQuery.isPending ||
+    (summary &&
+      (historical ? publicDetailQuery.isPending : learnerDetailQuery.isPending))
+  ) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,1120px)] py-10">
+        <LearnerLoading label="正在加载课程目录" />
+      </main>
+    );
+  }
+  if (coursesQuery.isError) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,1120px)] py-10">
+        <LearnerQueryError
+          error={coursesQuery.error}
+          onRetry={() => coursesQuery.refetch()}
+        />
+      </main>
+    );
+  }
+  if (!summary) {
+    return <MissingCourse />;
+  }
+
+  const detailQuery = historical ? publicDetailQuery : learnerDetailQuery;
+  if (detailQuery.isError) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,1120px)] py-10">
+        <LearnerQueryError
+          error={detailQuery.error}
+          onRetry={() => detailQuery.refetch()}
+        />
+      </main>
+    );
+  }
+  const course = detailQuery.data;
+  if (!course) return null;
+  const lessons = mergeLessonProgress(
+    flattenCourseLessons(course.chapters),
+    progressQuery.data?.items ?? []
+  );
+  const completed = lessons.filter(
+    (lesson) => lesson.state === 'completed'
+  ).length;
+  const percentage = lessons.length
+    ? Math.round((completed / lessons.length) * 100)
+    : 0;
+  const expiry = latestActiveGrantExpiry(grantsQuery.data?.items ?? []);
+
+  return (
+    <main className="mx-auto w-[min(100%-2rem,1120px)] py-8 sm:py-12">
+      <Link
+        href="/learn"
+        className="inline-flex min-h-10 items-center gap-2 text-sm text-white/52 hover:text-white"
+      >
+        <ArrowLeft className="size-4" />
+        返回课程
+      </Link>
+      <header className="mt-5 grid gap-7 border-b border-white/10 pb-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[#a7a9ff]">
+              {course.category}
+            </span>
+            <span className="border border-white/12 px-2 py-1 text-white/55">
+              {course.accessPolicy === 'free' ? '免费课程' : '资格课程'}
+            </span>
+            {detailQuery.isFetching || progressQuery.isFetching ? (
+              <RefreshNotice />
+            ) : null}
+          </div>
+          <h1 className="mt-4 text-3xl leading-tight font-semibold break-words text-white sm:text-4xl">
+            {course.title}
+          </h1>
+          {course.excerpt ? (
+            <p className="mt-4 max-w-3xl text-sm leading-7 break-words text-white/55">
+              {course.excerpt}
+            </p>
+          ) : (
+            <p className="mt-4 text-sm text-white/35">课程介绍待补充</p>
+          )}
+          {historical ? (
+            <div className="mt-5 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-4">
+              <p className="flex items-center gap-2 font-semibold text-white">
+                <History className="size-4 text-[#f59e0b]" />
+                课程访问资格已结束
+              </p>
+              <p className="mt-2 text-sm leading-6 text-white/55">
+                下方仅展示公开目录和你的历史进度。无法播放新内容或新建作业提交。
+              </p>
+              <Link
+                href="/contact"
+                className="mt-3 inline-flex text-sm font-semibold text-[#f8b84e]"
+              >
+                联系课程顾问
+              </Link>
+            </div>
+          ) : course.accessPolicy === 'restricted' ? (
+            <div className="mt-5 flex flex-wrap items-center gap-3 text-sm text-white/55">
+              <ShieldCheck className="size-4 text-[#58cba4]" />
+              <span>已获得课程访问资格</span>
+              {expiry ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <CalendarClock className="size-4" />
+                  有效至 {formatChinaDate(expiry)}
+                </span>
+              ) : null}
+              {grantsQuery.error instanceof ApiError &&
+              grantsQuery.error.status === 404 ? (
+                <span role="status" className="text-[#f8b84e]">
+                  资格到期日接口正在接入
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <section
+          aria-label="课程进度"
+          className="border border-white/10 bg-white/[0.03] p-5"
+        >
+          <p className="text-xs text-white/40">课程进度</p>
+          <strong className="mt-3 block text-3xl font-semibold text-white">
+            {completed}
+            <span className="text-base font-normal text-white/35">
+              {' '}
+              / {lessons.length}
+            </span>
+          </strong>
+          <p className="mt-2 text-xs leading-5 text-white/48">
+            已完成 {completed} 个小节，共 {lessons.length} 个
+          </p>
+          <div
+            className="mt-4 h-1.5 overflow-hidden bg-white/8"
+            role="progressbar"
+            aria-label="完成百分比"
+            aria-valuenow={percentage}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-full bg-[#6366f1]"
+              style={{ width: `${percentage}%` }}
+            />
+          </div>
+          <span className="mt-2 block text-right text-xs text-white/35">
+            {percentage}%
+          </span>
+        </section>
+      </header>
+
+      <section aria-labelledby="course-outline-title" className="mt-8">
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold text-[#f59e0b]">课程结构</p>
+            <h2
+              id="course-outline-title"
+              className="mt-2 text-xl font-semibold text-white"
+            >
+              章节目录
+            </h2>
+          </div>
+          {progressQuery.isError ? (
+            <span role="alert" className="text-xs text-[#ffabb6]">
+              历史进度暂未同步
+            </span>
+          ) : null}
+        </div>
+        {lessons.length ? (
+          <div className="border border-white/10">
+            <CourseOutline
+              courseId={courseId}
+              chapters={course.chapters}
+              lessons={lessons}
+              historical={historical}
+            />
+          </div>
+        ) : (
+          <p className="border border-dashed border-white/10 p-7 text-sm text-white/42">
+            该课程暂无已发布小节。
+          </p>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function MissingCourse() {
+  return (
+    <main className="mx-auto w-[min(100%-2rem,720px)] py-14">
+      <div className="border border-white/10 p-8 text-center">
+        <h1 className="text-xl font-semibold text-white">课程不存在或不可见</h1>
+        <p className="mt-2 text-sm text-white/48">请从你的课程列表重新进入。</p>
+        <Link
+          href="/learn"
+          className="mt-5 inline-flex text-sm font-semibold text-[#a7a9ff]"
+        >
+          返回我的课程
+        </Link>
+      </div>
+    </main>
+  );
+}

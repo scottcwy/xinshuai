@@ -1,0 +1,230 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import { AlertTriangle, LoaderCircle, RotateCcw } from 'lucide-react';
+
+import { ApiError, apiPost } from '@/lib/api-client';
+import {
+  shouldRenewPlaybackToken,
+  type PlaybackAuthorization,
+} from '@/lib/learner-academy';
+
+type PlaybackState =
+  | 'authorizing'
+  | 'ready'
+  | 'renewing'
+  | 'unsupported'
+  | 'error';
+
+export function HlsLessonPlayer({
+  lessonId,
+  initialPosition = 0,
+  onSavePosition,
+  onSyncError,
+}: {
+  lessonId: string;
+  initialPosition?: number;
+  onSavePosition: (positionSeconds: number) => Promise<void>;
+  onSyncError?: (error: unknown) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const positionRef = useRef(Math.max(0, initialPosition));
+  const lastSavedAtRef = useRef(0);
+  const renewalCountRef = useRef(0);
+  const requestIdRef = useRef(0);
+  const [authorization, setAuthorization] =
+    useState<PlaybackAuthorization | null>(null);
+  const [state, setState] = useState<PlaybackState>('authorizing');
+  const [message, setMessage] = useState('');
+
+  const flushPosition = useCallback(async () => {
+    const video = videoRef.current;
+    const duration = Number.isFinite(video?.duration)
+      ? Math.floor(video?.duration ?? 0)
+      : null;
+    const raw = Math.max(
+      0,
+      Math.floor(video?.currentTime ?? positionRef.current)
+    );
+    const position = duration && duration > 0 ? Math.min(raw, duration) : raw;
+    positionRef.current = position;
+    try {
+      await onSavePosition(position);
+      lastSavedAtRef.current = Date.now();
+    } catch (error) {
+      onSyncError?.(error);
+    }
+  }, [onSavePosition, onSyncError]);
+
+  const authorize = useCallback(
+    async (renewing = false) => {
+      const requestId = ++requestIdRef.current;
+      setState(renewing ? 'renewing' : 'authorizing');
+      setMessage('');
+      try {
+        const next = await apiPost<PlaybackAuthorization>(
+          `/api/me/lessons/${lessonId}/playback-token`
+        );
+        if (requestId !== requestIdRef.current) return;
+        setAuthorization(next);
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return;
+        setState('error');
+        setMessage(
+          error instanceof ApiError && error.code === 'MEDIA_NOT_READY'
+            ? '视频正在准备，请稍后再试。'
+            : error instanceof ApiError &&
+                error.code === 'COURSE_ACCESS_REQUIRED'
+              ? '当前课程访问资格已结束。'
+              : '暂时无法获取视频播放授权。'
+        );
+      }
+    },
+    [lessonId]
+  );
+
+  useEffect(() => {
+    renewalCountRef.current = 0;
+    positionRef.current = Math.max(0, initialPosition);
+    setAuthorization(null);
+    void authorize(false);
+    return () => {
+      requestIdRef.current += 1;
+      setAuthorization(null);
+    };
+  }, [authorize, initialPosition, lessonId]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const manifestUrl = authorization?.manifestUrl;
+    if (!video || !manifestUrl) return;
+
+    let hls: Hls | null = null;
+    let nativeMode = false;
+    let disposed = false;
+
+    const renewOnce = (status?: number) => {
+      const error = {
+        status,
+        code: status === 400 ? 'PLAYBACK_TOKEN_INVALID' : undefined,
+      };
+      if (!shouldRenewPlaybackToken(renewalCountRef.current, error)) {
+        setState('error');
+        setMessage('视频授权已失效，自动重试后仍无法播放。');
+        return;
+      }
+      renewalCountRef.current += 1;
+      void flushPosition().finally(() => {
+        if (!disposed) void authorize(true);
+      });
+    };
+
+    const setInitialPosition = () => {
+      const duration = Number.isFinite(video.duration)
+        ? Math.floor(video.duration)
+        : 0;
+      video.currentTime =
+        duration > 0
+          ? Math.min(positionRef.current, duration)
+          : positionRef.current;
+      setState('ready');
+    };
+
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      nativeMode = true;
+      video.src = manifestUrl;
+      video.addEventListener('loadedmetadata', setInitialPosition, {
+        once: true,
+      });
+      video.addEventListener('error', () => renewOnce(403), { once: true });
+    } else if (Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true });
+      hls.loadSource(manifestUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, setInitialPosition);
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        const response = data.response as { code?: number } | undefined;
+        const status = response?.code;
+        if (status === 400 || status === 403) {
+          renewOnce(status);
+          return;
+        }
+        setState('error');
+        setMessage('视频加载失败，小节文字、作业和完成操作仍可使用。');
+      });
+    } else {
+      setState('unsupported');
+      setMessage('当前浏览器不支持此视频格式。');
+    }
+
+    const saveDuringPlayback = () => {
+      positionRef.current = Math.max(0, Math.floor(video.currentTime));
+      if (Date.now() - lastSavedAtRef.current >= 12_000) {
+        void flushPosition();
+      }
+    };
+    const saveOnPause = () => void flushPosition();
+    video.addEventListener('timeupdate', saveDuringPlayback);
+    video.addEventListener('pause', saveOnPause);
+
+    return () => {
+      disposed = true;
+      void flushPosition();
+      video.removeEventListener('timeupdate', saveDuringPlayback);
+      video.removeEventListener('pause', saveOnPause);
+      video.removeEventListener('loadedmetadata', setInitialPosition);
+      if (hls) hls.destroy();
+      if (nativeMode) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
+    };
+  }, [authorization?.manifestUrl, authorize, flushPosition]);
+
+  return (
+    <div className="overflow-hidden border border-white/10 bg-black">
+      <div className="relative aspect-video">
+        <video
+          ref={videoRef}
+          controls
+          playsInline
+          preload="metadata"
+          className="size-full bg-black object-contain"
+          aria-label="课程视频播放器"
+        />
+        {state === 'authorizing' || state === 'renewing' ? (
+          <div
+            role="status"
+            className="absolute inset-0 grid place-items-center bg-black/82 text-sm text-white/72"
+          >
+            <span className="flex items-center gap-2">
+              <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
+              {state === 'renewing' ? '正在重新授权' : '正在准备视频'}
+            </span>
+          </div>
+        ) : null}
+        {state === 'error' || state === 'unsupported' ? (
+          <div
+            role="alert"
+            className="absolute inset-0 flex flex-col items-center justify-center bg-black/88 p-6 text-center"
+          >
+            <AlertTriangle className="size-6 text-[#f59e0b]" />
+            <p className="mt-3 max-w-md text-sm leading-6 break-words text-white/72">
+              {message}
+            </p>
+          </div>
+        ) : null}
+      </div>
+      <div className="flex min-h-10 items-center justify-between gap-3 border-t border-white/8 px-3 text-xs text-white/42">
+        <span>{state === 'ready' ? '播放位置会自动同步' : '安全播放'}</span>
+        {state === 'error' ? (
+          <span className="inline-flex items-center gap-1">
+            <RotateCcw className="size-3" />
+            已尝试自动恢复
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}

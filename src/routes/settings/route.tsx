@@ -75,6 +75,7 @@ function SettingsLayout() {
       footerNavItems={footerNavItems}
       brand={envConfigs.app_name}
       brandHref="/settings"
+      includeMembershipGate={false}
     >
       <Outlet />
       <SupportWidget />

@@ -1,0 +1,428 @@
+import { useCallback, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createFileRoute } from '@tanstack/react-router';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleAlert,
+  ListTree,
+  RotateCcw,
+} from 'lucide-react';
+
+import { Link } from '@/core/i18n/navigation';
+import { apiGet, apiPut, type PageResult } from '@/lib/api-client';
+import {
+  flattenCourseLessons,
+  formatChinaDate,
+  mergeLessonProgress,
+  type LearnerCourseDetail,
+  type LearnerLessonDetail,
+  type LessonProgress,
+} from '@/lib/learner-academy';
+import { useAllLearnerCourses } from '@/hooks/use-learner-courses';
+import { AssignmentWorkspace } from '@/components/learner/assignment-workspace';
+import { CourseOutline } from '@/components/learner/course-outline';
+import { HlsLessonPlayer } from '@/components/learner/hls-player';
+import {
+  LearnerLoading,
+  LearnerQueryError,
+} from '@/components/learner/query-state';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from '@/components/ui/drawer';
+
+export const Route = createFileRoute(
+  '/learn/courses/$courseId/lessons/$lessonId'
+)({
+  component: LearnerLessonPage,
+});
+
+function LearnerLessonPage() {
+  const { courseId, lessonId } = Route.useParams();
+  const queryClient = useQueryClient();
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const coursesQuery = useAllLearnerCourses();
+  const summary = coursesQuery.data?.items.find(
+    (course) => course.id === courseId
+  );
+  const historical = summary?.accessState === 'historical';
+
+  const structureQuery = useQuery({
+    queryKey: historical
+      ? ['public-course', courseId]
+      : ['learner-course', courseId],
+    queryFn: () =>
+      historical
+        ? apiGet<LearnerCourseDetail>(`/api/public/courses/${courseId}`)
+        : apiGet<LearnerCourseDetail>(`/api/me/courses/${courseId}`),
+    enabled: Boolean(summary),
+    retry: false,
+  });
+  const lessonQuery = useQuery({
+    queryKey: ['learner-lesson', lessonId],
+    queryFn: () => apiGet<LearnerLessonDetail>(`/api/me/lessons/${lessonId}`),
+    enabled: Boolean(summary && !historical),
+    retry: false,
+  });
+  const progressQuery = useQuery({
+    queryKey: ['learner-course-progress', courseId],
+    queryFn: () =>
+      apiGet<PageResult<LessonProgress>>(
+        `/api/me/courses/${courseId}/progress?page=1&pageSize=100`
+      ),
+    enabled: Boolean(summary),
+    retry: false,
+  });
+
+  const progressMutation = useMutation({
+    mutationFn: (body: { completed?: true; positionSeconds?: number }) =>
+      apiPut<LessonProgress>(`/api/me/lessons/${lessonId}/progress`, body),
+    onSuccess: () => {
+      setSyncError('');
+      queryClient.invalidateQueries({
+        queryKey: ['learner-course-progress', courseId],
+      });
+    },
+    onError: (error: Error) => setSyncError(error.message || '播放位置未同步'),
+  });
+  const saveProgress = progressMutation.mutateAsync;
+  const savePosition = useCallback(
+    async (positionSeconds: number) => {
+      await saveProgress({
+        positionSeconds: Math.max(0, Math.trunc(positionSeconds)),
+      });
+    },
+    [saveProgress]
+  );
+
+  if (
+    coursesQuery.isPending ||
+    (summary && structureQuery.isPending) ||
+    (summary && !historical && lessonQuery.isPending)
+  ) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,1320px)] py-8">
+        <LearnerLoading label="正在加载小节" />
+      </main>
+    );
+  }
+  if (coursesQuery.isError) {
+    return (
+      <main className="mx-auto w-[min(100%-2rem,1120px)] py-8">
+        <LearnerQueryError
+          error={coursesQuery.error}
+          onRetry={() => coursesQuery.refetch()}
+        />
+      </main>
+    );
+  }
+  if (!summary) {
+    return (
+      <LessonBlocked
+        title="小节不可见"
+        description="请从你的课程列表重新进入。"
+        courseId={courseId}
+      />
+    );
+  }
+  if (historical) {
+    return (
+      <LessonBlocked
+        title="课程访问资格已结束"
+        description="历史课程仅可查看目录、进度和历史提交，不能打开新小节或申请播放授权。"
+        courseId={courseId}
+      />
+    );
+  }
+  if (structureQuery.isError || lessonQuery.isError) {
+    const failed = structureQuery.isError ? structureQuery : lessonQuery;
+    return (
+      <main className="mx-auto w-[min(100%-2rem,1120px)] py-8">
+        <LearnerQueryError
+          error={failed.error}
+          onRetry={() => failed.refetch()}
+        />
+      </main>
+    );
+  }
+  const course = structureQuery.data;
+  const lesson = lessonQuery.data;
+  if (!course || !lesson) return null;
+
+  const lessons = mergeLessonProgress(
+    flattenCourseLessons(course.chapters),
+    progressQuery.data?.items ?? []
+  );
+  const current = lessons.find((item) => item.id === lessonId);
+  if (!current) {
+    return (
+      <LessonBlocked
+        title="小节不在当前课程中"
+        description="请从课程目录选择可学习的小节。"
+        courseId={courseId}
+      />
+    );
+  }
+
+  const outline = (
+    <CourseOutline
+      courseId={courseId}
+      chapters={course.chapters}
+      lessons={lessons}
+      currentLessonId={lessonId}
+      onNavigate={() => setOutlineOpen(false)}
+    />
+  );
+
+  return (
+    <main className="mx-auto w-full max-w-[1440px] lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
+      <aside className="sticky top-16 hidden h-[calc(100svh-4rem)] overflow-y-auto border-r border-white/10 bg-[#0b0811] p-4 lg:block">
+        <Link
+          href={`/learn/courses/${courseId}`}
+          className="mb-4 flex min-h-10 items-center gap-2 px-2 text-sm text-white/52 hover:text-white"
+        >
+          <ArrowLeft className="size-4" />
+          返回课程
+        </Link>
+        <p className="px-2 pb-3 text-xs font-semibold text-white/35">
+          课程目录
+        </p>
+        {outline}
+      </aside>
+
+      <div className="min-w-0 px-4 py-5 sm:px-6 sm:py-8 lg:px-9">
+        <div className="mb-5 flex items-center justify-between gap-3 lg:hidden">
+          <Link
+            href={`/learn/courses/${courseId}`}
+            aria-label="返回课程"
+            title="返回课程"
+            className="grid size-10 shrink-0 place-items-center border border-white/12"
+          >
+            <ArrowLeft className="size-4" />
+          </Link>
+          <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-white">
+            {course.title}
+          </span>
+          <Drawer
+            open={outlineOpen}
+            onOpenChange={setOutlineOpen}
+            direction="left"
+          >
+            <DrawerTrigger
+              aria-label="打开课程目录"
+              aria-expanded={outlineOpen}
+              className="grid size-10 shrink-0 place-items-center border border-white/12 text-white"
+            >
+              <ListTree className="size-4" />
+            </DrawerTrigger>
+            <DrawerContent className="border-white/10 bg-[#0b0811] text-white">
+              <DrawerHeader className="border-b border-white/10">
+                <DrawerTitle className="text-white">课程目录</DrawerTitle>
+                <DrawerDescription className="line-clamp-2 text-white/45">
+                  {course.title}
+                </DrawerDescription>
+              </DrawerHeader>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                {outline}
+              </div>
+            </DrawerContent>
+          </Drawer>
+        </div>
+
+        <nav
+          aria-label="面包屑"
+          className="hidden flex-wrap items-center gap-2 text-xs text-white/38 lg:flex"
+        >
+          <Link href="/learn" className="hover:text-white">
+            我的学习
+          </Link>
+          <span>/</span>
+          <Link
+            href={`/learn/courses/${courseId}`}
+            className="max-w-56 truncate hover:text-white"
+          >
+            {course.title}
+          </Link>
+          <span>/</span>
+          <span aria-current="page" className="max-w-56 truncate text-white/62">
+            {lesson.title}
+          </span>
+        </nav>
+
+        {lesson.videoAssetId ? (
+          <div className="mt-5 lg:mt-4">
+            <HlsLessonPlayer
+              key={lessonId}
+              lessonId={lessonId}
+              initialPosition={current.positionSeconds}
+              onSavePosition={savePosition}
+              onSyncError={(error) =>
+                setSyncError(
+                  error instanceof Error ? error.message : '进度未同步'
+                )
+              }
+            />
+          </div>
+        ) : null}
+
+        <article className="py-7">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[#f59e0b]">
+              {current.chapterTitle}
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="text-white/45">
+              {lesson.isRequired ? '必修小节' : '选修小节'}
+            </span>
+          </div>
+          <h1 className="mt-3 text-2xl leading-tight font-semibold break-words text-white sm:text-3xl">
+            {lesson.title}
+          </h1>
+          {lesson.description ? (
+            <p className="mt-4 text-sm leading-7 break-words whitespace-pre-wrap text-white/58">
+              {lesson.description}
+            </p>
+          ) : (
+            <p className="mt-4 text-sm text-white/35">本小节暂无文字说明。</p>
+          )}
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={
+                current.state === 'completed' || progressMutation.isPending
+              }
+              onClick={() =>
+                progressMutation.mutate({
+                  completed: true,
+                  positionSeconds: current.positionSeconds,
+                })
+              }
+              className="inline-flex min-h-11 items-center gap-2 rounded-md bg-white px-4 text-sm font-semibold text-[#09060e] disabled:bg-[#1a976f] disabled:text-white"
+            >
+              <Check className="size-4" />
+              {current.state === 'completed' ? '已完成' : '标记为已完成'}
+            </button>
+            {current.completedAt ? (
+              <span className="text-xs text-white/40">
+                完成于 {formatChinaDate(current.completedAt)}
+              </span>
+            ) : null}
+          </div>
+          {syncError ? (
+            <div
+              role="alert"
+              className="mt-4 flex flex-wrap items-center gap-3 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-3 text-sm text-white/62"
+            >
+              <CircleAlert className="size-4 text-[#f59e0b]" />
+              <span className="min-w-0 flex-1 break-words">
+                播放进度未同步：{syncError}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  progressMutation.mutate({
+                    positionSeconds: current.positionSeconds,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 font-semibold text-white"
+              >
+                <RotateCcw className="size-3.5" />
+                重试
+              </button>
+            </div>
+          ) : null}
+        </article>
+
+        {lesson.assignment ? (
+          <div className="border-t border-white/10 py-7">
+            <AssignmentWorkspace
+              assignmentId={lesson.assignment.id}
+              assignment={lesson.assignment}
+            />
+            <Link
+              href={`/learn/assignments/${lesson.assignment.id}`}
+              className="mt-4 inline-flex text-sm font-semibold text-[#a7a9ff]"
+            >
+              在独立页打开作业
+            </Link>
+          </div>
+        ) : null}
+
+        <nav
+          aria-label="小节导航"
+          className="grid gap-3 border-t border-white/10 py-7 sm:grid-cols-2"
+        >
+          {current.previousLessonId ? (
+            <Link
+              href={`/learn/courses/${courseId}/lessons/${current.previousLessonId}`}
+              className="flex min-h-14 items-center gap-3 border border-white/10 px-4 text-sm text-white/62 hover:bg-white/5 hover:text-white"
+            >
+              <ArrowLeft className="size-4" />
+              上一节
+            </Link>
+          ) : (
+            <span
+              className="flex min-h-14 items-center border border-white/6 px-4 text-sm text-white/25"
+              aria-disabled="true"
+            >
+              已是第一节
+            </span>
+          )}
+          {current.nextLessonId ? (
+            <Link
+              href={`/learn/courses/${courseId}/lessons/${current.nextLessonId}`}
+              className="flex min-h-14 items-center justify-end gap-3 border border-white/10 px-4 text-sm text-white/62 hover:bg-white/5 hover:text-white"
+            >
+              下一节
+              <ArrowRight className="size-4" />
+            </Link>
+          ) : (
+            <span
+              className="flex min-h-14 items-center justify-end border border-white/6 px-4 text-sm text-white/25"
+              aria-disabled="true"
+            >
+              已是最后一节
+            </span>
+          )}
+        </nav>
+      </div>
+    </main>
+  );
+}
+
+function LessonBlocked({
+  title,
+  description,
+  courseId,
+}: {
+  title: string;
+  description: string;
+  courseId: string;
+}) {
+  return (
+    <main className="mx-auto w-[min(100%-2rem,720px)] py-14">
+      <div className="border border-white/10 p-8">
+        <h1 className="text-xl font-semibold break-words text-white">
+          {title}
+        </h1>
+        <p className="mt-3 text-sm leading-6 break-words text-white/50">
+          {description}
+        </p>
+        <Link
+          href={`/learn/courses/${courseId}`}
+          className="mt-5 inline-flex text-sm font-semibold text-[#a7a9ff]"
+        >
+          返回课程记录
+        </Link>
+      </div>
+    </main>
+  );
+}
