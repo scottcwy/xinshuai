@@ -1,29 +1,27 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireAdminPermission } from '@/core/auth/session';
+import { envConfigs } from '@/config';
 import * as postsService from '@/modules/posts/service';
-import { hasPermission } from '@/modules/rbac/service';
-import { respData, respErr, respOk, respPage } from '@/lib/resp';
-
-async function checkAdmin(request: Request) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('登录状态已失效');
-  const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('无权访问');
-  return session;
-}
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import {
+  respData,
+  respErr,
+  respErrorFromUnknown,
+  respOk,
+  respPage,
+} from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
+    await requireAdminPermission(request, 'site-content.read');
     const { searchParams } = new URL(request.url);
 
     // Single post (with content) — used by the editor
     const id = searchParams.get('id');
     if (id) {
       const post = await postsService.getById(id);
-      if (!post) return respErr('文章不存在');
+      if (!post) return respErr('NOT_FOUND', '文章不存在');
       return respData(post);
     }
 
@@ -42,14 +40,16 @@ async function GET({ request }: { request: Request }) {
       pageSize,
     });
     return respPage(items, total);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('list posts failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function POST({ request }: { request: Request }) {
   try {
-    const session = await checkAdmin(request);
+    const session = await requireAdminPermission(request, 'site-content.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
     const {
       slug,
       title,
@@ -60,7 +60,8 @@ async function POST({ request }: { request: Request }) {
       authorName,
       status,
     } = await request.json();
-    if (!slug || !title) return respErr('请填写 slug 和标题');
+    if (!slug || !title)
+      return respErr('VALIDATION_ERROR', '请填写 slug 和标题');
     const result = await postsService.create({
       userId: session.user.id,
       slug,
@@ -73,14 +74,16 @@ async function POST({ request }: { request: Request }) {
       status,
     });
     return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('create post failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function PUT({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
+    await requireAdminPermission(request, 'site-content.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
     const {
       id,
       slug,
@@ -92,7 +95,7 @@ async function PUT({ request }: { request: Request }) {
       authorName,
       status,
     } = await request.json();
-    if (!id) return respErr('缺少 ID');
+    if (!id) return respErr('VALIDATION_ERROR', '缺少 ID');
     const result = await postsService.update(id, {
       slug,
       title,
@@ -104,21 +107,24 @@ async function PUT({ request }: { request: Request }) {
       status,
     });
     return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('update post failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function DELETE({ request }: { request: Request }) {
   try {
-    await checkAdmin(request);
+    await requireAdminPermission(request, 'site-content.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    if (!id) return respErr('缺少 ID');
+    if (!id) return respErr('VALIDATION_ERROR', '缺少 ID');
     await postsService.remove(id);
     return respOk();
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('delete post failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

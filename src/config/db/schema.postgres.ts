@@ -6,6 +6,7 @@
  * then copy this file's content into schema.ts.
  */
 
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -750,6 +751,11 @@ export const lesson = table(
       table.sortOrder,
       table.id
     ),
+    uniqueIndex('uq_lesson_assignment_active')
+      .on(table.assignmentId)
+      .where(
+        sql`${table.assignmentId} IS NOT NULL AND ${table.deletedAt} IS NULL`
+      ),
   ]
 );
 

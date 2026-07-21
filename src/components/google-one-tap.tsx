@@ -20,6 +20,7 @@ export function GoogleOneTap() {
     if (isPending) return;
     if (session?.user) return;
     if (
+      configs.google_auth_enabled !== 'true' ||
       configs.google_one_tap_enabled !== 'true' ||
       !configs.google_client_id
     ) {

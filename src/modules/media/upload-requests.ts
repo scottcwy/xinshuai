@@ -125,6 +125,24 @@ async function assertAttachmentRateLimit(tx: any, actorId: string, now: Date) {
   }
 }
 
+async function assertUserImageRateLimit(tx: any, actorId: string, now: Date) {
+  await lockPostgresAdvisory(tx, `media-upload-rate:${actorId}`);
+  const since = new Date(now.getTime() - 60 * 60 * 1000);
+  const [recent] = await tx
+    .select({ count: count() })
+    .from(mediaUploadRequest)
+    .where(
+      and(
+        eq(mediaUploadRequest.actorId, actorId),
+        eq(mediaUploadRequest.endpointScope, 'me-images'),
+        gte(mediaUploadRequest.createdAt, since)
+      )
+    );
+  if (Number(recent?.count || 0) >= 20) {
+    throw uploadRequestError('IMAGE_RATE_LIMITED', '图片上传频率超出限制');
+  }
+}
+
 export async function assertAttachmentPendingLimit(
   tx: any,
   actorId: string,
@@ -251,6 +269,9 @@ export async function claimMediaUploadRequest(
           now
         );
       }
+    }
+    if (endpointScope === 'me-images') {
+      await assertUserImageRateLimit(tx, actorId, now);
     }
 
     const activeRows = await tx

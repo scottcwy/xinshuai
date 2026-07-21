@@ -1,9 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireAdminPermission } from '@/core/auth/session';
+import { envConfigs } from '@/config';
 import { getAdminConfigs, saveConfigs } from '@/modules/config/service';
-import { hasPermission } from '@/modules/rbac/service';
-import { respData, respErr, respOk } from '@/lib/resp';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { respData, respErr, respErrorFromUnknown, respOk } from '@/lib/resp';
 
 const noStore = {
   headers: {
@@ -13,40 +14,32 @@ const noStore = {
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('登录状态已失效');
-
-    const isAdmin = await hasPermission(session.user.id, 'admin.settings.read');
-    if (!isAdmin) return respErr('无权访问');
+    await requireAdminPermission(request, 'settings.read');
 
     // Masked + protected-keys-stripped view — never send raw configs to a client.
     const configs = await getAdminConfigs();
     return respData(configs, noStore);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('get admin config failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 
 async function POST({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('登录状态已失效');
+    await requireAdminPermission(request, 'settings.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
-    const isAdmin = await hasPermission(
-      session.user.id,
-      'admin.settings.write'
-    );
-    if (!isAdmin) return respErr('无权访问');
-
-    const body = await request.json();
-    if (!body || typeof body !== 'object') return respErr('请求数据格式无效');
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return respErr('VALIDATION_ERROR', '请求数据格式无效');
+    }
 
     await saveConfigs(body);
     return respOk(noStore);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('save admin config failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

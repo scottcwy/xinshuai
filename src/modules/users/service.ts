@@ -24,6 +24,7 @@ import {
   requestAuditContext,
   writeAuditLogInTransaction,
 } from '@/modules/audit/service';
+import { lockLastAdminInvariant } from '@/lib/postgres-invariants';
 
 type UserServiceError = Error & { code: string };
 
@@ -215,9 +216,11 @@ export async function updateUserStatus(input: {
   actorId: string;
   userId: string;
   isActive: boolean;
+  requireEmailVerification: boolean;
   request: Request;
 }) {
   return db().transaction(async (tx: any) => {
+    await lockLastAdminInvariant(tx);
     const [observed] = await tx
       .select()
       .from(user)
@@ -229,6 +232,17 @@ export async function updateUserStatus(input: {
       return getAdminUserFromExecutor(tx, input.userId);
     }
 
+    const activeAdminConditions = [
+      eq(role.name, ROLES.ADMIN),
+      eq(role.isSystem, true),
+      eq(role.status, 'active'),
+      eq(user.isActive, true),
+      activeRoleAssignmentCondition(),
+    ];
+    if (input.requireEmailVerification) {
+      activeAdminConditions.push(eq(user.emailVerified, true));
+    }
+
     const activeAdminAssignments = await tx
       .select({
         assignmentId: userRole.id,
@@ -237,16 +251,7 @@ export async function updateUserStatus(input: {
       .from(userRole)
       .innerJoin(role, eq(userRole.roleId, role.id))
       .innerJoin(user, eq(userRole.userId, user.id))
-      .where(
-        and(
-          eq(role.name, ROLES.ADMIN),
-          eq(role.isSystem, true),
-          eq(role.status, 'active'),
-          eq(user.isActive, true),
-          eq(user.emailVerified, true),
-          activeRoleAssignmentCondition()
-        )
-      )
+      .where(and(...activeAdminConditions))
       .orderBy(asc(userRole.userId), asc(userRole.id))
       .for('update');
 

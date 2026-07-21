@@ -31,6 +31,7 @@ import {
 import { getAllConfigs } from '@/modules/config/service';
 import { parseStoredSiteContentForKey } from '@/modules/site-content/policy';
 import { getUuid, sha256Hex } from '@/lib/hash';
+import { lockInquiryQuotaInvariant } from '@/lib/postgres-invariants';
 
 import {
   messagePreview,
@@ -101,35 +102,39 @@ async function getPublishedSiteConfig(tx: any) {
 
 async function reserveAttempt(ipHash: string, now: Date) {
   return db().transaction(async (tx: any) => {
+    await lockInquiryQuotaInvariant(tx);
     const ipSince = new Date(now.getTime() - INQUIRY_RATE_WINDOW_MS);
     const dailySince = new Date(now.getTime() - INQUIRY_DAILY_WINDOW_MS);
     const globalSince = new Date(now.getTime() - INQUIRY_GLOBAL_WINDOW_MS);
 
-    const ipRows = await tx
-      .select({ id: inquiryAttempt.id })
+    const [ipResult] = await tx
+      .select({ count: count() })
       .from(inquiryAttempt)
       .where(
         and(
           eq(inquiryAttempt.ipHash, ipHash),
           gte(inquiryAttempt.createdAt, ipSince)
         )
-      )
-      .for('update');
-    const dailyRows = await tx
-      .select({ id: inquiryAttempt.id })
+      );
+    const [dailyResult] = await tx
+      .select({ count: count() })
       .from(inquiryAttempt)
       .where(
         and(
           eq(inquiryAttempt.ipHash, ipHash),
           gte(inquiryAttempt.createdAt, dailySince)
         )
-      )
-      .for('update');
-    const globalRows = await tx
-      .select({ id: inquiryAttempt.id })
+      );
+    const [globalResult] = await tx
+      .select({ count: count() })
       .from(inquiryAttempt)
-      .where(gte(inquiryAttempt.createdAt, globalSince))
-      .for('update');
+      .where(gte(inquiryAttempt.createdAt, globalSince));
+
+    const limited =
+      Number(ipResult?.count || 0) >= INQUIRY_IP_WINDOW_LIMIT ||
+      Number(dailyResult?.count || 0) >= INQUIRY_IP_DAILY_LIMIT ||
+      Number(globalResult?.count || 0) >= INQUIRY_GLOBAL_LIMIT;
+    if (limited) return { limited: true };
 
     await tx.insert(inquiryAttempt).values({
       id: getUuid(),
@@ -137,12 +142,7 @@ async function reserveAttempt(ipHash: string, now: Date) {
       createdAt: now,
     });
 
-    return {
-      limited:
-        ipRows.length + 1 > INQUIRY_IP_WINDOW_LIMIT ||
-        dailyRows.length + 1 > INQUIRY_IP_DAILY_LIMIT ||
-        globalRows.length + 1 > INQUIRY_GLOBAL_LIMIT,
-    };
+    return { limited: false };
   });
 }
 
@@ -237,11 +237,6 @@ export async function createInquiry(input: {
 }) {
   const ip = getRequestIp(input.request);
   const ipHash = await sha256Hex(ip);
-  const attempt = await reserveAttempt(ipHash, new Date());
-  if (attempt.limited) {
-    throw inquiryError('INQUIRY_RATE_LIMITED', '留言提交过于频繁，请稍后重试');
-  }
-
   const value = parseInquiryInput(input.value);
   let challenge;
   try {
@@ -256,6 +251,11 @@ export async function createInquiry(input: {
     throw error;
   }
   assertTurnstileAccepted(challenge);
+
+  const attempt = await reserveAttempt(ipHash, new Date());
+  if (attempt.limited) {
+    throw inquiryError('INQUIRY_RATE_LIMITED', '留言提交过于频繁，请稍后重试');
+  }
 
   const dedupeKey = await sha256Hex(normalizeInquiryDedupeInput(value));
   const now = new Date();

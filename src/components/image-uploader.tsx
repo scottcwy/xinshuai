@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImageIcon, RefreshCw, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { uploadUserImage } from '@/lib/media-upload-client';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
@@ -107,30 +108,12 @@ const uploadImageFile = async (
   uploadFailed: string,
   labels?: Partial<ImageUploaderLabels>
 ) => {
-  const formData = new FormData();
-  formData.append('files', file);
-
-  const response = await fetch('/api/storage/upload-image', {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new Error(
-      labels
-        ? `上传失败（状态码 ${response.status}）`
-        : `Upload failed with status ${response.status}`
-    );
+  try {
+    return await uploadUserImage(file);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : uploadFailed;
+    throw new Error(localizeUploadMessage(message, labels));
   }
-
-  const result = await response.json();
-  if (result.code !== 0 || !result.data?.urls?.length) {
-    throw new Error(
-      localizeUploadMessage(result.message || uploadFailed, labels)
-    );
-  }
-
-  return result.data.urls[0] as string;
 };
 
 export function ImageUploader({

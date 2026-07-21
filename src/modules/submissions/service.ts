@@ -50,7 +50,7 @@ type AssignmentContext = {
 };
 
 async function getAssignmentContext(query: any, assignmentId: string) {
-  const [context] = await query
+  const contexts = await query
     .select({
       assignmentId: assignment.id,
       courseId: course.id,
@@ -70,13 +70,18 @@ async function getAssignmentContext(query: any, assignmentId: string) {
         isNull(course.deletedAt)
       )
     )
-    .orderBy(asc(course.id), asc(lesson.id))
-    .limit(1);
+    .limit(2);
 
-  if (!context) {
+  if (contexts.length === 0) {
     throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
   }
-  return context as AssignmentContext;
+  if (contexts.length > 1) {
+    throw submissionError(
+      'ASSIGNMENT_COURSE_CONFLICT',
+      '作业存在多个课程归属，无法安全授权'
+    );
+  }
+  return contexts[0] as AssignmentContext;
 }
 
 type SubmissionContext = AssignmentContext & {
@@ -85,7 +90,7 @@ type SubmissionContext = AssignmentContext & {
 };
 
 async function getSubmissionContext(query: any, submissionId: string) {
-  const [context] = await query
+  const contexts = await query
     .select({
       submissionId: submission.id,
       userId: submission.userId,
@@ -108,13 +113,18 @@ async function getSubmissionContext(query: any, submissionId: string) {
         isNull(course.deletedAt)
       )
     )
-    .orderBy(asc(course.id), asc(lesson.id))
-    .limit(1);
+    .limit(2);
 
-  if (!context) {
+  if (contexts.length === 0) {
     throw submissionError('SUBMISSION_NOT_FOUND', '提交不存在');
   }
-  return context as SubmissionContext;
+  if (contexts.length > 1) {
+    throw submissionError(
+      'ASSIGNMENT_COURSE_CONFLICT',
+      '提交关联作业存在多个课程归属'
+    );
+  }
+  return contexts[0] as SubmissionContext;
 }
 
 export async function getAssignmentCourseId(assignmentId: string) {

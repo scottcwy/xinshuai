@@ -1,35 +1,30 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireAdminPermission } from '@/core/auth/session';
+import { envConfigs } from '@/config';
 import { getAllConfigs, isMaskedConfigValue } from '@/modules/config/service';
 import { getTestSpec, runTest } from '@/modules/config/settings-test';
-import { hasPermission } from '@/modules/rbac/service';
-import { respData, respErr } from '@/lib/resp';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { respData, respErr, respErrorFromUnknown } from '@/lib/resp';
 
 async function POST({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('登录状态已失效');
-
-    const isAdmin = await hasPermission(
-      session.user.id,
-      'admin.settings.write'
-    );
-    if (!isAdmin) return respErr('无权访问');
+    await requireAdminPermission(request, 'settings.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json();
     const group: string = body?.group;
     const inputs: Record<string, string> = body?.inputs || {};
     const overrides: Record<string, string> = body?.configs || {};
-    if (!group) return respErr('缺少 group');
+    if (!group) return respErr('VALIDATION_ERROR', '缺少 group');
 
     const spec = getTestSpec(group);
-    if (!spec) return respErr(`暂不支持测试服务「${group}」`);
+    if (!spec)
+      return respErr('VALIDATION_ERROR', `暂不支持测试服务「${group}」`);
 
     for (const field of spec.fields) {
       if (field.required && !inputs[field.name]) {
-        return respErr(`请填写必填项：${field.label}`);
+        return respErr('VALIDATION_ERROR', `请填写必填项：${field.label}`);
       }
     }
 
@@ -45,8 +40,9 @@ async function POST({ request }: { request: Request }) {
 
     const result = await runTest(group, inputs, configs);
     return respData(result);
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('test admin setting failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

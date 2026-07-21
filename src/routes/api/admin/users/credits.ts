@@ -1,8 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { eq } from 'drizzle-orm';
 
-import { getAuth } from '@/core/auth';
+import { requireAdminPermission } from '@/core/auth/session';
 import { db } from '@/core/db';
+import { envConfigs } from '@/config';
 import { user } from '@/config/db/schema';
 import {
   consume,
@@ -10,17 +11,13 @@ import {
   getBalance,
   grant,
 } from '@/modules/credits/service';
-import { hasPermission } from '@/modules/rbac/service';
-import { respData, respErr } from '@/lib/resp';
+import { requireSafeMutationOrigin } from '@/lib/request-security';
+import { respData, respErr, respErrorFromUnknown } from '@/lib/resp';
 
 async function POST({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('登录状态已失效');
-
-    const isAdmin = await hasPermission(session.user.id, 'admin.*');
-    if (!isAdmin) return respErr('无权访问');
+    await requireAdminPermission(request, 'credits.write');
+    requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json().catch(() => ({}));
     const { userId, action, credits, description } = body as {
@@ -30,18 +27,19 @@ async function POST({ request }: { request: Request }) {
       description?: string;
     };
 
-    if (!userId) return respErr('缺少 userId');
+    if (!userId) return respErr('VALIDATION_ERROR', '缺少 userId');
     if (action !== 'grant' && action !== 'deduct')
-      return respErr('操作类型无效');
+      return respErr('VALIDATION_ERROR', '操作类型无效');
     const amount = Number(credits);
-    if (!Number.isFinite(amount) || amount <= 0) return respErr('额度数量无效');
+    if (!Number.isFinite(amount) || amount <= 0)
+      return respErr('VALIDATION_ERROR', '额度数量无效');
 
     const [target] = await db()
       .select()
       .from(user)
       .where(eq(user.id, userId))
       .limit(1);
-    if (!target) return respErr('用户不存在');
+    if (!target) return respErr('USER_NOT_FOUND', '用户不存在');
 
     if (action === 'grant') {
       await grant({
@@ -59,13 +57,15 @@ async function POST({ request }: { request: Request }) {
         scene: 'admin_deduct',
         description: description || '管理员扣除',
       });
-      if (!result.success) return respErr('额度余额不足');
+      if (!result.success)
+        return respErr('UNPROCESSABLE_ENTITY', '额度余额不足');
     }
 
     const balance = await getBalance(userId);
     return respData({ balance });
-  } catch (error: any) {
-    return respErr(error.message || '服务器内部错误，请稍后重试');
+  } catch (error) {
+    console.error('update user credits failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

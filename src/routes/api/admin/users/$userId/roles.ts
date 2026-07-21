@@ -23,7 +23,7 @@ async function PUT({
   params: { userId: string };
 }) {
   try {
-    await requirePermission(request, 'users.roles.write');
+    const current = await requirePermission(request, 'users.roles.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json();
@@ -44,7 +44,11 @@ async function PUT({
     }
 
     await verifyCurrentPassword(request, currentPassword);
-    await replaceUserRoles(params.userId, roleIds as string[]);
+    await replaceUserRoles(
+      params.userId,
+      roleIds as string[],
+      current.requireEmailVerification
+    );
     return respData(await getUserRoles(params.userId));
   } catch (error) {
     return respondError(error);

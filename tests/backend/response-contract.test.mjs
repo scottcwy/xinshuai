@@ -17,6 +17,7 @@ import {
   parsePageParams,
   respData,
   respErr,
+  respErrorFromUnknown,
   respJson,
   respOk,
   respPage,
@@ -138,6 +139,21 @@ test('respErr maps submission and course-access error codes to stable HTTP statu
   assert.equal(respErr('FREE_COURSE_REVIEW_FORBIDDEN').status, 409);
   assert.equal(respErr('SUBMISSION_STATE_CONFLICT').status, 409);
   assert.equal(respErr('SUBMISSION_REVIEW_INVALID').status, 400);
+});
+
+test('unknown exceptions are hidden while coded errors preserve their contract', async () => {
+  const unknown = respErrorFromUnknown(new Error('database connection leaked'));
+  assert.equal(unknown.status, 500);
+  assert.deepEqual(await unknown.json(), {
+    code: 'INTERNAL_ERROR',
+    message: '服务器内部错误',
+    data: null,
+  });
+
+  const coded = Object.assign(new Error('无权访问'), { code: 'FORBIDDEN' });
+  const response = respErrorFromUnknown(coded);
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, 'FORBIDDEN');
 });
 
 // ---------------------------------------------------------------------------

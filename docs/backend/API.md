@@ -665,6 +665,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 已实现接口状态：`FROZEN / IMPLEMENTED`。
 
 - `POST /api/admin/media-assets`（image/video 流程）
+- `POST /api/me/images`
 - `POST /api/me/attachments`
 
 以下管理媒体查询、修改、删除和任务接口实现状态：`FROZEN / IMPLEMENTED`。
@@ -729,6 +730,10 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 图片响应的 `job` 固定为 null，`publicUrl` 为公开自定义域名 URL；视频和任何私有资源的 `publicUrl` 固定为 null。任何响应都不得包含 `bucketClass, sourceKey, manifestKey, leaseOwner` 或永久私有 URL。
 
 `Idempotency-Key` 按“用户 + endpoint + key”保留 24 小时。相同文件 hash 与元数据重复提交返回首次成功的 HTTP 状态和 data；首次请求仍在处理时返回 `409 MEDIA_UPLOAD_IN_PROGRESS`；同一 key 用于不同文件或元数据返回 `409 IDEMPOTENCY_CONFLICT`。失败请求允许使用同一 key 重新发起，已产生的临时文件和不完整 R2 对象必须先补偿清理。
+
+### 已登录用户公开图片
+
+`POST /api/me/images` 用于头像、工单内联图片等需要稳定公开 URL 的已登录用户场景。要求 active Cookie Session、同源 Origin 和 `Idempotency-Key`，`multipart/form-data` 字段固定为 `file, kind=image, title`。该路径与管理图片共用流式临时落盘、文件签名 MIME 检测、10 MB 限制、ClamAV fail-closed、上传槽位和幂等管线；只允许 JPEG、PNG、GIF 和 WebP，明确禁止 SVG。返回结构与管理图片响应一致，`job=null`，不暴露对象 Key。
 
 ### 媒体查询、修改、删除和任务
 

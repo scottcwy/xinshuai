@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
@@ -13,6 +13,38 @@ export type ConfigMap = Record<string, string>;
 let cachedConfigs: ConfigMap | null = null;
 let cacheTime = 0;
 const CACHE_TTL = 3600_000; // 1 hour
+
+const AUTH_SENSITIVE_CONFIG_KEYS = [
+  'email_auth_enabled',
+  'email_verification_enabled',
+  'google_auth_enabled',
+  'google_one_tap_enabled',
+  'google_client_id',
+  'google_client_secret',
+  'github_auth_enabled',
+  'github_client_id',
+  'github_client_secret',
+] as const;
+
+async function materializeConfigRows(
+  rows: Array<{ name: string; value: string | null }>
+) {
+  const result: ConfigMap = {};
+  for (const row of rows) {
+    if (!row.name || row.value === null || row.value === undefined) continue;
+    if (isEncryptedSecret(row.value)) {
+      const plain = await decryptSecret(row.value);
+      if (plain === null) {
+        console.warn(`[config] failed to decrypt "${row.name}", skipping`);
+        continue;
+      }
+      result[row.name] = plain;
+    } else {
+      result[row.name] = row.value;
+    }
+  }
+  return result;
+}
 
 /**
  * Get all configs from database.
@@ -29,22 +61,7 @@ export async function getDbConfigs(): Promise<ConfigMap> {
     }
 
     const rows = await db().select().from(config);
-    const result: ConfigMap = {};
-    for (const row of rows) {
-      if (!row.name || row.value === null || row.value === undefined) continue;
-
-      if (isEncryptedSecret(row.value)) {
-        const plain = await decryptSecret(row.value);
-        if (plain === null) {
-          // Wrong/rotated encryption key — skip so env value (if any) applies.
-          console.warn(`[config] failed to decrypt "${row.name}", skipping`);
-          continue;
-        }
-        result[row.name] = plain;
-      } else {
-        result[row.name] = row.value;
-      }
-    }
+    const result = await materializeConfigRows(rows);
 
     cachedConfigs = result;
     cacheTime = now;
@@ -60,6 +77,25 @@ export async function getDbConfigs(): Promise<ConfigMap> {
 export async function getAllConfigs(): Promise<ConfigMap> {
   const dbConfigs = await getDbConfigs();
   return { ...envConfigs, ...dbConfigs };
+}
+
+/** Read authentication policy and provider switches fresh on every request. */
+export async function getAuthConfigs(): Promise<ConfigMap> {
+  const cached = await getAllConfigs();
+  if (!envConfigs.database_url && envConfigs.database_provider !== 'd1') {
+    return cached;
+  }
+
+  const result = { ...cached };
+  for (const key of AUTH_SENSITIVE_CONFIG_KEYS) {
+    if (key in envConfigs) result[key] = envConfigs[key] || '';
+    else delete result[key];
+  }
+  const rows = await db()
+    .select({ name: config.name, value: config.value })
+    .from(config)
+    .where(inArray(config.name, [...AUTH_SENSITIVE_CONFIG_KEYS]));
+  return { ...result, ...(await materializeConfigRows(rows)) };
 }
 
 /**
@@ -203,6 +239,14 @@ export async function getAdminConfigs(): Promise<ConfigMap> {
 /** Valid custom config key: letters, digits, and `_ . : -`. */
 const CUSTOM_KEY_PATTERN = /^[A-Za-z0-9_.:-]+$/;
 
+type ConfigValidationError = Error & { code: 'VALIDATION_ERROR' };
+
+function configValidationError(message: string): ConfigValidationError {
+  const error = new Error(message) as ConfigValidationError;
+  error.code = 'VALIDATION_ERROR';
+  return error;
+}
+
 /**
  * Keys that are "known" to the system — predefined settings plus every env
  * config key — and therefore not user-managed custom keys.
@@ -252,9 +296,15 @@ export async function replaceCustomConfigs(
   for (const pair of pairs) {
     const key = (pair?.key ?? '').trim();
     if (!key) continue; // skip blank rows
-    if (reserved.has(key)) throw new Error(`Reserved key not allowed: ${key}`);
-    if (!CUSTOM_KEY_PATTERN.test(key)) throw new Error(`Invalid key: ${key}`);
-    if (seen.has(key)) throw new Error(`Duplicate key: ${key}`);
+    if (reserved.has(key)) {
+      throw configValidationError(`Reserved key not allowed: ${key}`);
+    }
+    if (!CUSTOM_KEY_PATTERN.test(key)) {
+      throw configValidationError(`Invalid key: ${key}`);
+    }
+    if (seen.has(key)) {
+      throw configValidationError(`Duplicate key: ${key}`);
+    }
     seen.add(key);
     clean.push([key, pair.value ?? '']);
   }

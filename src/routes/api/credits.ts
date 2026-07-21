@@ -1,26 +1,22 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { getAuth } from '@/core/auth';
+import { requireActiveSessionUser } from '@/core/auth/session';
 import { getBalance, getHistory } from '@/modules/credits/service';
-import { respData, respErr } from '@/lib/resp';
+import { respData, respErrorFromUnknown } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
-
-    if (!session?.user) {
-      return respErr('Unauthorized');
-    }
+    const current = await requireActiveSessionUser(request);
 
     const [balance, history] = await Promise.all([
-      getBalance(session.user.id),
-      getHistory(session.user.id),
+      getBalance(current.user.id),
+      getHistory(current.user.id),
     ]);
 
     return respData({ balance, history });
-  } catch (error: any) {
-    return respErr(error.message || 'Failed to get credits');
+  } catch (error) {
+    console.error('get user credits failed', error);
+    return respErrorFromUnknown(error);
   }
 }
 

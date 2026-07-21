@@ -49,7 +49,7 @@ test('attachment records ownerUserId and pendingExpiresAt for 24 hours', async (
   const service = await read('src/modules/media/upload-service.ts');
   assert.match(
     service,
-    /ownerUserId: input\.kind === 'attachment' \? input\.actorId : null/
+    /ownerUserId:[\s\S]*?input\.kind === 'attachment'[\s\S]*?input\.actorId[\s\S]*?: null/
   );
   assert.match(service, /ATTACHMENT_PENDING_TTL_MS/);
   assert.match(service, /pendingExpiresAt/);

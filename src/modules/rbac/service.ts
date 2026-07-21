@@ -32,6 +32,7 @@ import {
   type AuditContext,
 } from '@/modules/audit/service';
 import { getUuid } from '@/lib/hash';
+import { lockLastAdminInvariant } from '@/lib/postgres-invariants';
 
 import {
   assertLastAdminProtected,
@@ -62,20 +63,23 @@ async function revokeSessions(tx: any, userIds: string[]) {
   await tx.delete(authSession).where(inArray(authSession.userId, ids));
 }
 
-async function getActiveAdminCount(tx: any) {
+async function getActiveAdminCount(tx: any, requireEmailVerification: boolean) {
+  const conditions = [
+    eq(role.name, ROLES.ADMIN),
+    eq(role.isSystem, true),
+    eq(role.status, 'active'),
+    eq(user.isActive, true),
+    activeRoleAssignmentCondition(),
+  ];
+  if (requireEmailVerification) {
+    conditions.push(eq(user.emailVerified, true));
+  }
   const [result] = await tx
     .select({ count: count() })
     .from(userRole)
     .innerJoin(role, eq(userRole.roleId, role.id))
     .innerJoin(user, eq(userRole.userId, user.id))
-    .where(
-      and(
-        eq(role.name, ROLES.ADMIN),
-        eq(role.status, 'active'),
-        eq(user.isActive, true),
-        activeRoleAssignmentCondition()
-      )
-    );
+    .where(and(...conditions));
   return Number(result?.count || 0);
 }
 
@@ -278,13 +282,20 @@ export async function assignRoleToUser(
   });
 }
 
-export async function removeRoleFromUser(userId: string, roleId: string) {
+export async function removeRoleFromUser(
+  userId: string,
+  roleId: string,
+  requireEmailVerification: boolean
+) {
   return db().transaction(async (tx: any) => {
+    await lockLastAdminInvariant(tx);
     const [assignment] = await tx
       .select({
         id: userRole.id,
         roleName: role.name,
+        roleIsSystem: role.isSystem,
         userIsActive: user.isActive,
+        userEmailVerified: user.emailVerified,
       })
       .from(userRole)
       .innerJoin(role, eq(userRole.roleId, role.id))
@@ -294,9 +305,15 @@ export async function removeRoleFromUser(userId: string, roleId: string) {
     if (!assignment) return false;
 
     const removesActiveAdmin =
-      assignment.roleName === ROLES.ADMIN && assignment.userIsActive;
+      assignment.roleName === ROLES.ADMIN &&
+      assignment.roleIsSystem &&
+      assignment.userIsActive &&
+      (!requireEmailVerification || assignment.userEmailVerified);
     if (removesActiveAdmin) {
-      const activeAdminCount = await getActiveAdminCount(tx);
+      const activeAdminCount = await getActiveAdminCount(
+        tx,
+        requireEmailVerification
+      );
       assertLastAdminProtected(activeAdminCount, true);
     }
 
@@ -504,10 +521,15 @@ export async function hasAnyPermission(
   return matchAnyPermission(permissionCodes, codes);
 }
 
-export async function replaceUserRoles(userId: string, roleIds: string[]) {
+export async function replaceUserRoles(
+  userId: string,
+  roleIds: string[],
+  requireEmailVerification: boolean
+) {
   const ids = [...new Set(roleIds.filter(Boolean))];
 
   return db().transaction(async (tx: any) => {
+    await lockLastAdminInvariant(tx);
     const targetUser = await getUserOrThrow(tx, userId);
     const targetRoles = ids.length
       ? await tx
@@ -539,9 +561,13 @@ export async function replaceUserRoles(userId: string, roleIds: string[]) {
     );
     const removesActiveAdmin =
       targetUser.isActive &&
+      (!requireEmailVerification || targetUser.emailVerified) &&
       removed.some((assignment: any) => assignment.roleName === ROLES.ADMIN);
     if (removesActiveAdmin) {
-      const activeAdminCount = await getActiveAdminCount(tx);
+      const activeAdminCount = await getActiveAdminCount(
+        tx,
+        requireEmailVerification
+      );
       assertLastAdminProtected(activeAdminCount, true);
     }
 

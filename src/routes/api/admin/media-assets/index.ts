@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { requirePermission } from '@/core/auth/session';
+import { requireAnyPermission, requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
 import { listAdminMediaAssets } from '@/modules/media/management-service';
 import {
@@ -14,10 +14,12 @@ import {
   createUploadRequestHash,
   getRequestContentLength,
   parseAdminMediaUpload,
+  parseUserImageUpload,
   removeParsedUpload,
   validateAndUploadMedia,
   type ParsedUpload,
 } from '@/modules/media/upload-service';
+import { hasPermission } from '@/modules/rbac/service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -74,7 +76,11 @@ async function POST({ request }: { request: Request }) {
   let claimed: { requestId: string } | null = null;
   let preflightState: { requestId: string; requestHash: string } | null = null;
   try {
-    const current = await requirePermission(request, 'media.write');
+    const current = await requireAnyPermission(request, [
+      'media.write',
+      'site-content.write',
+    ]);
+    const canWriteMedia = await hasPermission(current.user.id, 'media.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
@@ -83,7 +89,10 @@ async function POST({ request }: { request: Request }) {
     }
 
     const contentLength = getRequestContentLength(request);
-    parsed = await parseAdminMediaUpload(
+    const parseUpload = canWriteMedia
+      ? parseAdminMediaUpload
+      : parseUserImageUpload;
+    parsed = await parseUpload(
       request,
       async ({ fields, filename, mimeType }) => {
         if (!hasNoUnknownAdminFields(fields)) {
@@ -102,6 +111,9 @@ async function POST({ request }: { request: Request }) {
           declaredKind !== 'video'
         ) {
           throw uploadBoundaryError('MEDIA_KIND_INVALID', '媒体类型无效');
+        }
+        if (candidateKind === 'video' && !canWriteMedia) {
+          throw uploadBoundaryError('FORBIDDEN', '无权上传视频');
         }
         if (candidateKind === 'video') {
           await assertVideoUploadPreflight(contentLength);
@@ -141,6 +153,9 @@ async function POST({ request }: { request: Request }) {
     const kind = parsed.fields.kind.trim().toLowerCase();
     if (kind !== 'image' && kind !== 'video') {
       throw uploadBoundaryError('MEDIA_KIND_INVALID', '媒体类型无效');
+    }
+    if (kind === 'video' && !canWriteMedia) {
+      throw uploadBoundaryError('FORBIDDEN', '无权上传视频');
     }
     const preflight = requirePreflightState(preflightState);
 
