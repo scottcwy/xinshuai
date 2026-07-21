@@ -54,7 +54,6 @@ test('learning status component renders an accessible realtime dashboard', async
   assert.match(component, /prefers-reduced-motion/);
   assert.match(component, /createLearningSignalSeries/);
   assert.doesNotMatch(component, /usePointerGlow|motion-pointer-[xy]/);
-  assert.match(component, /highlight/);
 });
 
 test('learning status card omits the public config footer and sync status row', async () => {
@@ -128,4 +127,25 @@ test('learning status metrics use evenly spaced glass tiles', async () => {
     /rounded-lg bg-white\/\[0\.045\][^"']*ring-1 ring-white\/10[^"']*backdrop-blur-md/
   );
   assert.doesNotMatch(component, /\bhighlight\b/);
+});
+
+test('homepage dashboard names its four product metrics', async () => {
+  const block = await read('src/blocks/staraigc/learning-status.tsx');
+
+  for (const label of ['用户', '视频量', '学院', '工作流']) {
+    assert.match(block, new RegExp(label));
+  }
+});
+
+test('homepage dashboard has a purple ambient glow behind the window', async () => {
+  const [block, styles] = await Promise.all([
+    read('src/blocks/staraigc/learning-status.tsx'),
+    read('src/styles/globals.css'),
+  ]);
+
+  assert.match(block, /staraigc-learning-window__glow/);
+  assert.match(
+    styles,
+    /\.staraigc-learning-window__glow\s*\{[^}]*background:\s*radial-gradient\([^}]*rgba\(126, 76, 255/s
+  );
 });

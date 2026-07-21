@@ -16,6 +16,7 @@ const learningStatusCopy = {
 };
 
 const windowControls = ['close', 'minimize', 'maximize'] as const;
+const productMetricLabels = ['用户', '视频量', '学院', '工作流'] as const;
 
 export function LearningStatusSection() {
   const configQuery = usePublicConfig();
@@ -25,7 +26,8 @@ export function LearningStatusSection() {
       aria-label="浮光AIGC实时学习动态"
       className="relative pb-16 sm:pb-24"
     >
-      <div className="staraigc-container">
+      <div className="staraigc-container relative">
+        <span aria-hidden="true" className="staraigc-learning-window__glow" />
         <div className="staraigc-learning-window">
           <div className="staraigc-learning-window__chrome" aria-hidden="true">
             <div className="staraigc-learning-window__controls">
@@ -43,6 +45,7 @@ export function LearningStatusSection() {
             activeLearners={configQuery.data?.learning_active_count ?? 1284}
             onlineUsers={configQuery.data?.learning_online_count ?? 3672}
             copy={learningStatusCopy}
+            metricLabels={productMetricLabels}
             loading={configQuery.isLoading}
             className="staraigc-learning-window__panel rounded-none bg-[var(--staraigc-learning-surface)] shadow-none ring-0"
           />
