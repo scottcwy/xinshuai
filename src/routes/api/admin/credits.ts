@@ -11,10 +11,10 @@ async function GET({ request }: { request: Request }) {
   try {
     const auth = getAuth();
     const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
+    if (!session?.user) return respErr('登录状态已失效');
 
     const isAdmin = await hasPermission(session.user.id, 'admin.*');
-    if (!isAdmin) return respErr('Forbidden');
+    if (!isAdmin) return respErr('无权访问');
 
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -81,7 +81,7 @@ async function GET({ request }: { request: Request }) {
 
     return respPage(credits, total);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 

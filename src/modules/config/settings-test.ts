@@ -59,23 +59,24 @@ export async function runTest(
       case 'fal':
         return await testFal(inputs, configs);
       default:
-        return { success: false, message: `No test available for "${group}"` };
+        return { success: false, message: `暂不支持测试服务「${group}」` };
     }
   } catch (error: any) {
     return {
       success: false,
-      message: error?.message || 'Test failed with unknown error',
+      message: error?.message || '测试失败，原因未知',
     };
   }
 }
 
 function need(configs: Record<string, string>, keys: string[]): string | null {
   const missing = keys.filter((k) => !configs[k]);
-  return missing.length ? `Missing config: ${missing.join(', ')}` : null;
+  return missing.length ? `缺少配置项：${missing.join('、')}` : null;
 }
 
 function configuredAppName(configs: Record<string, string>) {
-  return configs.app_name || envConfigs.app_name;
+  const appName = configs.app_name || envConfigs.app_name;
+  return appName.toLowerCase().includes('shipany') ? '浮光 AIGC' : appName;
 }
 
 function configuredSuccessUrl(group: string, configs: Record<string, string>) {
@@ -98,18 +99,18 @@ async function testResend(
 
   const result = await provider.sendEmail({
     to: inputs.to,
-    subject: `[${configuredAppName(configs)}] Test email`,
-    text: `This is a test email from ${configuredAppName(configs)} admin settings. If you received it, Resend is configured correctly.`,
+    subject: `[${configuredAppName(configs)}] 邮件服务测试`,
+    text: `这是一封来自 ${configuredAppName(configs)} 管理后台设置的测试邮件。如果你收到这封邮件，说明 Resend 已配置正确。`,
   });
 
   if (!result.success) {
-    return { success: false, message: result.error || 'Send failed' };
+    return { success: false, message: result.error || '邮件发送失败' };
   }
 
   return {
     success: true,
-    message: 'Email sent successfully',
-    details: result.messageId ? { 'Message ID': result.messageId } : undefined,
+    message: '邮件已发送',
+    details: result.messageId ? { '消息 ID': result.messageId } : undefined,
   };
 }
 
@@ -120,8 +121,7 @@ async function testStripe(
   configs: Record<string, string>
 ): Promise<TestResult> {
   const key = configs.stripe_secret_key || configs.stripe_api_key;
-  if (!key)
-    return { success: false, message: 'Missing config: stripe_secret_key' };
+  if (!key) return { success: false, message: '缺少配置项：stripe_secret_key' };
 
   const provider = new StripeProvider({
     secretKey: key,
@@ -140,7 +140,7 @@ async function testStripe(
       amount: Number(inputs.amount) || 100,
       currency: (inputs.currency || 'usd').toLowerCase(),
     },
-    description: inputs.description || 'Test checkout',
+    description: inputs.description || '测试结账',
     successUrl: configuredSuccessUrl('stripe', configs),
     cancelUrl: configuredSuccessUrl('stripe', configs),
   };
@@ -148,10 +148,10 @@ async function testStripe(
   const session = await provider.createPayment({ order });
   return {
     success: true,
-    message: 'Checkout session created',
+    message: '结账会话已创建',
     details: {
-      'Session ID': session.checkoutInfo.sessionId,
-      'Checkout URL': session.checkoutInfo.checkoutUrl,
+      '会话 ID': session.checkoutInfo.sessionId,
+      结账地址: session.checkoutInfo.checkoutUrl,
     },
   };
 }
@@ -176,7 +176,7 @@ async function testCreem(
     type: PaymentType.ONE_TIME,
     orderNo: getUniSeq('TEST'),
     productId: inputs.productId,
-    description: inputs.description || 'Test checkout',
+    description: inputs.description || '测试结账',
     successUrl: configuredSuccessUrl('creem', configs),
     cancelUrl: configuredSuccessUrl('creem', configs),
   };
@@ -184,10 +184,10 @@ async function testCreem(
   const session = await provider.createPayment({ order });
   return {
     success: true,
-    message: 'Checkout session created',
+    message: '结账会话已创建',
     details: {
-      'Session ID': session.checkoutInfo.sessionId,
-      'Checkout URL': session.checkoutInfo.checkoutUrl,
+      '会话 ID': session.checkoutInfo.sessionId,
+      结账地址: session.checkoutInfo.checkoutUrl,
     },
   };
 }
@@ -216,7 +216,7 @@ async function testPaypal(
       amount: Number(inputs.amount) || 100,
       currency: (inputs.currency || 'USD').toUpperCase(),
     },
-    description: inputs.description || 'Test checkout',
+    description: inputs.description || '测试结账',
     successUrl: configuredSuccessUrl('paypal', configs),
     cancelUrl: configuredSuccessUrl('paypal', configs),
   };
@@ -224,10 +224,10 @@ async function testPaypal(
   const session = await provider.createPayment({ order });
   return {
     success: true,
-    message: 'Checkout session created',
+    message: '结账会话已创建',
     details: {
-      'Order ID': session.checkoutInfo.sessionId,
-      'Approval URL': session.checkoutInfo.checkoutUrl,
+      '订单 ID': session.checkoutInfo.sessionId,
+      授权地址: session.checkoutInfo.checkoutUrl,
     },
   };
 }
@@ -256,17 +256,17 @@ async function testAlipay(
     type: PaymentType.ONE_TIME,
     orderNo: getUniSeq('TEST'),
     price: { amount: Number(inputs.amount) || 1, currency: 'CNY' },
-    description: inputs.description || 'Test checkout',
+    description: inputs.description || '测试结账',
     successUrl: configuredSuccessUrl('alipay', configs),
   };
 
   const session = await provider.createPayment({ order });
   return {
     success: true,
-    message: 'Checkout created',
+    message: '结账已创建',
     details: {
-      'Order No': session.checkoutInfo.sessionId,
-      'Checkout URL': session.checkoutInfo.checkoutUrl,
+      订单号: session.checkoutInfo.sessionId,
+      结账地址: session.checkoutInfo.checkoutUrl,
     },
   };
 }
@@ -299,16 +299,16 @@ async function testWechat(
     type: PaymentType.ONE_TIME,
     orderNo: getUniSeq('TEST'),
     price: { amount: Number(inputs.amount) || 1, currency: 'CNY' },
-    description: inputs.description || 'Test checkout',
+    description: inputs.description || '测试结账',
   };
 
   const session = await provider.createPayment({ order });
   return {
     success: true,
-    message: 'Checkout created',
+    message: '结账已创建',
     details: {
-      'Order No': session.checkoutInfo.sessionId,
-      'Checkout URL': session.checkoutInfo.checkoutUrl,
+      订单号: session.checkoutInfo.sessionId,
+      结账地址: session.checkoutInfo.checkoutUrl,
     },
   };
 }
@@ -337,13 +337,12 @@ async function testR2(
     publicDomain: configs.r2_domain || undefined,
   });
 
-  const safeName = (inputs.filename || 'shipany-settings-test.txt').replace(
-    /[^a-zA-Z0-9._-]/g,
-    '_'
-  );
+  const safeName = (
+    inputs.filename || 'fuguang-aigc-settings-test.txt'
+  ).replace(/[^a-zA-Z0-9._-]/g, '_');
   const key = `settings-test/${Date.now()}-${safeName}`;
   const body = Buffer.from(
-    `ShipAny settings test\nTimestamp: ${new Date().toISOString()}\n`,
+    `浮光 AIGC 设置测试\n时间：${new Date().toISOString()}\n`,
     'utf-8'
   );
 
@@ -354,13 +353,13 @@ async function testR2(
   });
 
   if (!result.success) {
-    return { success: false, message: result.error || 'Upload failed' };
+    return { success: false, message: result.error || '上传失败' };
   }
 
-  const details: Record<string, string> = { Key: key };
-  if (result.url) details['URL'] = result.url;
-  if (result.location) details['Location'] = result.location;
-  return { success: true, message: 'Uploaded test object', details };
+  const details: Record<string, string> = { '对象 Key': key };
+  if (result.url) details.URL = result.url;
+  if (result.location) details['存储位置'] = result.location;
+  return { success: true, message: '测试对象已上传', details };
 }
 
 // --- AI -------------------------------------------------------------------
@@ -392,17 +391,17 @@ async function testOpenAI(
   if (!resp.ok) {
     return {
       success: false,
-      message: data?.error?.message || `Request failed (${resp.status})`,
+      message: data?.error?.message || `请求失败（${resp.status}）`,
     };
   }
 
   const reply = String(data?.choices?.[0]?.message?.content ?? '').trim();
   return {
     success: true,
-    message: 'OpenAI accepted the request',
+    message: 'OpenAI 已接受请求',
     details: {
-      Model: data?.model || inputs.model,
-      Reply: reply.slice(0, 200) || '(empty)',
+      模型: data?.model || inputs.model,
+      回复: reply.slice(0, 200) || '（空）',
     },
   };
 }
@@ -435,7 +434,7 @@ async function testAnthropic(
   if (!resp.ok) {
     return {
       success: false,
-      message: data?.error?.message || `Request failed (${resp.status})`,
+      message: data?.error?.message || `请求失败（${resp.status}）`,
     };
   }
 
@@ -447,10 +446,10 @@ async function testAnthropic(
     : '';
   return {
     success: true,
-    message: 'Anthropic accepted the request',
+    message: 'Anthropic 已接受请求',
     details: {
-      Model: data?.model || inputs.model,
-      Reply: reply.slice(0, 200) || '(empty)',
+      模型: data?.model || inputs.model,
+      回复: reply.slice(0, 200) || '（空）',
     },
   };
 }
@@ -474,8 +473,8 @@ async function testReplicate(
   });
   return {
     success: true,
-    message: 'Replicate accepted the request',
-    details: { 'Task ID': result.taskId, Status: result.taskStatus },
+    message: 'Replicate 已接受请求',
+    details: { '任务 ID': result.taskId, 状态: result.taskStatus },
   };
 }
 
@@ -496,7 +495,7 @@ async function testFal(
   });
   return {
     success: true,
-    message: 'Fal accepted the request',
-    details: { 'Task ID': result.taskId, Status: result.taskStatus },
+    message: 'Fal 已接受请求',
+    details: { '任务 ID': result.taskId, 状态: result.taskStatus },
   };
 }

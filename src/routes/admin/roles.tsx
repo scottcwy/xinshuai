@@ -24,6 +24,7 @@ import {
 } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminTableLabels } from '@/components/admin/admin-labels';
 import {
   AdminConflictState,
   AdminContractState,
@@ -436,7 +437,7 @@ function RolesPage() {
   return (
     <div className="space-y-6 p-6">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title={m['admin.roles.title']()}
         description={m['admin.roles.description']()}
         action={
@@ -580,6 +581,7 @@ function RolesPage() {
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
             error={listQuery.error}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

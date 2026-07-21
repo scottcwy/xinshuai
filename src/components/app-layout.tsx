@@ -21,7 +21,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
-import { UserMenu } from '@/components/user-menu';
+import { UserMenu, type UserMenuLabels } from '@/components/user-menu';
 
 export interface AdminRoutePermissionRule {
   href: string;
@@ -44,6 +44,7 @@ export function AppLayout({
   permissionEndpoint,
   includeMembershipGate = true,
   unauthorizedRedirect = '/settings',
+  userMenuLabels,
 }: {
   children: React.ReactNode;
   navItems: NavItem[];
@@ -60,6 +61,7 @@ export function AppLayout({
   permissionEndpoint?: string;
   includeMembershipGate?: boolean;
   unauthorizedRedirect?: string;
+  userMenuLabels?: UserMenuLabels;
 }) {
   const { data: session, isPending } = useSession();
   const router = useRouter();
@@ -230,10 +232,11 @@ export function AppLayout({
         permissions={permissionsQuery.data?.codes}
         footer={
           <UserMenu
-            name={session.user.name || 'User'}
+            name={session.user.name || '用户'}
             email={session.user.email}
             image={session.user.image}
             profileHref={profileHref}
+            labels={userMenuLabels}
           />
         }
       />

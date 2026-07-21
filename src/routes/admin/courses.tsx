@@ -264,7 +264,7 @@ function CoursesPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="课程管理"
         description="管理课程草稿、访问策略、结构内容和发布状态；teacher 只会看到后端授权的绑定课程。"
         action={

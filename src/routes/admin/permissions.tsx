@@ -88,9 +88,9 @@ function PermissionsPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title={m['admin.permissions.title']()}
-        description="权限码由代码和迁移注册，Dashboard 只读展示，不提供权限码创建、修改或删除。"
+        description="权限码由代码和迁移注册，管理后台仅供只读查看，不提供权限码创建、修改或删除。"
       />
       <Card>
         <CardContent>

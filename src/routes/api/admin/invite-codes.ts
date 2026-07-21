@@ -15,9 +15,9 @@ import { respData, respErr, respOk, respPage } from '@/lib/resp';
 async function checkAdmin(request: Request) {
   const auth = getAuth();
   const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('Unauthorized');
+  if (!session?.user) throw new Error('登录状态已失效');
   const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('Forbidden');
+  if (!isAdmin) throw new Error('无权访问');
   return session;
 }
 
@@ -73,7 +73,7 @@ async function GET({ request }: { request: Request }) {
 
     return respPage(rows, total);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 
@@ -115,7 +115,7 @@ async function POST({ request }: { request: Request }) {
     const row = await createInviteCode({ code, ...params });
     return respData(row);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 
@@ -124,11 +124,11 @@ async function DELETE({ request }: { request: Request }) {
     await checkAdmin(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    if (!id) return respErr('ID is required');
+    if (!id) return respErr('缺少 ID');
     await deleteInviteCode(id);
     return respOk();
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 

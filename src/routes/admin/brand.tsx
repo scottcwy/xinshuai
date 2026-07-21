@@ -402,7 +402,7 @@ function BrandPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="品牌信息"
         description="维护官网展示的品牌名称、Logo 资产引用、官网链接、排序和显隐。"
         action={

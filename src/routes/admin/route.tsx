@@ -12,6 +12,7 @@ import {
 
 import { envConfigs } from '@/config';
 import { m } from '@/paraglide/messages.js';
+import { adminUserMenuLabels } from '@/components/admin/admin-labels';
 import {
   AppLayout,
   type AdminRoutePermissionRule,
@@ -60,7 +61,7 @@ function AdminLayout() {
   const groupUsers = m['admin.nav.users_and_access']();
   const groupOrders = m['admin.nav.course_orders_group']();
   const groupMedia = m['admin.nav.media_and_ops']();
-  const groupSystem = m['common.systems.admin']();
+  const groupSystem = m['admin.nav.system']();
 
   const navItems: NavItem[] = [
     // ── 概览 ──────────────────────────────────────────────
@@ -247,6 +248,7 @@ function AdminLayout() {
       routePermissions={adminPagePermissions}
       failClosedUnknownRoutes
       includeMembershipGate={false}
+      userMenuLabels={adminUserMenuLabels}
     >
       <Outlet />
     </AppLayout>

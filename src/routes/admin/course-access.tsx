@@ -415,7 +415,7 @@ function CourseAccessPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="课程资格"
         description="按来源查看课程访问资格历史；人工赠送会新增独立记录，撤销只影响当前记录。"
         action={

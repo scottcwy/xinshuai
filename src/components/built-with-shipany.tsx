@@ -23,11 +23,11 @@ export function BuiltWithShipAny({ className }: { className?: string }) {
         className
       )}
     >
-      <span>Built with</span>
+      <span>由</span>
       <span aria-hidden className="text-red-500">
         ❤️
       </span>
-      <span>ShipAny</span>
+      <span>浮光 AIGC</span>
     </a>
   );
 }

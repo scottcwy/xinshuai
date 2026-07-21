@@ -41,16 +41,29 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 
+export interface UserMenuLabels {
+  profile?: string;
+  language?: string;
+  theme?: string;
+  light?: string;
+  dark?: string;
+  system?: string;
+  signOut?: string;
+  localeName?: (locale: string) => string;
+}
+
 export function UserMenu({
   name,
   email,
   image,
   profileHref,
+  labels,
 }: {
   name: string;
   email: string;
   image?: string | null;
   profileHref?: string;
+  labels?: UserMenuLabels;
 }) {
   const router = useRouter();
   const locale = getLocale();
@@ -124,13 +137,17 @@ export function UserMenu({
                 }}
               >
                 <UserIcon className="size-4" />
-                {m['common.nav.profile']()}
+                {labels?.profile || m['common.nav.profile']()}
               </DropdownMenuItem>
             )}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="gap-2 px-2 py-2">
                 <LanguagesIcon className="size-4" />
-                <span className="flex-1">{localeNames[locale] || locale}</span>
+                <span className="flex-1">
+                  {labels?.localeName?.(locale) ||
+                    localeNames[locale] ||
+                    locale}
+                </span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 {locales.map((loc) => (
@@ -138,7 +155,9 @@ export function UserMenu({
                     key={loc}
                     onClick={() => handleLocaleSwitch(loc)}
                   >
-                    <span className="flex-1">{localeNames[loc] || loc}</span>
+                    <span className="flex-1">
+                      {labels?.localeName?.(loc) || localeNames[loc] || loc}
+                    </span>
                     {loc === locale && <CheckIcon className="size-3.5" />}
                   </DropdownMenuItem>
                 ))}
@@ -148,30 +167,33 @@ export function UserMenu({
               <DropdownMenuSubTrigger className="gap-2 px-2 py-2">
                 <PaletteIcon className="size-4" />
                 <span className="flex-1">
-                  {theme === 'dark'
-                    ? m['common.nav.theme_dark']()
-                    : theme === 'light'
-                      ? m['common.nav.theme_light']()
-                      : m['common.nav.theme_system']()}
+                  {labels?.theme ||
+                    (theme === 'dark'
+                      ? m['common.nav.theme_dark']()
+                      : theme === 'light'
+                        ? m['common.nav.theme_light']()
+                        : m['common.nav.theme_system']())}
                 </span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuItem onClick={() => setTheme('light')}>
                   <SunIcon className="size-4" />
                   <span className="flex-1">
-                    {m['common.nav.theme_light']()}
+                    {labels?.light || m['common.nav.theme_light']()}
                   </span>
                   {theme === 'light' && <CheckIcon className="size-3.5" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme('dark')}>
                   <MoonIcon className="size-4" />
-                  <span className="flex-1">{m['common.nav.theme_dark']()}</span>
+                  <span className="flex-1">
+                    {labels?.dark || m['common.nav.theme_dark']()}
+                  </span>
                   {theme === 'dark' && <CheckIcon className="size-3.5" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme('system')}>
                   <MonitorIcon className="size-4" />
                   <span className="flex-1">
-                    {m['common.nav.theme_system']()}
+                    {labels?.system || m['common.nav.theme_system']()}
                   </span>
                   {theme === 'system' && <CheckIcon className="size-3.5" />}
                 </DropdownMenuItem>
@@ -180,7 +202,7 @@ export function UserMenu({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut}>
               <LogOutIcon className="size-4" />
-              {m['common.sign.sign_out_title']()}
+              {labels?.signOut || m['common.sign.sign_out_title']()}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

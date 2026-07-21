@@ -576,7 +576,7 @@ export function HomeContentDraftEditor({
             <div className="space-y-5">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Hero</CardTitle>
+                  <CardTitle className="text-base">首屏区</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -1212,7 +1212,7 @@ function CtaEditor({
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <CardTitle className="text-base">CTA</CardTitle>
+        <CardTitle className="text-base">行动号召区</CardTitle>
         <Button
           type="button"
           variant="outline"

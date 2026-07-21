@@ -20,6 +20,11 @@ import {
   type PageResult,
 } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminErrorMessage,
+  adminStatusLabel,
+  adminTableLabels,
+} from '@/components/admin/admin-labels';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
@@ -121,7 +126,7 @@ function CategoriesPage() {
       createForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const editMutation = useMutation({
@@ -133,7 +138,7 @@ function CategoriesPage() {
       editForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -143,7 +148,7 @@ function CategoriesPage() {
       setDeletingCat(null);
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const columns: Column<Category>[] = [
@@ -167,7 +172,7 @@ function CategoriesPage() {
       header: m['admin.categories.status_col'](),
       cell: (c) => (
         <Badge variant={c.status === 'published' ? 'default' : 'secondary'}>
-          {c.status}
+          {adminStatusLabel(c.status)}
         </Badge>
       ),
     },
@@ -298,6 +303,7 @@ function CategoriesPage() {
             onSearchChange={setSearch}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

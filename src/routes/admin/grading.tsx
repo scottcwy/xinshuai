@@ -617,7 +617,7 @@ function GradingPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="提交与批改"
         description="按作业查看学员提交，查看每次批改历史，并新增批改。"
       />

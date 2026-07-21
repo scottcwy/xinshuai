@@ -6,6 +6,10 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminStatusLabel,
+  adminTableLabels,
+} from '@/components/admin/admin-labels';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -97,11 +101,15 @@ function PaymentsPage() {
     },
     {
       header: m['admin.payments.status'](),
-      cell: (o) => <Badge variant={statusVariant(o.status)}>{o.status}</Badge>,
+      cell: (o) => (
+        <Badge variant={statusVariant(o.status)}>
+          {adminStatusLabel(o.status)}
+        </Badge>
+      ),
     },
     {
       header: m['admin.payments.type'](),
-      cell: (o) => o.paymentType || '—',
+      cell: (o) => (o.paymentType ? adminStatusLabel(o.paymentType) : '—'),
     },
     {
       header: m['admin.payments.provider'](),
@@ -158,6 +166,7 @@ function PaymentsPage() {
             onSearchChange={setSearch}
             onRefresh={() => query.refetch()}
             loading={query.isFetching}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

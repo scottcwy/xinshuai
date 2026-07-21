@@ -286,7 +286,7 @@ function AlertsPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="系统告警"
         description="查看备份、Worker、媒体和容量告警；解决操作只改变告警状态，不删除告警记录。"
       />

@@ -381,7 +381,7 @@ function SocialLinksPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="社交账号"
         description="维护官网展示的社交账号、Logo 资产引用、HTTPS 链接、排序和显隐。"
         action={

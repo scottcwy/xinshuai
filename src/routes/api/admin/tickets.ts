@@ -10,9 +10,9 @@ const VALID_STATUSES: TicketStatus[] = ['open', 'replied', 'closed'];
 async function checkAdmin(request: Request) {
   const auth = getAuth();
   const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('Unauthorized');
+  if (!session?.user) throw new Error('登录状态已失效');
   const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('Forbidden');
+  if (!isAdmin) throw new Error('无权访问');
   return session;
 }
 
@@ -37,7 +37,7 @@ async function GET({ request }: { request: Request }) {
     });
     return respPage(items, total);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 

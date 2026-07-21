@@ -22,6 +22,12 @@ import {
 } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminEditorLabels,
+  adminErrorMessage,
+  adminStatusLabel,
+  adminTableLabels,
+} from '@/components/admin/admin-labels';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -157,7 +163,7 @@ function PostsPage() {
       createForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-posts'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const editMutation = useMutation({
@@ -169,7 +175,7 @@ function PostsPage() {
       editForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-posts'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -179,7 +185,7 @@ function PostsPage() {
       setDeletingPost(null);
       queryClient.invalidateQueries({ queryKey: ['admin-posts'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function openEdit(p: Post) {
@@ -217,7 +223,11 @@ function PostsPage() {
     { header: m['admin.posts.author_col'](), cell: (p) => p.authorName || '—' },
     {
       header: m['admin.posts.status_col'](),
-      cell: (p) => <Badge variant={statusVariant(p.status)}>{p.status}</Badge>,
+      cell: (p) => (
+        <Badge variant={statusVariant(p.status)}>
+          {adminStatusLabel(p.status)}
+        </Badge>
+      ),
     },
     {
       header: m['admin.posts.created_at'](),
@@ -347,6 +357,7 @@ function PostsPage() {
                 value={field.state.value}
                 onChange={(content) => field.handleChange(content)}
                 placeholder={m['admin.posts.content_placeholder']()}
+                labels={adminEditorLabels}
               />
             </div>
           )}
@@ -433,6 +444,7 @@ function PostsPage() {
             onSearchChange={setSearch}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

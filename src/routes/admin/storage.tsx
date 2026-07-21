@@ -103,7 +103,7 @@ function StoragePage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 媒体与运维"
+        eyebrow="管理后台 / 媒体与运维"
         title="存储容量"
         description="查看三个资源桶和备份资源的最新容量快照，以及视频上传阈值。"
         action={

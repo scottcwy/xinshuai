@@ -436,7 +436,7 @@ function MediaPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 媒体与运维"
+        eyebrow="管理后台 / 媒体与运维"
         title="媒体资产"
         description="上传、筛选和维护图片/视频资产；私有媒体不显示永久 URL。"
         action={

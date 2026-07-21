@@ -15,6 +15,10 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { apiDelete, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminErrorMessage,
+  adminTableLabels,
+} from '@/components/admin/admin-labels';
 import { DataTable, type Column } from '@/components/data-table';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -133,7 +137,7 @@ function InviteCodesPage() {
       setPage(1);
       queryClient.invalidateQueries({ queryKey: ['admin-invite-codes'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -143,13 +147,13 @@ function InviteCodesPage() {
       setDeletingId(null);
       queryClient.invalidateQueries({ queryKey: ['admin-invite-codes'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function copyCode(code: string) {
     navigator.clipboard.writeText(code).then(
       () => toast.success(m['admin.invite_codes.copied']()),
-      () => toast.error('Failed')
+      () => toast.error(m['admin.common.operation_failed']())
     );
   }
 
@@ -271,6 +275,7 @@ function InviteCodesPage() {
             onSearchChange={setSearch}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

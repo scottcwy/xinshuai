@@ -513,7 +513,7 @@ function CourseOrdersPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="线下课程订单"
         description="手工创建一人一课订单；创建只产生 pending，确认收款和整单退款分别执行。"
         action={

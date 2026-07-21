@@ -10,26 +10,26 @@ async function POST({ request }: { request: Request }) {
   try {
     const auth = getAuth();
     const session = await auth.api.getSession({ headers: request.headers });
-    if (!session?.user) return respErr('Unauthorized');
+    if (!session?.user) return respErr('登录状态已失效');
 
     const isAdmin = await hasPermission(
       session.user.id,
       'admin.settings.write'
     );
-    if (!isAdmin) return respErr('Forbidden');
+    if (!isAdmin) return respErr('无权访问');
 
     const body = await request.json();
     const group: string = body?.group;
     const inputs: Record<string, string> = body?.inputs || {};
     const overrides: Record<string, string> = body?.configs || {};
-    if (!group) return respErr('group is required');
+    if (!group) return respErr('缺少 group');
 
     const spec = getTestSpec(group);
-    if (!spec) return respErr(`No test available for "${group}"`);
+    if (!spec) return respErr(`暂不支持测试服务「${group}」`);
 
     for (const field of spec.fields) {
       if (field.required && !inputs[field.name]) {
-        return respErr(`Missing required field: ${field.label}`);
+        return respErr(`请填写必填项：${field.label}`);
       }
     }
 
@@ -46,7 +46,7 @@ async function POST({ request }: { request: Request }) {
     const result = await runTest(group, inputs, configs);
     return respData(result);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 

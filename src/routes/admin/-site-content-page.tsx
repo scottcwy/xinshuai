@@ -276,7 +276,7 @@ export function SiteContentPage({
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 官网内容"
+        eyebrow="管理后台 / 官网内容"
         title={title}
         description={description}
         action={

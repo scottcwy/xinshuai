@@ -6,6 +6,10 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminStatusLabel,
+  adminTableLabels,
+} from '@/components/admin/admin-labels';
 import { DataTable, type Column } from '@/components/data-table';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -89,7 +93,7 @@ function CreditsPage() {
     },
     {
       header: m['admin.credits.type'](),
-      cell: (c) => c.transactionType,
+      cell: (c) => adminStatusLabel(c.transactionType),
     },
     {
       header: m['admin.credits.scene'](),
@@ -162,6 +166,7 @@ function CreditsPage() {
             onSearchChange={setSearch}
             onRefresh={() => query.refetch()}
             loading={query.isFetching}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

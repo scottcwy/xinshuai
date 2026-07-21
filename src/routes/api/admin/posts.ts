@@ -8,9 +8,9 @@ import { respData, respErr, respOk, respPage } from '@/lib/resp';
 async function checkAdmin(request: Request) {
   const auth = getAuth();
   const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) throw new Error('Unauthorized');
+  if (!session?.user) throw new Error('登录状态已失效');
   const isAdmin = await hasPermission(session.user.id, 'admin.*');
-  if (!isAdmin) throw new Error('Forbidden');
+  if (!isAdmin) throw new Error('无权访问');
   return session;
 }
 
@@ -23,7 +23,7 @@ async function GET({ request }: { request: Request }) {
     const id = searchParams.get('id');
     if (id) {
       const post = await postsService.getById(id);
-      if (!post) return respErr('Post not found');
+      if (!post) return respErr('文章不存在');
       return respData(post);
     }
 
@@ -43,7 +43,7 @@ async function GET({ request }: { request: Request }) {
     });
     return respPage(items, total);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 
@@ -60,7 +60,7 @@ async function POST({ request }: { request: Request }) {
       authorName,
       status,
     } = await request.json();
-    if (!slug || !title) return respErr('slug and title are required');
+    if (!slug || !title) return respErr('请填写 slug 和标题');
     const result = await postsService.create({
       userId: session.user.id,
       slug,
@@ -74,7 +74,7 @@ async function POST({ request }: { request: Request }) {
     });
     return respData(result);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 
@@ -92,7 +92,7 @@ async function PUT({ request }: { request: Request }) {
       authorName,
       status,
     } = await request.json();
-    if (!id) return respErr('ID is required');
+    if (!id) return respErr('缺少 ID');
     const result = await postsService.update(id, {
       slug,
       title,
@@ -105,7 +105,7 @@ async function PUT({ request }: { request: Request }) {
     });
     return respData(result);
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 
@@ -114,11 +114,11 @@ async function DELETE({ request }: { request: Request }) {
     await checkAdmin(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    if (!id) return respErr('ID is required');
+    if (!id) return respErr('缺少 ID');
     await postsService.remove(id);
     return respOk();
   } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respErr(error.message || '服务器内部错误，请稍后重试');
   }
 }
 

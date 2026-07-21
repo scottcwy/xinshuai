@@ -48,7 +48,7 @@ export interface Column<T> {
   enableHiding?: boolean;
 }
 
-interface DataTableProps<T> {
+export interface DataTableProps<T> {
   columns: Column<T>[];
   data: T[];
   total: number;
@@ -66,6 +66,23 @@ interface DataTableProps<T> {
   tableLabel?: string;
   loading?: boolean;
   error?: unknown;
+  labels?: {
+    searchPlaceholder?: string;
+    refresh?: string;
+    retry?: string;
+    reload?: string;
+    total?: (count: number) => string;
+    previous?: string;
+    next?: string;
+    noData?: string;
+    forbidden?: string;
+    conflict?: string;
+    unauthorized?: string;
+    error?: string;
+    unauthorizedDescription?: string;
+    requestFailed?: string;
+    errorMessage?: (error: unknown) => string;
+  };
 }
 
 export function DataTable<T>({
@@ -86,6 +103,7 @@ export function DataTable<T>({
   tableLabel = '数据表格',
   loading,
   error,
+  labels,
 }: DataTableProps<T>) {
   const [refreshing, setRefreshing] = useState(false);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
@@ -221,7 +239,9 @@ export function DataTable<T>({
                 value={search || ''}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={
-                  searchPlaceholder || m['common.search.placeholder']()
+                  searchPlaceholder ||
+                  labels?.searchPlaceholder ||
+                  m['common.search.placeholder']()
                 }
                 aria-label={
                   searchPlaceholder || m['common.search.placeholder']()
@@ -395,7 +415,8 @@ export function DataTable<T>({
       {!error && (
         <div className="flex items-center justify-between px-2">
           <p className="text-muted-foreground text-sm">
-            {m['common.table.total']({ count: total })}
+            {labels?.total?.(total) ??
+              m['common.table.total']({ count: total })}
           </p>
           {total > pageSize && (
             <div className="flex items-center gap-2">
@@ -407,7 +428,7 @@ export function DataTable<T>({
                 disabled={page <= 1 || busy}
               >
                 <ChevronLeft className="size-4" />
-                {m['common.table.previous']()}
+                {labels?.previous || m['common.table.previous']()}
               </Button>
               <Button
                 variant="outline"
@@ -416,7 +437,7 @@ export function DataTable<T>({
                 onClick={() => onPageChange(page + 1)}
                 disabled={page >= totalPages || busy}
               >
-                {m['common.table.next']()}
+                {labels?.next || m['common.table.next']()}
                 <ChevronRight className="size-4" />
               </Button>
             </div>

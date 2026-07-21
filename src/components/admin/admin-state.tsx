@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter } from '@/core/i18n/navigation';
 import { ApiError, apiGet } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
+import { adminErrorMessage } from '@/components/admin/admin-labels';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -269,10 +270,10 @@ export function AdminConflictState({
 
 function getAdminErrorMessage(error: unknown) {
   if (error instanceof ApiError && error.code === 'NETWORK_ERROR') {
-    return '网络请求失败，请检查网络连接后重试。';
+    return adminErrorMessage(error, '网络请求失败，请检查网络连接后重试。');
   }
 
-  return error instanceof Error ? error.message : '请求未能完成，请稍后重试。';
+  return adminErrorMessage(error);
 }
 
 export function AdminErrorState({
@@ -426,10 +427,10 @@ export function AdminContractState({
         <p className="text-muted-foreground leading-6">
           {connected
             ? '接口已经响应，但固定字段 Schema 和写入交互仍待冻结；字段契约待接入后才能启用表单。'
-            : '页面结构已准备，但后端尚未提供此接口。接口可用后将自动进入真实联调，不使用临时 fixture。'}
+            : '页面结构已准备，但后端尚未提供此接口。接口可用后将自动进入真实联调，不使用临时数据。'}
         </p>
         <dl className="bg-muted/30 grid min-w-0 gap-2 rounded-lg border p-3 sm:grid-cols-[120px_1fr]">
-          <dt className="text-muted-foreground">Endpoint</dt>
+          <dt className="text-muted-foreground">接口地址</dt>
           <dd className="font-mono text-xs break-all">{endpoint}</dd>
           <dt className="text-muted-foreground">字段</dt>
           <dd className="min-w-0 break-words">{fields}</dd>
@@ -456,7 +457,7 @@ export function AdminUnavailableRouteState({ pathname }: { pathname: string }) {
         <CircleOff className="text-muted-foreground size-9" />
         <div>
           <p className="font-medium" role="alert">
-            页面未纳入 V1 Dashboard
+            页面未纳入当前管理后台
           </p>
           <p className="text-muted-foreground mt-1 max-w-md text-sm leading-6">
             该地址不是当前内部后台的信息架构页面，旧版业务页面不会通过直接 URL
@@ -608,7 +609,7 @@ export function AdminContractPage({
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title={title}
         description={description}
         action={

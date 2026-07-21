@@ -254,7 +254,7 @@ function AuditLogPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title="审计日志"
         description="只读查询管理操作、对象变化、操作者和导出记录。"
         action={

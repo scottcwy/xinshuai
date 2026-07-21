@@ -31,7 +31,7 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'to',
-        label: 'Recipient email',
+        label: '收件邮箱',
         type: 'email',
         placeholder: 'you@example.com',
         required: true,
@@ -43,23 +43,23 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'amount',
-        label: 'Amount (cents)',
+        label: '金额（分）',
         type: 'number',
         defaultValue: '100',
         required: true,
       },
       {
         name: 'currency',
-        label: 'Currency',
+        label: '货币',
         type: 'text',
         defaultValue: 'usd',
         required: true,
       },
       {
         name: 'description',
-        label: 'Description',
+        label: '描述',
         type: 'text',
-        defaultValue: 'Test checkout',
+        defaultValue: '测试结账',
       },
     ],
   },
@@ -68,16 +68,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'productId',
-        label: 'Creem product ID',
+        label: 'Creem 产品 ID',
         type: 'text',
         placeholder: 'prod_xxx',
         required: true,
       },
       {
         name: 'description',
-        label: 'Description',
+        label: '描述',
         type: 'text',
-        defaultValue: 'Test checkout',
+        defaultValue: '测试结账',
       },
     ],
   },
@@ -86,23 +86,23 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'amount',
-        label: 'Amount (cents)',
+        label: '金额（分）',
         type: 'number',
         defaultValue: '100',
         required: true,
       },
       {
         name: 'currency',
-        label: 'Currency',
+        label: '货币',
         type: 'text',
         defaultValue: 'USD',
         required: true,
       },
       {
         name: 'description',
-        label: 'Description',
+        label: '描述',
         type: 'text',
-        defaultValue: 'Test checkout',
+        defaultValue: '测试结账',
       },
     ],
   },
@@ -111,16 +111,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'amount',
-        label: 'Amount (分)',
+        label: '金额（分）',
         type: 'number',
         defaultValue: '1',
         required: true,
       },
       {
         name: 'description',
-        label: 'Description',
+        label: '描述',
         type: 'text',
-        defaultValue: 'Test checkout',
+        defaultValue: '测试结账',
       },
     ],
   },
@@ -129,16 +129,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'amount',
-        label: 'Amount (分)',
+        label: '金额（分）',
         type: 'number',
         defaultValue: '1',
         required: true,
       },
       {
         name: 'description',
-        label: 'Description',
+        label: '描述',
         type: 'text',
-        defaultValue: 'Test checkout',
+        defaultValue: '测试结账',
       },
     ],
   },
@@ -147,9 +147,9 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'filename',
-        label: 'Test filename',
+        label: '测试文件名',
         type: 'text',
-        defaultValue: 'shipany-settings-test.txt',
+        defaultValue: 'fuguang-aigc-settings-test.txt',
       },
     ],
   },
@@ -158,16 +158,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'model',
-        label: 'Model',
+        label: '模型',
         type: 'text',
         defaultValue: 'gpt-4o-mini',
         required: true,
       },
       {
         name: 'prompt',
-        label: 'Prompt',
+        label: '提示词',
         type: 'textarea',
-        defaultValue: 'Reply with a short greeting.',
+        defaultValue: '请回复一句简短的问候。',
         required: true,
       },
     ],
@@ -177,16 +177,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'model',
-        label: 'Model',
+        label: '模型',
         type: 'text',
         defaultValue: 'claude-haiku-4-5',
         required: true,
       },
       {
         name: 'prompt',
-        label: 'Prompt',
+        label: '提示词',
         type: 'textarea',
-        defaultValue: 'Reply with a short greeting.',
+        defaultValue: '请回复一句简短的问候。',
         required: true,
       },
     ],
@@ -196,16 +196,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'model',
-        label: 'Model',
+        label: '模型',
         type: 'text',
         defaultValue: 'black-forest-labs/flux-schnell',
         required: true,
       },
       {
         name: 'prompt',
-        label: 'Prompt',
+        label: '提示词',
         type: 'textarea',
-        defaultValue: 'a small red cube, product photography',
+        defaultValue: '一只小红方块，产品摄影',
         required: true,
       },
     ],
@@ -215,16 +215,16 @@ export const testSpecs: Record<string, TestSpec> = {
     fields: [
       {
         name: 'model',
-        label: 'Model',
+        label: '模型',
         type: 'text',
         defaultValue: 'fal-ai/flux/schnell',
         required: true,
       },
       {
         name: 'prompt',
-        label: 'Prompt',
+        label: '提示词',
         type: 'textarea',
-        defaultValue: 'a small red cube, product photography',
+        defaultValue: '一只小红方块，产品摄影',
         required: true,
       },
     ],

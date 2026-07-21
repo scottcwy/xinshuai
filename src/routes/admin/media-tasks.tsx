@@ -125,7 +125,7 @@ function MediaTasksPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 媒体与运维"
+        eyebrow="管理后台 / 媒体与运维"
         title="媒体任务"
         description="按任务 ID查询处理状态、租约、尝试次数和脱敏错误；当前 API 未提供全量任务列表。"
       />

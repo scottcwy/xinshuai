@@ -12,6 +12,11 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { apiGet, apiPatch, apiPost, type PageResult } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminErrorMessage,
+  adminTableLabels,
+  adminUploadLabels,
+} from '@/components/admin/admin-labels';
 import { DataTable, type Column } from '@/components/data-table';
 import {
   ImageUploader,
@@ -151,7 +156,7 @@ function AdminTicketsPage() {
       setReplyAttachments([]);
       setReplyUploaderKey((k) => k + 1);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(adminErrorMessage(e, m['admin.common.operation_failed']()));
     }
   }
 
@@ -168,7 +173,7 @@ function AdminTicketsPage() {
       await openDetail(activeTicket);
       refreshList();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(adminErrorMessage(e, m['admin.common.operation_failed']()));
     } finally {
       setReplying(false);
     }
@@ -182,7 +187,7 @@ function AdminTicketsPage() {
       setActiveTicket({ ...activeTicket, status });
       refreshList();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(adminErrorMessage(e, m['admin.common.operation_failed']()));
     }
   }
 
@@ -307,6 +312,7 @@ function AdminTicketsPage() {
             onSearchChange={setSearch}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>
@@ -393,6 +399,7 @@ function AdminTicketsPage() {
                   key={replyUploaderKey}
                   allowMultiple
                   maxImages={9}
+                  labels={adminUploadLabels}
                   onChange={(items) => {
                     const { urls, uploading: busy } = uploaderState(items);
                     setReplyAttachments(urls);

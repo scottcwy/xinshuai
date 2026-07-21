@@ -472,7 +472,7 @@ function InquiriesPage() {
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 官网内容"
+        eyebrow="管理后台 / 官网内容"
         title="商务留言"
         description="查询官网商务留言，查看完整内容，标记阅读状态，并按保留策略软删除或恢复记录。"
       />

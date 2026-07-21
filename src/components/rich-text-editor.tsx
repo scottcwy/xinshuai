@@ -35,6 +35,71 @@ import { cn } from '@/lib/utils';
 import { markdownStyles } from '@/components/markdown-content';
 import { Button } from '@/components/ui/button';
 
+export interface RichTextEditorLabels {
+  bold: string;
+  italic: string;
+  strikethrough: string;
+  inlineCode: string;
+  heading2: string;
+  heading3: string;
+  bulletList: string;
+  orderedList: string;
+  blockquote: string;
+  codeBlock: string;
+  link: string;
+  removeLink: string;
+  insertImage: string;
+  horizontalRule: string;
+  undo: string;
+  redo: string;
+  urlPrompt: string;
+  uploadFailed: string;
+}
+
+const defaultLabels: RichTextEditorLabels = {
+  bold: '加粗',
+  italic: '斜体',
+  strikethrough: '删除线',
+  inlineCode: '行内代码',
+  heading2: '二级标题',
+  heading3: '三级标题',
+  bulletList: '无序列表',
+  orderedList: '有序列表',
+  blockquote: '引用',
+  codeBlock: '代码块',
+  link: '插入链接',
+  removeLink: '移除链接',
+  insertImage: '插入图片',
+  horizontalRule: '分隔线',
+  undo: '撤销',
+  redo: '重做',
+  urlPrompt: '链接地址',
+  uploadFailed: '上传失败',
+};
+
+function localizeUploadMessage(message: string, uploadFailed: string) {
+  if (message === 'Unauthorized') return '登录状态已失效';
+  if (
+    message === 'No files provided' ||
+    message === 'Upload failed' ||
+    message === 'upload image failed'
+  ) {
+    return uploadFailed;
+  }
+
+  const notImage = message.match(/^File (.+) is not an image$/);
+  if (notImage) return `"${notImage[1]}" 不是图片文件`;
+
+  const tooLarge = message.match(
+    /^Image too large \((.+)\)\. Configure storage or use a smaller image\.$/
+  );
+  if (tooLarge) {
+    return `图片过大（${tooLarge[1]}）。请配置存储或使用更小的图片。`;
+  }
+
+  return message;
+}
+
 const md = new MarkdownIt({ html: false, linkify: true });
 
 const turndown = new TurndownService({
@@ -91,16 +156,18 @@ function Toolbar({
   editor,
   uploading,
   onPickImage,
+  labels,
 }: {
   editor: Editor;
   uploading: boolean;
   onPickImage: () => void;
+  labels: RichTextEditorLabels;
 }) {
   const chain = () => editor.chain().focus();
 
   function setLink() {
     const previous = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('URL', previous || 'https://');
+    const url = window.prompt(labels.urlPrompt, previous || 'https://');
     if (url === null) return;
     if (url === '') {
       chain().extendMarkRange('link').unsetLink().run();
@@ -112,28 +179,28 @@ function Toolbar({
   return (
     <div className="border-border bg-muted/30 flex flex-wrap items-center gap-0.5 border-b p-1">
       <ToolbarButton
-        label="Bold"
+        label={labels.bold}
         active={editor.isActive('bold')}
         onClick={() => chain().toggleBold().run()}
       >
         <Bold className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Italic"
+        label={labels.italic}
         active={editor.isActive('italic')}
         onClick={() => chain().toggleItalic().run()}
       >
         <Italic className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Strikethrough"
+        label={labels.strikethrough}
         active={editor.isActive('strike')}
         onClick={() => chain().toggleStrike().run()}
       >
         <Strikethrough className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Inline code"
+        label={labels.inlineCode}
         active={editor.isActive('code')}
         onClick={() => chain().toggleCode().run()}
       >
@@ -141,14 +208,14 @@ function Toolbar({
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Heading 2"
+        label={labels.heading2}
         active={editor.isActive('heading', { level: 2 })}
         onClick={() => chain().toggleHeading({ level: 2 }).run()}
       >
         <Heading2 className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Heading 3"
+        label={labels.heading3}
         active={editor.isActive('heading', { level: 3 })}
         onClick={() => chain().toggleHeading({ level: 3 }).run()}
       >
@@ -156,28 +223,28 @@ function Toolbar({
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Bullet list"
+        label={labels.bulletList}
         active={editor.isActive('bulletList')}
         onClick={() => chain().toggleBulletList().run()}
       >
         <List className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Ordered list"
+        label={labels.orderedList}
         active={editor.isActive('orderedList')}
         onClick={() => chain().toggleOrderedList().run()}
       >
         <ListOrdered className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Blockquote"
+        label={labels.blockquote}
         active={editor.isActive('blockquote')}
         onClick={() => chain().toggleBlockquote().run()}
       >
         <Quote className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Code block"
+        label={labels.codeBlock}
         active={editor.isActive('codeBlock')}
         onClick={() => chain().toggleCodeBlock().run()}
       >
@@ -185,21 +252,21 @@ function Toolbar({
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Link"
+        label={labels.link}
         active={editor.isActive('link')}
         onClick={setLink}
       >
         <LinkIcon className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Remove link"
+        label={labels.removeLink}
         disabled={!editor.isActive('link')}
         onClick={() => chain().unsetLink().run()}
       >
         <Unlink className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Insert image"
+        label={labels.insertImage}
         disabled={uploading}
         onClick={onPickImage}
       >
@@ -210,21 +277,21 @@ function Toolbar({
         )}
       </ToolbarButton>
       <ToolbarButton
-        label="Horizontal rule"
+        label={labels.horizontalRule}
         onClick={() => chain().setHorizontalRule().run()}
       >
         <Minus className="size-4" />
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Undo"
+        label={labels.undo}
         disabled={!editor.can().undo()}
         onClick={() => chain().undo().run()}
       >
         <Undo className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Redo"
+        label={labels.redo}
         disabled={!editor.can().redo()}
         onClick={() => chain().redo().run()}
       >
@@ -239,6 +306,7 @@ export function RichTextEditor({
   onChange,
   placeholder,
   className,
+  labels,
 }: {
   /** markdown in */
   value: string;
@@ -246,7 +314,9 @@ export function RichTextEditor({
   onChange: (markdown: string) => void;
   placeholder?: string;
   className?: string;
+  labels?: Partial<RichTextEditorLabels>;
 }) {
+  const resolvedLabels = { ...defaultLabels, ...labels };
   // Tracks the markdown this editor last emitted, so external value updates
   // (e.g. dialog reopened with another post) reset content without clobbering
   // in-progress edits on every keystroke round-trip.
@@ -301,10 +371,15 @@ export function RichTextEditor({
       if (data.code === 0 && url) {
         editor.chain().focus().setImage({ src: url }).run();
       } else {
-        toast.error(data.message || 'Upload failed');
+        toast.error(
+          localizeUploadMessage(
+            data.message || resolvedLabels.uploadFailed,
+            resolvedLabels.uploadFailed
+          )
+        );
       }
     } catch {
-      toast.error('Upload failed');
+      toast.error(resolvedLabels.uploadFailed);
     } finally {
       uploadingRef.current = false;
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -333,6 +408,7 @@ export function RichTextEditor({
         editor={editor}
         uploading={uploadingRef.current}
         onPickImage={() => fileInputRef.current?.click()}
+        labels={resolvedLabels}
       />
       <input
         ref={fileInputRef}

@@ -12,6 +12,7 @@ import {
 } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminTableLabels } from '@/components/admin/admin-labels';
 import {
   AdminErrorState,
   AdminPageHeader,
@@ -220,7 +221,7 @@ function UsersPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title={m['admin.users.title']()}
         description={m['admin.users.description']()}
       />
@@ -368,6 +369,7 @@ function UsersPage() {
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
             error={listQuery.error}
+            labels={adminTableLabels}
           />
         </CardContent>
       </Card>

@@ -745,7 +745,7 @@ function CourseDetailPage() {
       </Link>
 
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 学院运营"
+        eyebrow="管理后台 / 学院运营"
         title={course.title}
         description={course.excerpt || '暂无课程简介'}
         action={

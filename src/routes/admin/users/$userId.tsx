@@ -323,7 +323,7 @@ function UserDetailPage() {
       return (
         <div className="space-y-6 p-6 lg:p-8">
           <AdminPageHeader
-            eyebrow="内部 Dashboard"
+            eyebrow="管理后台"
             title="用户详情"
             action={
               <Button variant="outline" render={<Link href="/admin/users" />}>
@@ -343,7 +343,7 @@ function UserDetailPage() {
     return (
       <div className="space-y-6 p-6 lg:p-8">
         <AdminPageHeader
-          eyebrow="内部 Dashboard"
+          eyebrow="管理后台"
           title="用户详情"
           action={
             <Button variant="outline" render={<Link href="/admin/users" />}>
@@ -367,7 +367,7 @@ function UserDetailPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard / 用户"
+        eyebrow="管理后台 / 用户"
         title={user.name || user.email}
         description="查看身份、有效管理角色和账户状态。状态与角色变更会撤销受影响会话并记录审计。"
         action={
