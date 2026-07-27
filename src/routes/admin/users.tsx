@@ -231,8 +231,7 @@ function UsersPage() {
         <div className="min-w-0">
           <p className="text-sm font-medium">用户身份与运营筛选</p>
           <p className="text-muted-foreground mt-1 text-sm leading-6">
-            列表使用后端冻结的身份字段和白名单筛选；状态与角色管理请进入用户详情，
-            标签不属于 V1 管理模型。
+            可按账户状态、邮箱验证状态和角色筛选用户；状态与角色管理请进入用户详情。
           </p>
         </div>
       </div>

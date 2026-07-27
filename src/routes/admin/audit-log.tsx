@@ -407,7 +407,7 @@ function AuditLogPage() {
                     .join('；')
                 : '全部记录'}
             </dd>
-            <dt className="text-muted-foreground">固定字段</dt>
+            <dt className="text-muted-foreground">导出内容</dt>
             <dd className="font-mono text-xs break-all">
               id, actorId, action, resourceType, resourceId, beforeJson,
               afterJson, ip, userAgent, createdAt

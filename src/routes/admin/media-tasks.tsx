@@ -127,7 +127,7 @@ function MediaTasksPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 媒体与运维"
         title="媒体任务"
-        description="按任务 ID查询处理状态、租约、尝试次数和脱敏错误；当前 API 未提供全量任务列表。"
+        description="通过任务 ID 查询处理状态、尝试次数和错误详情。"
       />
 
       {!canWrite && permissionsQuery.isSuccess && (
@@ -138,8 +138,7 @@ function MediaTasksPage() {
         <CardHeader>
           <CardTitle className="text-base">查询任务</CardTitle>
           <CardDescription>
-            查询只访问
-            `/api/admin/media-jobs/:jobId`，不会猜测或加载不存在的任务列表接口。
+            输入任务 ID 查看单个媒体任务的处理详情。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -272,7 +271,7 @@ function MediaTasksPage() {
                 <p className="min-w-0 break-words">
                   {job.errorCode && <strong>{job.errorCode}</strong>}
                   {job.errorCode && job.errorMessage ? '：' : ''}
-                  {job.errorMessage || '任务失败，后端未提供更多错误说明。'}
+                  {job.errorMessage || '任务失败，暂无更多错误说明。'}
                 </p>
               </div>
             ) : (

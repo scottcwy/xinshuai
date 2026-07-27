@@ -675,7 +675,7 @@ function DeleteConfirmationDialog({
         <DialogHeader>
           <DialogTitle>删除品牌</DialogTitle>
           <DialogDescription>
-            此操作将软删除该记录。删除后不会出现在管理列表和官网中。
+            删除后，该记录将不再出现在管理列表和官网中。
           </DialogDescription>
         </DialogHeader>
         {writeConflict && (
@@ -702,7 +702,7 @@ function DeleteConfirmationDialog({
             <dd className="min-w-0 font-medium break-words">{brand.name}</dd>
             <dt className="text-muted-foreground">操作后果</dt>
             <dd className="min-w-0 break-words">
-              该品牌将被软删除，不再出现在管理列表和官网中。
+              删除后，该品牌将不再出现在管理列表和官网中。
             </dd>
           </dl>
         </div>

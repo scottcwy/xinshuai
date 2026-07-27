@@ -168,7 +168,7 @@ export function MediaAssetPicker({
           <DialogHeader>
             <DialogTitle>选择{assetLabel}资产</DialogTitle>
             <DialogDescription>
-              只显示后端返回的 {kind} 且 ready 的媒体资产。
+              只显示符合类型且已处理完成的媒体资产。
             </DialogDescription>
           </DialogHeader>
 

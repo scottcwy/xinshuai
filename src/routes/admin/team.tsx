@@ -988,7 +988,7 @@ function DeleteConfirmationDialog({
             <dd className="min-w-0 font-medium break-words">{member.name}</dd>
             <dt className="text-muted-foreground">操作后果</dt>
             <dd className="min-w-0 break-words">
-              该成员将被软删除，不再出现在管理列表和官网中；如果仍关联案例，后端会拒绝删除。
+              删除后，该成员将不再出现在管理列表和官网中；如仍关联案例，则无法删除。
             </dd>
           </dl>
         </div>

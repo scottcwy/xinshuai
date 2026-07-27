@@ -221,7 +221,7 @@ function EditorFooter({
   return (
     <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-muted-foreground text-xs">
-        只保存固定字段，HTML、组件、CSS 和自定义路由不会提交。
+        保存后不会立即发布到官网，确认内容无误后再单独发布。
       </p>
       <Button type="submit" disabled={!canWrite || pending}>
         <Save className="size-4" />
@@ -249,7 +249,7 @@ export function SiteContentDraftEditor({
     validators: {
       onSubmit: z.object({ content: siteConfigDraftSchema }),
     },
-    onSubmitInvalid: () => toast.error('请检查固定字段后再保存'),
+    onSubmitInvalid: () => toast.error('请检查填写内容后再保存'),
     onSubmit: async ({ value }) => {
       await saveMutation.mutateAsync({
         version: document.version,
@@ -497,7 +497,7 @@ export function SiteContentDraftEditor({
       </form.Field>
       {!canWrite && (
         <p className="text-muted-foreground text-sm">
-          当前账号没有 site-content.write，表单仅可查看。
+          当前账号只有查看权限，不能保存修改。
         </p>
       )}
       <EditorFooter canWrite={canWrite} pending={saveMutation.isPending} />
@@ -523,7 +523,7 @@ export function HomeContentDraftEditor({
     validators: {
       onSubmit: z.object({ content: homeContentDraftSchema }),
     },
-    onSubmitInvalid: () => toast.error('请检查固定字段后再保存'),
+    onSubmitInvalid: () => toast.error('请检查填写内容后再保存'),
     onSubmit: async ({ value }) => {
       await saveMutation.mutateAsync({
         version: document.version,
@@ -826,7 +826,7 @@ export function HomeContentDraftEditor({
       </form.Field>
       {!canWrite && (
         <p className="text-muted-foreground text-sm">
-          当前账号没有 site-content.write，表单仅可查看。
+          当前账号只有查看权限，不能保存修改。
         </p>
       )}
       <EditorFooter canWrite={canWrite} pending={saveMutation.isPending} />

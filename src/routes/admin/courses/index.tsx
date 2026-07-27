@@ -266,7 +266,7 @@ function CoursesPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="课程管理"
-        description="管理课程草稿、访问策略、结构内容和发布状态；teacher 只会看到后端授权的绑定课程。"
+        description="管理课程草稿、访问策略、结构内容和发布状态；教师只能查看已分配的课程。"
         action={
           canCreate && (
             <Button
@@ -334,7 +334,7 @@ function CoursesPage() {
           <DialogHeader>
             <DialogTitle>创建课程</DialogTitle>
             <DialogDescription>
-              新课程默认是草稿；保存不会自动发布，也不会触发媒体上传。
+              新课程默认保存为草稿，确认内容完整后再单独发布。
             </DialogDescription>
           </DialogHeader>
           <form

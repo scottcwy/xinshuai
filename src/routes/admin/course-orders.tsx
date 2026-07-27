@@ -178,13 +178,13 @@ function qualificationSummary(order: CourseOrder) {
   if (order.status === 'paid') {
     return {
       label: '已产生资格',
-      detail: `sourceType=order；sourceId=${order.id}`,
+      detail: `由订单 ${order.orderNo} 开通`,
     };
   }
   if (order.status === 'refunded') {
     return {
       label: '对应资格已撤销',
-      detail: `sourceType=order；sourceId=${order.id}`,
+      detail: `订单 ${order.orderNo} 已退款`,
     };
   }
   return { label: '尚未产生资格', detail: '订单确认收款后才会写入资格' };
@@ -280,7 +280,7 @@ function CourseOrdersPage() {
       accessDays: number;
     }) => apiPost<CourseOrder>('/api/admin/course-orders', value),
     onSuccess: () => {
-      toast.success('课程订单已创建，当前状态为 pending');
+      toast.success('课程订单已创建，当前状态为待确认收款');
       setCreateOpen(false);
       createForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-course-orders'] });
@@ -502,9 +502,8 @@ function CourseOrdersPage() {
     activeAction?.kind === 'confirm' || activeAction?.kind === 'refund';
   const actionDescription = activeAction
     ? {
-        confirm:
-          '确认后订单进入 paid，并在同一事务中新增一条 sourceType=order、sourceId=订单 ID 的课程访问资格。',
-        cancel: '取消只会把 pending 订单置为 cancelled，不会产生课程访问资格。',
+        confirm: '确认收款后，订单将标记为已支付，并为用户开通本课程访问资格。',
+        cancel: '取消后订单将变为已取消，不会产生课程访问资格。',
         refund:
           '退款只撤销该订单产生的课程访问资格，不影响人工赠送或其他订单资格；此操作需要当前密码。',
       }[activeAction.kind]
@@ -515,7 +514,7 @@ function CourseOrdersPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="线下课程订单"
-        description="手工创建一人一课订单；创建只产生 pending，确认收款和整单退款分别执行。"
+        description="手工创建一人一课订单，并分别处理收款确认、取消和整单退款。"
         action={
           canWrite ? (
             <Button
@@ -526,7 +525,7 @@ function CourseOrdersPage() {
               disabled={createMutation.isPending}
             >
               <Plus className="size-4" />
-              创建 pending 订单
+              创建待确认订单
             </Button>
           ) : undefined
         }
@@ -639,7 +638,7 @@ function CourseOrdersPage() {
           <DialogHeader>
             <DialogTitle>创建线下课程订单</DialogTitle>
             <DialogDescription>
-              只能创建一人一课的 pending 订单；保存不会自动产生课程访问资格。
+              每笔订单仅对应一位用户和一门课程；创建订单不会自动开通课程资格。
             </DialogDescription>
           </DialogHeader>
           {createMutation.error && (
@@ -738,8 +737,7 @@ function CourseOrdersPage() {
               )}
             </createForm.Field>
             <p className="text-muted-foreground text-xs leading-5">
-              后端会校验课程存在、已发布且 accessPolicy 为
-              restricted；校验失败时保留本表单内容。
+              仅可选择已发布的受限课程；校验失败时将保留当前填写内容。
             </p>
             <DialogFooter>
               <Button
@@ -751,7 +749,7 @@ function CourseOrdersPage() {
                 取消
               </Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? '提交中' : '创建 pending'}
+                {createMutation.isPending ? '提交中' : '创建订单'}
               </Button>
             </DialogFooter>
           </form>

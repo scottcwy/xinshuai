@@ -459,7 +459,7 @@ function CourseAccessPage() {
       {coursesQuery.isSuccess && restrictedCourses.length === 0 && (
         <AdminEmptyState
           title="暂无受限课程"
-          description="课程资格只适用于已配置为 restricted 的课程。"
+          description="课程资格只适用于采用受限访问策略的课程。"
         />
       )}
       {coursesQuery.isSuccess && restrictedCourses.length > 0 && (
@@ -493,7 +493,7 @@ function CourseAccessPage() {
               </Select>
               {selectedCourse && !selectedCourse.isPublished && (
                 <p className="text-destructive text-xs" role="alert">
-                  当前课程尚未发布，后端不会接受人工资格写入。
+                  当前课程尚未发布，不能添加人工访问资格。
                 </p>
               )}
             </div>

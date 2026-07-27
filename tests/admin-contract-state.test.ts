@@ -10,7 +10,7 @@ test('contract pages distinguish a connected endpoint from empty data', async ()
   const page = await read('src/components/admin/admin-state.tsx');
 
   assert.match(state, /connected\?: boolean/);
-  assert.match(state, /字段契约待接入/);
+  assert.match(state, /功能暂不可用/);
   assert.match(state, /connected \?/);
   assert.match(page, /retrying=\{query\.isFetching\}/);
   assert.doesNotMatch(page, /query\.isSuccess && \(\s*<AdminEmptyState/);
@@ -89,7 +89,7 @@ test('contract blockers use an unavailable state icon instead of a loading icon'
 test('contract pages can recheck an endpoint without a second request layer', async () => {
   const state = await read('src/components/admin/admin-state.tsx');
 
-  assert.match(state, /重新检查接口/);
+  assert.match(state, /重新检查状态/);
   assert.match(state, /query\.refetch\(\)/);
   assert.match(state, /disabled=\{query\.isFetching\}/);
   assert.match(state, /RefreshCw/);
@@ -147,7 +147,7 @@ test('site content routes expose the real version workflow and fixed schema edit
 test('learner progress and settings remain explicit contract blockers', async () => {
   const workflows: Record<string, string[]> = {
     'learner-progress.tsx': ['课程筛选', '学习进度', '历史提交与反馈'],
-    'settings.tsx': ['脱敏读取', '固定 Schema 写入', '审计记录'],
+    'settings.tsx': ['安全读取', '更新配置', '操作记录'],
   };
 
   for (const [path, operations] of Object.entries(workflows)) {
@@ -229,7 +229,7 @@ test('media pages consume frozen management APIs without inventing a job list', 
     tasks,
     /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(id\)\}\/retry/
   );
-  assert.match(tasks, /当前 API 未提供全量任务列表/);
+  assert.match(tasks, /通过任务 ID 查询处理状态、尝试次数和错误详情/);
   assert.doesNotMatch(tasks, /\/api\/admin\/media-jobs\?/);
   assert.match(tasks, /AdminConflictState/);
   assert.match(tasks, /AdminErrorState/);

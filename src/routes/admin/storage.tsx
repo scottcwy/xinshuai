@@ -140,7 +140,7 @@ function StoragePage() {
       {capacityQuery.isSuccess && !capacity && (
         <AdminEmptyState
           title="暂无容量快照"
-          description="后端尚未返回可展示的容量快照。"
+          description="暂无可展示的容量数据。"
           action={
             <Button
               variant="outline"

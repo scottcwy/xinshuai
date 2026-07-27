@@ -27,7 +27,7 @@ test('audit log export exposes current filters and fixed fields before download'
 
   assert.match(audit, /导出当前筛选/);
   assert.match(audit, /当前筛选/);
-  assert.match(audit, /固定字段/);
+  assert.match(audit, /导出内容/);
   assert.match(audit, /Dialog/);
   assert.match(audit, /AdminErrorState/);
   assert.match(

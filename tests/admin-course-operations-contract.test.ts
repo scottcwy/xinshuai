@@ -74,7 +74,7 @@ test('teacher course detail keeps structure access but blocks unscoped assignmen
   assert.match(detail, /isTeacherScopeBlocked/);
   assert.match(detail, /canWriteAssignments =/);
   assert.match(detail, /!isAdmin/);
-  assert.match(detail, /全局作业接口没有课程筛选/);
+  assert.match(detail, /只展示当前课程结构中已引用的作业/);
 });
 
 test('publish feedback exposes backend validation outcomes without inventing a state machine', async () => {

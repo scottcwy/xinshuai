@@ -509,7 +509,7 @@ function MediaPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 媒体与运维"
         title="媒体资产"
-        description="上传、筛选和维护图片/视频资产；私有媒体不显示永久 URL。"
+        description="上传、筛选和维护图片与视频资产；私有媒体仅提供临时播放地址。"
         action={
           canWrite ? (
             <Dialog
@@ -721,7 +721,7 @@ function MediaPage() {
           <DialogHeader>
             <DialogTitle>媒体资产详情</DialogTitle>
             <DialogDescription>
-              读取单资产管理接口返回的处理状态和文件元数据；引用对象由后端另行提供时再展示。
+              查看资产处理状态和文件信息；当前不展示资产引用关系。
             </DialogDescription>
           </DialogHeader>
           {detailQuery.isPending && (
@@ -899,7 +899,7 @@ function MediaPage() {
           <DialogHeader>
             <DialogTitle>播放授权</DialogTitle>
             <DialogDescription>
-              播放地址为临时授权地址，不会保存为永久媒体 URL。
+              播放地址仅在短时间内有效，请勿作为长期链接使用。
             </DialogDescription>
           </DialogHeader>
           {playbackMutation.error && (
@@ -976,7 +976,7 @@ function DeleteDialog({
         <DialogHeader>
           <DialogTitle>删除媒体资产</DialogTitle>
           <DialogDescription>
-            删除会软删除资产；被课程、案例、站点内容或其他业务对象引用，或仍在处理中的资产会被后端拒绝。
+            删除后资产将不再可用；被课程、案例、站点内容等业务引用，或仍在处理中的资产无法删除。
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -993,7 +993,7 @@ function DeleteDialog({
           <p className="break-words">
             目标：{asset.title}
             <br />
-            后果：资产不再出现在媒体列表中；引用冲突不会被前端绕过。
+            后果：资产不再出现在媒体列表中；如仍被业务使用，则无法删除。
           </p>
         </div>
         <Field>

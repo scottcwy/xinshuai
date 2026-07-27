@@ -180,9 +180,7 @@ function AdminPage() {
                   <Icon className="text-primary size-4 shrink-0" />
                 </CardHeader>
                 <CardContent>
-                  <p className="text-muted-foreground text-sm">
-                    字段契约待接入
-                  </p>
+                  <p className="text-muted-foreground text-sm">数据暂不可用</p>
                 </CardContent>
               </Card>
             ))}
@@ -192,7 +190,7 @@ function AdminPage() {
           <AdminContractState
             endpoint="/api/admin/dashboard/overview"
             fields="待批改、未读留言、失败媒体任务、未解决告警、课程、学员、订单、三 Bucket 容量摘要"
-            errorCodes="待后端定义；沿用 401/403/409 通用 HTTP 契约"
+            errorCodes=""
             connected
             onRetry={() => overviewQuery.refetch()}
             retrying={overviewQuery.isFetching}

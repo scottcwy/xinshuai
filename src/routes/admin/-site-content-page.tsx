@@ -371,7 +371,8 @@ export function SiteContentPage({
                   草稿
                 </h2>
                 <p className="text-muted-foreground text-sm">
-                  当前版本 {document.version}，Schema v{document.schemaVersion}
+                  当前版本 {document.version}，内容格式 v
+                  {document.schemaVersion}
                   ，最后更新于 {formatDate(document.updatedAt)}
                 </p>
               </div>

@@ -90,7 +90,7 @@ function PermissionsPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title={m['admin.permissions.title']()}
-        description="权限码由代码和迁移注册，管理后台仅供只读查看，不提供权限码创建、修改或删除。"
+        description="系统权限由平台统一维护，此页面仅供查看，不支持创建、修改或删除。"
       />
       <Card>
         <CardContent>
@@ -103,7 +103,7 @@ function PermissionsPage() {
             onPageChange={setPage}
             rowKey={(permission) => permission.code}
             columnPreferenceKey="permissions"
-            tableLabel="权限码列表"
+            tableLabel="权限列表"
             search={search}
             onSearchChange={setSearch}
             onRefresh={() => permissionsQuery.refetch()}

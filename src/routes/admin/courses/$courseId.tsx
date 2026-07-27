@@ -999,7 +999,7 @@ function CourseDetailPage() {
               <CardTitle className="text-base">作业资源</CardTitle>
               <CardDescription>
                 {isTeacherScopeBlocked
-                  ? '只展示当前课程结构中已引用的作业；全局作业接口没有课程筛选。'
+                  ? '只展示当前课程结构中已引用的作业。'
                   : '作业是全局资源，创建后可在新增小节时引用。'}
               </CardDescription>
             </div>
@@ -1072,8 +1072,7 @@ function CourseDetailPage() {
             <div>
               <CardTitle className="text-base">教师绑定</CardTitle>
               <CardDescription>
-                后端没有教师全量选择接口；当前使用已有 teacher user ID
-                进行整体替换。
+                使用教师用户 ID 维护本课程的教师名单。
               </CardDescription>
             </div>
             {canBindTeachers && (
@@ -1136,8 +1135,7 @@ function CourseDetailPage() {
             发布前校验
           </CardTitle>
           <CardDescription>
-            发布请求由后端执行结构、视频
-            ready、人工批改策略和教师绑定校验；前端不复制业务状态机。
+            系统将在发布时检查课程结构、视频状态、批改策略和教师绑定。
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -1154,7 +1152,7 @@ function CourseDetailPage() {
               }
             />
             <CheckRow
-              label="人工批改课程使用 restricted 策略"
+              label="人工批改课程使用受限访问策略"
               ready={
                 course.accessPolicy === 'restricted' ||
                 !chapters.some((item) =>
@@ -1163,20 +1161,18 @@ function CourseDetailPage() {
               }
             />
             <CheckRow
-              label="关联视频 ready"
+              label="关联视频已就绪"
               ready={null}
-              detail="由发布接口检查关联视频是否为 ready；媒体任务状态可在媒体与运维中查询。"
+              detail="发布时检查关联视频状态；处理进度可在媒体与运维中查询。"
             />
             <CheckRow
               label="教师绑定"
               ready={null}
-              detail="需要人工批改时由发布接口检查。"
+              detail="需要人工批改时，将在发布时检查。"
             />
           </div>
           <p className="text-muted-foreground text-xs leading-5">
-            后端发布失败可能返回
-            COURSE_INCOMPLETE、MEDIA_NOT_READY、FREE_COURSE_REVIEW_FORBIDDEN 或
-            TEACHER_REQUIRED；页面会保留原错误码和 message。
+            校验未通过时会显示具体原因，修改后可再次发布。
           </p>
         </CardContent>
       </Card>
@@ -1189,7 +1185,7 @@ function CourseDetailPage() {
               删除课程
             </CardTitle>
             <CardDescription>
-              删除是软删除，会让课程停止发布并从课程列表移除。
+              删除后课程将停止发布，并从课程列表中移除。
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -1297,7 +1293,7 @@ function CourseDetailPage() {
           <DialogHeader>
             <DialogTitle>确认删除课程</DialogTitle>
             <DialogDescription>
-              此操作会软删除“{course.title}”，停止发布并从课程列表移除。
+              删除“{course.title}”后，课程将停止发布并从课程列表移除。
             </DialogDescription>
           </DialogHeader>
           <div className="bg-destructive/5 border-destructive/30 flex min-w-0 gap-3 rounded-lg border p-3 text-sm">
@@ -1305,7 +1301,7 @@ function CourseDetailPage() {
             <div className="min-w-0">
               <p className="font-medium">目标：{course.title}</p>
               <p className="text-muted-foreground mt-1 break-words">
-                后果：课程被软删除，已发布状态会被关闭，相关历史不会被物理删除。
+                后果：课程将停止发布并从列表移除，相关学习历史会继续保留。
               </p>
             </div>
           </div>
@@ -1341,7 +1337,7 @@ function CourseDetailPage() {
               }
               onClick={() => deleteMutation.mutate()}
             >
-              {deleteMutation.isPending ? '删除中' : '确认软删除'}
+              {deleteMutation.isPending ? '删除中' : '确认删除'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1395,8 +1391,8 @@ function CourseDetailPage() {
             teacherRoleQuery.isSuccess &&
             !teacherRoleQuery.data && (
               <AdminEmptyState
-                title="未找到 teacher 角色"
-                description="后端角色注册表没有返回可用于绑定的 teacher 角色。"
+                title="未找到教师角色"
+                description="当前没有可用于绑定课程的教师角色。"
               />
             )}
           {canReadTeacherCandidates && teacherRoleQuery.data && (
@@ -1444,7 +1440,7 @@ function CourseDetailPage() {
             teacherCandidates.length === 0 && (
               <AdminEmptyState
                 title="暂无可绑定教师"
-                description="当前没有拥有有效 teacher 角色的用户。"
+                description="当前没有拥有有效教师角色的用户。"
               />
             )}
           {canReadTeacherCandidates &&
@@ -1703,7 +1699,7 @@ function ChapterCreateForm({
         <DialogHeader>
           <DialogTitle>新增章节</DialogTitle>
           <DialogDescription>
-            章节创建后只能继续新增小节，当前后端没有编辑和删除接口。
+            章节创建后可继续新增小节，暂不支持编辑或删除章节。
           </DialogDescription>
         </DialogHeader>
         {mutation.error &&
@@ -1809,7 +1805,7 @@ function LessonFormFields({
               disabled={disabled}
             />
             <p className="text-muted-foreground text-xs leading-5">
-              可留空；选择器只读取已就绪视频，保存时提交媒体资产 ID。
+              可留空；只能选择已处理完成的视频。
             </p>
           </div>
         )}
@@ -2013,7 +2009,7 @@ function CheckRow({
               ? '已满足本地可推导条件'
               : ready === false
                 ? '发布前需要补充'
-                : '由后端发布接口检查')}
+                : '将在发布时检查')}
         </p>
       </div>
     </div>

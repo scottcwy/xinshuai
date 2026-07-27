@@ -1024,7 +1024,7 @@ function DeleteConfirmationDialog({
             <dd className="min-w-0 font-medium break-words">{item.title}</dd>
             <dt className="text-muted-foreground">操作后果</dt>
             <dd className="min-w-0 break-words">
-              该案例将被软删除，不再出现在管理列表和官网中；如果仍被团队成员引用，后端会拒绝删除。
+              删除后，该案例将不再出现在管理列表和官网中；如仍被团队成员引用，则无法删除。
             </dd>
           </dl>
         </div>

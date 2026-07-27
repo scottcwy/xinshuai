@@ -19,22 +19,15 @@ test('AppLayout uses one shared skeleton for every shell loading gate', async ()
   );
 });
 
-test('shared Dashboard states expose status semantics and wrap contract copy', async () => {
+test('shared Dashboard states expose status semantics without implementation details', async () => {
   const state = await read('src/components/admin/admin-state.tsx');
 
   assert.match(
     state,
     /export function AdminLoadingState[\s\S]*?role="status"[\s\S]*?aria-busy="true"/
   );
-  assert.match(
-    state,
-    /<dd className="font-mono text-xs break-all">\{endpoint\}<\/dd>/
-  );
-  assert.match(state, /<dd className="min-w-0 break-words">\{fields\}<\/dd>/);
-  assert.match(
-    state,
-    /<dd className="min-w-0 break-words">\{errorCodes\}<\/dd>/
-  );
+  assert.match(state, /功能暂不可用/);
+  assert.doesNotMatch(state, />接口地址<|>错误码<|\{endpoint\}<\/dd>/);
   assert.match(state, /className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"/);
 });
 

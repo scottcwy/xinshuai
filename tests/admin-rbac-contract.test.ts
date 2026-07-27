@@ -153,7 +153,7 @@ test('permission bootstrap contract failures can be rechecked in place', async (
     /<AdminContractState[\s\S]*onRetry=\{\(\) => permissionsQuery\.refetch\(\)\}[\s\S]*retrying=\{permissionsQuery\.isFetching\}/
   );
   assert.match(contractState, /onRetry\?: \(\) => void/);
-  assert.match(contractState, /aria-label="重新检查接口"/);
+  assert.match(contractState, /aria-label="重新检查状态"/);
 });
 
 test('the shared admin entry is gated by the concrete admin.access permission', async () => {
@@ -224,9 +224,9 @@ test('role permission writes fail closed and refresh the role query', async () =
 test('system role permissions remain read-only in the Dashboard', async () => {
   const roles = await read('src/routes/admin/roles.tsx');
 
-  assert.match(roles, /内置角色的权限由系统维护/);
+  assert.match(roles, /管理员和教师内置角色由系统维护/);
   assert.match(roles, /!canEditRolePermissions/);
-  assert.match(roles, /admin\/teacher/);
+  assert.match(roles, /管理员和教师/);
 });
 
 test('role permission dialog does not render unknown assignments as unchecked', async () => {

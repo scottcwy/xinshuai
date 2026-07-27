@@ -514,7 +514,7 @@ function UserDetailPage() {
                 暂无有效管理角色
               </p>
               <p className="text-muted-foreground text-sm">
-                该用户当前没有有效的 admin 或 teacher 管理角色。
+                该用户当前没有有效的管理员或教师角色。
               </p>
             </div>
           ) : (
@@ -633,7 +633,7 @@ function UserDetailPage() {
           <DialogHeader>
             <DialogTitle>管理用户角色</DialogTitle>
             <DialogDescription>
-              角色替换会撤销受影响的活动会话；保存使用完整角色集合，不会创建权限码。
+              修改角色后，受影响的登录会话将失效，用户需要重新登录。
             </DialogDescription>
           </DialogHeader>
           {rolesMutation.error && (
@@ -667,7 +667,7 @@ function UserDetailPage() {
             <AdminForbiddenState
               compact
               title="角色选项不完整"
-              description="后端返回的角色选项不足以安全替换当前角色，已停止渲染勾选结果。请重新加载后再试。"
+              description="角色选项加载不完整，暂时无法安全修改。请重新加载后再试。"
             />
           ) : (
             <form

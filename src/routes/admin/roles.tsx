@@ -868,8 +868,8 @@ function RolesPage() {
             {permissionAssignmentReady && !canEditRolePermissions && (
               <p className="text-muted-foreground border-t pt-3 text-xs leading-5">
                 {permRole?.isSystem
-                  ? 'admin/teacher 内置角色的权限由系统维护，只能查看已注册权限码。'
-                  : '当前账号没有修改角色权限的权限，只能查看已注册权限码。'}
+                  ? '管理员和教师内置角色由系统维护，当前只能查看权限配置。'
+                  : '当前账号不能修改角色权限，只能查看权限配置。'}
               </p>
             )}
             {permissionAssignmentReady && canEditRolePermissions && (
