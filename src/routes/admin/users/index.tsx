@@ -35,7 +35,7 @@ import {
   normalizeAdminUser,
   type AdminRole,
   type AdminUser,
-} from './-identity-types';
+} from '../-identity-types';
 
 type User = AdminUser;
 
@@ -377,6 +377,6 @@ function UsersPage() {
   );
 }
 
-export const Route = createFileRoute('/admin/users')({
+export const Route = createFileRoute('/admin/users/')({
   component: UsersPage,
 });

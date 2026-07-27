@@ -163,6 +163,7 @@ function MediaTasksPage() {
             </div>
             <Button
               type="submit"
+              className="min-h-11 sm:min-h-8"
               disabled={!draftJobId.trim() || jobQuery.isFetching}
             >
               <Search className="size-4" />
@@ -188,7 +189,7 @@ function MediaTasksPage() {
         />
       )}
 
-      {jobQuery.isPending && (
+      {jobId && jobQuery.isPending && (
         <Card role="status" aria-busy="true">
           <CardContent className="space-y-3 pt-6">
             <Skeleton className="h-5 w-40" />

@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
 const read = (path: string) => readFile(new URL(path, root), 'utf8');
 
 test('users page uses the frozen list endpoint and shared table states', async () => {
-  const users = await read('src/routes/admin/users.tsx');
+  const users = await read('src/routes/admin/users/index.tsx');
   const table = await read('src/components/data-table.tsx');
 
   assert.match(users, /pageQuery\('\/api\/admin\/users'/);
@@ -24,7 +24,7 @@ test('users page uses the frozen list endpoint and shared table states', async (
 });
 
 test('users page sends the frozen status, verification, and role filters', async () => {
-  const users = await read('src/routes/admin/users.tsx');
+  const users = await read('src/routes/admin/users/index.tsx');
 
   for (const field of ['isActive', 'emailVerified', 'roleId']) {
     assert.match(users, new RegExp(field));
@@ -39,7 +39,7 @@ test('users page sends the frozen status, verification, and role filters', async
 });
 
 test('users page consumes the frozen identity fields without inventing tags', async () => {
-  const users = await read('src/routes/admin/users.tsx');
+  const users = await read('src/routes/admin/users/index.tsx');
 
   assert.match(users, /AdminPageHeader/);
   assert.match(users, /isActive/);
@@ -81,7 +81,7 @@ test('permission projection keeps management roles for object-scope UI decisions
 });
 
 test('users page links each row to the frozen user detail route', async () => {
-  const users = await read('src/routes/admin/users.tsx');
+  const users = await read('src/routes/admin/users/index.tsx');
   const route = await read('src/routes/admin/route.tsx');
 
   assert.match(users, /\/admin\/users\/\$\{encodeURIComponent\(user\.id\)\}/);
