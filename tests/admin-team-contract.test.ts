@@ -85,15 +85,17 @@ test('team deletion names the target and confirms the soft-delete consequence', 
 
 test('team writes preserve input, block duplicate submissions, and invalidate queries', async () => {
   const source = await read('src/routes/admin/team.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /createMutation\.isPending/);
   assert.match(source, /editMutation\.isPending/);
   assert.match(source, /toggleActiveMutation\.isPending/);
   assert.match(source, /deleteMutation\.isPending/);
   assert.match(source, /retryLastWrite/);
-  assert.match(source, /\.variables/);
+  assert.match(hook, /\.variables/);
   assert.match(source, /invalidateAfterMutation/);
-  assert.match(source, /invalidateQueries\(\{ queryKey: \['admin-team'\] \}\)/);
+  assert.match(source, /invalidateKeys: \[\['admin-team'\]/);
+  assert.match(hook, /invalidateQueries\(\{ queryKey \}\)/);
 });
 
 test('team type mirrors the frozen admin response shape', async () => {

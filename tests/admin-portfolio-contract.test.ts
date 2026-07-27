@@ -46,6 +46,7 @@ test('portfolio page consumes the frozen paginated CRUD contract', async () => {
 
 test('portfolio page uses shared client, fixed form fields, and error states', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /from '@\/lib\/api-client'/);
   assert.match(source, /apiGet</);
@@ -57,7 +58,7 @@ test('portfolio page uses shared client, fixed form fields, and error states', a
   assert.match(source, /Textarea/);
   assert.match(source, /AdminConflictState/);
   assert.match(source, /AdminErrorState/);
-  assert.match(source, /error instanceof ApiError && error\.isConflict/);
+  assert.match(hook, /error instanceof ApiError && error\.isConflict/);
 });
 
 test('portfolio page exposes the fixed category and section editors', async () => {
@@ -88,18 +89,17 @@ test('portfolio deletion names the target and confirms the soft-delete consequen
 
 test('portfolio writes preserve input, block duplicate submissions, and invalidate queries', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /createMutation\.isPending/);
   assert.match(source, /editMutation\.isPending/);
   assert.match(source, /toggleActiveMutation\.isPending/);
   assert.match(source, /deleteMutation\.isPending/);
   assert.match(source, /retryLastWrite/);
-  assert.match(source, /\.variables/);
+  assert.match(hook, /\.variables/);
   assert.match(source, /invalidateAfterMutation/);
-  assert.match(
-    source,
-    /invalidateQueries\(\{ queryKey: \['admin-portfolio'\] \}\)/
-  );
+  assert.match(source, /invalidateKeys: \[\['admin-portfolio'\]\]/);
+  assert.match(hook, /invalidateQueries\(\{ queryKey \}\)/);
 });
 
 test('portfolio page sends only the frozen fields and no upload API', async () => {

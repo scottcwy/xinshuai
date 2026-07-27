@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +14,7 @@ import {
   apiPost,
   type PageResult,
 } from '@/lib/api-client';
+import { useAdminWriteFeedback } from '@/hooks/use-admin-write-feedback';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
@@ -178,7 +174,6 @@ function nonEmptyText(values: string[]) {
 }
 
 function CasesPage() {
-  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite =
     permissionsQuery.data?.hasPermission('site-content.write') ?? false;
@@ -192,8 +187,18 @@ function CasesPage() {
     null
   );
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
-  const [writeError, setWriteError] = useState<Error | null>(null);
+  const {
+    writeConflict,
+    writeError,
+    handleWriteError,
+    clearWriteFeedback,
+    reloadAfterWriteConflict,
+    invalidateAfterMutation,
+    retryWrite,
+  } = useAdminWriteFeedback({
+    reloadKeys: [['admin-portfolio']],
+    invalidateKeys: [['admin-portfolio']],
+  });
 
   useEffect(() => {
     setPage(1);
@@ -215,29 +220,6 @@ function CasesPage() {
     placeholderData: keepPreviousData,
     retry: false,
   });
-
-  function handleWriteError(error: Error) {
-    if (error instanceof ApiError && error.isConflict) {
-      setWriteConflict(error);
-      setWriteError(null);
-      return;
-    }
-    setWriteError(error);
-  }
-
-  function clearWriteFeedback() {
-    setWriteConflict(null);
-    setWriteError(null);
-  }
-
-  function reloadAfterWriteConflict() {
-    setWriteConflict(null);
-    void queryClient.refetchQueries({ queryKey: ['admin-portfolio'] });
-  }
-
-  function invalidateAfterMutation() {
-    queryClient.invalidateQueries({ queryKey: ['admin-portfolio'] });
-  }
 
   const createForm = useForm({
     defaultValues: emptyForm,
@@ -336,25 +318,12 @@ function CasesPage() {
   }
 
   function retryLastWrite() {
-    const lastError = writeError;
-    if (createMutation.error === lastError && createMutation.variables) {
-      createMutation.mutate(createMutation.variables);
-      return;
-    }
-    if (editMutation.error === lastError && editMutation.variables) {
-      editMutation.mutate(editMutation.variables);
-      return;
-    }
-    if (
-      toggleActiveMutation.error === lastError &&
-      toggleActiveMutation.variables
-    ) {
-      toggleActiveMutation.mutate(toggleActiveMutation.variables);
-      return;
-    }
-    if (deleteMutation.error === lastError && deleteMutation.variables) {
-      deleteMutation.mutate(deleteMutation.variables);
-    }
+    retryWrite([
+      createMutation,
+      editMutation,
+      toggleActiveMutation,
+      deleteMutation,
+    ]);
   }
 
   const hasOpenWriteDialog = createOpen || Boolean(editingCase || deletingCase);

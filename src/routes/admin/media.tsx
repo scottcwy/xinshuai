@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   AlertTriangle,
@@ -28,6 +23,7 @@ import {
   apiPost,
   type PageResult,
 } from '@/lib/api-client';
+import { useAdminWriteFeedback } from '@/hooks/use-admin-write-feedback';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
@@ -186,7 +182,6 @@ function AdminHlsPlayer({ src, title }: { src: string; title: string }) {
 }
 
 function MediaPage() {
-  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite = permissionsQuery.data?.hasPermission('media.write') ?? false;
   const [page, setPage] = useState(1);
@@ -212,8 +207,24 @@ function MediaPage() {
   const [uploadTitle, setUploadTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
-  const [writeError, setWriteError] = useState<Error | null>(null);
+  const {
+    writeConflict,
+    writeError,
+    handleWriteError,
+    clearWriteFeedback: clearFeedback,
+    reloadAfterWriteConflict: reloadAfterConflict,
+    invalidateAfterMutation: invalidate,
+    retryWrite,
+  } = useAdminWriteFeedback({
+    reloadKeys: [['admin-media-assets']],
+    invalidateKeys: [['admin-media-assets']],
+    onReloadAfterConflict: () => {
+      uploadMutation.reset();
+      editMutation.reset();
+      deleteMutation.reset();
+      playbackMutation.reset();
+    },
+  });
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -249,31 +260,6 @@ function MediaPage() {
     enabled: Boolean(selectedAsset),
     retry: false,
   });
-
-  function clearFeedback() {
-    setWriteConflict(null);
-    setWriteError(null);
-  }
-
-  function handleWriteError(error: Error) {
-    if (error instanceof ApiError && error.isConflict) {
-      setWriteConflict(error);
-      setWriteError(null);
-    } else setWriteError(error);
-  }
-
-  function invalidate() {
-    queryClient.invalidateQueries({ queryKey: ['admin-media-assets'] });
-  }
-
-  function reloadAfterConflict() {
-    setWriteConflict(null);
-    uploadMutation.reset();
-    editMutation.reset();
-    deleteMutation.reset();
-    playbackMutation.reset();
-    void queryClient.refetchQueries({ queryKey: ['admin-media-assets'] });
-  }
 
   const uploadMutation = useMutation({
     mutationFn: async (input: {
@@ -348,15 +334,12 @@ function MediaPage() {
   });
 
   function retryLastWrite() {
-    const error = writeError;
-    if (uploadMutation.error === error && uploadMutation.variables)
-      uploadMutation.mutate(uploadMutation.variables);
-    else if (editMutation.error === error && editMutation.variables)
-      editMutation.mutate(editMutation.variables);
-    else if (deleteMutation.error === error && deleteMutation.variables)
-      deleteMutation.mutate(deleteMutation.variables);
-    else if (playbackMutation.error === error && playbackMutation.variables)
-      playbackMutation.mutate(playbackMutation.variables);
+    retryWrite([
+      uploadMutation,
+      editMutation,
+      deleteMutation,
+      playbackMutation,
+    ]);
   }
 
   const columns: Column<AdminMediaAsset>[] = [

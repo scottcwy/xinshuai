@@ -15,23 +15,28 @@ test('portfolio isActive filtering stays server-side', async () => {
 
 test('portfolio writes invalidate the list query after every mutation', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   const calls = source.match(/invalidateAfterMutation\(\)/g)?.length ?? 0;
   assert.ok(calls >= 4, `expected >= 4 invalidation calls, got ${calls}`);
-  assert.match(
-    source,
-    /refetchQueries\(\{ queryKey: \['admin-portfolio'\] \}\)/
-  );
+  assert.match(source, /reloadKeys: \[\['admin-portfolio'\]\]/);
+  assert.match(source, /invalidateKeys: \[\['admin-portfolio'\]\]/);
+  assert.match(hook, /refetchQueries\(\{ queryKey \}\)/);
+  assert.match(hook, /invalidateQueries\(\{ queryKey \}\)/);
 });
 
 test('portfolio conflicts reload and non-conflict failures retry the same variables', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /reloadAfterWriteConflict/);
   assert.match(source, /retryLastWrite/);
-  assert.match(source, /createMutation\.variables/);
-  assert.match(source, /editMutation\.variables/);
-  assert.match(source, /deleteMutation\.variables/);
+  assert.match(
+    source,
+    /retryWrite\(\[\s*createMutation,\s*editMutation,\s*toggleActiveMutation,\s*deleteMutation,\s*\]\)/
+  );
+  assert.match(hook, /mutation\.error === lastError && mutation\.variables/);
+  assert.match(hook, /mutation\.mutate\(mutation\.variables\)/);
 });
 
 test('portfolio page fail-closes unauthorized requests through shared states', async () => {

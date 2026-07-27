@@ -39,6 +39,7 @@ test('brand page consumes the frozen paginated CRUD contract', async () => {
 
 test('brand page uses the shared client, forms, and shared error states', async () => {
   const source = await read('src/routes/admin/brand.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /from '@\/lib\/api-client'/);
   assert.match(source, /apiGet</);
@@ -49,7 +50,7 @@ test('brand page uses the shared client, forms, and shared error states', async 
   assert.match(source, /TextField/);
   assert.match(source, /AdminConflictState/);
   assert.match(source, /AdminErrorState/);
-  assert.match(source, /error instanceof ApiError && error\.isConflict/);
+  assert.match(hook, /error instanceof ApiError && error\.isConflict/);
 });
 
 test('brand page keeps high-risk deletion explicit without inventing a password field', async () => {
@@ -64,13 +65,14 @@ test('brand page keeps high-risk deletion explicit without inventing a password 
 
 test('brand page preserves form state and disables duplicate writes', async () => {
   const source = await read('src/routes/admin/brand.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /createMutation\.isPending/);
   assert.match(source, /editMutation\.isPending/);
   assert.match(source, /toggleActiveMutation\.isPending/);
   assert.match(source, /deleteMutation\.isPending/);
   assert.match(source, /retryLastWrite/);
-  assert.match(source, /\.variables/);
+  assert.match(hook, /\.variables/);
 });
 
 test('brand page sends only the frozen brand fields', async () => {
