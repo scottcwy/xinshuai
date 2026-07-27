@@ -41,7 +41,7 @@ test('media asset picker is controlled and supports clearing a selection', async
 
 test('all supported asset references use the shared picker', async () => {
   const sources = await Promise.all([
-    read('src/routes/admin/courses.tsx'),
+    read('src/routes/admin/courses/index.tsx'),
     read('src/routes/admin/courses/$courseId.tsx'),
     read('src/routes/admin/cases.tsx'),
     read('src/routes/admin/team.tsx'),

@@ -7,7 +7,7 @@ const root = new URL('../', import.meta.url);
 test('implemented Dashboard list pages share Query and table refresh semantics', async () => {
   const pages = [
     'users.tsx',
-    'courses.tsx',
+    'courses/index.tsx',
     'permissions.tsx',
     'roles.tsx',
     'alerts.tsx',
@@ -55,7 +55,7 @@ test('filter pages keep draft values separate from submitted Query filters', asy
 test('implemented Dashboard tables expose page-specific accessible names', async () => {
   const labels: Record<string, string> = {
     'users.tsx': '用户列表',
-    'courses.tsx': '课程列表',
+    'courses/index.tsx': '课程列表',
     'permissions.tsx': '权限码列表',
     'roles.tsx': '角色列表',
     'alerts.tsx': '系统告警列表',

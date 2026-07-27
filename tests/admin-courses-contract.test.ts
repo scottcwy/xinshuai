@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
 const read = (path: string) => readFile(new URL(path, root), 'utf8');
 
 test('courses page consumes the frozen paginated list contract', async () => {
-  const courses = await read('src/routes/admin/courses.tsx');
+  const courses = await read('src/routes/admin/courses/index.tsx');
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
 
   assert.match(courses, /apiGet<PageResult<unknown>>/);

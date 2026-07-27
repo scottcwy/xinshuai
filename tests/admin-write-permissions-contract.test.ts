@@ -44,7 +44,7 @@ test('shared read-only notice explains a read permission without enabling writes
 });
 
 test('course and site-content editors expose read-only state without guessing permissions', async () => {
-  const courses = await read('src/routes/admin/courses.tsx');
+  const courses = await read('src/routes/admin/courses/index.tsx');
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
   const content = await read('src/routes/admin/-site-content-page.tsx');
 
