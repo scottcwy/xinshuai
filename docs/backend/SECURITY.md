@@ -66,6 +66,18 @@
 - 管理端 `kind=image` 固定进入公开 Bucket，`kind=video` 固定进入私有业务 Bucket；学员附件只能通过 `/api/me/attachments` 创建并固定进入私有业务 Bucket。
 - 管理员按权限管理全部媒体；教师只能管理自己创建的资产，并只读查看所授课程已引用资产。任何私有媒体响应都不得返回 source/manifest Key 或永久 URL。
 - 附件上传记录 owner，单次 submission 最多 5 个/200 MB；每用户 pending 最多 10 个/500 MB，24 小时自动清理。
+
+## Release Blockers
+
+以下规则仍然有效且不得从契约中删除，但当前实现未满足；每项状态均为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：
+
+- `GET/POST /api/admin/assignments` 必须执行 `course_teacher` 对象范围，教师不得枚举全局作业或为未绑定课程创建作业。
+- 已发布课程的 PATCH、结构新增和教师替换不得直接改变线上版本；必须先冻结并实现草稿版本、下架和再次发布生命周期。
+- 课程更新、软删除、章节/小节结构调整和教师绑定必须与业务写入在同一事务中记录审计。
+- Submission 创建必须拒绝重复附件，强制最多 5 个和合计 200 MB，并在事务绑定成功后清除 `media_asset.pendingExpiresAt`。
+- `/api/me/course-access-grants?courseId=` 必须始终同时限定当前 Session 用户；不得依靠前端过滤。
+- `/api/me/submissions/:submissionId/reviews` 必须只允许提交所有者读取，并保留资格失效后的本人历史读取语义。
+- 生产 Web、反向代理和 CDN 的 access log 必须脱敏 playback manifest 路径 token；完成部署级验证前不能宣称播放链路满足日志保密要求。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
 
 ## 播放与下载授权

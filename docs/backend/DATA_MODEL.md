@@ -4,6 +4,8 @@
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
+Submission 附件绑定规则仍为数据完整性要求，但服务尚未完整执行；重复附件拒绝、最多 5 个、总计 200 MB 以及绑定后清除 `media_asset.pending_expires_at` 的状态为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`。
+
 ## Schema 原则
 
 - 生产权威模板为 `src/config/db/schema.postgres.ts`。
@@ -60,6 +62,7 @@
 - `submission(assignment_id, user_id, attempt_no)` 唯一；每次提交都是新记录。
 - `submission_review(submission_id, created_at, id)` 保留每次批改；当前批改是最新未失效记录。
 - `submission`、`submission_attachment` 和 `submission_review` 不级联删除；历史事实只能追加或由失效时间标记排除。
+- 创建 submission 时必须在同一事务中校验附件 owner、未绑定状态、重复 ID、数量和总大小，写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
 - `lesson_progress(user_id, lesson_id)` 和 `video_progress(user_id, lesson_id)` 唯一；资格过期不删除进度。
 - `lesson_progress` 的 `completed` 默认 `false`；`completed_at` 只在首次完成时写入，普通进度上报不得清空。
 - `video_progress.position_seconds` 为非负整数；`duration_seconds` 从关联 `media_asset.duration_seconds` 读取，可为空；已知时位置不得超过时长。

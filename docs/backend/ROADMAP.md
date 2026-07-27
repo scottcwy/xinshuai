@@ -6,7 +6,7 @@
 
 实现状态：`IN_PROGRESS`
 
-- 验收证据：backend 测试、`pnpm build` 和 `git diff --check` 已通过；现有 PostgreSQL migration 已通过真实 `drizzle-kit migrate` 在临时 PostgreSQL 16 数据库执行，并核对 33 张表、媒体表、外键和索引；临时数据库与凭证已删除。当前基线没有安全 down migration，生产 rollback 必须走上线前备份恢复；全量 `pnpm exec tsc --noEmit` 仍被既有前端视觉组件错误阻断。
+- 验收证据：backend 测试、`pnpm build` 和 `git diff --check` 已通过；现有 PostgreSQL migration 已通过真实 `drizzle-kit migrate` 在临时 PostgreSQL 16 数据库执行，并核对 33 张表、媒体表、外键和索引；临时数据库与凭证已删除。当前基线没有安全 down migration，生产 rollback 必须走上线前备份恢复。全量 `pnpm exec tsc --noEmit` 已在 2026-07-27 文档清洗前基线通过，后续以每轮新鲜检查结果为准。
 
 - 切换并验证 PostgreSQL Schema 和可逆迁移。
 - 固化 `/api/admin/*`、`/api/me/*`、`/api/public/*` 命名空间。

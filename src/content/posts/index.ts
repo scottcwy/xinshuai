@@ -5,16 +5,14 @@ import { baseLocale } from '@/paraglide/runtime.js';
 /**
  * Local blog posts written as MDX files in this directory.
  * File naming: `<slug>.<locale>.mdx` (falls back to the base locale).
- * Register every local post slug here — it drives loading and the sitemap.
+ * Register every local post slug here — it drives loading, the sitemap, and
+ * both llms text feeds.
  *
  * This module is isomorphic (safe in client bundles). Database posts are
  * fetched through the server functions in ./server.ts and merged with the
  * local posts via the pure helpers below.
  */
-export const BLOG_POST_SLUGS = [
-  'what-is-shipany',
-  'blocks-vs-components',
-] as const;
+export const BLOG_POST_SLUGS: readonly string[] = [];
 
 export type BlogPostMeta = {
   title: string;
@@ -54,7 +52,7 @@ const postModules = import.meta.glob<PostModule>('/src/content/posts/*.mdx', {
 });
 
 export function loadLocalPost(slug: string, locale: string): PostModule | null {
-  if (!BLOG_POST_SLUGS.includes(slug as (typeof BLOG_POST_SLUGS)[number])) {
+  if (!BLOG_POST_SLUGS.includes(slug)) {
     return null;
   }
   return (

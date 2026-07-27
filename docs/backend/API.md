@@ -418,7 +418,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 ## 课程、结构与教师
 
-当前子切片状态：`IMPLEMENTED`。课程结构管理已覆盖课程、章节、小节、作业和 `free/restricted` 校验；课程发布会查询关联 `media_asset`，只有全部视频资产为 ready 才能发布。
+当前子切片状态：基础课程结构和首次发布为 `IMPLEMENTED`。以下安全与生命周期规则为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：教师作业接口必须执行 `course_teacher` 对象范围；已发布课程不得由 PATCH、结构新增或教师替换直接改变线上版本；课程更新、软删除、结构调整和教师绑定必须写审计。
 
 - `/api/admin/courses`：课程列表与创建。
 - `/api/admin/courses/:courseId`：课程详情、修改和软删除。
@@ -429,6 +429,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `GET/PUT /api/admin/courses/:courseId/teachers`（教师绑定 slice 已实现）
 
 课程字段包含 `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order`，`access_policy` 只允许 `free/restricted`。教师对所有课程子资源的访问都必须验证 `course_teacher`。
+
+`GET/POST /api/admin/assignments` 当前只检查全局权限，尚未执行上述对象范围。章节、小节和作业目前也没有 PATCH、DELETE 或 reorder 契约。已发布课程的 draft/version/unpublish/republish 模型尚未实现；调用方不得把当前直接写线上记录的行为描述为完整发布生命周期。
 
 发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。
 
@@ -573,7 +575,7 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 - `GET /api/admin/courses/:courseId/access-grants`：按课程分页读取全部资格流水。
 - `POST /api/admin/courses/:courseId/access-grants`：创建人工资格，只有 `restricted` 课程允许。
 - `POST /api/admin/access-grants/:grantId/revoke`：撤销一条资格。
-- `GET /api/me/course-access-grants`：分页读取当前用户自己的资格历史。
+- `GET /api/me/course-access-grants`：分页读取当前用户自己的资格历史。可选 `courseId` 白名单筛选为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`；服务端必须始终同时附加当前 Session 的 `userId` 条件。
 
 人工资格请求体为 `{ userId, days, reason }`。`days` 为正整数，`reason` 为必填且最多 2000 个字符；每次人工赠送生成独立 `sourceType=manual` 记录。新记录的 `startsAt` 为 `max(now, 当前用户该课程未撤销资格的最晚 expiresAt)`，`expiresAt` 为起点顺延 `days` 天。
 
@@ -591,13 +593,17 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 
 ## 作业、提交与批改
 
-当前纵向切片状态：`VERIFIED`；提交、附件、批改的不可变核心和 API 已实现，restricted 新提交已在同一事务内读取有效 `course_access_grant`。资格和订单生命周期另见本节阶段 5 契约。
+当前纵向切片状态：提交、附件和管理端批改基础为 `IMPLEMENTED`。下列规则为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：新建提交必须在事务内拒绝重复附件、限制最多 5 个和总计 200 MB，并在绑定后清除资产 `pendingExpiresAt`；学员本人批改历史接口必须实现。
 
 - `POST /api/me/assignments/:assignmentId/submissions`
 - `GET /api/me/assignments/:assignmentId/submissions`
 - `GET /api/admin/assignments/:assignmentId/submissions`
 - `GET /api/admin/submissions/:submissionId/reviews`
 - `POST /api/admin/submissions/:submissionId/reviews`
+
+学员批改历史端点状态：`PLANNED`；安全要求为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`。
+
+- `GET /api/me/submissions/:submissionId/reviews`（`REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`）
 
 提交请求体：
 
@@ -611,6 +617,7 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 - `contentHtml` 为必填非空字符串，服务端清洗后保存，最大 200000 字符。
 - `attachmentAssetIds` 可选，只能引用当前用户拥有、`kind=attachment`、私有业务 Bucket 且状态为 `ready` 的媒体资产。
 - 单次 submission 最多绑定 5 个附件，附件总大小不超过 200 MB；ID 不得重复。附件必须仍处于未绑定状态，创建 submission 时在同一数据库事务内写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。
+- 上述附件数量、总大小、重复 ID 拒绝和 pending 清除是强制契约，不因当前服务尚未实现而降级；统一错误码为 `SUBMISSION_ATTACHMENT_INVALID`，任一校验失败必须回滚整个事务。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, userId, attemptNo, contentHtml, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, createdAt`。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
 

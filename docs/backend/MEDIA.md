@@ -6,6 +6,7 @@
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
 - 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权、附件下载授权和容量采集已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。pending 附件清理仍需部署清理调度；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- Submission 绑定时清除 `media_asset.pendingExpiresAt` 及事务内附件数量/总大小/重复校验当前为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`；这里描述的是必须实现的生命周期，不是对现状的通过声明。
 
 ## V1 目标
 
@@ -99,7 +100,7 @@ Token 默认有效期 10 分钟，R2 分片签名 URL 默认 15 分钟。资格�
 - 有引用时返回 `409 RESOURCE_IN_USE`，不自动解除业务关系。
 - 无引用时先软删除，再通过可重试清理任务删除 R2 对象。
 - Worker 启动时和每日清理超过 24 小时的本地临时目录。
-- 未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`，24 小时后由清理任务删除；绑定 submission 时只写数据库关系并清除到期时间，不复制或移动 R2 对象。
+- 未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`，24 小时后由清理任务删除；绑定 submission 时只写数据库关系并清除到期时间，不复制或移动 R2 对象。绑定和清除必须与 submission 创建处于同一事务，当前状态为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`。
 - `processing` 超过 3 小时且无有效任务的资产生成告警。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
 
