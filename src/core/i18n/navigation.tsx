@@ -1,8 +1,9 @@
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, ComponentType, ReactNode } from 'react';
 import {
   Link as RouterLink,
   useLocation,
   useRouter as useTanStackRouter,
+  type NavigateOptions,
 } from '@tanstack/react-router';
 
 import { getLocale } from '@/paraglide/runtime.js';
@@ -22,12 +23,26 @@ type LinkProps = Omit<ComponentProps<'a'>, 'href'> & {
   children?: ReactNode;
 };
 
+// The typed route tree cannot describe our hrefs: they are locale-free
+// strings that only become real URLs after the Paraglide rewrite. The two
+// untyped hops below are the module's only escape hatches — every exported
+// API keeps complete `href: string` typings.
+const UntypedRouterLink = RouterLink as unknown as ComponentType<
+  Omit<ComponentProps<'a'>, 'href'> & { to: string; children?: ReactNode }
+>;
+
+const asNavigateOptions = (options: {
+  to: string;
+  search?: Record<string, string>;
+  hash?: string;
+  replace?: boolean;
+}) => options as unknown as NavigateOptions;
+
 export function Link({ href, locale, prefetch, ...rest }: LinkProps) {
   if (/^(https?:|mailto:|tel:|#)/.test(href)) {
     return <a href={href} {...rest} />;
   }
-  const Comp = RouterLink as any;
-  return <Comp to={href} {...rest} />;
+  return <UntypedRouterLink to={href} {...rest} />;
 }
 
 export function usePathname(): string {
@@ -54,10 +69,12 @@ export function useRouter() {
     // navigate() goes through the router rewrite so outgoing URLs are
     // localized — do not switch this back to history.push.
     push: (href: string) => {
-      router.navigate(toNavigateOptions(href) as any);
+      router.navigate(asNavigateOptions(toNavigateOptions(href)));
     },
     replace: (href: string) => {
-      router.navigate({ ...toNavigateOptions(href), replace: true } as any);
+      router.navigate(
+        asNavigateOptions({ ...toNavigateOptions(href), replace: true })
+      );
     },
     back: () => router.history.back(),
     forward: () => router.history.forward(),

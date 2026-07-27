@@ -70,7 +70,7 @@ function SignUpPage() {
 
   const afterLoginUrl = redirectParam
     ? `/auth-callback?redirect=${encodeURIComponent(redirectParam)}`
-    : safeCallbackUrl || '/settings';
+    : safeCallbackUrl || '/learn';
 
   // Carry callbackUrl/redirect across to sign-in so the destination survives the switch.
   const switchQuery = (() => {
@@ -115,8 +115,11 @@ function SignUpPage() {
             await apiPost('/api/invite-codes/validate', {
               code: trimmedInvite,
             });
-          } catch (err: any) {
-            setError(err?.message || m['common.sign.invite_code_invalid']());
+          } catch (err) {
+            setError(
+              (err instanceof Error && err.message) ||
+                m['common.sign.invite_code_invalid']()
+            );
             return;
           }
         }
@@ -156,8 +159,8 @@ function SignUpPage() {
           });
           router.push(verifyPath);
         }
-      } catch (err: any) {
-        setError(err.message || 'Sign up failed');
+      } catch (err) {
+        setError((err instanceof Error && err.message) || 'Sign up failed');
       }
     },
   });

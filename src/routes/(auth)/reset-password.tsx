@@ -63,8 +63,8 @@ function ResetPasswordPage() {
           setSuccess(true);
           setTimeout(() => router.push('/sign-in'), 1500);
         }
-      } catch (err: any) {
-        setError(err.message || 'Reset failed');
+      } catch (err) {
+        setError((err instanceof Error && err.message) || 'Reset failed');
       }
     },
   });

@@ -57,7 +57,7 @@ function SignInPage() {
 
   const afterLoginUrl = redirectParam
     ? `/auth-callback?redirect=${encodeURIComponent(redirectParam)}`
-    : safeCallbackUrl || '/settings';
+    : safeCallbackUrl || '/learn';
 
   // Wait for query parsing so an authenticated session keeps its requested page.
   useEffect(() => {
@@ -124,8 +124,8 @@ function SignInPage() {
           navigatingRef.current = true;
           window.location.assign(localizeHref(afterLoginUrl));
         }
-      } catch (err: any) {
-        setError(err.message || 'Sign in failed');
+      } catch (err) {
+        setError((err instanceof Error && err.message) || 'Sign in failed');
       }
     },
   });

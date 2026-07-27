@@ -204,8 +204,11 @@ function VerifyEmailPage() {
       }
       markSentNow(email);
       setCooldownSeconds(getCooldownRemainingSeconds(email));
-    } catch (e: any) {
-      toast.error(e?.message || m['common.sign.verify_email_send_failed']());
+    } catch (e) {
+      toast.error(
+        (e instanceof Error && e.message) ||
+          m['common.sign.verify_email_send_failed']()
+      );
     } finally {
       setLoading(false);
     }

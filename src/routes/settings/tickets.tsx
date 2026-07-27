@@ -155,8 +155,8 @@ function TicketsPage() {
       setMessages(data.messages);
       setReplyAttachments([]);
       setReplyUploaderKey((k) => k + 1);
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+    } catch (e) {
+      toast.error((e instanceof Error && e.message) || 'Failed');
     }
   }
 
@@ -176,8 +176,8 @@ function TicketsPage() {
       setUploaderKey((k) => k + 1);
       setPage(1);
       refreshList();
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+    } catch (e) {
+      toast.error((e instanceof Error && e.message) || 'Failed');
     } finally {
       setSubmitting(false);
     }
@@ -194,8 +194,8 @@ function TicketsPage() {
       setReply('');
       await openDetail(activeTicket);
       refreshList();
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+    } catch (e) {
+      toast.error((e instanceof Error && e.message) || 'Failed');
     } finally {
       setReplying(false);
     }
@@ -208,8 +208,8 @@ function TicketsPage() {
       toast.success(m['settings.tickets.close_success']());
       setActiveTicket(null);
       refreshList();
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+    } catch (e) {
+      toast.error((e instanceof Error && e.message) || 'Failed');
     }
   }
 
