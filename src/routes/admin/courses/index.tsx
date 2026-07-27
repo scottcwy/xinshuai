@@ -50,8 +50,8 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 
-import { normalizeAdminCourseList, type AdminCourse } from './-course-types';
-import { MediaAssetField } from './-media-asset-picker';
+import { normalizeAdminCourseList, type AdminCourse } from '../-course-types';
+import { MediaAssetField } from '../-media-asset-picker';
 
 const PAGE_SIZE = 10;
 
@@ -500,6 +500,6 @@ type DashboardForm<T> = ReactFormExtendedApi<
   any
 >;
 
-export const Route = createFileRoute('/admin/courses')({
+export const Route = createFileRoute('/admin/courses/')({
   component: CoursesPage,
 });

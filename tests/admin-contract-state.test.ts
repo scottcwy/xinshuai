@@ -290,7 +290,7 @@ test('unfrozen contract pages do not invent stable error codes', async () => {
   const paths = [
     'src/routes/admin/route.tsx',
     'src/routes/admin/brand.tsx',
-    'src/routes/admin/courses.tsx',
+    'src/routes/admin/courses/index.tsx',
     'src/routes/admin/grading.tsx',
     'src/routes/admin/media-tasks.tsx',
     'src/routes/admin/media.tsx',

@@ -184,7 +184,7 @@ test('Dashboard auth and list queries fail fast for stable error states', async 
   const hook = await read('src/hooks/use-user-permissions.ts');
   const pages = await Promise.all([
     read('src/routes/admin/users.tsx'),
-    read('src/routes/admin/courses.tsx'),
+    read('src/routes/admin/courses/index.tsx'),
     read('src/routes/admin/permissions.tsx'),
     read('src/routes/admin/roles.tsx'),
   ]);

@@ -44,3 +44,19 @@ test('course detail is explicitly registered instead of relying on prefix matchi
     /href: '\/admin\/courses\/\:courseId', permissions: \['courses\.read'\]/
   );
 });
+
+test('course list is an index route so the detail route renders independently', async () => {
+  const indexRouteExists = await read(
+    'src/routes/admin/courses/index.tsx'
+  ).then(
+    () => true,
+    () => false
+  );
+  const parentListRouteExists = await read('src/routes/admin/courses.tsx').then(
+    () => true,
+    () => false
+  );
+
+  assert.equal(indexRouteExists, true);
+  assert.equal(parentListRouteExists, false);
+});
