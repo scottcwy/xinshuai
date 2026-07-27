@@ -7,7 +7,7 @@ function HomeContentPage() {
     <SiteContentPage
       contentKey="home-content"
       title="首页内容"
-      description="维护固定首页区块草稿、预览、发布和版本历史；不提供任意页面搭建器。"
+      description="维护首页首屏、业务模块、合作问答和行动区，并管理草稿、发布与版本历史。"
     />
   );
 }

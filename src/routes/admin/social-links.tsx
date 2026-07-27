@@ -58,7 +58,7 @@ const socialAccountSchema = z.object({
   name: z.string().min(1, '名称不能为空').max(100, '名称最多100个字符'),
   logoImageAssetId: z
     .string()
-    .max(100, 'Logo 资产 ID 最多100个字符')
+    .max(100, 'Logo 素材标识最多100个字符')
     .optional(),
   url: z
     .string()
@@ -321,7 +321,7 @@ function SocialLinksPage() {
     },
     {
       id: 'logoImageAssetId',
-      header: 'Logo 资产 ID',
+      header: '素材标识',
       cell: (account) =>
         account.logoImageAssetId ? (
           <span className="font-mono text-xs">{account.logoImageAssetId}</span>
@@ -383,7 +383,7 @@ function SocialLinksPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="社交账号"
-        description="维护官网展示的社交账号、Logo 资产引用、HTTPS 链接、排序和显隐。"
+        description="维护官网展示的社交账号、Logo 图片、链接、排序和显隐。"
         action={
           canWrite ? (
             <Dialog
@@ -442,7 +442,7 @@ function SocialLinksPage() {
                       {(field) => (
                         <MediaAssetField
                           field={field}
-                          label="Logo 图片资产"
+                          label="Logo 图片"
                           kind="image"
                         />
                       )}
@@ -555,7 +555,7 @@ function SocialLinksPage() {
           <DialogHeader>
             <DialogTitle>编辑社交账号</DialogTitle>
             <DialogDescription>
-              修改社交账号的名称、Logo 资产引用、链接或排序。
+              修改社交账号的名称、Logo 图片、链接或排序。
             </DialogDescription>
           </DialogHeader>
           {editMutation.error === writeConflict && writeConflict && (
@@ -596,7 +596,7 @@ function SocialLinksPage() {
                 {(field) => (
                   <MediaAssetField
                     field={field}
-                    label="Logo 图片资产"
+                    label="Logo 图片"
                     kind="image"
                   />
                 )}

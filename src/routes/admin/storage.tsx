@@ -78,7 +78,7 @@ function ratio(value: number, total: number) {
 
 function capacityStatus(capacity: StorageCapacity) {
   if (capacity.videoUploadsBlocked) {
-    return { label: '已阻止视频上传', variant: 'destructive' as const };
+    return { label: '视频上传已暂停', variant: 'destructive' as const };
   }
   if (capacity.totalBytes >= capacity.warningThresholdBytes) {
     return { label: '已达到容量预警', variant: 'secondary' as const };
@@ -105,7 +105,7 @@ function StoragePage() {
       <AdminPageHeader
         eyebrow="管理后台 / 媒体与运维"
         title="存储容量"
-        description="查看三个资源桶和备份资源的最新容量快照，以及视频上传阈值。"
+        description="查看公开资源、课程媒体、附件和备份的容量使用情况，以及视频上传阈值。"
         action={
           <Button
             variant="outline"
@@ -134,13 +134,13 @@ function StoragePage() {
           error={capacityQuery.error}
           onRetry={() => capacityQuery.refetch()}
           retrying={capacityQuery.isFetching}
-          title="存储容量加载失败"
+          title="容量数据暂时无法加载"
         />
       )}
       {capacityQuery.isSuccess && !capacity && (
         <AdminEmptyState
-          title="暂无容量快照"
-          description="后端尚未返回可展示的容量快照。"
+          title="容量数据暂不可用"
+          description="暂时没有可展示的容量数据，请刷新后重试。"
           action={
             <Button
               variant="outline"
@@ -222,7 +222,7 @@ function StoragePage() {
                   }
                 />
                 <ThresholdRow
-                  label="视频上传阻断阈值"
+                  label="视频上传暂停阈值"
                   value={capacity.videoBlockThresholdBytes}
                   total={capacity.totalBytes}
                   reached={capacity.videoUploadsBlocked}
@@ -236,7 +236,7 @@ function StoragePage() {
                 {capacity.stale && (
                   <span className="text-destructive flex items-center gap-2">
                     <AlertTriangle className="size-4 shrink-0" />
-                    快照超过 60 分钟，数据可能已过期
+                    数据更新时间超过 60 分钟，请刷新后确认
                   </span>
                 )}
               </div>

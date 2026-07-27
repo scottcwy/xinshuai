@@ -229,7 +229,8 @@ test('media pages consume frozen management APIs without inventing a job list', 
     tasks,
     /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(id\)\}\/retry/
   );
-  assert.match(tasks, /当前 API 未提供全量任务列表/);
+  assert.match(tasks, /通过任务标识查询处理进度/);
+  assert.doesNotMatch(tasks, /当前 API 未提供全量任务列表/);
   assert.doesNotMatch(tasks, /\/api\/admin\/media-jobs\?/);
   assert.match(tasks, /AdminConflictState/);
   assert.match(tasks, /AdminErrorState/);
@@ -270,7 +271,7 @@ test('media task detail can load the related asset through the frozen asset endp
     /\/api\/admin\/media-assets\/\$\{encodeURIComponent\(job!?\.assetId\)\}/
   );
   assert.match(tasks, /queryKey: \['admin-media-asset', job\?\.assetId\]/);
-  assert.match(tasks, /资产详情/);
+  assert.match(tasks, /素材详情/);
   assert.match(tasks, /normalizeAdminMediaAsset/);
   assert.match(tasks, /assetQuery\.refetch\(\)/);
 });

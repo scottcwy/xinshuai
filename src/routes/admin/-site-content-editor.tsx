@@ -221,7 +221,7 @@ function EditorFooter({
   return (
     <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-muted-foreground text-xs">
-        只保存固定字段，HTML、组件、CSS 和自定义路由不会提交。
+        只保存当前页面提供的内容，页面结构和样式不会受到影响。
       </p>
       <Button type="submit" disabled={!canWrite || pending}>
         <Save className="size-4" />
@@ -249,7 +249,7 @@ export function SiteContentDraftEditor({
     validators: {
       onSubmit: z.object({ content: siteConfigDraftSchema }),
     },
-    onSubmitInvalid: () => toast.error('请检查固定字段后再保存'),
+    onSubmitInvalid: () => toast.error('请检查页面内容后再保存'),
     onSubmit: async ({ value }) => {
       await saveMutation.mutateAsync({
         version: document.version,
@@ -412,7 +412,7 @@ export function SiteContentDraftEditor({
                     >
                       <TextInput
                         id={`site-config-service-${index}-id`}
-                        label="服务 ID"
+                        label="服务标识"
                         value={service.id}
                         onChange={(id) =>
                           update({
@@ -497,7 +497,7 @@ export function SiteContentDraftEditor({
       </form.Field>
       {!canWrite && (
         <p className="text-muted-foreground text-sm">
-          当前账号没有 site-content.write，表单仅可查看。
+          当前账号没有编辑权限，表单仅可查看。
         </p>
       )}
       <EditorFooter canWrite={canWrite} pending={saveMutation.isPending} />
@@ -523,7 +523,7 @@ export function HomeContentDraftEditor({
     validators: {
       onSubmit: z.object({ content: homeContentDraftSchema }),
     },
-    onSubmitInvalid: () => toast.error('请检查固定字段后再保存'),
+    onSubmitInvalid: () => toast.error('请检查页面内容后再保存'),
     onSubmit: async ({ value }) => {
       await saveMutation.mutateAsync({
         version: document.version,
@@ -826,7 +826,7 @@ export function HomeContentDraftEditor({
       </form.Field>
       {!canWrite && (
         <p className="text-muted-foreground text-sm">
-          当前账号没有 site-content.write，表单仅可查看。
+          当前账号没有编辑权限，表单仅可查看。
         </p>
       )}
       <EditorFooter canWrite={canWrite} pending={saveMutation.isPending} />
@@ -851,7 +851,7 @@ function PrincipleEditor({
     <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_1fr_100px_auto]">
       <TextInput
         id={`home-principle-${index}-id`}
-        label="ID"
+        label="条目标识"
         value={item.id}
         onChange={(id) => onChange(updateAt(items, index, { ...item, id }))}
         disabled={disabled}
@@ -949,7 +949,7 @@ function RepeatableBusinessEditor({
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <TextInput
                 id={`home-business-${index}-id`}
-                label="ID"
+                label="条目标识"
                 value={business.id}
                 onChange={(id) =>
                   onChange(
@@ -1150,7 +1150,7 @@ function FaqItemEditor({
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_100px_auto]">
         <TextInput
           id={`home-faq-${index}-id`}
-          label="ID"
+          label="条目标识"
           value={item.id}
           onChange={(id) => onChange(updateAt(items, index, { ...item, id }))}
           disabled={disabled}

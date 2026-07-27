@@ -467,7 +467,7 @@ function UserDetailPage() {
                   ? user.isActive
                     ? '禁用用户'
                     : '重新启用用户'
-                  : '缺少 users.write 权限'
+                  : '暂不能修改账户状态'
               }
             >
               <Power className="size-4" />
@@ -483,7 +483,7 @@ function UserDetailPage() {
               title={
                 canReadRoles && canWriteRoles
                   ? '管理用户角色'
-                  : '需要 roles.read 和 users.roles.write 权限'
+                  : '暂不能编辑用户角色'
               }
             >
               <KeyRound className="size-4" />
@@ -491,12 +491,12 @@ function UserDetailPage() {
             </Button>
             {!canWriteStatus && (
               <p className="text-muted-foreground text-xs leading-5">
-                当前账号没有 users.write，状态修改入口已禁用。
+                当前账号没有账户状态管理权限，状态修改入口已禁用。
               </p>
             )}
             {(!canReadRoles || !canWriteRoles) && (
               <p className="text-muted-foreground text-xs leading-5">
-                当前账号没有完整的角色读取或替换权限，角色写入入口已禁用。
+                当前账号没有完整的角色查看或编辑权限，角色写入入口已禁用。
               </p>
             )}
           </CardContent>
@@ -633,7 +633,7 @@ function UserDetailPage() {
           <DialogHeader>
             <DialogTitle>管理用户角色</DialogTitle>
             <DialogDescription>
-              角色替换会撤销受影响的活动会话；保存使用完整角色集合，不会创建权限码。
+              角色替换会撤销受影响的活动会话；保存会完整更新该用户的角色。
             </DialogDescription>
           </DialogHeader>
           {rolesMutation.error && (

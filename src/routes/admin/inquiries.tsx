@@ -521,7 +521,7 @@ function InquiriesPage() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="inquiry-service">服务标识</FieldLabel>
+                <FieldLabel htmlFor="inquiry-service">咨询服务</FieldLabel>
                 <Input
                   id="inquiry-service"
                   value={draftFilters.service}
@@ -531,7 +531,7 @@ function InquiriesPage() {
                       service: event.target.value,
                     }))
                   }
-                  placeholder="按 site-config 服务 ID 筛选"
+                  placeholder="按服务名称或标识筛选"
                 />
               </Field>
               <Field>
@@ -653,7 +653,7 @@ function InquiriesPage() {
           <DialogHeader>
             <DialogTitle>留言详情</DialogTitle>
             <DialogDescription>
-              查看原始留言和通知状态；所有变更都会通过后端记录审计。
+              查看留言内容和通知状态；每次处理都会留下操作记录。
             </DialogDescription>
           </DialogHeader>
 
@@ -678,7 +678,7 @@ function InquiriesPage() {
               error={detailQuery.error}
               onRetry={() => detailQuery.refetch()}
               retrying={detailQuery.isFetching}
-              title="加载留言详情失败"
+              title="留言详情暂时无法打开"
               compact
             />
           )}
@@ -724,14 +724,6 @@ function InquiriesPage() {
                     <dt className="text-muted-foreground">清理时间</dt>
                     <dd className="min-w-0 break-words">
                       {formatDate(detail.purgeAfter)}
-                    </dd>
-                  </>
-                )}
-                {detail.notificationErrorCode && (
-                  <>
-                    <dt className="text-muted-foreground">通知错误</dt>
-                    <dd className="min-w-0 font-mono text-xs break-all">
-                      {detail.notificationErrorCode}
                     </dd>
                   </>
                 )}
@@ -813,7 +805,7 @@ function InquiriesPage() {
           <DialogHeader>
             <DialogTitle>确认软删除留言</DialogTitle>
             <DialogDescription>
-              软删除会让留言从默认列表隐藏，但在保留期限内可以恢复；不会删除审计记录。
+              留言会从默认列表隐藏，但在保留期限内可以恢复；历史处理记录会保留。
             </DialogDescription>
           </DialogHeader>
           {deleteTarget && (
@@ -835,7 +827,7 @@ function InquiriesPage() {
               onRetry={retryDelete}
               onReload={reloadQueries}
               retrying={deleteMutation.isPending}
-              title="软删除留言失败"
+              title="留言暂时未删除"
             />
           )}
           <FieldGroup>

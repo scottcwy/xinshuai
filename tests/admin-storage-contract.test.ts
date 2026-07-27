@@ -46,8 +46,9 @@ test('storage page renders threshold, stale and blocked-upload states', async ()
   assert.match(source, /videoBlockThresholdBytes/);
   assert.match(source, /videoUploadsBlocked/);
   assert.match(source, /capacity\.stale/);
-  assert.match(source, /快照超过 60 分钟/);
-  assert.match(source, /已阻止视频上传/);
+  assert.match(source, /数据更新时间超过 60 分钟，请刷新后确认/);
+  assert.match(source, /视频上传暂停阈值/);
+  assert.match(source, /视频上传已暂停/);
   assert.match(source, /公开资源/);
   assert.match(source, /课程媒体/);
   assert.match(source, /附件/);

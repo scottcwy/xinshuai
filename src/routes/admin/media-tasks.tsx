@@ -127,7 +127,7 @@ function MediaTasksPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 媒体与运维"
         title="媒体任务"
-        description="按任务 ID查询处理状态、租约、尝试次数和脱敏错误；当前 API 未提供全量任务列表。"
+        description="通过任务标识查询处理进度、重试次数和失败原因。"
       />
 
       {!canWrite && permissionsQuery.isSuccess && (
@@ -138,8 +138,7 @@ function MediaTasksPage() {
         <CardHeader>
           <CardTitle className="text-base">查询任务</CardTitle>
           <CardDescription>
-            查询只访问
-            `/api/admin/media-jobs/:jobId`，不会猜测或加载不存在的任务列表接口。
+            输入任务标识后，可查看处理进度并在需要时重新尝试。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -152,12 +151,12 @@ function MediaTasksPage() {
           >
             <div className="min-w-0 flex-1">
               <Field>
-                <FieldLabel htmlFor="media-job-id">任务 ID</FieldLabel>
+                <FieldLabel htmlFor="media-job-id">任务标识</FieldLabel>
                 <Input
                   id="media-job-id"
                   value={draftJobId}
                   onChange={(event) => setDraftJobId(event.target.value)}
-                  placeholder="输入 media job ID"
+                  placeholder="输入任务标识"
                 />
               </Field>
             </div>
@@ -185,7 +184,7 @@ function MediaTasksPage() {
           error={writeError}
           onRetry={() => jobId && retryMutation.mutate(jobId)}
           retrying={retryMutation.isPending}
-          title="任务操作失败"
+          title="任务操作未完成，请重试"
         />
       )}
 
@@ -203,7 +202,7 @@ function MediaTasksPage() {
           error={jobQuery.error}
           onRetry={() => jobQuery.refetch()}
           retrying={jobQuery.isFetching}
-          title="查询媒体任务失败"
+          title="任务暂时无法查询"
         />
       )}
       {job && (
@@ -211,13 +210,14 @@ function MediaTasksPage() {
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                任务 {job.id}
+                处理任务
                 <Badge variant={jobStatusVariant(job.status)}>
                   {jobStatusLabel(job.status)}
                 </Badge>
               </CardTitle>
               <CardDescription className="mt-2 break-all">
-                资产 ID：{job.assetId} · 类型：{job.kind}
+                任务标识：{job.id} · 素材类型：
+                {job.kind === 'video' ? '视频' : '图片'}
               </CardDescription>
             </div>
             {canWrite && (
@@ -250,13 +250,13 @@ function MediaTasksPage() {
                 error={retryMutation.error}
                 onRetry={() => retryMutation.mutate(job.id)}
                 retrying={retryMutation.isPending}
-                title="人工重试失败"
+                title="重新处理未完成"
               />
             )}
             <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-[140px_1fr]">
               <dt className="text-muted-foreground">尝试次数</dt>
               <dd>{job.attempts}</dd>
-              <dt className="text-muted-foreground">租约到期</dt>
+              <dt className="text-muted-foreground">处理占用到期</dt>
               <dd>{formatMediaDate(job.leaseExpiresAt)}</dd>
               <dt className="text-muted-foreground">开始时间</dt>
               <dd>{formatMediaDate(job.startedAt)}</dd>
@@ -271,24 +271,22 @@ function MediaTasksPage() {
               <div className="bg-destructive/5 border-destructive/30 flex min-w-0 gap-3 rounded-md border p-3 text-sm">
                 <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
                 <p className="min-w-0 break-words">
-                  {job.errorCode && <strong>{job.errorCode}</strong>}
-                  {job.errorCode && job.errorMessage ? '：' : ''}
-                  {job.errorMessage || '任务失败，后端未提供更多错误说明。'}
+                  {job.errorMessage || '任务处理未完成，请稍后重试。'}
                 </p>
               </div>
             ) : (
               <p className="text-muted-foreground text-sm">
-                当前没有脱敏错误信息。
+                当前没有更多处理说明。
               </p>
             )}
             <div className="border-t pt-4">
-              <h3 className="text-sm font-medium">资产详情</h3>
+              <h3 className="text-sm font-medium">素材详情</h3>
               {assetQuery.isPending && (
                 <div
                   className="mt-3 space-y-2"
                   role="status"
                   aria-busy="true"
-                  aria-label="正在加载关联资产详情"
+                  aria-label="正在加载关联素材详情"
                 >
                   <Skeleton className="h-5 w-48" />
                   <Skeleton className="h-16 w-full" />
@@ -301,7 +299,7 @@ function MediaTasksPage() {
                     error={assetQuery.error}
                     onRetry={() => assetQuery.refetch()}
                     retrying={assetQuery.isFetching}
-                    title="关联资产详情加载失败"
+                    title="关联素材详情暂时无法打开"
                   />
                 </div>
               )}
@@ -340,9 +338,9 @@ function AssetSummary({ asset }: { asset: AdminMediaAsset }) {
       <dl className="mt-3 grid min-w-0 gap-2 text-xs sm:grid-cols-[80px_1fr]">
         <dt className="text-muted-foreground">文件</dt>
         <dd className="min-w-0 break-words">{asset.originalName || '—'}</dd>
-        <dt className="text-muted-foreground">MIME / 大小</dt>
+        <dt className="text-muted-foreground">文件大小</dt>
         <dd className="min-w-0 break-all">
-          {asset.mimeType || '—'} · {formatMediaBytes(asset.sizeBytes)}
+          {formatMediaBytes(asset.sizeBytes)}
         </dd>
         <dt className="text-muted-foreground">时长</dt>
         <dd>
@@ -351,10 +349,9 @@ function AssetSummary({ asset }: { asset: AdminMediaAsset }) {
         <dt className="text-muted-foreground">更新时间</dt>
         <dd>{formatMediaDate(asset.updatedAt)}</dd>
       </dl>
-      {asset.errorCode && (
+      {asset.errorMessage && (
         <p className="text-destructive mt-3 text-xs break-words">
-          {asset.errorCode}
-          {asset.errorMessage ? `：${asset.errorMessage}` : ''}
+          素材处理未完成，请稍后重试。
         </p>
       )}
     </div>

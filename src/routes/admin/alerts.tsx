@@ -122,10 +122,10 @@ function statusLabel(status: AlertStatus) {
 function typeLabel(type: AlertType) {
   return {
     backup_failure: '备份失败',
-    worker_heartbeat: 'Worker 无心跳',
-    media_failure: '媒体连续失败',
-    capacity_threshold: '容量阈值',
-    inquiry_notification_failure: '留言通知失败',
+    worker_heartbeat: '后台任务未响应',
+    media_failure: '媒体处理连续失败',
+    capacity_threshold: '存储容量达到预警',
+    inquiry_notification_failure: '留言通知未送达',
   }[type];
 }
 
@@ -239,7 +239,7 @@ function AlertsPage() {
     },
     {
       id: 'message',
-      header: '消息',
+      header: '处理提示',
       className: 'max-w-[360px]',
       cell: (alert) => (
         <span className="block max-w-[360px] truncate" title={alert.message}>
@@ -249,9 +249,13 @@ function AlertsPage() {
     },
     {
       id: 'resolvedBy',
-      header: '解决人',
+      header: '处理人标识',
       className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (alert) => alert.resolvedBy || '—',
+      cell: (alert) => (
+        <span className="text-muted-foreground block font-mono text-xs break-all select-text">
+          {alert.resolvedBy || '—'}
+        </span>
+      ),
     },
     {
       id: 'resolvedAt',
@@ -272,7 +276,7 @@ function AlertsPage() {
             className="size-11 sm:size-8"
             onClick={() => openResolveDialog(alert)}
             disabled={resolveMutation.isPending}
-            aria-label={`解决告警 ${alert.id}`}
+            aria-label="解决告警"
             title="解决告警"
           >
             <CheckCircle2 className="size-4" />
@@ -288,7 +292,7 @@ function AlertsPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="系统告警"
-        description="查看备份、Worker、媒体和容量告警；解决操作只改变告警状态，不删除告警记录。"
+        description="查看备份、后台任务、媒体处理、存储容量和留言通知告警；处理后仍会保留记录。"
       />
 
       {!canWrite && permissionsQuery.isSuccess && (
@@ -377,12 +381,16 @@ function AlertsPage() {
                     <SelectItem value="all">全部类型</SelectItem>
                     <SelectItem value="backup_failure">备份失败</SelectItem>
                     <SelectItem value="worker_heartbeat">
-                      Worker 无心跳
+                      后台任务未响应
                     </SelectItem>
-                    <SelectItem value="media_failure">媒体连续失败</SelectItem>
-                    <SelectItem value="capacity_threshold">容量阈值</SelectItem>
+                    <SelectItem value="media_failure">
+                      媒体处理连续失败
+                    </SelectItem>
+                    <SelectItem value="capacity_threshold">
+                      存储容量达到预警
+                    </SelectItem>
                     <SelectItem value="inquiry_notification_failure">
-                      留言通知失败
+                      留言通知未送达
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -482,8 +490,8 @@ function AlertsPage() {
               <dd>{severityLabel(resolvingAlert.severity)}</dd>
               <dt className="text-muted-foreground">消息</dt>
               <dd className="break-words">{resolvingAlert.message}</dd>
-              <dt className="text-muted-foreground">告警 ID</dt>
-              <dd className="font-mono text-xs break-all">
+              <dt className="text-muted-foreground">告警标识</dt>
+              <dd className="text-muted-foreground font-mono text-xs break-all select-text">
                 {resolvingAlert.id}
               </dd>
             </dl>

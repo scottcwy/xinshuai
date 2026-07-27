@@ -27,7 +27,6 @@ import { useUserPermissions } from '@/hooks/use-user-permissions';
 import { adminTableLabels } from '@/components/admin/admin-labels';
 import {
   AdminConflictState,
-  AdminContractState,
   AdminErrorState,
   AdminPageHeader,
   AdminReadOnlyNotice,
@@ -363,11 +362,6 @@ function RolesPage() {
   }
 
   const columns: Column<Role>[] = [
-    {
-      id: 'name',
-      header: m['admin.roles.name_col'](),
-      cell: (r) => <span className="font-mono text-sm">{r.name}</span>,
-    },
     {
       id: 'title',
       header: m['admin.roles.title_col'](),
@@ -710,10 +704,6 @@ function RolesPage() {
                 <dd className="min-w-0 font-medium break-words">
                   {deletingRole.title}
                 </dd>
-                <dt className="text-muted-foreground">内部名称</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
-                  {deletingRole.name}
-                </dd>
                 <dt className="text-muted-foreground">操作后果</dt>
                 <dd className="min-w-0 break-words">
                   {m['admin.roles.delete_confirm']()}
@@ -842,21 +832,23 @@ function RolesPage() {
                   />
                   <div>
                     <div className="text-sm font-medium">{perm.title}</div>
-                    <div className="text-muted-foreground font-mono text-xs">
-                      {perm.code}
-                    </div>
+                    {perm.description && (
+                      <div className="text-muted-foreground text-xs">
+                        {perm.description}
+                      </div>
+                    )}
                   </div>
                 </label>
               ))}
             {permissionRegistryQuery.isSuccess &&
               rolePermissionsQuery.isSuccess &&
               !permissionAssignmentReady && (
-                <AdminContractState
-                  endpoint="GET /api/admin/roles/:roleId/permissions; GET /api/admin/permissions"
-                  fields="权限注册表 id: string 与角色已分配的 permissionId: string"
-                  errorCodes="401 UNAUTHORIZED / 403 FORBIDDEN"
-                  connected
-                />
+                <p
+                  className="text-muted-foreground py-4 text-center text-sm"
+                  role="status"
+                >
+                  权限信息暂时无法完整显示，请重新打开后再试。
+                </p>
               )}
             {permissionRegistryQuery.isSuccess &&
               rolePermissionsQuery.isSuccess &&
@@ -868,8 +860,8 @@ function RolesPage() {
             {permissionAssignmentReady && !canEditRolePermissions && (
               <p className="text-muted-foreground border-t pt-3 text-xs leading-5">
                 {permRole?.isSystem
-                  ? 'admin/teacher 内置角色的权限由系统维护，只能查看已注册权限码。'
-                  : '当前账号没有修改角色权限的权限，只能查看已注册权限码。'}
+                  ? '系统内置角色的权限由平台维护，只能查看当前配置。'
+                  : '当前账号没有修改角色权限的权限，只能查看当前配置。'}
               </p>
             )}
             {permissionAssignmentReady && canEditRolePermissions && (

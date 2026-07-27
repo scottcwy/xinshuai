@@ -224,30 +224,29 @@ test('role permission writes fail closed and refresh the role query', async () =
 test('system role permissions remain read-only in the Dashboard', async () => {
   const roles = await read('src/routes/admin/roles.tsx');
 
-  assert.match(roles, /内置角色的权限由系统维护/);
+  assert.match(roles, /系统内置角色的权限由平台维护/);
   assert.match(roles, /!canEditRolePermissions/);
-  assert.match(roles, /admin\/teacher/);
+  assert.doesNotMatch(roles, /admin\/teacher/);
 });
 
-test('role permission dialog does not render unknown assignments as unchecked', async () => {
+test('role permission dialog explains incomplete assignments in business language', async () => {
   const roles = await read('src/routes/admin/roles.tsx');
 
-  assert.match(roles, /AdminContractState/);
+  assert.doesNotMatch(roles, /AdminContractState/);
   assert.match(
     roles,
     /permissionAssignmentReady &&[\s\S]*?permissionRegistryQuery\.isSuccess &&[\s\S]*?permissionItems\.map/
   );
-  assert.match(
-    roles,
-    /权限注册表 id: string 与角色已分配的 permissionId: string/
-  );
+  assert.match(roles, /权限信息暂时无法完整显示，请重新打开后再试/);
+  assert.doesNotMatch(roles, /权限注册表 id: string/);
 });
 
 test('role deletion confirmation names the target and consequence before password entry', async () => {
   const roles = await read('src/routes/admin/roles.tsx');
 
   assert.match(roles, /deletingRole\.title/);
-  assert.match(roles, /deletingRole\.name/);
+  assert.doesNotMatch(roles, /deletingRole\.name/);
+  assert.doesNotMatch(roles, /内部名称/);
   assert.match(roles, /delete_confirm/);
   assert.match(roles, /delete-role-password/);
   assert.match(roles, /variant="destructive"/);

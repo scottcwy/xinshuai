@@ -542,7 +542,7 @@ function TeamPage() {
         </div>
         <form.Field name="portraitImageAssetId">
           {(field) => (
-            <MediaAssetField field={field} label="头像图片资产" kind="image" />
+            <MediaAssetField field={field} label="头像图片" kind="image" />
           )}
         </form.Field>
         <form.Field name="experienceItems">
@@ -988,7 +988,7 @@ function DeleteConfirmationDialog({
             <dd className="min-w-0 font-medium break-words">{member.name}</dd>
             <dt className="text-muted-foreground">操作后果</dt>
             <dd className="min-w-0 break-words">
-              该成员将被软删除，不再出现在管理列表和官网中；如果仍关联案例，后端会拒绝删除。
+              该成员将从管理列表和官网隐藏；如果仍关联案例，请先解除关联后再删除。
             </dd>
           </dl>
         </div>

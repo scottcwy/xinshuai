@@ -527,16 +527,12 @@ function CasesPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <form.Field name="coverImageAssetId">
             {(field) => (
-              <MediaAssetField
-                field={field}
-                label="封面图片资产"
-                kind="image"
-              />
+              <MediaAssetField field={field} label="封面图片" kind="image" />
             )}
           </form.Field>
           <form.Field name="videoAssetId">
             {(field) => (
-              <MediaAssetField field={field} label="视频资产" kind="video" />
+              <MediaAssetField field={field} label="视频素材" kind="video" />
             )}
           </form.Field>
         </div>
@@ -578,7 +574,7 @@ function CasesPage() {
                   </Button>
                 </div>
                 <p className="text-muted-foreground text-xs">
-                  固定 JSON 结构，最多 20 个区块；每个区块最多 20 条条目。
+                  内容最多分为 20 个区块；每个区块最多添加 20 条内容。
                 </p>
                 <div className="space-y-3">
                   {sections.length === 0 && (
@@ -1024,7 +1020,7 @@ function DeleteConfirmationDialog({
             <dd className="min-w-0 font-medium break-words">{item.title}</dd>
             <dt className="text-muted-foreground">操作后果</dt>
             <dd className="min-w-0 break-words">
-              该案例将被软删除，不再出现在管理列表和官网中；如果仍被团队成员引用，后端会拒绝删除。
+              该案例将从管理列表和官网隐藏；如果仍有关联团队成员，请先解除关联后再删除。
             </dd>
           </dl>
         </div>

@@ -47,6 +47,8 @@ import {
   SiteContentDraftEditor,
 } from './-site-content-editor';
 import {
+  normalizeHomeContentDraft,
+  normalizeSiteConfigDraft,
   normalizeSiteContentDocument,
   normalizeSiteContentVersions,
   type SiteContentKey,
@@ -63,20 +65,54 @@ const EMPTY_ROLLBACK_FORM: RollbackFormValues = {
   currentPassword: '',
 };
 
-function formatJson(value: unknown) {
-  try {
-    return JSON.stringify(value, null, 2) ?? '{}';
-  } catch {
-    return '{}';
-  }
-}
-
 function formatDate(value: string | null) {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.valueOf())
     ? value
     : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+}
+
+function DraftPreviewSummary({
+  contentKey,
+  draft,
+}: {
+  contentKey: SiteContentKey;
+  draft: unknown;
+}) {
+  if (contentKey === 'site-config') {
+    const content = normalizeSiteConfigDraft(draft);
+    return (
+      <dl className="grid gap-3 text-sm sm:grid-cols-[112px_1fr]">
+        <dt className="text-muted-foreground">品牌名称</dt>
+        <dd className="break-words">{content.brandName}</dd>
+        <dt className="text-muted-foreground">联系邮箱</dt>
+        <dd className="break-all">{content.contactEmail}</dd>
+        <dt className="text-muted-foreground">留言服务</dt>
+        <dd className="break-words">
+          {content.inquiryServices.map((service) => service.label).join('、')}
+        </dd>
+        <dt className="text-muted-foreground">页脚文案</dt>
+        <dd className="break-words">{content.footerText}</dd>
+      </dl>
+    );
+  }
+
+  const content = normalizeHomeContentDraft(draft);
+  return (
+    <dl className="grid gap-3 text-sm sm:grid-cols-[112px_1fr]">
+      <dt className="text-muted-foreground">首屏标题</dt>
+      <dd className="break-words">
+        {content.hero.title} {content.hero.accent}
+      </dd>
+      <dt className="text-muted-foreground">业务模块</dt>
+      <dd>{content.businesses.length} 项</dd>
+      <dt className="text-muted-foreground">合作问答</dt>
+      <dd>{content.faq.items.length} 项</dd>
+      <dt className="text-muted-foreground">主按钮</dt>
+      <dd className="break-words">{content.hero.primaryAction.label}</dd>
+    </dl>
+  );
 }
 
 function endpoint(key: SiteContentKey, suffix = '') {
@@ -371,8 +407,8 @@ export function SiteContentPage({
                   草稿
                 </h2>
                 <p className="text-muted-foreground text-sm">
-                  当前版本 {document.version}，Schema v{document.schemaVersion}
-                  ，最后更新于 {formatDate(document.updatedAt)}
+                  草稿版本 {document.version}，最后更新于{' '}
+                  {formatDate(document.updatedAt)}
                 </p>
               </div>
               {contentKey === 'site-config' ? (
@@ -398,10 +434,10 @@ export function SiteContentPage({
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Eye className="size-4" />
-                  内部预览
+                  草稿预览
                 </CardTitle>
                 <CardDescription>
-                  预览读取草稿，不会改变公开官网内容。
+                  预览读取当前草稿，不会改变公开官网内容。
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -421,9 +457,12 @@ export function SiteContentPage({
                   />
                 )}
                 {previewQuery.data && (
-                  <pre className="bg-muted/30 max-h-72 min-w-0 overflow-auto rounded-md border p-3 text-xs leading-5 break-words whitespace-pre-wrap">
-                    {formatJson(previewQuery.data.draft)}
-                  </pre>
+                  <div className="bg-muted/30 rounded-md border p-4">
+                    <DraftPreviewSummary
+                      contentKey={contentKey}
+                      draft={previewQuery.data.draft}
+                    />
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -461,7 +500,7 @@ export function SiteContentPage({
               </dl>
               {!canPublish && (
                 <p className="text-muted-foreground mt-3 text-sm">
-                  当前账号没有 site-content.publish，发布入口已禁用。
+                  当前账号没有发布权限，发布入口已禁用。
                 </p>
               )}
               {canPublish && document.version === document.publishedVersion && (

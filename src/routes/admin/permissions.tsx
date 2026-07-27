@@ -52,22 +52,6 @@ function PermissionsPage() {
 
   const columns: Column<Permission>[] = [
     {
-      id: 'code',
-      header: m['admin.permissions.code_col'](),
-      className: 'max-w-[260px] break-all font-mono text-xs',
-      cell: (permission) => permission.code,
-    },
-    {
-      id: 'resource',
-      header: m['admin.permissions.resource_col'](),
-      cell: (permission) => permission.resource,
-    },
-    {
-      id: 'action',
-      header: m['admin.permissions.action_col'](),
-      cell: (permission) => permission.action,
-    },
-    {
       id: 'title',
       header: m['admin.permissions.title_col'](),
       cell: (permission) => (
@@ -90,7 +74,7 @@ function PermissionsPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title={m['admin.permissions.title']()}
-        description="权限码由代码和迁移注册，管理后台仅供只读查看，不提供权限码创建、修改或删除。"
+        description="查看平台已配置的权限范围；权限由系统统一维护。"
       />
       <Card>
         <CardContent>
@@ -103,7 +87,7 @@ function PermissionsPage() {
             onPageChange={setPage}
             rowKey={(permission) => permission.code}
             columnPreferenceKey="permissions"
-            tableLabel="权限码列表"
+            tableLabel="权限列表"
             search={search}
             onSearchChange={setSearch}
             onRefresh={() => permissionsQuery.refetch()}

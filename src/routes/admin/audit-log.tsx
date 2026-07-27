@@ -57,6 +57,65 @@ const EMPTY_FILTERS: AuditFilters = {
 
 const PAGE_SIZE = 20;
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'alert.resolve': '解决系统告警',
+  'audit.export': '导出审计记录',
+  'brand.created': '新增品牌',
+  'brand.updated': '更新品牌',
+  'brand.deleted': '删除品牌',
+  'course.publish': '发布课程',
+  'course_order.create': '创建课程订单',
+  'course_order.confirm': '确认课程订单',
+  'course_order.cancel': '取消课程订单',
+  'course_order.refund': '办理课程订单退款',
+  'course_access_grant.create': '发放课程资格',
+  'course_access_grant.revoke': '收回课程资格',
+  'email_change.requested': '发起邮箱变更',
+  'email_change.completed': '完成邮箱变更',
+  'inquiry.read_state_changed': '更新留言阅读状态',
+  'inquiry.deleted': '删除留言',
+  'inquiry.restored': '恢复留言',
+  'media.asset_title_updated': '修改媒体标题',
+  'media.asset_deleted': '删除媒体素材',
+  'media.job_retried': '重试媒体处理',
+  'portfolio.created': '新增案例',
+  'portfolio.updated': '更新案例',
+  'portfolio.deleted': '删除案例',
+  'profile.update': '更新个人资料',
+  'role.permissions_changed': '更新角色权限',
+  'site_content.draft_update': '保存官网草稿',
+  'site_content.publish': '发布官网内容',
+  'site_content.rollback': '回滚官网版本',
+  'social_account.created': '新增社交账号',
+  'social_account.updated': '更新社交账号',
+  'social_account.deleted': '删除社交账号',
+  'submission.create': '提交作业',
+  'submission.review': '批改作业',
+  'team_member.created': '新增团队成员',
+  'team_member.updated': '更新团队成员',
+  'team_member.deleted': '删除团队成员',
+  'user.status_changed': '更新用户状态',
+};
+
+const AUDIT_RESOURCE_LABELS: Record<string, string> = {
+  audit_log: '审计记录',
+  brand: '品牌',
+  course: '课程',
+  course_access_grant: '课程资格',
+  course_order: '课程订单',
+  inquiry: '留言',
+  media_asset: '媒体素材',
+  media_job: '媒体处理任务',
+  portfolio_case: '案例',
+  role: '角色',
+  site_content: '官网内容',
+  social_account: '社交账号',
+  submission: '作业提交',
+  system_alert: '系统告警',
+  team_member: '团队成员',
+  user: '用户',
+};
+
 function toIso(value: string) {
   if (!value) return '';
   const date = new Date(value);
@@ -84,18 +143,40 @@ function buildAuditQuery(
 function formatDate(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.valueOf())
-    ? value
+    ? '时间暂不可用'
     : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
 }
 
-function formatJson(value: unknown) {
-  if (value == null) return '—';
-  if (typeof value === 'string') return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return '无法展示';
-  }
+function actionLabel(action: string) {
+  return AUDIT_ACTION_LABELS[action] || '其他管理操作';
+}
+
+function resourceLabel(resourceType: string) {
+  return AUDIT_RESOURCE_LABELS[resourceType] || '其他对象';
+}
+
+function formatFilterSummary(filters: AuditFilters) {
+  const labels: Record<keyof AuditFilters, string> = {
+    action: '操作',
+    resourceType: '对象',
+    resourceId: '对象标识',
+    actorId: '操作者标识',
+    from: '开始时间',
+    to: '结束时间',
+  };
+  const entries = Object.entries(filters) as Array<
+    [keyof AuditFilters, string]
+  >;
+  const activeFilters = entries.filter(([, value]) => value);
+  if (!activeFilters.length) return '全部记录';
+
+  return activeFilters
+    .map(([key, value]) => {
+      const displayValue =
+        key === 'from' || key === 'to' ? formatDate(value) : value;
+      return `${labels[key]}：${displayValue}`;
+    })
+    .join('；');
 }
 
 function AuditLogPage() {
@@ -178,74 +259,31 @@ function AuditLogPage() {
     {
       id: 'action',
       header: '操作',
-      className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (log) => log.action,
+      className: 'max-w-[180px]',
+      cell: (log) => actionLabel(log.action),
     },
     {
       id: 'resourceType',
-      header: '对象类型',
-      cell: (log) => log.resourceType,
+      header: '对象',
+      cell: (log) => resourceLabel(log.resourceType),
     },
     {
       id: 'resourceId',
-      header: '对象 ID',
+      header: '对象标识',
       className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (log) => log.resourceId || '—',
+      cell: (log) => (
+        <span className="text-muted-foreground block font-mono text-xs break-all select-text">
+          {log.resourceId || '—'}
+        </span>
+      ),
     },
     {
       id: 'actorId',
-      header: '操作者 ID',
+      header: '操作者标识',
       className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (log) => log.actorId || '—',
-    },
-    {
-      id: 'beforeJson',
-      header: '变更前',
-      className: 'max-w-[280px]',
-      cell: (log) => {
-        const value = formatJson(log.beforeJson);
-        return (
-          <span
-            className="block max-w-[280px] truncate font-mono text-xs"
-            title={value}
-          >
-            {value}
-          </span>
-        );
-      },
-    },
-    {
-      id: 'afterJson',
-      header: '变更后',
-      className: 'max-w-[280px]',
-      cell: (log) => {
-        const value = formatJson(log.afterJson);
-        return (
-          <span
-            className="block max-w-[280px] truncate font-mono text-xs"
-            title={value}
-          >
-            {value}
-          </span>
-        );
-      },
-    },
-    {
-      id: 'ip',
-      header: 'IP',
-      className: 'max-w-[160px] break-all font-mono text-xs',
-      cell: (log) => log.ip || '—',
-    },
-    {
-      id: 'userAgent',
-      header: 'User-Agent',
-      className: 'max-w-[260px]',
       cell: (log) => (
-        <span
-          className="block max-w-[260px] truncate text-xs"
-          title={log.userAgent || undefined}
-        >
-          {log.userAgent || '—'}
+        <span className="text-muted-foreground block font-mono text-xs break-all select-text">
+          {log.actorId || '—'}
         </span>
       ),
     },
@@ -256,7 +294,7 @@ function AuditLogPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="审计日志"
-        description="只读查询管理操作、对象变化、操作者和导出记录。"
+        description="查询管理操作和处理记录；可按时间、对象或操作者筛选。"
         action={
           <Button
             variant="outline"
@@ -274,7 +312,7 @@ function AuditLogPage() {
           error={exportMutation.error}
           onRetry={() => exportMutation.mutate()}
           retrying={exportMutation.isPending}
-          title="操作失败"
+          title="导出审计记录失败"
         />
       )}
 
@@ -292,9 +330,9 @@ function AuditLogPage() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[
                 ['action', '操作'],
-                ['resourceType', '对象类型'],
-                ['resourceId', '对象 ID'],
-                ['actorId', '操作者 ID'],
+                ['resourceType', '对象'],
+                ['resourceId', '对象标识'],
+                ['actorId', '操作者标识'],
               ].map(([name, label]) => (
                 <div key={name} className="space-y-2">
                   <Label htmlFor={`audit-${name}`}>{label}</Label>
@@ -383,7 +421,7 @@ function AuditLogPage() {
           <DialogHeader>
             <DialogTitle>导出当前筛选</DialogTitle>
             <DialogDescription>
-              导出审计日志当前筛选结果，服务端会记录本次导出审计。
+              导出当前筛选的审计记录；本次导出会留下操作记录。
             </DialogDescription>
           </DialogHeader>
           {exportMutation.error && (
@@ -391,7 +429,7 @@ function AuditLogPage() {
               error={exportMutation.error}
               onRetry={() => exportMutation.mutate()}
               retrying={exportMutation.isPending}
-              title="操作失败"
+              title="导出审计记录失败"
               compact
             />
           )}
@@ -399,19 +437,7 @@ function AuditLogPage() {
             <dt className="text-muted-foreground">资源</dt>
             <dd>审计日志</dd>
             <dt className="text-muted-foreground">当前筛选</dt>
-            <dd className="break-all">
-              {Object.values(filters).some(Boolean)
-                ? Object.entries(filters)
-                    .filter(([, value]) => value)
-                    .map(([key, value]) => `${key}=${value}`)
-                    .join('；')
-                : '全部记录'}
-            </dd>
-            <dt className="text-muted-foreground">固定字段</dt>
-            <dd className="font-mono text-xs break-all">
-              id, actorId, action, resourceType, resourceId, beforeJson,
-              afterJson, ip, userAgent, createdAt
-            </dd>
+            <dd className="break-all">{formatFilterSummary(filters)}</dd>
           </dl>
           <DialogFooter>
             <Button variant="outline" onClick={() => setExportOpen(false)}>

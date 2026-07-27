@@ -362,7 +362,7 @@ function MediaPage() {
   const columns: Column<AdminMediaAsset>[] = [
     {
       id: 'title',
-      header: '资产',
+      header: '素材',
       cell: (asset) => (
         <div className="max-w-[320px] min-w-[180px]">
           <p className="font-medium break-words">{asset.title}</p>
@@ -401,9 +401,9 @@ function MediaPage() {
                 ? '就绪'
                 : '失败'}
           </Badge>
-          {asset.errorCode && (
+          {asset.errorMessage && (
             <p className="text-destructive max-w-[180px] text-xs break-words">
-              {asset.errorCode}: {asset.errorMessage}
+              处理未完成：{asset.errorMessage}
             </p>
           )}
         </div>
@@ -414,7 +414,6 @@ function MediaPage() {
       header: '详情',
       cell: (asset) => (
         <div className="text-muted-foreground min-w-[130px] text-xs">
-          <p>{asset.mimeType || '—'}</p>
           <p>
             {formatMediaBytes(asset.sizeBytes)}
             {asset.durationSeconds ? ` · ${asset.durationSeconds}s` : ''}
@@ -508,8 +507,8 @@ function MediaPage() {
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
         eyebrow="管理后台 / 媒体与运维"
-        title="媒体资产"
-        description="上传、筛选和维护图片/视频资产；私有媒体不显示永久 URL。"
+        title="媒体素材"
+        description="上传、筛选和维护图片与视频素材；私有素材只提供临时访问。"
         action={
           canWrite ? (
             <Dialog
@@ -533,8 +532,7 @@ function MediaPage() {
                 <DialogHeader>
                   <DialogTitle>上传媒体</DialogTitle>
                   <DialogDescription>
-                    字段固定为
-                    file、kind、title。视频处理完成前不能播放或用于发布。
+                    请选择文件、素材类型和标题；视频处理完成前不能播放或用于发布。
                   </DialogDescription>
                 </DialogHeader>
                 {uploadMutation.error && (
@@ -624,7 +622,7 @@ function MediaPage() {
         }
       />
       {!canWrite && permissionsQuery.isSuccess && (
-        <AdminReadOnlyNotice resource="媒体资产" />
+        <AdminReadOnlyNotice resource="媒体素材" />
       )}
       {writeConflict && (
         <AdminConflictState
@@ -642,7 +640,7 @@ function MediaPage() {
             editMutation.isPending ||
             deleteMutation.isPending
           }
-          title="操作失败"
+          title="媒体操作未完成，请重试"
         />
       )}
       <form
@@ -683,8 +681,8 @@ function MediaPage() {
           id="media-created-by"
           value={draftCreatedBy}
           onChange={(event) => setDraftCreatedBy(event.target.value)}
-          placeholder="按创建者 ID 筛选"
-          aria-label="按创建者 ID 筛选"
+          placeholder="按创建人标识筛选"
+          aria-label="按创建人标识筛选"
           className="w-full sm:w-56"
         />
         <Button type="submit" variant="outline">
@@ -703,8 +701,8 @@ function MediaPage() {
             onPageChange={setPage}
             rowKey={(asset) => asset.id}
             columnPreferenceKey="media-assets"
-            tableLabel="媒体资产列表"
-            emptyText="暂无媒体资产。"
+            tableLabel="媒体素材列表"
+            emptyText="暂无媒体素材。"
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
             error={listQuery.error}
@@ -719,9 +717,9 @@ function MediaPage() {
       >
         <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>媒体资产详情</DialogTitle>
+            <DialogTitle>媒体素材详情</DialogTitle>
             <DialogDescription>
-              读取单资产管理接口返回的处理状态和文件元数据；引用对象由后端另行提供时再展示。
+              查看素材处理状态、文件信息和使用情况。
             </DialogDescription>
           </DialogHeader>
           {detailQuery.isPending && (
@@ -741,7 +739,7 @@ function MediaPage() {
               error={detailQuery.error}
               onRetry={() => detailQuery.refetch()}
               retrying={detailQuery.isFetching}
-              title="媒体资产详情加载失败"
+              title="媒体素材详情暂时无法打开"
               compact
             />
           )}
@@ -768,8 +766,8 @@ function MediaPage() {
                 </Badge>
               </div>
               <dl className="bg-muted/20 grid min-w-0 gap-3 rounded-lg border p-4 text-sm sm:grid-cols-[112px_1fr]">
-                <dt className="text-muted-foreground">资产 ID</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
+                <dt className="text-muted-foreground">素材标识</dt>
+                <dd className="text-muted-foreground min-w-0 font-mono text-xs break-all">
                   {detailQuery.data.id || '—'}
                 </dd>
                 <dt className="text-muted-foreground">文件</dt>
@@ -778,10 +776,6 @@ function MediaPage() {
                 </dd>
                 <dt className="text-muted-foreground">类型</dt>
                 <dd>{detailQuery.data.kind === 'video' ? '视频' : '图片'}</dd>
-                <dt className="text-muted-foreground">MIME</dt>
-                <dd className="min-w-0 break-all">
-                  {detailQuery.data.mimeType || '—'}
-                </dd>
                 <dt className="text-muted-foreground">大小</dt>
                 <dd>{formatMediaBytes(detailQuery.data.sizeBytes)}</dd>
                 <dt className="text-muted-foreground">时长</dt>
@@ -790,8 +784,8 @@ function MediaPage() {
                     ? '—'
                     : `${detailQuery.data.durationSeconds} 秒`}
                 </dd>
-                <dt className="text-muted-foreground">创建者</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
+                <dt className="text-muted-foreground">创建人标识</dt>
+                <dd className="text-muted-foreground min-w-0 font-mono text-xs break-all">
                   {detailQuery.data.createdBy || '—'}
                 </dd>
                 <dt className="text-muted-foreground">创建时间</dt>
@@ -801,12 +795,9 @@ function MediaPage() {
               </dl>
               {detailQuery.data.errorCode && (
                 <div className="border-destructive/30 bg-destructive/5 rounded-lg border p-3 text-sm">
-                  <p className="text-destructive font-medium">处理失败信息</p>
+                  <p className="text-destructive font-medium">处理未完成</p>
                   <p className="text-muted-foreground mt-1 break-words">
-                    {detailQuery.data.errorCode}
-                    {detailQuery.data.errorMessage
-                      ? `：${detailQuery.data.errorMessage}`
-                      : ''}
+                    请重新上传素材，或稍后再试。
                   </p>
                 </div>
               )}
@@ -897,15 +888,15 @@ function MediaPage() {
       >
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>播放授权</DialogTitle>
+            <DialogTitle>播放视频</DialogTitle>
             <DialogDescription>
-              播放地址为临时授权地址，不会保存为永久媒体 URL。
+              播放链接仅临时有效，不会长期保存。
             </DialogDescription>
           </DialogHeader>
           {playbackMutation.error && (
             <MediaWriteFeedback
               error={playbackMutation.error}
-              title="获取播放授权失败"
+              title="视频暂时无法播放"
               onRetry={() =>
                 playingAsset && playbackMutation.mutate(playingAsset.id)
               }
@@ -921,7 +912,7 @@ function MediaPage() {
               disabled={playbackMutation.isPending}
             >
               <Play className="size-4" />
-              {playbackMutation.isPending ? '获取中' : '获取临时播放地址'}
+              {playbackMutation.isPending ? '准备中' : '获取播放链接'}
             </Button>
           )}
           {playbackUrl && (
@@ -937,7 +928,7 @@ function MediaPage() {
                 rel="noreferrer"
               >
                 <ExternalLink className="size-4 shrink-0" />
-                在外部播放器中打开 HLS 地址
+                在新窗口打开视频
               </a>
             </div>
           )}
@@ -976,7 +967,7 @@ function DeleteDialog({
         <DialogHeader>
           <DialogTitle>删除媒体资产</DialogTitle>
           <DialogDescription>
-            删除会软删除资产；被课程、案例、站点内容或其他业务对象引用，或仍在处理中的资产会被后端拒绝。
+            删除会隐藏该素材；如果仍被课程、案例、站点内容或其他业务使用，或仍在处理中，请先解除使用关系或等待处理完成。
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -991,9 +982,9 @@ function DeleteDialog({
         <div className="bg-destructive/5 border-destructive/30 flex gap-3 rounded-md border p-3 text-sm">
           <AlertTriangle className="text-destructive size-4 shrink-0" />
           <p className="break-words">
-            目标：{asset.title}
+            目标素材：{asset.title}
             <br />
-            后果：资产不再出现在媒体列表中；引用冲突不会被前端绕过。
+            后果：素材不再出现在媒体列表中；正在使用的素材不会被删除。
           </p>
         </div>
         <Field>

@@ -57,7 +57,7 @@ const brandSchema = z.object({
   name: z.string().min(1, '名称不能为空').max(200, '名称最多200个字符'),
   logoImageAssetId: z
     .string()
-    .max(128, 'Logo 资产 ID 最多128个字符')
+    .max(128, 'Logo 素材标识最多128个字符')
     .optional(),
   websiteUrl: z
     .string()
@@ -305,10 +305,12 @@ function BrandPage() {
     },
     {
       id: 'logoImageAssetId',
-      header: 'Logo 资产 ID',
+      header: '素材标识',
       cell: (brand) =>
         brand.logoImageAssetId ? (
-          <span className="font-mono text-xs">{brand.logoImageAssetId}</span>
+          <span className="text-muted-foreground font-mono text-xs">
+            {brand.logoImageAssetId}
+          </span>
         ) : (
           <span className="text-muted-foreground">—</span>
         ),
@@ -372,7 +374,7 @@ function BrandPage() {
         </form.Field>
         <form.Field name="logoImageAssetId">
           {(field) => (
-            <MediaAssetField field={field} label="Logo 图片资产" kind="image" />
+            <MediaAssetField field={field} label="Logo 图片" kind="image" />
           )}
         </form.Field>
         <form.Field name="websiteUrl">
@@ -404,7 +406,7 @@ function BrandPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="品牌信息"
-        description="维护官网展示的品牌名称、Logo 资产引用、官网链接、排序和显隐。"
+        description="维护官网展示的品牌名称、Logo 图片、官网链接、排序和显隐。"
         action={
           canWrite ? (
             <Dialog
@@ -534,7 +536,7 @@ function BrandPage() {
           <DialogHeader>
             <DialogTitle>编辑品牌</DialogTitle>
             <DialogDescription>
-              修改品牌名称、Logo 资产引用、官网链接或排序。
+              修改品牌名称、Logo 图片、官网链接或排序。
             </DialogDescription>
           </DialogHeader>
           {editMutation.error === writeConflict && writeConflict && (

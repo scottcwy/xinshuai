@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { ArrowUpRight, ShieldAlert } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
 import {
@@ -225,17 +225,6 @@ function UsersPage() {
         title={m['admin.users.title']()}
         description={m['admin.users.description']()}
       />
-
-      <div className="bg-muted/20 flex items-start gap-3 rounded-lg border border-dashed p-4">
-        <ShieldAlert className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0">
-          <p className="text-sm font-medium">用户身份与运营筛选</p>
-          <p className="text-muted-foreground mt-1 text-sm leading-6">
-            列表使用后端冻结的身份字段和白名单筛选；状态与角色管理请进入用户详情，
-            标签不属于 V1 管理模型。
-          </p>
-        </div>
-      </div>
 
       <div
         className="bg-card grid min-w-0 gap-3 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]"

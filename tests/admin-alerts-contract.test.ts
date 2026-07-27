@@ -54,5 +54,5 @@ test('alerts expose the complete frozen alert type allowlist', async () => {
   const source = await read('src/routes/admin/alerts.tsx');
 
   assert.match(source, /inquiry_notification_failure/);
-  assert.match(source, /留言通知失败/);
+  assert.match(source, /留言通知未送达/);
 });

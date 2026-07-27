@@ -70,8 +70,8 @@ test('portfolio page exposes the fixed category and section editors', async () =
   assert.match(source, /sections/);
   assert.match(source, /section/);
   assert.match(source, /items/);
-  assert.match(source, /最多 20/);
-  assert.match(source, /JSON/);
+  assert.match(source, /内容最多分为 20 个区块|每个区块最多添加 20 条内容/);
+  assert.doesNotMatch(source, /JSON/);
   assert.doesNotMatch(source, /contentHtml/);
   assert.doesNotMatch(source, /richText|富文本|页面搭建器/);
 });

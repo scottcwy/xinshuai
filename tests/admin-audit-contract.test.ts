@@ -22,12 +22,16 @@ test('audit log page consumes the frozen list and export contracts', async () =>
   assert.match(audit, /columnPreferenceKey="audit-logs"/);
 });
 
-test('audit log export exposes current filters and fixed fields before download', async () => {
+test('audit log export exposes the current filters before download', async () => {
   const audit = await read('src/routes/admin/audit-log.tsx');
 
   assert.match(audit, /导出当前筛选/);
   assert.match(audit, /当前筛选/);
-  assert.match(audit, /固定字段/);
+  assert.match(audit, /formatFilterSummary/);
+  assert.match(audit, /对象标识/);
+  assert.doesNotMatch(audit, /固定字段/);
+  assert.doesNotMatch(audit, /beforeJson[\s\S]*变更前/);
+  assert.doesNotMatch(audit, /afterJson[\s\S]*变更后/);
   assert.match(audit, /Dialog/);
   assert.match(audit, /AdminErrorState/);
   assert.match(
@@ -39,7 +43,7 @@ test('audit log export exposes current filters and fixed fields before download'
 test('audit export renders an action failure state and validates date ranges', async () => {
   const audit = await read('src/routes/admin/audit-log.tsx');
 
-  assert.match(audit, /<AdminErrorState[\s\S]*title="操作失败"/);
+  assert.match(audit, /<AdminErrorState[\s\S]*title="导出审计记录失败"/);
   assert.match(audit, /validateDateRange/);
   assert.match(audit, /role="alert"/);
 });

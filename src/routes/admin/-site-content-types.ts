@@ -184,14 +184,14 @@ const serviceIdSchema = z
   .string()
   .min(1)
   .max(50)
-  .regex(/^[a-z0-9-]+$/, 'ID 只能包含小写字母、数字和连字符');
+  .regex(/^[a-z0-9-]+$/, '标识只能包含小写字母、数字和连字符');
 const contentTextSchema = z
   .string()
   .refine(
     (value) =>
       !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value) &&
       !/<[^>]*>/.test(value),
-    '文案不得包含控制字符或 HTML 标签'
+    '文案包含不可用字符，请删除格式标签后再保存'
   );
 const shortTextSchema = contentTextSchema.min(1).max(200);
 const longTextSchema = contentTextSchema.min(1).max(2000);
@@ -205,7 +205,7 @@ const safeHrefSchema = z
     } catch {
       return false;
     }
-  }, '链接必须是站内路径或 HTTPS URL');
+  }, '链接请填写官网页面路径或安全网址');
 const imageAssetSchema = z.string().min(1).max(128).nullable();
 const sortOrderSchema = z.number().int().min(0).max(100000);
 const actionSchema = z
@@ -225,7 +225,7 @@ function assertUniqueIds(
     if (ids.has(item.id)) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `${label} ID 必须唯一`,
+        message: `${label}标识必须唯一`,
         path: [index, 'id'],
       });
     }
