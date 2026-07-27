@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { verifyCurrentPassword } from '@/core/auth/security';
 import { requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import { deleteRole, updateRole } from '@/modules/rbac/service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr, respOk } from '@/lib/resp';
@@ -23,7 +24,7 @@ async function PATCH({
   params: { roleId: string };
 }) {
   try {
-    await requirePermission(request, 'roles.write');
+    const current = await requirePermission(request, 'roles.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json();
@@ -39,11 +40,18 @@ async function PATCH({
       return respErr('VALIDATION_ERROR', '角色参数无效');
     }
 
-    const result = await updateRole(params.roleId, {
-      name: name as string | undefined,
-      title: title as string | undefined,
-      description: description as string | undefined,
-    });
+    const result = await updateRole(
+      params.roleId,
+      {
+        name: name as string | undefined,
+        title: title as string | undefined,
+        description: description as string | undefined,
+      },
+      {
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
+      }
+    );
     return respData(result);
   } catch (error) {
     return respondError(error);
@@ -58,7 +66,7 @@ async function DELETE({
   params: { roleId: string };
 }) {
   try {
-    await requirePermission(request, 'roles.delete');
+    const current = await requirePermission(request, 'roles.delete');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json().catch(() => ({}));
@@ -70,7 +78,10 @@ async function DELETE({
       return respErr('PASSWORD_REQUIRED', '当前密码不能为空');
     }
     await verifyCurrentPassword(request, currentPassword);
-    await deleteRole(params.roleId);
+    await deleteRole(params.roleId, {
+      actorId: current.user.id,
+      auditContext: requestAuditContext(request),
+    });
     return respOk();
   } catch (error) {
     return respondError(error);

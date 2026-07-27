@@ -5,6 +5,7 @@ import { requirePermission } from '@/core/auth/session';
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
 import { role } from '@/config/db/schema';
+import { requestAuditContext } from '@/modules/audit/service';
 import { createRole } from '@/modules/rbac/service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
@@ -52,7 +53,7 @@ async function GET({ request }: { request: Request }) {
 
 async function POST({ request }: { request: Request }) {
   try {
-    await requirePermission(request, 'roles.write');
+    const current = await requirePermission(request, 'roles.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json();
@@ -64,11 +65,17 @@ async function POST({ request }: { request: Request }) {
       return respErr('VALIDATION_ERROR', '角色名称和展示名称不能为空');
     }
 
-    const result = await createRole({
-      name,
-      title,
-      description: typeof description === 'string' ? description : undefined,
-    });
+    const result = await createRole(
+      {
+        name,
+        title,
+        description: typeof description === 'string' ? description : undefined,
+      },
+      {
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
+      }
+    );
     return respData(result, { status: 201 });
   } catch (error) {
     return respondError(error);

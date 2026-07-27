@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireAnyPermission, requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { mediaManagementErrorResponse } from '@/modules/media/http';
 import { listAdminMediaAssets } from '@/modules/media/management-service';
 import {
   claimMediaUploadRequest,
@@ -211,14 +212,6 @@ async function POST({ request }: { request: Request }) {
   }
 }
 
-function respondManagementError(error: unknown) {
-  const typed = error as { code?: unknown; message?: unknown } | null;
-  const code = typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR';
-  const message =
-    typeof typed?.message === 'string' ? typed.message : '服务器内部错误';
-  return respErr(code, message);
-}
-
 async function GET({ request }: { request: Request }) {
   try {
     const current = await requirePermission(request, 'media.read');
@@ -253,7 +246,7 @@ async function GET({ request }: { request: Request }) {
     });
     return respPage(result.items, result.total, page, pageSize);
   } catch (error) {
-    return respondManagementError(error);
+    return mediaManagementErrorResponse(error);
   }
 }
 

@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
 import { requestAuditContext } from '@/modules/audit/service';
+import { mediaManagementErrorResponse } from '@/modules/media/http';
 import {
   deleteMediaAsset,
   getAdminMediaAsset,
@@ -10,14 +11,6 @@ import {
 } from '@/modules/media/management-service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr } from '@/lib/resp';
-
-function respondError(error: unknown) {
-  const typed = error as { code?: unknown; message?: unknown } | null;
-  const code = typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR';
-  const message =
-    typeof typed?.message === 'string' ? typed.message : '服务器内部错误';
-  return respErr(code, message);
-}
 
 async function GET({
   request,
@@ -30,7 +23,7 @@ async function GET({
     const current = await requirePermission(request, 'media.read');
     return respData(await getAdminMediaAsset(current.user.id, params.assetId));
   } catch (error) {
-    return respondError(error);
+    return mediaManagementErrorResponse(error);
   }
 }
 
@@ -63,7 +56,7 @@ async function PATCH({
       })
     );
   } catch (error) {
-    return respondError(error);
+    return mediaManagementErrorResponse(error);
   }
 }
 
@@ -85,7 +78,7 @@ async function DELETE({
       })
     );
   } catch (error) {
-    return respondError(error);
+    return mediaManagementErrorResponse(error);
   }
 }
 

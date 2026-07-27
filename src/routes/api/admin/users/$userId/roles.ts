@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { verifyCurrentPassword } from '@/core/auth/security';
 import { requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import { getUserRoles, replaceUserRoles } from '@/modules/rbac/service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr } from '@/lib/resp';
@@ -47,7 +48,11 @@ async function PUT({
     await replaceUserRoles(
       params.userId,
       roleIds as string[],
-      current.requireEmailVerification
+      current.requireEmailVerification,
+      {
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
+      }
     );
     return respData(await getUserRoles(params.userId));
   } catch (error) {

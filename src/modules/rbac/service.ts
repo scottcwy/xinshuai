@@ -46,11 +46,22 @@ import {
 export { ROLES } from '@/core/auth/rbac';
 
 type RbacError = Error & { code: string };
+type RbacAudit = { actorId: string; auditContext?: AuditContext };
 
 function rbacError(code: string, message: string): RbacError {
   const error = new Error(message) as RbacError;
   error.code = code;
   return error;
+}
+
+function roleAuditSnapshot(roleRecord: any) {
+  return {
+    name: roleRecord.name,
+    title: roleRecord.title,
+    description: roleRecord.description,
+    status: roleRecord.status,
+    isSystem: roleRecord.isSystem,
+  };
 }
 
 function activeRoleAssignmentCondition(now = new Date()) {
@@ -120,11 +131,14 @@ export async function getRoleByName(name: string) {
   return result;
 }
 
-export async function createRole(data: {
-  name: string;
-  title: string;
-  description?: string;
-}) {
+export async function createRole(
+  data: {
+    name: string;
+    title: string;
+    description?: string;
+  },
+  audit?: RbacAudit
+) {
   const name = data.name.trim();
   const title = data.title.trim();
   if (!name || !title) {
@@ -132,18 +146,31 @@ export async function createRole(data: {
   }
   assertRoleNameAllowed(name);
 
-  const [result] = await db()
-    .insert(role)
-    .values({
-      id: getUuid(),
-      name,
-      title,
-      description: data.description?.trim() || null,
-      status: 'active',
-      isSystem: false,
-    })
-    .returning();
-  return result;
+  return db().transaction(async (tx: any) => {
+    const [result] = await tx
+      .insert(role)
+      .values({
+        id: getUuid(),
+        name,
+        title,
+        description: data.description?.trim() || null,
+        status: 'active',
+        isSystem: false,
+      })
+      .returning();
+
+    if (audit) {
+      await writeAuditLogInTransaction(tx, {
+        actorId: audit.actorId,
+        action: 'role.created',
+        resourceType: 'role',
+        resourceId: result.id,
+        after: roleAuditSnapshot(result),
+        auditContext: audit.auditContext,
+      });
+    }
+    return result;
+  });
 }
 
 export async function getPermissions() {
@@ -325,7 +352,8 @@ export async function removeRoleFromUser(
 
 export async function updateRole(
   id: string,
-  data: { name?: string; title?: string; description?: string }
+  data: { name?: string; title?: string; description?: string },
+  audit?: RbacAudit
 ) {
   return db().transaction(async (tx: any) => {
     const targetRole = await getRoleOrThrow(tx, id);
@@ -342,18 +370,34 @@ export async function updateRole(
         ? {}
         : { description: data.description.trim() || null }),
     };
-    if (Object.keys(update).length === 0) return targetRole;
+    if (
+      Object.keys(update).length === 0 ||
+      !Object.entries(update).some(([key, value]) => targetRole[key] !== value)
+    ) {
+      return targetRole;
+    }
 
     const [result] = await tx
       .update(role)
       .set(update)
       .where(eq(role.id, id))
       .returning();
+    if (audit) {
+      await writeAuditLogInTransaction(tx, {
+        actorId: audit.actorId,
+        action: 'role.updated',
+        resourceType: 'role',
+        resourceId: id,
+        before: roleAuditSnapshot(targetRole),
+        after: roleAuditSnapshot(result),
+        auditContext: audit.auditContext,
+      });
+    }
     return result;
   });
 }
 
-export async function deleteRole(id: string) {
+export async function deleteRole(id: string, audit?: RbacAudit) {
   return db().transaction(async (tx: any) => {
     const targetRole = await getRoleOrThrow(tx, id);
     assertSystemRoleDeletable(targetRole);
@@ -367,6 +411,17 @@ export async function deleteRole(id: string) {
       tx,
       affectedUsers.map((item: any) => item.userId)
     );
+    if (audit) {
+      await writeAuditLogInTransaction(tx, {
+        actorId: audit.actorId,
+        action: 'role.deleted',
+        resourceType: 'role',
+        resourceId: id,
+        before: roleAuditSnapshot(targetRole),
+        after: roleAuditSnapshot({ ...targetRole, status: 'deleted' }),
+        auditContext: audit.auditContext,
+      });
+    }
     return true;
   });
 }
@@ -524,7 +579,8 @@ export async function hasAnyPermission(
 export async function replaceUserRoles(
   userId: string,
   roleIds: string[],
-  requireEmailVerification: boolean
+  requireEmailVerification: boolean,
+  audit?: RbacAudit
 ) {
   const ids = [...new Set(roleIds.filter(Boolean))];
 
@@ -595,11 +651,27 @@ export async function replaceUserRoles(
       );
     }
 
-    if (removed.length > 0 || added.length > 0) {
+    const changed = removed.length > 0 || added.length > 0;
+    if (changed) {
       await revokeSessions(tx, [userId]);
+      if (audit) {
+        await writeAuditLogInTransaction(tx, {
+          actorId: audit.actorId,
+          action: 'user.roles_changed',
+          resourceType: 'user',
+          resourceId: userId,
+          before: {
+            roleIds: existingAssignments
+              .map((assignment: any) => assignment.roleId)
+              .sort(),
+          },
+          after: { roleIds: [...ids].sort() },
+          auditContext: audit.auditContext,
+        });
+      }
     }
 
-    return { changed: removed.length > 0 || added.length > 0 };
+    return { changed };
   });
 }
 

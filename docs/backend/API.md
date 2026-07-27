@@ -128,6 +128,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 `PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, currentPassword }`。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
 
+角色创建、修改和删除分别记录 `role.created`、`role.updated`、`role.deleted`；用户角色集合真实变化记录 `user.roles_changed`。审计只包含角色字段或角色 ID 集合等安全 before/after 数据；无状态变化的重复请求不重复写业务审计。
+
 `admin/teacher` 的权限集合由代码注册并在初始化时同步，不能通过 API 修改；对系统角色执行权限 PUT 返回 `409 SYSTEM_ROLE_IMMUTABLE`。需要给教师额外权限时，为用户附加自定义角色。
 
 修改自定义角色权限、删除角色、移除 `admin` 角色是高风险操作。系统必须阻止删除最后一名有效管理员。权限码无 POST/PATCH/DELETE API。普通 GET 不写审计。
@@ -790,7 +792,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `GET /api/admin/media-assets` 需要 `media.read`，支持 `page, pageSize, kind=image|video, status=processing|ready|failed, createdBy`，按 `createdAt DESC, id DESC` 排序。管理员可读取全部；教师只能读取自己创建的资产，以及当前负责课程已引用资产的只读元数据。列表元素与上传响应中的 asset 字段一致。
 
-`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`。无引用时先软删除并写 `media.asset_deleted` 审计，再由可重试清理任务删除 R2 对象。
+`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。无引用时先软删除并写 `media.asset_deleted` 审计，再由可重试清理任务删除 R2 对象。
 
 `GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing 并创建新的 pending job，不覆盖旧 job。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计。
 
@@ -822,7 +824,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - `422`：`MEDIA_MALWARE_DETECTED`。
 - `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
 - `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, STORAGE_CAPACITY_UNAVAILABLE`。
-- `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
+- `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
 
