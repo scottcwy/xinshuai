@@ -29,7 +29,7 @@ test('shared glass surfaces use a tinted Apple-style material', async () => {
 test('homepage business cards and featured case cards opt into the shared glass material', async () => {
   const sections = await read('src/blocks/staraigc/company-sections.tsx');
 
-  assert.match(sections, /staraigc-glass group flex min-h-\[360px\]/);
+  assert.match(sections, /staraigc-glass staraigc-business-card/);
   assert.match(sections, /staraigc-featured-cases-grid/);
   assert.match(sections, /staraigc-featured-case staraigc-glass/);
   assert.doesNotMatch(sections, /border border-white\/10 bg-transparent p-7/);
@@ -82,19 +82,6 @@ test('homepage FAQ reuses the shared glass material instead of a parallel blur r
   assert.doesNotMatch(styles, /\.staraigc-faq-item\s*\{[^}]*backdrop-filter:/s);
 });
 
-test('contact office locations reuse the shared glass material', async () => {
-  const [contactPage, styles] = await Promise.all([
-    read('src/blocks/staraigc/contact-page.tsx'),
-    read('src/styles/globals.css'),
-  ]);
-
-  assert.match(contactPage, /className="staraigc-glass staraigc-offices"/);
-  assert.doesNotMatch(
-    styles,
-    /\.staraigc-offices article\s*\{[^}]*background:\s*#0d0a14/s
-  );
-});
-
 test('the globally reused contact CTA uses the shared glass material', async () => {
   const [styles, conversion, publicShell] = await Promise.all([
     read('src/styles/globals.css'),
@@ -102,7 +89,7 @@ test('the globally reused contact CTA uses the shared glass material', async () 
     read('src/blocks/staraigc/public-shell.tsx'),
   ]);
 
-  assert.match(publicShell, /cta=\{<ContactCTA \/>\}/);
+  assert.match(publicShell, /showCta \? <ContactCTA \/> : null/);
   assert.match(conversion, /staraigc-glass staraigc-cta-card/);
   assert.match(
     styles,

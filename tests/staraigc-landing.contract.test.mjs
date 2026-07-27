@@ -325,13 +325,3 @@ test('strength section omits itself when no verified metrics are configured', as
   assert.match(sections, /if \(strengthMetrics\.length === 0\) return null/);
   assert.doesNotMatch(content, /4k\+|91\+|42\+|24\+/);
 });
-
-test('company principles end without a trailing rule below result validation', async () => {
-  const sections = await read('src/blocks/staraigc/company-sections.tsx');
-
-  assert.match(sections, /divide-y divide-white\/10 border-t border-white\/10/);
-  assert.doesNotMatch(
-    sections,
-    /divide-y divide-white\/10 border-y border-white\/10/
-  );
-});

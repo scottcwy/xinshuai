@@ -5,13 +5,13 @@ import test from 'node:test';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
-test('Docker image workflow never pushes or copies production secrets from pull requests', async () => {
+test('Docker image workflow publishes only after the shared quality gate', async () => {
   const workflow = await fs.readFile(
-    path.join(root, '.github/workflows/docker-build.yaml'),
+    path.join(root, '.github/workflows/backend-quality.yml'),
     'utf8'
   );
 
-  assert.match(workflow, /workflow_dispatch/);
+  assert.match(workflow, /needs:\s*quality/);
   assert.match(
     workflow,
     /DATABASE_PROVIDER=postgres|DATABASE_PROVIDER: postgres/
@@ -22,6 +22,10 @@ test('Docker image workflow never pushes or copies production secrets from pull 
   );
   assert.doesNotMatch(workflow, /ENV_PRODUCTION|\.env\.production/);
   assert.doesNotMatch(workflow, /push:\s*true\s*$/m);
+  await assert.rejects(
+    fs.access(path.join(root, '.github/workflows/docker-build.yaml')),
+    { code: 'ENOENT' }
+  );
 });
 
 test('Docker build context never includes the production environment file', async () => {
@@ -39,5 +43,11 @@ test('Dockerfile selects the database provider without a production env file', a
 
   assert.match(dockerfile, /ARG DATABASE_PROVIDER=sqlite/);
   assert.match(dockerfile, /ENV DATABASE_PROVIDER=\$\{DATABASE_PROVIDER\}/);
+  assert.match(dockerfile, /npm install --global pnpm@\$\{PNPM_VERSION\}/);
+  assert.doesNotMatch(dockerfile, /corepack prepare/);
+  assert.match(dockerfile, /COPY --from=deps[^\n]*node_modules/);
+  assert.match(dockerfile, /COPY --from=builder[^\n]*\/app\/src/);
+  assert.match(dockerfile, /COPY --from=builder[^\n]*\/app\/drizzle/);
+  assert.match(dockerfile, /COPY --from=builder[^\n]*\/app\/scripts/);
   assert.doesNotMatch(dockerfile, /\.env\.production/);
 });

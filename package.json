@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.30.0",
+  "engines": {
+    "node": ">=22.12.0 <23",
+    "pnpm": "10.30.0"
+  },
   "scripts": {
     "dev": "vite dev --port 3000",
     "prebuild": "node scripts/db-setup.mjs",
@@ -23,7 +28,13 @@
     "backup:restore-check": "node scripts/restore-check.mjs",
     "rbac:init": "tsx scripts/with-env.ts tsx scripts/init-rbac.ts",
     "rbac:assign": "tsx scripts/with-env.ts tsx scripts/assign-role.ts",
+    "test": "tsx --test 'tests/**/*.test.ts' 'tests/**/*.test.mjs' 'src/**/*.test.ts'",
     "test:backend": "tsx --test tests/backend/*.test.mjs",
+    "typecheck": "tsc --noEmit --pretty false",
+    "audit:dependencies": "pnpm audit --audit-level=high",
+    "check": "pnpm format:check && pnpm typecheck && pnpm test",
+    "db:verify": "pnpm db:setup && pnpm db:migrate && pnpm exec drizzle-kit check --config=drizzle.config.ts",
+    "verify": "pnpm check && pnpm db:verify && pnpm audit:dependencies && pnpm build",
     "integration:seed": "tsx scripts/with-env.ts tsx scripts/seed-integration.ts",
     "integration:smoke": "node scripts/integration-smoke.mjs",
     "format": "prettier --write .",
@@ -118,15 +129,17 @@
       "sharp"
     ],
     "overrides": {
-      "brace-expansion": "5.0.6",
-      "fast-uri": "3.1.3",
+      "brace-expansion": "5.0.8",
+      "fast-uri": "3.1.4",
       "hono": "4.12.30",
       "ip-address": "10.1.1",
-      "js-yaml": "4.2.0",
+      "js-yaml": "4.3.0",
       "kysely@^0.28.12": "0.28.17",
+      "linkify-it": "5.0.2",
       "next": "16.2.6",
-      "postcss": "8.5.15",
+      "postcss": "8.5.18",
       "qs": "6.15.2",
+      "sharp": "0.35.0",
       "undici": "7.28.0",
       "ws": "8.21.0"
     }

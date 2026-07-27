@@ -1,8 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-
-import { apiGet } from '@/lib/api-client';
+import { createServerFn } from '@tanstack/react-start';
 
 export type PublicConfig = Record<string, string>;
+
+const loadPublicConfig = createServerFn().handler(async () => {
+  const { getPublicConfigs } = await import('@/modules/config/service');
+  return getPublicConfigs();
+});
 
 // Public runtime config (auth methods, social login ids, …) — shared by
 // sign-in/sign-up/forgot-password/google-one-tap/pricing. Deduped and
@@ -10,8 +14,7 @@ export type PublicConfig = Record<string, string>;
 export function usePublicConfig() {
   return useQuery({
     queryKey: ['public-config'],
-    queryFn: () =>
-      apiGet<PublicConfig>('/api/config/public', { cache: 'no-store' }),
+    queryFn: () => loadPublicConfig() as Promise<PublicConfig>,
     staleTime: 0,
   });
 }

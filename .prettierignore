@@ -55,6 +55,8 @@ coverage
 .agents
 .codex
 .cursor
+.qoder
+AGENTS.md
 
 # shadcn/ui components (auto-generated)
 src/components/ui

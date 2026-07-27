@@ -81,6 +81,7 @@ export function ContactForm({
         {field('name', '姓名', true)}
         {field('company', '公司名称')}
         {field('email', '邮箱', true, 'is-full')}
+        {field('budget', '预算范围', false, 'is-full')}
         <label className="is-full">
           <span>服务类型 *</span>
           <select

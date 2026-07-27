@@ -26,6 +26,30 @@ const AUTH_SENSITIVE_CONFIG_KEYS = [
   'github_client_secret',
 ] as const;
 
+const PUBLIC_CONFIG_KEYS = [
+  'app_name',
+  'app_description',
+  'app_logo',
+  'email_auth_enabled',
+  'google_auth_enabled',
+  'google_one_tap_enabled',
+  'google_client_id',
+  'github_auth_enabled',
+  'invite_code_required',
+  'select_payment_enabled',
+  'default_payment_provider',
+  'stripe_enabled',
+  'creem_enabled',
+  'paypal_enabled',
+  'alipay_enabled',
+  'wechat_enabled',
+  'google_analytics_id',
+  'plausible_domain',
+  'plausible_src',
+  'learning_active_count',
+  'learning_online_count',
+] as const;
+
 async function materializeConfigRows(
   rows: Array<{ name: string; value: string | null }>
 ) {
@@ -77,6 +101,30 @@ export async function getDbConfigs(): Promise<ConfigMap> {
 export async function getAllConfigs(): Promise<ConfigMap> {
   const dbConfigs = await getDbConfigs();
   return { ...envConfigs, ...dbConfigs };
+}
+
+function isEmailSendingConfigured(configs: ConfigMap): boolean {
+  if ((configs.email_provider || 'resend') === 'cloudflare') {
+    return Boolean(
+      configs.cloudflare_email_api_token &&
+      configs.cloudflare_email_account_id &&
+      configs.cloudflare_email_sender_email
+    );
+  }
+  return Boolean(configs.resend_api_key && configs.resend_sender_email);
+}
+
+export async function getPublicConfigs(): Promise<ConfigMap> {
+  const configs = await getAllConfigs();
+  const result = filterPublicConfigs(configs, [...PUBLIC_CONFIG_KEYS]);
+  const emailConfigured = isEmailSendingConfigured(configs);
+  result.password_reset_enabled =
+    configs.email_auth_enabled !== 'false' && emailConfigured
+      ? 'true'
+      : 'false';
+  result.email_verification_enabled =
+    isEmailVerificationEnabled(configs) && emailConfigured ? 'true' : 'false';
+  return result;
 }
 
 /** Read authentication policy and provider switches fresh on every request. */
