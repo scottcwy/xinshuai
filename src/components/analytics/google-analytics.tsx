@@ -3,8 +3,19 @@
 // + delays script load until hydration). `async` keeps it off the critical
 // path; GA's enhanced measurement picks up History API navigations on its
 // own in App Router.
+
+// The id is interpolated into an inline script, so only allow the GA4
+// measurement-id shape — anything else could inject script content.
+const MEASUREMENT_ID_PATTERN = /^G-[A-Z0-9]+$/;
+
 export function GoogleAnalytics({ measurementId }: { measurementId: string }) {
   if (!measurementId) return null;
+  if (!MEASUREMENT_ID_PATTERN.test(measurementId)) {
+    console.warn(
+      `GoogleAnalytics: ignoring invalid measurementId ${JSON.stringify(measurementId)}`
+    );
+    return null;
+  }
   return (
     <>
       <script
