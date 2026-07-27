@@ -81,7 +81,6 @@ describe('course access request plans', () => {
   it('never requests protected structure for historical courses', () => {
     assert.deepEqual(
       getCourseRequestPlan({
-        id: 'course-1',
         accessPolicy: 'restricted',
         accessState: 'historical',
       }),
@@ -98,7 +97,6 @@ describe('course access request plans', () => {
   it('uses protected structure for available restricted courses', () => {
     assert.deepEqual(
       getCourseRequestPlan({
-        id: 'course-1',
         accessPolicy: 'restricted',
         accessState: 'available',
       }),
