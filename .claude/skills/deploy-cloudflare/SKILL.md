@@ -9,6 +9,8 @@ user-invocable: true
 
 You are driving a Cloudflare Workers deployment of this TanStack Start project. The build pipeline is `NITRO_PRESET=cloudflare_module vite build` (nitro merges the root `wrangler.jsonc` into the generated `.output/server/wrangler.json`, plus a `.wrangler/deploy/config.json` redirect), then `wrangler deploy`. Both are wrapped in `pnpm run cf:deploy`.
 
+> **Deployment scope:** The production default for this repository is Tencent Cloud CVM + Caddy + PostgreSQL + the standalone Media Worker, as defined by `docs/backend/DEPLOYMENT.md` and ADR-0001. Cloudflare Workers is an alternative, non-default deployment path and must only be used when the user explicitly requests it. This Skill does not supersede the production architecture documents.
+
 ## Database backend: D1 (default) or Postgres via Hyperdrive
 
 Two supported backends on Workers, chosen by `wrangler.jsonc` `vars.DATABASE_PROVIDER`:
@@ -31,7 +33,7 @@ The skill is designed to be run **any number of times**. A repeat invocation aut
 
 1. **Cloudflare authorization** — skipped if `wrangler whoami` already shows authenticated.
 2. **Final deploy confirmation** — always asked; deploy is irreversible.
-3. **(Optional) Admin credentials** — only asked on first deploy when no `super_admin` exists yet. User picks one of: `email password` (agent creates the account directly so user can log in immediately), `email` (promote an existing user — requires prior sign-up via web), or `skip` (assign later with `/deploy-cloudflare --admin-email=X --admin-password=Y` or `--admin=X`).
+3. **(Optional) Admin credentials** — only asked on first deploy when no `admin` exists yet. User picks one of: `email password` (agent creates the account directly so user can log in immediately), `email` (promote an existing user — requires prior sign-up via web), or `skip` (assign later with `/deploy-cloudflare --admin-email=X --admin-password=Y` or `--admin=X`).
 
 Every other step (D1 create, schema migrations, RBAC seed, secrets, URL fixup) is automatic AND idempotent. So **"再发布一下" / "ship again"** = run `/deploy-cloudflare` again.
 
@@ -47,7 +49,7 @@ Every other step (D1 create, schema migrations, RBAC seed, secrets, URL fixup) i
 | 5.5 Production URL | `.env.production` `VITE_APP_URL` AND `wrangler.jsonc` `vars.VITE_APP_URL` are both consistent with routes (workers.dev + no routes, OR custom domain matching a routes pattern) | Skip the prompt (`--domain=X` overrides) |
 | 6 Deploy | (always runs) | Fresh `pnpm run cf:deploy` with the latest code/env |
 | 7 URL fix | Both `.env.production` AND `wrangler.jsonc` vars already match the deployed URL | Skip redeploy |
-| 9 Admin | `SELECT COUNT(*) FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE r.name='super_admin'` ≥ 1 | Don't prompt (explicit `--admin*` flags still run) |
+| 9 Admin | `SELECT COUNT(*) FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE r.name='admin'` ≥ 1 | Don't prompt (explicit `--admin*` flags still run) |
 
 Narrate auto-picked resource names BEFORE acting so the user can interject with "rename to X".
 
@@ -129,7 +131,7 @@ ROLE_COUNT=$(npx wrangler d1 execute "$DB_NAME" --remote --command="SELECT COUNT
 
 SECRETS_SET=$(npx wrangler secret list 2>&1 || echo "")
 
-ADMIN_COUNT=$(npx wrangler d1 execute "$DB_NAME" --remote --command="SELECT COUNT(*) AS c FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE r.name='super_admin'" --json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s)[0].results[0].c)}catch{console.log(0)}})")
+ADMIN_COUNT=$(npx wrangler d1 execute "$DB_NAME" --remote --command="SELECT COUNT(*) AS c FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE r.name='admin'" --json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s)[0].results[0].c)}catch{console.log(0)}})")
 
 test -f .env.production && grep "^VITE_APP_URL=" .env.production | cut -d= -f2-
 ```
@@ -218,7 +220,7 @@ Incremental runs: just re-run both — drizzle skips applied migrations, `rbac:i
 # create-account mode
 DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm rbac:init --admin-email="$EMAIL" --admin-password="$PASS"
 # promote-existing mode
-DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm rbac:assign "$EMAIL" super_admin
+DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm rbac:assign "$EMAIL" admin
 ```
 
 Then continue with Phase 5 (secrets), 5.5 (URL), 6 (deploy) unchanged.
@@ -330,12 +332,12 @@ If they differ: update both files with the real URL, re-run `pnpm run cf:deploy`
 ```bash
 URL="<deployed url>"
 curl -sS --noproxy '*' -o /dev/null -w "/    HTTP=%{http_code} TIME=%{time_total}s\n" "$URL/"
-curl -sS --noproxy '*' -o /dev/null -w "/api  HTTP=%{http_code}\n" "$URL/api/config/public"
+curl -sS --noproxy '*' -o /dev/null -w "/api  HTTP=%{http_code}\n" "$URL/api/public/courses?page=1&pageSize=1"
 ```
 
 Both 200 → report success with the live URL. Any 500 → one-shot `npx wrangler tail` to capture the first error (print the command for the user too, don't keep it running).
 
-## Phase 9: First super_admin (optional — Interruption #3)
+## Phase 9: First admin (optional — Interruption #3)
 
 **Postgres backend:** use Phase 3-PG step 5 instead (direct `pnpm rbac:init` / `rbac:assign` against PG) — the D1 SQL below doesn't apply.
 
@@ -361,13 +363,13 @@ npx wrangler d1 execute "$DB_NAME" --remote --file=/tmp/admin-seed.sql
 npx wrangler d1 execute "$DB_NAME" --remote --command="
 INSERT OR IGNORE INTO user_role (id, user_id, role_id)
 SELECT lower(hex(randomblob(16))), u.id, r.id
-FROM user u, role r WHERE u.email = '$EMAIL' AND r.name = 'super_admin'"
+FROM user u, role r WHERE u.email = '$EMAIL' AND r.name = 'admin'"
 
 # verify
 npx wrangler d1 execute "$DB_NAME" --remote --json --command="
 SELECT u.email, r.name FROM user u
 JOIN user_role ur ON ur.user_id = u.id JOIN role r ON r.id = ur.role_id
-WHERE u.email = '$EMAIL' AND r.name = 'super_admin'"
+WHERE u.email = '$EMAIL' AND r.name = 'admin'"
 ```
 
 1 row → `✓ Admin <email> created. Sign in at <URL>/sign-in.` (never echo the password). 0 rows → surface init-rbac output (password too short, or user existed with another password).

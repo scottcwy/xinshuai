@@ -68,6 +68,15 @@
 - 附件上传记录 owner，单次 submission 最多 5 个/200 MB；每用户 pending 最多 10 个/500 MB，24 小时自动清理。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
 
+## Release Blockers
+
+以下规则仍然有效且不得从契约中删除，但当前实现未满足；每项状态均为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：
+
+- `GET/POST /api/admin/assignments` 必须执行 `course_teacher` 对象范围，教师不得枚举全局作业或为未绑定课程创建作业。
+- 已发布课程的 PATCH、结构新增和教师替换不得直接改变线上版本；必须先冻结并实现草稿版本、下架和再次发布生命周期。
+- 课程更新、软删除、章节/小节结构调整和教师绑定必须与业务写入在同一事务中记录审计。
+- 生产 Web、反向代理和 CDN 的 access log 必须脱敏 playback manifest 路径 token；完成部署级验证前不能宣称播放链路满足日志保密要求。
+
 ## 播放与下载授权
 
 - 课程和管理预览使用有效 Cookie Session 加 10 分钟 scoped playback token；token 绑定用户和具体业务对象，不接受为认证 Bearer。

@@ -241,7 +241,7 @@ rtk pnpm integration:smoke
 - `DATABASE_PROVIDER=postgres rtk pnpm build`：通过。
 - `DATABASE_PROVIDER=postgres rtk pnpm db:setup`：通过，schema 对齐 PostgreSQL。
 - `DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts`：通过。
-- `rtk pnpm exec tsc --noEmit --pretty false`：仅报告既有前端文件错误。
+- `rtk pnpm exec tsc --noEmit --pretty false`：2026-07-27 文档清洗前基线通过；每轮交付仍须重新运行。
 - `rtk git diff --check` 和新增文件 Prettier check：通过。
 
 冻结 API 矩阵结果以 `rtk pnpm test:backend` 的当前输出为准；矩阵检查按 method + path 区分同一 route 文件上的不同 HTTP 方法。媒体管理、播放、附件下载和容量读取已经从 PLANNED 列表移除；默认 Smoke 与可选媒体 Smoke 的脚本契约必须同时通过。
@@ -254,10 +254,4 @@ rtk pnpm integration:smoke
 
 ## 已知基线
 
-全量 TypeScript 当前仍会报告既有前端文件：
-
-- src/blocks/staraigc/about-page.tsx
-- src/blocks/staraigc/portfolio-page.tsx
-- src/routes/dev/orb.tsx
-
-这三个文件不属于后端联调准备范围。
+全量 TypeScript 在 2026-07-27 文档清洗前基线已通过。不得继续引用已修复的视觉组件错误；最终状态以当前工作树的新鲜检查输出为准。
