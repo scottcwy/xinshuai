@@ -1,5 +1,15 @@
 // Typed client for the app's REST endpoints (src/routes/api/**).
 // Unwraps the resp.ts envelope: { code: 0, message, data? }.
+//
+// Contract notes:
+// - The envelope's `data` is returned via a bare `as T` cast. Callers that
+//   need runtime shape guarantees normalize it themselves (see the admin
+//   adapters such as src/routes/admin/-course-types.ts); no schema validation
+//   is layered here on purpose.
+// - Every request carries a default deadline (30s; 10min for FormData
+//   uploads). Callers may pass `init.signal` to cancel earlier — it is merged
+//   with the deadline via AbortSignal.any. Deadline hits throw
+//   ApiError('TIMEOUT', ...).
 
 export type ApiErrorCode = string | number;
 
@@ -43,12 +53,35 @@ export interface PageParams {
   search?: string;
 }
 
+// Default request deadline; FormData uploads (large media files) get a much
+// longer window so they are not cut off mid-transfer.
+const DEFAULT_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 600_000;
+
+function deadlineSignal(init?: RequestInit): AbortSignal {
+  const timeout = AbortSignal.timeout(
+    init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS
+  );
+  return init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+}
+
+function toRequestError(error: unknown): ApiError {
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return new ApiError('TIMEOUT', 'Request timed out');
+  }
+  return new ApiError(
+    'NETWORK_ERROR',
+    error instanceof Error ? error.message : 'Request failed'
+  );
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       ...init,
       credentials: 'include',
+      signal: deadlineSignal(init),
       headers: {
         ...(init?.body && !(init.body instanceof FormData)
           ? { 'Content-Type': 'application/json' }
@@ -57,10 +90,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch (error) {
-    throw new ApiError(
-      'NETWORK_ERROR',
-      error instanceof Error ? error.message : 'Request failed'
-    );
+    throw toRequestError(error);
   }
   const json = await res
     .json()
@@ -140,6 +170,7 @@ export async function apiDownload(
     res = await fetch(url, {
       ...init,
       credentials: 'include',
+      signal: deadlineSignal(init),
       headers: {
         ...(init?.body && !(init.body instanceof FormData)
           ? { 'Content-Type': 'application/json' }
@@ -148,10 +179,7 @@ export async function apiDownload(
       },
     });
   } catch (error) {
-    throw new ApiError(
-      'NETWORK_ERROR',
-      error instanceof Error ? error.message : 'Request failed'
-    );
+    throw toRequestError(error);
   }
 
   if (!res.ok) {
