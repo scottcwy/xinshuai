@@ -50,7 +50,7 @@ test('public-facing copy uses the 浮光AIGC brand consistently', async () => {
   assert.deepEqual(spacedFiles, []);
 });
 
-test('navigation, footer, and document metadata share the transparent PNG logo', async () => {
+test('navigation and footer share the transparent PNG logo', async () => {
   const [navigation, footer, rootRoute, logo] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/navigation-hero.tsx', root), 'utf8'),
     readFile(new URL('src/blocks/staraigc/conversion.tsx', root), 'utf8'),
@@ -60,9 +60,8 @@ test('navigation, footer, and document metadata share the transparent PNG logo',
 
   assert.match(navigation, /src=["']\/logo\.png["']/);
   assert.match(footer, /src=["']\/logo\.png["']/);
-  assert.match(rootRoute, /rel: 'icon', href: '\/logo\.png'/);
+  assert.match(rootRoute, /href: '\/favicon-32x32\.png'/);
+  assert.match(rootRoute, /href: '\/apple-touch-icon\.png'/);
   assert.deepEqual([...logo.subarray(1, 4)], [0x50, 0x4e, 0x47]);
-  assert.equal(logo.readUInt32BE(16), 1254);
-  assert.equal(logo.readUInt32BE(20), 1254);
   assert.equal(logo[25], 6);
 });

@@ -18,11 +18,24 @@ test('admin settings expose editable learning status counts', async () => {
   assert.match(settings, /defaultValue: '3672'/);
 });
 
-test('public config exposes only the learning status display values', async () => {
-  const route = await read('src/routes/api/config/public.ts');
+test('public config uses a server function with an explicit safe projection', async () => {
+  const [hook, service] = await Promise.all([
+    read('src/hooks/use-public-config.ts'),
+    read('src/modules/config/service.ts'),
+  ]);
+  const projection = service.match(
+    /const PUBLIC_CONFIG_KEYS = \[([\s\S]*?)\] as const/
+  )?.[1];
 
-  assert.match(route, /'learning_active_count'/);
-  assert.match(route, /'learning_online_count'/);
+  assert.match(hook, /createServerFn/);
+  assert.ok(projection);
+  assert.match(projection, /'learning_active_count'/);
+  assert.match(projection, /'learning_online_count'/);
+  assert.doesNotMatch(hook, /\/api\/config\/public/);
+  assert.doesNotMatch(
+    projection,
+    /'google_client_secret'|'github_client_secret'|'auth_secret'/
+  );
 });
 
 test('learning status component normalizes editable values', async () => {
