@@ -21,15 +21,15 @@ test('overview consumes its contract endpoint with shared loading and error stat
 
   assert.match(
     overview,
-    /apiGet<unknown>\('\/api\/admin\/dashboard\/overview'\)/
+    /apiGet<AdminDashboardOverview>\('\/api\/admin\/dashboard\/overview'\)/
   );
   assert.match(overview, /queryKey: \['admin-dashboard-overview'\]/);
   assert.match(overview, /retry: false/);
   assert.match(overview, /AdminLoadingState/);
   assert.match(overview, /AdminErrorState/);
   assert.match(overview, /onRetry=\{\(\) => overviewQuery\.refetch\(\)\}/);
-  assert.match(overview, /AdminContractState[\s\S]*connected/);
-  assert.doesNotMatch(overview, /overviewQuery\.data\.[a-zA-Z_]+/);
+  assert.match(overview, /overviewCards\(overviewQuery\.data\)/);
+  assert.doesNotMatch(overview, /AdminContractState/);
 });
 
 test('overview consumes the frozen storage capacity endpoint for its storage summary', async () => {
@@ -144,20 +144,24 @@ test('site content routes expose the real version workflow and fixed schema edit
   }
 });
 
-test('learner progress and settings remain explicit contract blockers', async () => {
-  const workflows: Record<string, string[]> = {
-    'learner-progress.tsx': ['课程筛选', '学习进度', '历史提交与反馈'],
-    'settings.tsx': ['安全读取', '更新配置', '操作记录'],
-  };
+test('learner progress and settings consume their implemented contracts', async () => {
+  const [progress, settings] = await Promise.all([
+    read('src/routes/admin/learner-progress.tsx'),
+    read('src/routes/admin/settings.tsx'),
+  ]);
 
-  for (const [path, operations] of Object.entries(workflows)) {
-    const source = await read(`src/routes/admin/${path}`);
-    assert.match(source, /workflow=\{/);
-    for (const operation of operations) {
-      assert.match(source, new RegExp(operation));
-    }
-    assert.doesNotMatch(source, /api(Post|Put|Patch|Delete)\(/);
-  }
+  assert.match(progress, /\/api\/admin\/learner-progress/);
+  assert.match(progress, /admin-learner-progress/);
+  assert.match(progress, /<DataTable/);
+  assert.match(progress, /课程筛选/);
+  assert.doesNotMatch(progress, /AdminContractRoutePage/);
+
+  assert.match(settings, /apiGet<AdminConfigSchema>/);
+  assert.match(settings, /apiGet<AdminCustomConfig\[]>/);
+  assert.match(settings, /apiPost/);
+  assert.match(settings, /\/api\/admin\/config/);
+  assert.match(settings, /settings\.write/);
+  assert.doesNotMatch(settings, /AdminContractRoutePage/);
 });
 
 test('storage capacity page consumes the frozen read-only contract', async () => {
@@ -206,7 +210,7 @@ test('course lesson video selection uses the frozen ready media filter', async (
   assert.doesNotMatch(detail, /媒体上传尚未接入/);
 });
 
-test('media pages consume frozen management APIs without inventing a job list', async () => {
+test('media pages consume frozen management APIs including paginated job history', async () => {
   const media = await read('src/routes/admin/media.tsx');
   const tasks = await read('src/routes/admin/media-tasks.tsx');
 
@@ -231,7 +235,7 @@ test('media pages consume frozen management APIs without inventing a job list', 
   );
   assert.match(tasks, /通过任务标识查询处理进度/);
   assert.doesNotMatch(tasks, /当前 API 未提供全量任务列表/);
-  assert.doesNotMatch(tasks, /\/api\/admin\/media-jobs\?/);
+  assert.match(tasks, /\/api\/admin\/media-jobs\?\$\{params\}/);
   assert.match(tasks, /AdminConflictState/);
   assert.match(tasks, /AdminErrorState/);
   assert.match(tasks, /media\.write/);

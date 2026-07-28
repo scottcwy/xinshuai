@@ -90,7 +90,7 @@ export function CourseOutline({
                             ) : (
                               <span>选修</span>
                             )}
-                            {lesson.assignmentId ? (
+                            {lesson.assignmentIds.length ? (
                               <span className="inline-flex items-center gap-1">
                                 <FileCheck2 className="size-3" />
                                 作业

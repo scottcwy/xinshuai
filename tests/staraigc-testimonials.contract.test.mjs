@@ -11,7 +11,7 @@ test('landing mounts the customer feedback section between cases and FAQ', async
   assert.match(source, /CustomerFeedbackSection/);
   assert.match(
     source,
-    /<FeaturedCasesSection\s*\/>[\s\S]*<CustomerFeedbackSection\s*\/>[\s\S]*<StarFAQ\s*\/>/
+    /<FeaturedCasesSection\s*\/>[\s\S]*<CustomerFeedbackSection\s*\/>[\s\S]*<StarFAQ content=\{home\.data\.faq\}\s*\/>/
   );
 });
 

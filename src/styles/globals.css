@@ -795,6 +795,107 @@
     margin-top: auto;
     padding-top: 1.3rem;
   }
+  .staraigc-academy-state {
+    display: flex;
+    min-height: 12rem;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    border-block: 1px solid var(--staraigc-border);
+    color: var(--staraigc-muted);
+    text-align: left;
+  }
+  .staraigc-academy-state > svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    flex: 0 0 auto;
+    color: var(--staraigc-cyan);
+  }
+  .staraigc-academy-state h2 {
+    color: #fff;
+    font-size: 1rem;
+  }
+  .staraigc-academy-state p {
+    margin-top: 0.3rem;
+  }
+  .staraigc-academy-state button {
+    min-height: 2.5rem;
+    border: 1px solid var(--staraigc-border);
+    padding: 0.4rem 1rem;
+    color: #fff;
+  }
+  .staraigc-academy-detail {
+    display: grid;
+    gap: clamp(4rem, 8vw, 7rem);
+  }
+  .staraigc-academy-detail .staraigc-detail-lead {
+    align-items: center;
+  }
+  .staraigc-academy-detail .staraigc-lead-copy h2 {
+    margin-top: 0.7rem;
+    color: #fff;
+    font-size: clamp(2rem, 4vw, 3.6rem);
+    line-height: 1.1;
+  }
+  .staraigc-academy-detail .staraigc-lead-copy > p {
+    margin-top: 1.3rem;
+    color: var(--staraigc-muted);
+    line-height: 1.8;
+  }
+  .staraigc-academy-detail .staraigc-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-block: 1.8rem;
+  }
+  .staraigc-course-outline {
+    display: grid;
+    gap: 2rem;
+  }
+  .staraigc-course-outline > div > span {
+    color: var(--staraigc-cyan);
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
+  .staraigc-course-outline > div > h2 {
+    margin-top: 0.6rem;
+    color: #fff;
+    font-size: clamp(2rem, 4vw, 3rem);
+  }
+  .staraigc-course-outline section {
+    border-top: 1px solid var(--staraigc-border);
+    padding-top: 1.5rem;
+  }
+  .staraigc-course-outline section > header {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+  }
+  .staraigc-course-outline section > header span {
+    color: var(--staraigc-muted);
+    font-size: 0.8rem;
+  }
+  .staraigc-course-outline section > header h3 {
+    color: #fff;
+    font-size: 1.25rem;
+  }
+  .staraigc-course-outline ol {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+  .staraigc-course-outline li {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--staraigc-muted);
+  }
+  .staraigc-course-outline li svg {
+    width: 1rem;
+  }
+  .staraigc-course-outline li small {
+    color: var(--staraigc-green);
+  }
   .staraigc-contact-hero {
     position: relative;
     isolation: isolate;

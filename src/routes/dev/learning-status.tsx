@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 
-import { usePublicConfig } from '@/hooks/use-public-config';
 import {
   calculateLearningShare,
   LearningStatusCard,
@@ -40,15 +39,8 @@ const copy: LearningStatusCopy = {
 };
 
 function LearningStatusPlayground() {
-  const configQuery = usePublicConfig();
-  const [activeInput, setActiveInput] = useState('1284');
-  const [onlineInput, setOnlineInput] = useState('3672');
-
-  useEffect(() => {
-    if (!configQuery.data) return;
-    setActiveInput(configQuery.data.learning_active_count || '1284');
-    setOnlineInput(configQuery.data.learning_online_count || '3672');
-  }, [configQuery.data]);
+  const [activeInput, setActiveInput] = useState('0');
+  const [onlineInput, setOnlineInput] = useState('0');
 
   return (
     <main className="staraigc-page dark text-foreground min-h-screen px-4 py-8 sm:px-6 lg:py-12">
@@ -65,7 +57,7 @@ function LearningStatusPlayground() {
             activeLearners={activeInput}
             onlineUsers={onlineInput}
             copy={copy}
-            loading={configQuery.isLoading}
+            loading={false}
           />
         </section>
 
@@ -103,22 +95,22 @@ function LearningStatusPlayground() {
                 />
                 <FieldDescription>
                   当前学习占比约为{' '}
-                  {configQuery.isLoading
-                    ? '--'
-                    : `${calculateLearningShare(
-                        parseLearningCount(activeInput),
-                        parseLearningCount(onlineInput)
-                      ).toFixed(1)}%`}
+                  {`${calculateLearningShare(
+                    parseLearningCount(activeInput),
+                    parseLearningCount(onlineInput)
+                  ).toFixed(1)}%`}
                 </FieldDescription>
               </Field>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => configQuery.refetch()}
-                disabled={configQuery.isFetching}
+                onClick={() => {
+                  setActiveInput('0');
+                  setOnlineInput('0');
+                }}
               >
                 <RefreshCw data-icon="inline-start" />
-                {configQuery.isFetching ? '读取中' : '重新载入后台数据'}
+                重置预览数据
               </Button>
             </FieldGroup>
           </CardContent>

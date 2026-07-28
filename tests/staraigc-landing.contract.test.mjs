@@ -146,7 +146,7 @@ test('core business cards render the reference-style pulsing corner circles', as
     read('src/styles/globals.css'),
   ]);
 
-  assert.match(sections, /data-business-tone=\{business\.tone\}/);
+  assert.match(sections, /data-business-tone=\{presentation\.tone\}/);
   assert.match(
     sections,
     /<span\s+aria-hidden=["']true["']\s+className=["']staraigc-business-card__pulse["']\s*\/>/
@@ -244,14 +244,14 @@ test('homepage FAQ adapts the reference support flow to StarAIGC services', asyn
     read('src/styles/globals.css'),
   ]);
 
-  assert.match(landing, /<StarFAQ\s*\/>/);
+  assert.match(landing, /<StarFAQ content=\{home\.data\.faq\}\s*\/>/);
   assert.match(faq, /function FAQReveal/);
   assert.match(faq, /filter:\s*'none'/);
   assert.match(faq, /ease:\s*\[0\.25, 0\.1, 0\.25, 1\]/);
   assert.match(faq, /duration=\{0\.8\}/);
   assert.match(
     faq,
-    /faqContent\.items\.map[\s\S]*duration=\{1 \+ index \* 0\.2\}/
+    /content\.items\.map[\s\S]*duration=\{1 \+ index \* 0\.2\}/
   );
   assert.match(faq, /new ResizeObserver/);
   assert.match(faq, /setPanelHeight\(node\.scrollHeight\)/);
@@ -267,7 +267,7 @@ test('homepage FAQ adapts the reference support flow to StarAIGC services', asyn
   assert.match(faq, /aria-expanded=\{open\}/);
   assert.match(faq, /aria-controls=\{panelId\}/);
   assert.match(faq, /aria-hidden=\{!open\}/);
-  assert.match(faq, /faqContent\.items\.map/);
+  assert.match(faq, /content\.items\.map/);
   assert.doesNotMatch(faq, /@\/components\/motion\/reveal/);
   assert.doesNotMatch(faq, /@\/components\/ui\/accordion/);
   assert.match(
@@ -279,14 +279,8 @@ test('homepage FAQ adapts the reference support flow to StarAIGC services', asyn
     /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.staraigc-faq-gradient[\s\S]*animation:\s*none/s
   );
 
-  for (const phrase of [
-    '项目资料与业务数据如何处理',
-    '合作方案可以随时调整吗',
-    '不懂 AI 或编程也能合作吗',
-    '如何开始一次 AI 落地合作',
-  ]) {
-    assert.match(content, new RegExp(phrase));
-  }
+  assert.match(faq, /HomeContentFaq/);
+  assert.doesNotMatch(faq, /faqContent/);
 });
 
 test('homepage FAQ heading scrolls with the question list instead of sticking', async () => {
@@ -306,4 +300,14 @@ test('strength section omits itself when no verified metrics are configured', as
   assert.match(content, /export const strengthMetrics[^=]*= \[\]/);
   assert.match(sections, /if \(strengthMetrics\.length === 0\) return null/);
   assert.doesNotMatch(content, /4k\+|91\+|42\+|24\+/);
+});
+test('company principles end without a trailing rule below result validation', async () => {
+  const sections = await read('src/blocks/staraigc/company-sections.tsx');
+
+  assert.match(sections, /content\.principles\.map/);
+  assert.match(sections, /className="staraigc-glass grid gap-2/);
+  assert.doesNotMatch(
+    sections,
+    /divide-y divide-white\/10 border-y border-white\/10/
+  );
 });

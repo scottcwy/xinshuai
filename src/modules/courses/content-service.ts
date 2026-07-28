@@ -1,4 +1,14 @@
-import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  like,
+  or,
+} from 'drizzle-orm';
 
 import { ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
@@ -9,23 +19,27 @@ import {
   courseTeacher,
   courseVersion,
   lesson,
+  lessonAssignment,
   mediaAsset,
 } from '@/config/db/schema';
-import {
-  writeAuditLogInTransaction,
-  type AuditContext,
-} from '@/modules/audit/service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { getUuid } from '@/lib/hash';
 
 import {
   areLinkedMediaAssetsReady,
   assertCourseAccessPolicy,
-  assertCourseEditable,
   assertCoursePublishable,
 } from './content-policy';
+import {
+  advanceCourseDraft,
+  publishCourseVersion,
+  unpublishCourseVersion,
+  type CourseLifecycleAuditContext,
+} from './lifecycle-service';
+import type { AdminCourseListFilters } from './list-policy';
 
 type CourseContentError = Error & { code: string };
+type CourseListFilters = AdminCourseListFilters;
 
 function contentError(code: string, message: string): CourseContentError {
   const error = new Error(message) as CourseContentError;
@@ -62,54 +76,37 @@ async function getChapterOrThrow(query: any, chapterId: string) {
   return result;
 }
 
-async function buildCourseSnapshot(tx: any, targetCourse: any) {
-  const chapters = await tx
+async function getLessonOrThrow(query: any, lessonId: string) {
+  const [result] = await query
     .select()
-    .from(chapter)
-    .where(
-      and(eq(chapter.courseId, targetCourse.id), isNull(chapter.deletedAt))
-    )
-    .orderBy(asc(chapter.sortOrder), asc(chapter.id));
-  const lessons = chapters.length
-    ? await tx
-        .select()
-        .from(lesson)
-        .where(
-          and(
-            inArray(
-              lesson.chapterId,
-              chapters.map((item: any) => item.id)
-            ),
-            isNull(lesson.deletedAt)
-          )
-        )
-        .orderBy(asc(lesson.sortOrder), asc(lesson.id))
-    : [];
-  const teachers = await tx
-    .select({ teacherUserId: courseTeacher.teacherUserId })
-    .from(courseTeacher)
-    .where(eq(courseTeacher.courseId, targetCourse.id))
-    .orderBy(asc(courseTeacher.teacherUserId));
-  const lessonsByChapter = new Map<string, any[]>();
-  for (const item of lessons) {
-    const rows = lessonsByChapter.get(item.chapterId) || [];
-    rows.push(item);
-    lessonsByChapter.set(item.chapterId, rows);
-  }
-  return {
-    course: targetCourse,
-    chapters: chapters.map((item: any) => ({
-      ...item,
-      lessons: lessonsByChapter.get(item.id) || [],
-    })),
-    teacherUserIds: teachers.map((item: any) => item.teacherUserId),
-  };
+    .from(lesson)
+    .where(and(eq(lesson.id, lessonId), isNull(lesson.deletedAt)))
+    .limit(1);
+  if (!result) throw contentError('NOT_FOUND', '小节不存在');
+  return result;
 }
 
 export async function listCoursesForUser(
   userId: string,
-  options: { page: number; pageSize: number }
+  options: { page: number; pageSize: number } & CourseListFilters
 ) {
+  const courseFilters = [
+    isNull(course.deletedAt),
+    ...(options.search
+      ? [
+          or(
+            like(course.title, `%${options.search}%`),
+            like(course.category, `%${options.search}%`)
+          )!,
+        ]
+      : []),
+    ...(options.accessPolicy
+      ? [eq(course.accessPolicy, options.accessPolicy)]
+      : []),
+    ...(options.isPublished === undefined
+      ? []
+      : [eq(course.isPublished, options.isPublished)]),
+  ];
   const roles = await getUserRoles(userId);
   const isAdmin = roles.some(
     (item: { roleName: string }) => item.roleName === ROLES.ADMIN
@@ -118,11 +115,11 @@ export async function listCoursesForUser(
     const [totalResult] = await db()
       .select({ count: count() })
       .from(course)
-      .where(isNull(course.deletedAt));
+      .where(and(...courseFilters));
     const items = await db()
       .select()
       .from(course)
-      .where(isNull(course.deletedAt))
+      .where(and(...courseFilters))
       .orderBy(desc(course.createdAt), asc(course.id))
       .limit(options.pageSize)
       .offset((options.page - 1) * options.pageSize);
@@ -132,10 +129,7 @@ export async function listCoursesForUser(
     };
   }
 
-  const where = and(
-    eq(courseTeacher.teacherUserId, userId),
-    isNull(course.deletedAt)
-  );
+  const where = and(eq(courseTeacher.teacherUserId, userId), ...courseFilters);
   const [totalResult] = await db()
     .select({ count: count() })
     .from(course)
@@ -152,6 +146,9 @@ export async function listCoursesForUser(
       accessPolicy: course.accessPolicy,
       accessDays: course.accessDays,
       isPublished: course.isPublished,
+      draftVersion: course.draftVersion,
+      publishedVersionId: course.publishedVersionId,
+      publishedAt: course.publishedAt,
       sortOrder: course.sortOrder,
       createdBy: course.createdBy,
       createdAt: course.createdAt,
@@ -173,6 +170,16 @@ export async function listCoursesForUser(
 export async function getCourseWithStructure(courseId: string) {
   return db().transaction(async (tx: any) => {
     const targetCourse = await getCourseOrThrow(tx, courseId);
+    const [publishedVersion] = targetCourse.publishedVersionId
+      ? await tx
+          .select({
+            versionNo: courseVersion.versionNo,
+            draftVersion: courseVersion.draftVersion,
+          })
+          .from(courseVersion)
+          .where(eq(courseVersion.id, targetCourse.publishedVersionId))
+          .limit(1)
+      : [null];
     const chapters = await tx
       .select()
       .from(chapter)
@@ -201,6 +208,11 @@ export async function getCourseWithStructure(courseId: string) {
     }
     return {
       ...targetCourse,
+      publishedVersion: publishedVersion?.versionNo ?? null,
+      publishedDraftVersion: publishedVersion?.draftVersion ?? null,
+      hasUnpublishedChanges:
+        !publishedVersion ||
+        publishedVersion.draftVersion !== targetCourse.draftVersion,
       chapters: chapters.map((item: any) => ({
         ...item,
         lessons: lessonsByChapter.get(item.id) || [],
@@ -256,8 +268,11 @@ export async function updateCourse(
     accessDays: number | null;
     sortOrder: number;
   }>,
-  actorId: string,
-  auditContext?: AuditContext
+  mutation: {
+    expectedDraftVersion: unknown;
+    actorId: string;
+    auditContext?: CourseLifecycleAuditContext;
+  }
 ) {
   if (input.title !== undefined && !input.title.trim()) {
     throw contentError('VALIDATION_ERROR', '课程标题不能为空');
@@ -285,50 +300,49 @@ export async function updateCourse(
   };
   return db().transaction(async (tx: any) => {
     const targetCourse = await getCourseOrThrow(tx, courseId);
-    assertCourseEditable(targetCourse.isPublished);
     if (Object.keys(values).length === 0) return targetCourse;
+    await advanceCourseDraft(tx, {
+      courseId,
+      expectedDraftVersion: mutation.expectedDraftVersion,
+      actorId: mutation.actorId,
+      action: 'course.update',
+      before: targetCourse,
+      after: values,
+      auditContext: mutation.auditContext,
+    });
     const [result] = await tx
       .update(course)
       .set(values)
       .where(eq(course.id, courseId))
       .returning();
     if (!result) throw contentError('NOT_FOUND', '课程不存在');
-    await writeAuditLogInTransaction(tx, {
-      actorId,
-      action: 'course.update',
-      resourceType: 'course',
-      resourceId: courseId,
-      before: targetCourse,
-      after: result,
-      auditContext,
-    });
     return result;
   });
 }
 
-export async function softDeleteCourse(
-  courseId: string,
-  actorId: string,
-  auditContext?: AuditContext
-) {
+export async function softDeleteCourse(input: {
+  courseId: string;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
   return db().transaction(async (tx: any) => {
-    const targetCourse = await getCourseOrThrow(tx, courseId);
-    assertCourseEditable(targetCourse.isPublished);
+    const targetCourse = await getCourseOrThrow(tx, input.courseId);
+    await advanceCourseDraft(tx, {
+      courseId: input.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.actorId,
+      action: 'course.delete',
+      before: targetCourse,
+      after: { deletedAt: 'now', isPublished: false },
+      auditContext: input.auditContext,
+    });
     const [result] = await tx
       .update(course)
-      .set({ deletedAt: new Date() })
-      .where(eq(course.id, courseId))
+      .set({ deletedAt: new Date(), isPublished: false })
+      .where(eq(course.id, input.courseId))
       .returning();
     if (!result) throw contentError('NOT_FOUND', '课程不存在');
-    await writeAuditLogInTransaction(tx, {
-      actorId,
-      action: 'course.delete',
-      resourceType: 'course',
-      resourceId: courseId,
-      before: targetCourse,
-      after: result,
-      auditContext,
-    });
     return result;
   });
 }
@@ -346,31 +360,33 @@ export async function createChapter(input: {
   courseId: string;
   title: string;
   sortOrder?: number;
+  expectedDraftVersion: unknown;
   actorId: string;
-  auditContext?: AuditContext;
+  auditContext?: CourseLifecycleAuditContext;
 }) {
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '章节标题不能为空');
   return db().transaction(async (tx: any) => {
-    const targetCourse = await getCourseOrThrow(tx, input.courseId);
-    assertCourseEditable(targetCourse.isPublished);
+    await getCourseOrThrow(tx, input.courseId);
+    const chapterId = getUuid();
+    await advanceCourseDraft(tx, {
+      courseId: input.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.actorId,
+      action: 'course.chapter.create',
+      before: null,
+      after: { id: chapterId, title, sortOrder: input.sortOrder ?? 0 },
+      auditContext: input.auditContext,
+    });
     const [result] = await tx
       .insert(chapter)
       .values({
-        id: getUuid(),
+        id: chapterId,
         courseId: input.courseId,
         title,
         sortOrder: input.sortOrder ?? 0,
       })
       .returning();
-    await writeAuditLogInTransaction(tx, {
-      actorId: input.actorId,
-      action: 'course.chapter.create',
-      resourceType: 'chapter',
-      resourceId: result.id,
-      after: result,
-      auditContext: input.auditContext,
-    });
     return result;
   });
 }
@@ -378,6 +394,81 @@ export async function createChapter(input: {
 export async function getChapterCourseId(chapterId: string) {
   const targetChapter = await getChapterOrThrow(db(), chapterId);
   return targetChapter.courseId;
+}
+
+export async function getLessonCourseId(lessonId: string) {
+  const targetLesson = await getLessonOrThrow(db(), lessonId);
+  const targetChapter = await getChapterOrThrow(db(), targetLesson.chapterId);
+  return targetChapter.courseId;
+}
+
+export async function updateChapter(input: {
+  chapterId: string;
+  title?: string;
+  sortOrder?: number;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
+  const title = input.title?.trim();
+  if (input.title !== undefined && !title) {
+    throw contentError('VALIDATION_ERROR', '章节标题不能为空');
+  }
+  return db().transaction(async (tx: any) => {
+    const targetChapter = await getChapterOrThrow(tx, input.chapterId);
+    const changes = {
+      ...(title !== undefined ? { title } : {}),
+      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+    };
+    await advanceCourseDraft(tx, {
+      courseId: targetChapter.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.actorId,
+      action: 'course.chapter.update',
+      before: targetChapter,
+      after: changes,
+      auditContext: input.auditContext,
+    });
+    const [result] = await tx
+      .update(chapter)
+      .set(changes)
+      .where(eq(chapter.id, input.chapterId))
+      .returning();
+    return result;
+  });
+}
+
+export async function softDeleteChapter(input: {
+  chapterId: string;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
+  return db().transaction(async (tx: any) => {
+    const targetChapter = await getChapterOrThrow(tx, input.chapterId);
+    await advanceCourseDraft(tx, {
+      courseId: targetChapter.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.actorId,
+      action: 'course.chapter.delete',
+      before: targetChapter,
+      after: { deletedAt: 'now' },
+      auditContext: input.auditContext,
+    });
+    const deletedAt = new Date();
+    await tx
+      .update(lesson)
+      .set({ deletedAt })
+      .where(
+        and(eq(lesson.chapterId, input.chapterId), isNull(lesson.deletedAt))
+      );
+    const [result] = await tx
+      .update(chapter)
+      .set({ deletedAt })
+      .where(eq(chapter.id, input.chapterId))
+      .returning();
+    return result;
+  });
 }
 
 export async function listLessons(chapterId: string) {
@@ -397,16 +488,16 @@ export async function createLesson(input: {
   assignmentId?: string | null;
   isRequired?: boolean;
   sortOrder?: number;
+  expectedDraftVersion: unknown;
   actorId: string;
-  auditContext?: AuditContext;
+  auditContext?: CourseLifecycleAuditContext;
 }) {
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '小节标题不能为空');
   try {
     return await db().transaction(async (tx: any) => {
       const targetChapter = await getChapterOrThrow(tx, input.chapterId);
-      const targetCourse = await getCourseOrThrow(tx, targetChapter.courseId);
-      assertCourseEditable(targetCourse.isPublished);
+      await getCourseOrThrow(tx, targetChapter.courseId);
       if (input.assignmentId) {
         const [targetAssignment] = await tx
           .select({ id: assignment.id, courseId: assignment.courseId })
@@ -442,10 +533,26 @@ export async function createLesson(input: {
         }
       }
 
+      const lessonId = getUuid();
+      await advanceCourseDraft(tx, {
+        courseId: targetChapter.courseId,
+        expectedDraftVersion: input.expectedDraftVersion,
+        actorId: input.actorId,
+        action: 'course.lesson.create',
+        before: null,
+        after: {
+          id: lessonId,
+          chapterId: input.chapterId,
+          title,
+          videoAssetId: input.videoAssetId || null,
+          assignmentId: input.assignmentId || null,
+        },
+        auditContext: input.auditContext,
+      });
       const [result] = await tx
         .insert(lesson)
         .values({
-          id: getUuid(),
+          id: lessonId,
           chapterId: input.chapterId,
           title,
           description: input.description?.trim() || null,
@@ -455,14 +562,6 @@ export async function createLesson(input: {
           sortOrder: input.sortOrder ?? 0,
         })
         .returning();
-      await writeAuditLogInTransaction(tx, {
-        actorId: input.actorId,
-        action: 'course.lesson.create',
-        resourceType: 'lesson',
-        resourceId: result.id,
-        after: { ...result, courseId: targetChapter.courseId },
-        auditContext: input.auditContext,
-      });
       return result;
     });
   } catch (error) {
@@ -473,22 +572,149 @@ export async function createLesson(input: {
   }
 }
 
-export async function publishCourse(
-  courseId: string,
-  actorId: string,
-  auditContext?: AuditContext
-) {
+export async function updateLesson(input: {
+  lessonId: string;
+  title?: string;
+  description?: string;
+  videoAssetId?: string | null;
+  assignmentId?: string | null;
+  isRequired?: boolean;
+  sortOrder?: number;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
+  const title = input.title?.trim();
+  if (input.title !== undefined && !title) {
+    throw contentError('VALIDATION_ERROR', '小节标题不能为空');
+  }
+  try {
+    return await db().transaction(async (tx: any) => {
+      const targetLesson = await getLessonOrThrow(tx, input.lessonId);
+      const targetChapter = await getChapterOrThrow(tx, targetLesson.chapterId);
+      if (input.assignmentId) {
+        const [targetAssignment] = await tx
+          .select({ id: assignment.id, courseId: assignment.courseId })
+          .from(assignment)
+          .where(
+            and(
+              eq(assignment.id, input.assignmentId),
+              isNull(assignment.deletedAt)
+            )
+          )
+          .limit(1);
+        if (!targetAssignment) {
+          throw contentError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+        }
+        if (targetAssignment.courseId !== targetChapter.courseId) {
+          throw contentError(
+            'ASSIGNMENT_COURSE_CONFLICT',
+            '作业与小节不属于同一课程'
+          );
+        }
+        const [existingLink] = await tx
+          .select({ id: lesson.id })
+          .from(lesson)
+          .where(
+            and(
+              eq(lesson.assignmentId, input.assignmentId),
+              isNull(lesson.deletedAt)
+            )
+          )
+          .limit(1);
+        if (existingLink && existingLink.id !== input.lessonId) {
+          throw contentError('ASSIGNMENT_IN_USE', '作业已绑定到其他有效小节');
+        }
+      }
+      const changes = {
+        ...(title !== undefined ? { title } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description.trim() || null }
+          : {}),
+        ...(input.videoAssetId !== undefined
+          ? { videoAssetId: input.videoAssetId || null }
+          : {}),
+        ...(input.assignmentId !== undefined
+          ? { assignmentId: input.assignmentId || null }
+          : {}),
+        ...(input.isRequired !== undefined
+          ? { isRequired: input.isRequired }
+          : {}),
+        ...(input.sortOrder !== undefined
+          ? { sortOrder: input.sortOrder }
+          : {}),
+      };
+      await advanceCourseDraft(tx, {
+        courseId: targetChapter.courseId,
+        expectedDraftVersion: input.expectedDraftVersion,
+        actorId: input.actorId,
+        action: 'course.lesson.update',
+        before: targetLesson,
+        after: changes,
+        auditContext: input.auditContext,
+      });
+      const [result] = await tx
+        .update(lesson)
+        .set(changes)
+        .where(eq(lesson.id, input.lessonId))
+        .returning();
+      return result;
+    });
+  } catch (error) {
+    if (isUniqueConflict(error)) {
+      throw contentError('ASSIGNMENT_IN_USE', '作业已绑定到其他有效小节');
+    }
+    throw error;
+  }
+}
+
+export async function softDeleteLesson(input: {
+  lessonId: string;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
   return db().transaction(async (tx: any) => {
-    const targetCourse = await getCourseOrThrow(tx, courseId);
-    assertCourseEditable(targetCourse.isPublished);
+    const targetLesson = await getLessonOrThrow(tx, input.lessonId);
+    const targetChapter = await getChapterOrThrow(tx, targetLesson.chapterId);
+    await advanceCourseDraft(tx, {
+      courseId: targetChapter.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.actorId,
+      action: 'course.lesson.delete',
+      before: targetLesson,
+      after: { deletedAt: 'now' },
+      auditContext: input.auditContext,
+    });
+    const [result] = await tx
+      .update(lesson)
+      .set({ deletedAt: new Date() })
+      .where(eq(lesson.id, input.lessonId))
+      .returning();
+    return result;
+  });
+}
+
+export async function publishCourse(input: {
+  courseId: string;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
+  return db().transaction(async (tx: any) => {
+    const targetCourse = await getCourseOrThrow(tx, input.courseId);
     const [chapterCount] = await tx
       .select({ count: count() })
       .from(chapter)
-      .where(and(eq(chapter.courseId, courseId), isNull(chapter.deletedAt)));
+      .where(
+        and(eq(chapter.courseId, input.courseId), isNull(chapter.deletedAt))
+      );
     const chapters = await tx
       .select({ id: chapter.id })
       .from(chapter)
-      .where(and(eq(chapter.courseId, courseId), isNull(chapter.deletedAt)));
+      .where(
+        and(eq(chapter.courseId, input.courseId), isNull(chapter.deletedAt))
+      );
     const flatLessons = chapters.length
       ? await tx
           .select()
@@ -506,10 +732,17 @@ export async function publishCourse(
     const [teacherCount] = await tx
       .select({ count: count() })
       .from(courseTeacher)
-      .where(eq(courseTeacher.courseId, courseId));
-    const requiresManualReview = flatLessons.some(
-      (item: any) => item.assignmentId !== null
-    );
+      .where(eq(courseTeacher.courseId, input.courseId));
+    const lessonIds = flatLessons.map((item: any) => item.id);
+    const [bindingCount] = lessonIds.length
+      ? await tx
+          .select({ count: count() })
+          .from(lessonAssignment)
+          .where(inArray(lessonAssignment.lessonId, lessonIds))
+      : [{ count: 0 }];
+    const requiresManualReview =
+      Number(bindingCount?.count || 0) > 0 ||
+      flatLessons.some((item: any) => item.assignmentId !== null);
     const linkedVideoAssetIds: Array<string | null> = flatLessons.map(
       (item: any) => item.videoAssetId ?? null
     );
@@ -546,68 +779,22 @@ export async function publishCourse(
       requiresManualReview,
       allVideosReady,
     });
-    const [latestVersion] = await tx
-      .select({ versionNo: courseVersion.versionNo })
-      .from(courseVersion)
-      .where(eq(courseVersion.courseId, courseId))
-      .orderBy(desc(courseVersion.versionNo))
-      .limit(1);
-    const versionNo = Number(latestVersion?.versionNo || 0) + 1;
-    const versionId = getUuid();
-    await tx.insert(courseVersion).values({
-      id: versionId,
-      courseId,
-      versionNo,
-      snapshotJson: await buildCourseSnapshot(tx, {
-        ...targetCourse,
-        isPublished: true,
-      }),
-      createdBy: actorId,
+    return publishCourseVersion(tx, {
+      courseId: input.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.actorId,
+      auditContext: input.auditContext,
     });
-    const [published] = await tx
-      .update(course)
-      .set({ isPublished: true })
-      .where(eq(course.id, courseId))
-      .returning();
-    await writeAuditLogInTransaction(tx, {
-      actorId,
-      action: 'course.publish',
-      resourceType: 'course',
-      resourceId: courseId,
-      before: { isPublished: targetCourse.isPublished },
-      after: { isPublished: true, versionId, versionNo },
-      auditContext,
-    });
-    return { ...published, publishedVersionId: versionId, versionNo };
   });
 }
 
-export async function unpublishCourse(
-  courseId: string,
-  actorId: string,
-  auditContext?: AuditContext
-) {
-  return db().transaction(async (tx: any) => {
-    const targetCourse = await getCourseOrThrow(tx, courseId);
-    if (!targetCourse.isPublished) {
-      throw contentError('COURSE_NOT_PUBLISHED', '课程尚未发布');
-    }
-    const [result] = await tx
-      .update(course)
-      .set({ isPublished: false })
-      .where(eq(course.id, courseId))
-      .returning();
-    await writeAuditLogInTransaction(tx, {
-      actorId,
-      action: 'course.unpublish',
-      resourceType: 'course',
-      resourceId: courseId,
-      before: { isPublished: true },
-      after: { isPublished: false },
-      auditContext,
-    });
-    return result;
-  });
+export async function unpublishCourse(input: {
+  courseId: string;
+  expectedDraftVersion: unknown;
+  actorId: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
+  return db().transaction((tx: any) => unpublishCourseVersion(tx, input));
 }
 
 export async function listCourseVersions(courseId: string) {

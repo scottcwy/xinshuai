@@ -26,12 +26,18 @@ test('all P0 route files mount dedicated StarAIGC blocks', async () => {
   }
 });
 
-test('dynamic routes resolve content and call notFound for unknown ids', async () => {
-  for (const route of ['team/$id.tsx', 'portfolio/$id.tsx']) {
-    const source = await read(`src/routes/${route}`);
-    assert.match(source, /notFound\(\)/, route);
-    assert.match(source, /params\.id/, route);
-  }
+test('dynamic routes pass route ids to API-backed detail blocks', async () => {
+  const [teamRoute, portfolioRoute, teamBlock, portfolioBlock] =
+    await Promise.all([
+      read('src/routes/team/$id.tsx'),
+      read('src/routes/portfolio/$id.tsx'),
+      read('src/blocks/staraigc/team-page.tsx'),
+      read('src/blocks/staraigc/portfolio-page.tsx'),
+    ]);
+  assert.match(teamRoute, /memberId=\{Route\.useParams\(\)\.id\}/);
+  assert.match(portfolioRoute, /caseId=\{Route\.useParams\(\)\.id\}/);
+  assert.match(teamBlock, /团队成员不存在或暂时无法加载/);
+  assert.match(portfolioBlock, /案例不存在或暂时无法加载/);
 });
 
 test('contact form submits approved fields through the inquiry API', async () => {
@@ -49,4 +55,5 @@ test('contact form submits approved fields through the inquiry API', async () =>
   assert.match(source, /咨询已提交，我们会尽快与你联系。/);
   assert.match(source, /输入已保留/);
   assert.doesNotMatch(source, /mailto:/);
+  assert.doesNotMatch(source, /已为你打开邮件客户端/);
 });

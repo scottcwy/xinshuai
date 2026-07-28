@@ -42,6 +42,8 @@ import {
 import { assertMediaTitle } from '@/modules/media/validation';
 import { getUuid } from '@/lib/hash';
 
+import type { AdminMediaJobFilters } from './job-list-policy';
+
 type MediaManagementError = Error & { code: string };
 
 function mediaManagementError(
@@ -455,6 +457,53 @@ export async function getAdminMediaJob(userId: string, jobId: string) {
       throw mediaManagementError('NOT_FOUND', '媒体任务不存在');
     }
     return serializeMediaJobForManagement(result.job);
+  });
+}
+
+export async function listAdminMediaJobs(
+  input: {
+    userId: string;
+    page: number;
+    pageSize: number;
+  } & AdminMediaJobFilters
+) {
+  return db().transaction(async (tx: any) => {
+    const now = new Date();
+    const isAdmin = await hasAdminRole(tx, input.userId, now);
+    const referencedIds = isAdmin
+      ? []
+      : await getTeacherReferencedAssetIds(tx, input.userId);
+    const conditions = [
+      inArray(mediaAsset.kind, ['image', 'video']),
+      isNull(mediaAsset.deletedAt),
+    ];
+    const visible = visibleAssetCondition(input.userId, isAdmin, referencedIds);
+    if (visible) conditions.push(visible);
+    if (input.status) conditions.push(eq(mediaJob.status, input.status));
+    if (input.kind) conditions.push(eq(mediaJob.kind, input.kind));
+    if (input.assetId) conditions.push(eq(mediaJob.assetId, input.assetId));
+    const where = and(...conditions);
+
+    const [totalResult] = await tx
+      .select({ count: count() })
+      .from(mediaJob)
+      .innerJoin(mediaAsset, eq(mediaAsset.id, mediaJob.assetId))
+      .where(where);
+    const rows = await tx
+      .select({ job: mediaJob })
+      .from(mediaJob)
+      .innerJoin(mediaAsset, eq(mediaAsset.id, mediaJob.assetId))
+      .where(where)
+      .orderBy(desc(mediaJob.createdAt), asc(mediaJob.id))
+      .limit(input.pageSize)
+      .offset((input.page - 1) * input.pageSize);
+
+    return {
+      items: rows.map((row: { job: any }) =>
+        serializeMediaJobForManagement(row.job)
+      ),
+      total: Number(totalResult?.count || 0),
+    };
   });
 }
 

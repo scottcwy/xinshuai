@@ -7,6 +7,7 @@ import {
   listCoursesForUser,
 } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
+import { parseAdminCourseListFilters } from '@/modules/courses/list-policy';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -19,9 +20,11 @@ async function GET({ request }: { request: Request }) {
     const current = await requirePermission(request, 'courses.read');
     const { searchParams } = new URL(request.url);
     const { page, pageSize } = parsePageParams(searchParams);
+    const filters = parseAdminCourseListFilters(searchParams);
     const result = await listCoursesForUser(current.user.id, {
       page,
       pageSize,
+      ...filters,
     });
     return respPage(result.items, result.total, page, pageSize);
   } catch (error) {

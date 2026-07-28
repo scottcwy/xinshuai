@@ -22,6 +22,8 @@ import {
   formatChinaDate,
   validateSubmissionFiles,
   type AssignmentSubmission,
+  type LearnerAssignment,
+  type LearnerAssignmentAttachment,
   type SubmissionAttachment,
   type SubmissionReview,
   type UploadedAttachment,
@@ -32,6 +34,7 @@ import {
   LearnerQueryError,
   RefreshNotice,
 } from './query-state';
+import { RestrictedDoc } from './restricted-doc';
 
 const submissionSchema = z.object({
   content: z
@@ -55,11 +58,7 @@ export function AssignmentWorkspace({
   historical = false,
 }: {
   assignmentId: string;
-  assignment?: {
-    name: string;
-    contentHtml: string;
-    contentText: string;
-  } | null;
+  assignment?: LearnerAssignment | null;
   historical?: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -88,6 +87,7 @@ export function AssignmentWorkspace({
     mutationFn: (values: {
       contentHtml: string;
       attachmentAssetIds: string[];
+      expectedAssignmentVersionId: string;
     }) =>
       apiPost<AssignmentSubmission>(
         `/api/me/assignments/${assignmentId}/submissions`,
@@ -101,7 +101,18 @@ export function AssignmentWorkspace({
         queryKey: ['learner-assignment-submissions', assignmentId],
       });
     },
-    onError: (error: Error) => setSubmitError(error.message),
+    onError: (error: Error) => {
+      if (
+        error instanceof ApiError &&
+        error.code === 'ASSIGNMENT_VERSION_CHANGED'
+      ) {
+        setSubmitError('作业已更新，请刷新后重新提交。当前输入和附件已保留。');
+        queryClient.invalidateQueries({ queryKey: ['learner-assignment'] });
+        queryClient.invalidateQueries({ queryKey: ['learner-lesson'] });
+        return;
+      }
+      setSubmitError(error.message);
+    },
   });
 
   const form = useForm({
@@ -109,6 +120,10 @@ export function AssignmentWorkspace({
     validators: { onSubmit: submissionSchema },
     onSubmit: async ({ value, formApi }) => {
       setSubmitError('');
+      if (!assignment?.versionId) {
+        setSubmitError('作业版本尚未加载，请刷新后重试。');
+        return;
+      }
       const readyUploads = uploads.filter(
         (item) => item.status === 'ready' && item.asset
       );
@@ -116,6 +131,7 @@ export function AssignmentWorkspace({
         await submitMutation.mutateAsync({
           contentHtml: `<p>${escapeHtml(value.content).replaceAll('\n', '<br>')}</p>`,
           attachmentAssetIds: readyUploads.map((item) => item.asset!.id),
+          expectedAssignmentVersionId: assignment.versionId,
         });
         formApi.reset();
       } catch {
@@ -191,10 +207,25 @@ export function AssignmentWorkspace({
         ) : null}
       </div>
 
-      {assignment?.contentText ? (
+      {assignment?.contentDoc ? (
+        <RestrictedDoc
+          doc={assignment.contentDoc}
+          className="mt-4 text-sm text-white/65"
+        />
+      ) : assignment?.contentText ? (
         <p className="mt-4 text-sm leading-7 break-words whitespace-pre-wrap text-white/60">
           {assignment.contentText}
         </p>
+      ) : null}
+
+      {assignment?.attachments.length ? (
+        <ul className="mt-4 flex flex-wrap gap-2" aria-label="作业附件">
+          {assignment.attachments.map((attachment) => (
+            <li key={attachment.id}>
+              <AssignmentAttachmentAccess attachment={attachment} />
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {accessEnded ? (
@@ -338,6 +369,7 @@ export function AssignmentWorkspace({
               <button
                 type="submit"
                 disabled={
+                  !assignment ||
                   isSubmitting ||
                   submitMutation.isPending ||
                   !canSubmit ||
@@ -511,7 +543,8 @@ function ReviewCard({
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <strong className="text-white">
-          {latest ? '最新批改' : '批改记录'} · {review.grade} 分
+          {latest ? '最新批改' : '批改记录'}
+          {review.grade === null ? '' : ` · ${review.grade} 分`}
         </strong>
         {review.invalidatedAt ? (
           <span className="border border-white/12 px-1.5 py-0.5 text-white/55">
@@ -524,13 +557,53 @@ function ReviewCard({
           {formatChinaDate(review.createdAt)}
         </time>
       </div>
-      <p className="mt-2 text-sm leading-6 break-words whitespace-pre-wrap text-white/62">
-        {review.feedback}
-      </p>
+      {review.feedbackDoc ? (
+        <RestrictedDoc
+          doc={review.feedbackDoc}
+          allowStrike={false}
+          className="mt-2 text-sm text-white/62"
+        />
+      ) : (
+        <p className="mt-2 text-sm leading-6 break-words whitespace-pre-wrap text-white/62">
+          {review.feedback}
+        </p>
+      )}
       <p className="mt-2 text-xs text-white/35">
         批改人：{review.reviewerName}
       </p>
     </div>
+  );
+}
+
+function AssignmentAttachmentAccess({
+  attachment,
+}: {
+  attachment: LearnerAssignmentAttachment;
+}) {
+  const mutation = useMutation({
+    mutationFn: () =>
+      apiPost<{ downloadUrl: string; expiresAt: string; type: string }>(
+        `/api/me/assignment-version-attachments/${attachment.id}/access`
+      ),
+    onSuccess: ({ downloadUrl }) => window.location.assign(downloadUrl),
+  });
+  return (
+    <button
+      type="button"
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate()}
+      className="inline-flex min-h-9 max-w-full items-center gap-1.5 border border-white/10 px-2.5 text-xs text-white/60 hover:text-white"
+    >
+      {mutation.isPending ? (
+        <LoaderCircle className="size-3 animate-spin" />
+      ) : (
+        <Download className="size-3" />
+      )}
+      <span className="max-w-52 truncate">
+        {attachment.title ||
+          (attachment.type === 'image' ? '图片附件' : '视频附件')}
+      </span>
+    </button>
   );
 }
 

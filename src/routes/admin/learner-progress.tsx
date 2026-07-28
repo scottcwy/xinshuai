@@ -1,17 +1,285 @@
+import { useMemo, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 
-import { AdminContractRoutePage } from './-contract-page';
+import {
+  apiGet,
+  fetchAllPages,
+  pageQuery,
+  type PageResult,
+} from '@/lib/api-client';
+import {
+  AdminEmptyState,
+  AdminErrorState,
+  AdminPageHeader,
+} from '@/components/admin/admin-state';
+import { DataTable, type Column } from '@/components/data-table';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+import type {
+  AdminLearnerProgress,
+  AdminLearnerProgressStatus,
+} from './-learner-progress-types';
+
+const PAGE_SIZE = 20;
+const COURSE_PAGE_SIZE = 100;
+
+interface CourseOption {
+  id: string;
+  title: string;
+  publishedVersionId: string | null;
+}
+
+const STATUS_OPTIONS: Array<{
+  value: AdminLearnerProgressStatus | 'all';
+  label: string;
+}> = [
+  { value: 'all', label: '全部状态' },
+  { value: 'not_started', label: '未开始' },
+  { value: 'learning', label: '学习中' },
+  { value: 'completed', label: '已完成' },
+  { value: 'review_pending', label: '作业待批改' },
+];
+
+function buildProgressQuery(input: {
+  courseId: string;
+  page: number;
+  search: string;
+  status: AdminLearnerProgressStatus | 'all';
+}) {
+  const params = new URLSearchParams({
+    courseId: input.courseId,
+    page: String(input.page),
+    pageSize: String(PAGE_SIZE),
+  });
+  if (input.search.trim()) params.set('search', input.search.trim());
+  if (input.status !== 'all') params.set('status', input.status);
+  return `/api/admin/learner-progress?${params}`;
+}
+
+function formatDate(value: string | null) {
+  if (!value) return '尚无学习活动';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf())
+    ? value
+    : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+}
+
+function statusBadge(status: AdminLearnerProgressStatus) {
+  const config = {
+    not_started: { label: '未开始', variant: 'outline' as const },
+    learning: { label: '学习中', variant: 'secondary' as const },
+    completed: { label: '已完成', variant: 'default' as const },
+    review_pending: {
+      label: '作业待批改',
+      variant: 'destructive' as const,
+    },
+  }[status];
+  return <Badge variant={config.variant}>{config.label}</Badge>;
+}
 
 function LearnerProgressPage() {
+  const [courseId, setCourseId] = useState('');
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<AdminLearnerProgressStatus | 'all'>(
+    'all'
+  );
+
+  const coursesQuery = useQuery({
+    queryKey: ['admin-courses', 'learner-progress-options'],
+    queryFn: () =>
+      fetchAllPages(
+        (page, pageSize) =>
+          apiGet<PageResult<CourseOption>>(
+            pageQuery('/api/admin/courses', { page, pageSize })
+          ),
+        COURSE_PAGE_SIZE
+      ),
+    retry: false,
+  });
+  const publishedCourses = useMemo(
+    () =>
+      (coursesQuery.data?.items ?? []).filter(
+        (item) => item.publishedVersionId
+      ),
+    [coursesQuery.data?.items]
+  );
+
+  const progressQuery = useQuery({
+    queryKey: ['admin-learner-progress', courseId, page, search, status],
+    queryFn: () =>
+      apiGet<PageResult<AdminLearnerProgress>>(
+        buildProgressQuery({ courseId, page, search, status })
+      ),
+    enabled: Boolean(courseId),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const columns: Column<AdminLearnerProgress>[] = [
+    {
+      id: 'learner',
+      header: '学员',
+      className: 'min-w-[210px]',
+      cell: (item) => (
+        <div className="min-w-0">
+          <p className="font-medium break-words">{item.learnerName}</p>
+          <p className="text-muted-foreground text-xs break-all">
+            {item.learnerEmail}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: 'status',
+      header: '状态',
+      cell: (item) => statusBadge(item.status),
+    },
+    {
+      id: 'lessons',
+      header: '必修小节',
+      className: 'min-w-[120px] tabular-nums',
+      cell: (item) =>
+        `${item.completedRequiredLessons} / ${item.requiredLessons}`,
+    },
+    {
+      id: 'pendingAssignments',
+      header: '待批改作业',
+      className: 'min-w-[110px] tabular-nums',
+      cell: (item) => item.pendingAssignments,
+    },
+    {
+      id: 'accessState',
+      header: '访问状态',
+      cell: (item) => (
+        <Badge
+          variant={item.accessState === 'available' ? 'outline' : 'secondary'}
+        >
+          {item.accessState === 'available' ? '可学习' : '仅历史'}
+        </Badge>
+      ),
+    },
+    {
+      id: 'lastActivityAt',
+      header: '最近活动',
+      className: 'min-w-[180px] whitespace-nowrap',
+      cell: (item) => formatDate(item.lastActivityAt),
+    },
+  ];
+
   return (
-    <AdminContractRoutePage
-      title="学员进度"
-      description="按已绑定课程查看学习进度、历史提交和反馈。"
-      endpoint=""
-      fields="课程、学员、学习进度、观看进度、历史提交"
-      errorCodes=""
-      workflow={['课程筛选', '学习进度', '历史提交与反馈']}
-    />
+    <div className="space-y-6 p-6 lg:p-8">
+      <AdminPageHeader
+        eyebrow="管理后台"
+        title="学员进度"
+        description="按已发布课程查看必修小节完成度、作业待批改状态和最近学习活动。"
+      />
+
+      {coursesQuery.isError && (
+        <AdminErrorState
+          error={coursesQuery.error}
+          onRetry={() => coursesQuery.refetch()}
+          retrying={coursesQuery.isFetching}
+        />
+      )}
+      {coursesQuery.isSuccess && publishedCourses.length === 0 && (
+        <AdminEmptyState
+          title="暂无已发布版本的课程"
+          description="课程首次发布后，学员进度会按该发布快照统计。"
+        />
+      )}
+      {!coursesQuery.isError && publishedCourses.length > 0 && !courseId && (
+        <AdminEmptyState
+          title="请选择课程"
+          description="进度按单门课程分页聚合，教师只能选择自己绑定的课程。"
+        />
+      )}
+
+      {!coursesQuery.isError && publishedCourses.length > 0 && (
+        <Card>
+          <CardContent>
+            <DataTable
+              columns={columns}
+              data={progressQuery.data?.items ?? []}
+              total={progressQuery.data?.total ?? 0}
+              page={page}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+              search={search}
+              onSearchChange={(value) => {
+                setSearch(value);
+                setPage(1);
+              }}
+              searchPlaceholder="搜索学员姓名或邮箱"
+              toolbar={
+                <>
+                  <Select
+                    value={courseId || undefined}
+                    onValueChange={(value) => {
+                      setCourseId(value ?? '');
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger
+                      className="w-full sm:w-64"
+                      aria-label="课程筛选"
+                    >
+                      <SelectValue placeholder="选择课程" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {publishedCourses.map((course) => (
+                        <SelectItem key={course.id} value={course.id}>
+                          {course.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={status}
+                    onValueChange={(value) => {
+                      setStatus(
+                        (value ?? 'all') as AdminLearnerProgressStatus | 'all'
+                      );
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger
+                      className="w-full sm:w-40"
+                      aria-label="进度状态筛选"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUS_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </>
+              }
+              rowKey={(item) => `${item.courseId}:${item.userId}`}
+              columnPreferenceKey="learner-progress"
+              tableLabel="学员课程进度"
+              emptyText={courseId ? '当前筛选下没有学员进度。' : '请选择课程。'}
+              onRefresh={courseId ? () => progressQuery.refetch() : undefined}
+              loading={coursesQuery.isPending || progressQuery.isFetching}
+              error={progressQuery.error}
+            />
+          </CardContent>
+        </Card>
+      )}
+    </div>
   );
 }
 

@@ -1,13 +1,83 @@
-import { ArrowUpRight, Clock3, ListVideo } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowUpRight,
+  BookOpen,
+  CircleAlert,
+  LoaderCircle,
+} from 'lucide-react';
 
+import { Link } from '@/core/i18n/navigation';
+import { apiGet, fetchAllPages, type PageResult } from '@/lib/api-client';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { OrbBackground } from '@/components/visuals/orb-background';
-import { academyCourses } from '@/content/staraigc/academy';
 
 import { StarPublicShell } from './public-shell';
 
+export interface PublicAcademyCourse {
+  id: string;
+  title: string;
+  category: string;
+  excerpt: string;
+  coverAssetId: string | null;
+  accessPolicy: 'free' | 'restricted';
+}
+
+function AcademyCatalogState({
+  kind,
+  onRetry,
+}: {
+  kind: 'loading' | 'error' | 'empty';
+  onRetry?: () => void;
+}) {
+  const content = {
+    loading: {
+      icon: <LoaderCircle className="animate-spin" aria-hidden="true" />,
+      title: '正在加载课程',
+      description: '请稍候。',
+    },
+    error: {
+      icon: <CircleAlert aria-hidden="true" />,
+      title: '课程加载失败',
+      description: '暂时无法获取已发布课程。',
+    },
+    empty: {
+      icon: <BookOpen aria-hidden="true" />,
+      title: '课程正在准备中',
+      description: '新课程发布后会在这里显示。',
+    },
+  }[kind];
+
+  return (
+    <div className="staraigc-academy-state" role="status">
+      {content.icon}
+      <div>
+        <h2>{content.title}</h2>
+        <p>{content.description}</p>
+      </div>
+      {kind === 'error' && onRetry ? (
+        <button type="button" onClick={onRetry}>
+          重试
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function AcademyPageBlock() {
+  const coursesQuery = useQuery({
+    queryKey: ['public-academy-courses'],
+    queryFn: () =>
+      fetchAllPages<PublicAcademyCourse>(
+        (page, pageSize) =>
+          apiGet<PageResult<PublicAcademyCourse>>(
+            `/api/public/courses?page=${page}&pageSize=${pageSize}`
+          ),
+        100
+      ),
+    retry: false,
+  });
+
   return (
     <StarPublicShell
       background={<OrbBackground position="fixed" />}
@@ -36,44 +106,54 @@ export function AcademyPageBlock() {
     >
       <div className="staraigc-academy-intro">
         <p>从一条指令到一支完整短片，用项目把工具连接成方法。</p>
-        <a
-          href="https://academy.staraigc.cn/"
-          target="_blank"
-          rel="noreferrer"
-          className="staraigc-primary"
-        >
-          进入学院
+        <Link href="/learn" className="staraigc-primary">
+          进入学习中心
           <ArrowUpRight />
-        </a>
+        </Link>
       </div>
-      <div className="staraigc-course-list">
-        {academyCourses.map((course, index) => (
-          <article key={course.id}>
-            <div className="staraigc-course-index">0{index + 1}</div>
-            <MediaFrame media={course.cover} />
-            <div>
-              <span>{course.category}</span>
-              <a href={course.href} target="_blank" rel="noreferrer">
-                <h2>{course.title}</h2>
-              </a>
-              <p>
-                <ListVideo />
-                {course.lessons} 课时 <Clock3 />
-                {course.duration}
-              </p>
-              <a
-                href={course.href}
-                target="_blank"
-                rel="noreferrer"
-                className="staraigc-text-link"
-              >
-                立即学习
-                <ArrowUpRight />
-              </a>
-            </div>
-          </article>
-        ))}
-      </div>
+
+      {coursesQuery.isPending ? (
+        <AcademyCatalogState kind="loading" />
+      ) : coursesQuery.isError ? (
+        <AcademyCatalogState
+          kind="error"
+          onRetry={() => coursesQuery.refetch()}
+        />
+      ) : coursesQuery.data.items.length === 0 ? (
+        <AcademyCatalogState kind="empty" />
+      ) : (
+        <div className="staraigc-course-list">
+          {coursesQuery.data.items.map((course, index) => (
+            <article key={course.id}>
+              <div className="staraigc-course-index">
+                {String(index + 1).padStart(2, '0')}
+              </div>
+              <MediaFrame
+                media={{
+                  alt: `${course.title}课程封面`,
+                  kind: 'placeholder',
+                  width: 1280,
+                  height: 800,
+                }}
+              />
+              <div>
+                <span>{course.category}</span>
+                <Link href={`/academy/${course.id}`}>
+                  <h2>{course.title}</h2>
+                </Link>
+                <p>{course.excerpt || '课程介绍待补充'}</p>
+                <Link
+                  href={`/academy/${course.id}`}
+                  className="staraigc-text-link"
+                >
+                  查看课程
+                  <ArrowUpRight />
+                </Link>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </StarPublicShell>
   );
 }

@@ -42,6 +42,9 @@ async function POST({
       !body ||
       typeof body !== 'object' ||
       typeof (body as Record<string, unknown>).title !== 'string' ||
+      !Number.isInteger(
+        (body as Record<string, unknown>).expectedDraftVersion
+      ) ||
       ((body as Record<string, unknown>).sortOrder !== undefined &&
         !Number.isInteger((body as Record<string, unknown>).sortOrder))
     ) {
@@ -53,6 +56,7 @@ async function POST({
         courseId: params.courseId,
         title: values.title as string,
         sortOrder: values.sortOrder as number | undefined,
+        expectedDraftVersion: values.expectedDraftVersion,
         actorId: current.user.id,
         auditContext: requestAuditContext(request),
       }),

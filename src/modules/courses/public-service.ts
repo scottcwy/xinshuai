@@ -1,9 +1,10 @@
-import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
-import { chapter, course, lesson } from '@/config/db/schema';
+import { course, courseVersion } from '@/config/db/schema';
 
 import { assertCourseAccessPolicy } from './content-policy';
+import { loadPublishedCourseSnapshot } from './lifecycle-service';
 import {
   toPublicCourseDetail,
   toPublicCourseSummary,
@@ -20,12 +21,12 @@ function publicCourseError(code: string, message: string): PublicCourseError {
 }
 
 const publicCourseFields = {
-  id: course.id,
-  title: course.title,
-  category: course.category,
-  excerpt: course.excerpt,
-  coverAssetId: course.coverAssetId,
-  accessPolicy: course.accessPolicy,
+  id: courseVersion.courseId,
+  title: courseVersion.title,
+  category: courseVersion.category,
+  excerpt: courseVersion.excerpt,
+  coverAssetId: courseVersion.coverAssetId,
+  accessPolicy: courseVersion.accessPolicy,
 };
 
 const publicCourseWhere = and(
@@ -50,8 +51,9 @@ export async function listPublicCourses(options: {
     const rows = await tx
       .select(publicCourseFields)
       .from(course)
+      .innerJoin(courseVersion, eq(courseVersion.id, course.publishedVersionId))
       .where(publicCourseWhere)
-      .orderBy(asc(course.sortOrder), asc(course.id))
+      .orderBy(asc(courseVersion.sortOrder), asc(courseVersion.courseId))
       .limit(options.pageSize)
       .offset((options.page - 1) * options.pageSize);
 
@@ -64,63 +66,26 @@ export async function listPublicCourses(options: {
 
 export async function getPublicCourse(courseId: string) {
   return db().transaction(async (tx: any) => {
-    const [targetCourse] = await tx
-      .select(publicCourseFields)
-      .from(course)
-      .where(and(eq(course.id, courseId), publicCourseWhere))
-      .limit(1);
-    if (!targetCourse) throw publicCourseError('NOT_FOUND', '课程不存在');
-
-    const chapters = await tx
-      .select({
-        id: chapter.id,
-        title: chapter.title,
-        sortOrder: chapter.sortOrder,
-      })
-      .from(chapter)
-      .where(and(eq(chapter.courseId, courseId), isNull(chapter.deletedAt)))
-      .orderBy(asc(chapter.sortOrder), asc(chapter.id));
-
-    const lessons = chapters.length
-      ? await tx
-          .select({
-            id: lesson.id,
-            chapterId: lesson.chapterId,
-            title: lesson.title,
-            isRequired: lesson.isRequired,
-            sortOrder: lesson.sortOrder,
-          })
-          .from(lesson)
-          .where(
-            and(
-              inArray(
-                lesson.chapterId,
-                chapters.map((item: { id: string }) => item.id)
-              ),
-              isNull(lesson.deletedAt)
-            )
-          )
-          .orderBy(asc(lesson.sortOrder), asc(lesson.id))
-      : [];
-
-    const lessonsByChapter = new Map<string, PublicCourseChapter['lessons']>();
-    for (const item of lessons) {
-      const chapterLessons = lessonsByChapter.get(item.chapterId) || [];
-      chapterLessons.push({
-        id: item.id,
-        title: item.title,
-        isRequired: item.isRequired,
-        sortOrder: item.sortOrder,
-      });
-      lessonsByChapter.set(item.chapterId, chapterLessons);
-    }
-
-    const chapterSummaries: PublicCourseChapter[] = chapters.map(
-      (item: any) => ({
+    const published = await loadPublishedCourseSnapshot(tx, courseId).catch(
+      (error) => {
+        if ((error as { code?: string })?.code === 'COURSE_NOT_PUBLISHED') {
+          throw publicCourseError('NOT_FOUND', '课程不存在');
+        }
+        throw error;
+      }
+    );
+    const targetCourse = published.snapshot;
+    const chapterSummaries: PublicCourseChapter[] = targetCourse.chapters.map(
+      (item) => ({
         id: item.id,
         title: item.title,
         sortOrder: item.sortOrder,
-        lessons: lessonsByChapter.get(item.id) || [],
+        lessons: item.lessons.map((lesson) => ({
+          id: lesson.id,
+          title: lesson.title,
+          isRequired: lesson.isRequired,
+          sortOrder: lesson.sortOrder,
+        })),
       })
     );
 

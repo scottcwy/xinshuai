@@ -1,20 +1,14 @@
-import { createFileRoute, notFound } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 
 import { staraigcHead } from '@/lib/staraigc-meta';
-import { TeamDetailBlock } from '@/blocks/staraigc/team-page';
-import { getTeamMember } from '@/content/staraigc/team';
+import { PublicTeamDetailPage } from '@/blocks/staraigc/team-page';
 
 export const Route = createFileRoute('/team/$id')({
-  loader: ({ params }) => {
-    const member = getTeamMember(params.id);
-    if (!member) throw notFound();
-    return member;
-  },
-  head: ({ loaderData }) =>
+  head: ({ params }) =>
     staraigcHead(
-      `/team/${loaderData?.id ?? ''}`,
-      loaderData ? `${loaderData.name}｜浮光AIGC团队` : '团队详情｜浮光AIGC',
-      loaderData?.bio ?? '浮光AIGC团队成员详情。'
+      `/team/${params.id}`,
+      '团队详情｜浮光AIGC',
+      '浮光AIGC团队成员详情。'
     ),
-  component: () => <TeamDetailBlock member={Route.useLoaderData()} />,
+  component: () => <PublicTeamDetailPage memberId={Route.useParams().id} />,
 });

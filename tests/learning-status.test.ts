@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { getSettingGroups, getSettings } from '../src/modules/config/settings';
 
-test('learning status settings do not expose placeholder counts', () => {
+test('learning status display values are not registered as service settings', () => {
   const group = getSettingGroups().find(
     (candidate) => candidate.name === 'learning_status'
   );

@@ -1,3 +1,4 @@
+import { usePublicHomeContent } from '@/lib/staraigc-public-content';
 import { OrbBackground } from '@/components/visuals/orb-background';
 
 import {
@@ -13,20 +14,35 @@ import { StarFAQ } from './faq';
 import { StarHero, StarNavigation } from './navigation-hero';
 
 export function StarAIGCLanding() {
+  const home = usePublicHomeContent();
+
   return (
     <div className="staraigc-page isolate min-h-screen">
       <OrbBackground position="fixed" />
       <StarNavigation />
       <main className="relative z-10">
-        <StarHero />
-        <StarEcosystemMarquee />
-        <CompanyPositioning />
-        <CoreBusinessSection />
-        <StrengthSection />
-        <FeaturedCasesSection />
-        <CustomerFeedbackSection />
-        <StarFAQ />
-        <ContactCTA />
+        {home.isPending ? (
+          <div className="staraigc-empty min-h-screen pt-40" role="status">
+            <h1>正在加载首页内容</h1>
+          </div>
+        ) : home.isError ? (
+          <div className="staraigc-empty min-h-screen pt-40" role="alert">
+            <h1>首页内容暂时无法加载</h1>
+            <p>请稍后刷新页面重试。</p>
+          </div>
+        ) : (
+          <>
+            <StarHero content={home.data.hero} />
+            <StarEcosystemMarquee />
+            <CompanyPositioning content={home.data.company} />
+            <CoreBusinessSection businesses={home.data.businesses} />
+            <StrengthSection />
+            <FeaturedCasesSection />
+            <CustomerFeedbackSection />
+            <StarFAQ content={home.data.faq} />
+            <ContactCTA content={home.data.cta} />
+          </>
+        )}
         <StarAIGCFooter />
       </main>
     </div>

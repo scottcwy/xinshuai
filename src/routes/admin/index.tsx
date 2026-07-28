@@ -15,7 +15,6 @@ import {
 import { apiGet } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import {
-  AdminContractState,
   AdminErrorState,
   AdminLoadingState,
   AdminPageHeader,
@@ -23,20 +22,65 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 
+import type { AdminDashboardOverview } from './-overview-types';
 import {
   formatStorageBytes,
   type AdminStorageCapacity,
 } from './-storage-types';
 
-const overviewCards: Array<[string, LucideIcon]> = [
-  [m['admin.overview.pending_reviews'](), ClipboardCheck],
-  [m['admin.overview.unread_inquiries'](), Mail],
-  [m['admin.overview.failed_media_jobs'](), MonitorPlay],
-  [m['admin.overview.unresolved_alerts'](), AlertTriangle],
-  [m['admin.overview.courses_summary'](), BookOpen],
-  [m['admin.overview.learners_summary'](), Users],
-  [m['admin.overview.orders_summary'](), Receipt],
-];
+type OverviewCard = {
+  title: string;
+  icon: LucideIcon;
+  value: number | null;
+  detail?: string;
+};
+
+function overviewCards(data: AdminDashboardOverview): OverviewCard[] {
+  return [
+    {
+      title: m['admin.overview.pending_reviews'](),
+      icon: ClipboardCheck,
+      value: data.pendingReviews,
+    },
+    {
+      title: m['admin.overview.unread_inquiries'](),
+      icon: Mail,
+      value: data.unreadInquiries,
+    },
+    {
+      title: m['admin.overview.failed_media_jobs'](),
+      icon: MonitorPlay,
+      value: data.failedMediaJobs,
+    },
+    {
+      title: m['admin.overview.unresolved_alerts'](),
+      icon: AlertTriangle,
+      value: data.unresolvedAlerts,
+    },
+    {
+      title: m['admin.overview.courses_summary'](),
+      icon: BookOpen,
+      value: data.courses?.total ?? null,
+      detail: data.courses
+        ? `已发布 ${data.courses.published} · 未发布 ${data.courses.unpublished}`
+        : undefined,
+    },
+    {
+      title: m['admin.overview.learners_summary'](),
+      icon: Users,
+      value: data.learners?.total ?? null,
+      detail: data.learners
+        ? `近 30 天活跃 ${data.learners.activeLast30Days}`
+        : undefined,
+    },
+    {
+      title: m['admin.overview.orders_summary'](),
+      icon: Receipt,
+      value: data.orders?.total ?? null,
+      detail: data.orders ? `待确认 ${data.orders.pending}` : undefined,
+    },
+  ];
+}
 
 function StorageSummaryCard({
   query,
@@ -140,9 +184,10 @@ function StorageSummaryCard({
 // ── overview page ────────────────────────────────────────────────────
 
 function AdminPage() {
-  const overviewQuery = useQuery({
+  const overviewQuery = useQuery<AdminDashboardOverview>({
     queryKey: ['admin-dashboard-overview'],
-    queryFn: () => apiGet<unknown>('/api/admin/dashboard/overview'),
+    queryFn: () =>
+      apiGet<AdminDashboardOverview>('/api/admin/dashboard/overview'),
     retry: false,
   });
   const storageQuery = useQuery<AdminStorageCapacity | null>({
@@ -171,30 +216,33 @@ function AdminPage() {
       {overviewQuery.isSuccess && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {overviewCards.map(([title, Icon]) => (
-              <Card key={String(title)}>
-                <CardHeader className="flex flex-row items-start justify-between gap-4">
-                  <CardTitle className="text-sm leading-5">
-                    {String(title)}
-                  </CardTitle>
-                  <Icon className="text-primary size-4 shrink-0" />
-                </CardHeader>
-                <CardContent>
-                  <p className="text-muted-foreground text-sm">数据暂不可用</p>
-                </CardContent>
-              </Card>
-            ))}
+            {overviewCards(overviewQuery.data).map((card) => {
+              const Icon = card.icon;
+              return (
+                <Card key={card.title}>
+                  <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <CardTitle className="text-sm leading-5">
+                      {card.title}
+                    </CardTitle>
+                    <Icon className="text-primary size-4 shrink-0" />
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-2xl font-semibold tabular-nums">
+                      {card.value == null
+                        ? '无权查看'
+                        : card.value.toLocaleString('zh-CN')}
+                    </p>
+                    {card.detail && (
+                      <p className="text-muted-foreground mt-1 text-xs">
+                        {card.detail}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
             <StorageSummaryCard query={storageQuery} />
           </div>
-
-          <AdminContractState
-            endpoint="/api/admin/dashboard/overview"
-            fields="待批改、未读留言、失败媒体任务、未解决告警、课程、学员、订单、三 Bucket 容量摘要"
-            errorCodes=""
-            connected
-            onRetry={() => overviewQuery.refetch()}
-            retrying={overviewQuery.isFetching}
-          />
         </>
       )}
       {!overviewQuery.isSuccess && <StorageSummaryCard query={storageQuery} />}

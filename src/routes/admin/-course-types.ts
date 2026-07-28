@@ -108,6 +108,12 @@ export interface AdminCourse {
   accessPolicy: 'free' | 'restricted';
   accessDays: number | null;
   isPublished: boolean;
+  draftVersion: number;
+  publishedVersionId: string | null;
+  publishedVersion: number | null;
+  publishedDraftVersion: number | null;
+  publishedAt: string | null;
+  hasUnpublishedChanges: boolean;
   sortOrder: number;
   createdBy: string | null;
   createdAt: string | null;
@@ -260,6 +266,21 @@ export function normalizeAdminCourse(input: unknown): AdminCourse {
     accessPolicy: accessPolicy === 'restricted' ? 'restricted' : 'free',
     accessDays: nullableNumber(valueOf(item, 'accessDays', 'access_days')),
     isPublished: booleanValue(valueOf(item, 'isPublished', 'is_published')),
+    draftVersion: numberValue(valueOf(item, 'draftVersion', 'draft_version')),
+    publishedVersionId: nullableString(
+      valueOf(item, 'publishedVersionId', 'published_version_id')
+    ),
+    publishedVersion: nullableNumber(
+      valueOf(item, 'publishedVersion', 'published_version')
+    ),
+    publishedDraftVersion: nullableNumber(
+      valueOf(item, 'publishedDraftVersion', 'published_draft_version')
+    ),
+    publishedAt: nullableString(valueOf(item, 'publishedAt', 'published_at')),
+    hasUnpublishedChanges: booleanValue(
+      valueOf(item, 'hasUnpublishedChanges', 'has_unpublished_changes'),
+      true
+    ),
     sortOrder: numberValue(valueOf(item, 'sortOrder', 'sort_order')),
     createdBy: nullableString(valueOf(item, 'createdBy', 'created_by')),
     createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),

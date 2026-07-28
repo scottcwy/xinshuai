@@ -13,7 +13,7 @@
 | Playback 日志    | 生产 Web、反向代理和 CDN 尚未证明会脱敏 manifest 路径中的 token                   | access log 统一输出 `/api/me/playback/[REDACTED]/manifest.m3u8` 并完成生产 smoke |
 | 官网课程发布闭环 | 后台发布不会更新当前静态 `/academy` 卡片；公开课程 summary 也缺少现有卡片所需字段 | 先冻结官网目录和 CTA 边界，再实现无 N+1 的公开 summary 或明确保留静态外链        |
 
-以下是已确认但不阻断当前后端安全发布的产品/运营缺口：Dashboard overview 与 learner progress 仍是契约占位；章节/小节/作业缺少 PATCH、DELETE 和重排；发布前校验缺少可定位的操作入口；课程列表缺少搜索、筛选、复制和批量操作；认证页英文及管理页暴露技术 ID/错误码属于 UX backlog。
+以下是已确认但不阻断当前后端安全发布的产品/运营缺口：课程复制和批量操作尚无冻结契约；认证页英文及管理页暴露技术 ID/错误码属于 UX backlog。Dashboard overview、learner progress、章节/小节改删排序、课程搜索筛选和媒体任务历史均已接入真实接口。
 
 ## 已完成的前端切片
 
@@ -37,7 +37,7 @@
 - 商务留言：已接入 `GET /api/admin/inquiries` 列表和详情、`search/service/isRead/deleted/from/to` 白名单筛选、`PATCH` 已读切换、`DELETE` 软删除和 `POST /restore` 恢复；删除前展示目标与保留后果，写入失败支持重试和 409 重载。
 - 品牌与社交账号：已接入 `GET/POST /api/admin/brands`、`GET/PATCH/DELETE /api/admin/brands/:brandId`、`GET/POST /api/admin/social-accounts` 和 `GET/PATCH/DELETE /api/admin/social-accounts/:accountId`；列表保留服务端分页与 `isActive` 筛选，写入使用冻结字段，激活/停用、软删除、409 重载和名称确认均已接入。
 - 媒体资产：已接入 `GET/POST /api/admin/media-assets`、详情 `PATCH/DELETE` 和临时播放授权；上传使用固定 `file/kind/title` multipart 字段、`Idempotency-Key` 和原 key 重试，资产列表支持 `kind/status` 服务端筛选，写权限按 `media.write` 控制。
-- 媒体任务：已接入 `GET /api/admin/media-jobs/:jobId` 和失败任务人工重试；页面明确不猜测不存在的全量任务列表，展示租约、尝试次数和脱敏错误。
+- 媒体任务：已接入分页历史、状态/类型/素材筛选、`GET /api/admin/media-jobs/:jobId` 和失败任务人工重试；列表和详情都继承资产对象权限，并展示租约、尝试次数和脱敏错误。
 - 存储容量：已接入 `GET /api/admin/storage/capacity`；按 `media.read` 控制读取，展示四类容量、预算、预警/阻断阈值、视频上传阻断和过期快照状态。
 - 课程与官网媒体引用：课程封面、课程小节视频、案例封面/视频、团队头像、品牌/社交账号 Logo、站点 Logo 和首页 Hero 图片均使用共享受控媒体资产选择器，按 `kind=image|video&status=ready` 读取分页结果；上传仍由媒体资产页面负责，前端不复制上传请求层。
 - 提交附件：批改页读取提交响应中的 `attachments`，按 `POST /api/admin/submission-attachments/:attachmentId/download-token` 获取短期下载地址；下载失败保留当前提交详情并允许复用同一变量重试。
@@ -57,7 +57,7 @@
 | 课程运营                       | `/api/admin/courses*`、chapters、lessons、assignments、teachers                                                            | 媒体资产 `ready` 状态仍由发布接口校验；真实 Cookie Session 和对象级范围仍需联调确认                                                    | 课程列表、详情、编辑、软删除、章节、小节、作业、教师候选/多选绑定和发布已接入；发布结果原样展示结构、媒体和教师校验错误                                                                                                        |
 | 章节/小节/作业二次维护         | `POST /api/admin/courses/:courseId/chapters`、`POST /api/admin/chapters/:chapterId/lessons`、`POST /api/admin/assignments` | 章节、小节、作业的 PATCH、DELETE、排序/重排接口和对应冲突字段尚未冻结                                                                  | 前端已完成读取和新增；详情页明确说明不能编辑、删除或重排，不猜测新 endpoint                                                                                                                                                    |
 | 提交/进度                      | `/api/admin/assignments/:assignmentId/submissions`、reviews、submission-attachments                                        | 提交状态筛选及独立进度列表 endpoint 尚未完整定义                                                                                       | 作业级提交列表、已授权课程结构驱动的课程筛选、提交附件下载、提交版本详情和批改历史已接入；作业名称来自作业实体，课程归属只从已授权课程结构解析；教师缺少 `courses.read` 时 fail-closed；提交状态筛选和学习进度列表保持契约阻塞 |
-| 媒体/容量/运维                 | media-assets、media-jobs、storage/capacity、alerts、audit-logs、exports                                                    | 媒体资产、媒体任务和容量 API 已冻结；媒体任务没有全量列表/历史 endpoint，真实 R2/Worker 环境仍需 smoke 和 Cookie Session 联调          | 媒体资产、媒体任务详情/重试、容量、审计查询、当前筛选 CSV 和告警读取/解决已完成；媒体任务页面明确按 `jobId` 查询，不伪造全量任务表                                                                                             |
+| 媒体/容量/运维                 | media-assets、media-jobs、storage/capacity、alerts、audit-logs、exports                                                    | 媒体资产、媒体任务和容量 API 已冻结；真实 R2/Worker 环境仍需 smoke 和 Cookie Session 联调                                              | 媒体资产、媒体任务历史/详情/重试、容量、审计查询、当前筛选 CSV 和告警读取/解决已完成                                                                                                                                           |
 | 服务配置                       | 后端 API 文档未列出 Dashboard 配置 endpoint                                                                                | 固定配置 Schema、脱敏规则、写审计字段                                                                                                  | 当前仅显示契约工作流和风险边界占位页；不调用旧 `/api/admin/config`，不从前端导入 `src/modules/*`                                                                                                                               |
 
 ## 联调规则

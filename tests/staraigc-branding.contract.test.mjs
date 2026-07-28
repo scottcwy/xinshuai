@@ -24,7 +24,7 @@ async function collectText(relativePath) {
   return files;
 }
 
-test('public-facing copy uses the 浮光AIGC brand consistently', async () => {
+test('public runtime copy does not embed the legacy brand', async () => {
   const paths = ['PRODUCT.md', ...(await collectText('src'))];
   const contents = await Promise.all(
     paths.map(async (path) => ({
@@ -46,7 +46,7 @@ test('public-facing copy uses the 浮光AIGC brand consistently', async () => {
   assert.deepEqual(spacedFiles, []);
 });
 
-test('navigation and footer share the transparent PNG logo', async () => {
+test('navigation and footer consume the published logo while metadata keeps a static icon', async () => {
   const [navigation, footer, rootRoute, logo] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/navigation-hero.tsx', root), 'utf8'),
     readFile(new URL('src/blocks/staraigc/conversion.tsx', root), 'utf8'),
@@ -54,10 +54,15 @@ test('navigation and footer share the transparent PNG logo', async () => {
     readFile(new URL('public/logo.png', root)),
   ]);
 
-  assert.match(navigation, /src=["']\/logo\.png["']/);
-  assert.match(footer, /src=["']\/logo\.png["']/);
+  assert.match(navigation, /usePublicSiteConfig/);
+  assert.match(navigation, /src=\{siteConfig\.data\.logoImage\.url\}/);
+  assert.match(footer, /usePublicSiteConfig/);
+  assert.match(footer, /src=\{siteConfig\.data\.logoImage\.url\}/);
+  assert.match(rootRoute, /rel: 'icon', href: '\/favicon\.ico'/);
   assert.match(rootRoute, /href: '\/favicon-32x32\.png'/);
   assert.match(rootRoute, /href: '\/apple-touch-icon\.png'/);
   assert.deepEqual([...logo.subarray(1, 4)], [0x50, 0x4e, 0x47]);
+  assert.ok(logo.readUInt32BE(16) > 0);
+  assert.ok(logo.readUInt32BE(20) > 0);
   assert.equal(logo[25], 6);
 });

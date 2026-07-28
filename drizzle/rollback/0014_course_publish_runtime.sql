@@ -1,0 +1,17 @@
+ALTER TABLE "course" DROP CONSTRAINT "course_published_version_id_course_version_id_fk";
+DELETE FROM "course_version" WHERE "id" LIKE 'migration:0014:%';
+DROP INDEX "idx_course_version_created";
+ALTER TABLE "course_version" DROP COLUMN "sort_order";
+ALTER TABLE "course_version" DROP COLUMN "access_days";
+ALTER TABLE "course_version" DROP COLUMN "access_policy";
+ALTER TABLE "course_version" DROP COLUMN "cover_asset_id";
+ALTER TABLE "course_version" DROP COLUMN "content_html";
+ALTER TABLE "course_version" DROP COLUMN "excerpt";
+ALTER TABLE "course_version" DROP COLUMN "category";
+ALTER TABLE "course_version" DROP COLUMN "title";
+ALTER TABLE "course_version" DROP COLUMN "draft_version";
+ALTER TABLE "course_version" ALTER COLUMN "created_by" SET NOT NULL;
+ALTER TABLE "course" DROP COLUMN "published_at";
+ALTER TABLE "course" DROP COLUMN "published_version_id";
+ALTER TABLE "course" DROP COLUMN "draft_version";
+CREATE INDEX "idx_course_version_created" ON "course_version" USING btree ("course_id", "created_at");

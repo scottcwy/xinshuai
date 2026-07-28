@@ -39,7 +39,9 @@ test('about page keeps the reference interactions and visual assets', async () =
   assert.match(source, /<CloudHero/);
   assert.match(heroSource, /<CloudDrift\s*\/>/);
   assert.match(source, /about-img\.jpg/);
-  assert.match(source, /team\/img-1\.jpg/);
+  assert.match(source, /usePublicTeam/);
+  assert.match(source, /member\.portraitImage\.url/);
+  assert.doesNotMatch(source, /team\/img-1\.jpg/);
   assert.doesNotMatch(source, /meeai-index2\/logos/);
   assert.match(cloudSource, /duration = 70/);
   assert.match(cloudSource, /mee-about-cloud-drift/);

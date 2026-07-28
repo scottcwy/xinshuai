@@ -10,8 +10,8 @@ test('courses page consumes the frozen paginated list contract', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
 
   assert.match(courses, /apiGet<PageResult<unknown>>/);
-  assert.match(courses, /pageQuery\('\/api\/admin\/courses'/);
-  assert.match(courses, /queryKey: \['admin-courses', page\]/);
+  assert.match(courses, /`\/api\/admin\/courses\?\$\{params\}`/);
+  assert.match(courses, /queryKey:\s*\[\s*'admin-courses',\s*page,/);
   assert.match(courses, /normalizeAdminCourse/);
   assert.match(courses, /accessPolicy/);
   assert.match(courses, /accessDays/);

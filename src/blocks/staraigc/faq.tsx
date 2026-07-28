@@ -8,7 +8,7 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 
-import { faqContent } from './content';
+import type { HomeContentFaq } from '@/lib/staraigc-public-content';
 
 interface FAQRevealProps {
   children: ReactNode;
@@ -96,7 +96,7 @@ function FAQItem({ answer, number, open, question, onToggle }: FAQItemProps) {
   );
 }
 
-export function StarFAQ() {
+export function StarFAQ({ content }: { content: HomeContentFaq }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
   return (
@@ -107,16 +107,15 @@ export function StarFAQ() {
     >
       <div className="staraigc-container">
         <FAQReveal className="staraigc-faq-heading" duration={0.8}>
-          <p className="staraigc-faq-label">{faqContent.label}</p>
+          <p className="staraigc-faq-label">{content.label}</p>
           <h2 id="staraigc-faq-title" className="staraigc-faq-title">
-            关于合作，
-            <span className="staraigc-faq-gradient">你可能还想知道。</span>
+            {content.title}
           </h2>
-          <p className="staraigc-faq-description">{faqContent.description}</p>
+          <p className="staraigc-faq-description">{content.description}</p>
         </FAQReveal>
 
         <div className="staraigc-faq-list">
-          {faqContent.items.map((item, index) => {
+          {content.items.map((item, index) => {
             const number = String(index + 1).padStart(2, '0');
 
             return (

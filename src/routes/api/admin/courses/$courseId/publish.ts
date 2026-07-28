@@ -6,7 +6,7 @@ import { requestAuditContext } from '@/modules/audit/service';
 import { publishCourse } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
-import { respData } from '@/lib/resp';
+import { respData, respErr } from '@/lib/resp';
 
 async function POST({
   request,
@@ -22,12 +22,19 @@ async function POST({
       'courses.publish'
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
+    const body = await request.json().catch(() => null);
+    const expectedDraftVersion = (body as Record<string, unknown> | null)
+      ?.expectedDraftVersion;
+    if (!Number.isInteger(expectedDraftVersion)) {
+      return respErr('VALIDATION_ERROR', 'expectedDraftVersion 必须是整数');
+    }
     return respData(
-      await publishCourse(
-        params.courseId,
-        current.user.id,
-        requestAuditContext(request)
-      )
+      await publishCourse({
+        courseId: params.courseId,
+        expectedDraftVersion,
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
+      })
     );
   } catch (error) {
     return courseErrorResponse(error);

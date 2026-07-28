@@ -55,19 +55,26 @@ async function PUT({
       return respErr('VALIDATION_ERROR', '请求参数无效');
     }
     const teacherUserIds = (body as Record<string, unknown>).teacherUserIds;
+    const expectedDraftVersion = (body as Record<string, unknown>)
+      .expectedDraftVersion;
     if (
       !Array.isArray(teacherUserIds) ||
-      !teacherUserIds.every((id) => typeof id === 'string')
+      !teacherUserIds.every((id) => typeof id === 'string') ||
+      !Number.isInteger(expectedDraftVersion)
     ) {
-      return respErr('VALIDATION_ERROR', 'teacherUserIds 必须是字符串数组');
+      return respErr(
+        'VALIDATION_ERROR',
+        'teacherUserIds 必须是字符串数组且 expectedDraftVersion 必须是整数'
+      );
     }
 
-    await replaceCourseTeachers(
-      params.courseId,
-      teacherUserIds as string[],
-      current.user.id,
-      requestAuditContext(request)
-    );
+    await replaceCourseTeachers({
+      courseId: params.courseId,
+      teacherUserIds: teacherUserIds as string[],
+      expectedDraftVersion,
+      assignedBy: current.user.id,
+      auditContext: requestAuditContext(request),
+    });
     return respData(await getCourseTeachers(params.courseId));
   } catch (error) {
     return respondError(error);

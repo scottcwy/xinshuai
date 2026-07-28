@@ -1,15 +1,13 @@
 import { motion, useReducedMotion } from 'motion/react';
 
-import type { PortfolioCategory } from '@/content/staraigc/types';
-
 export function PortfolioFilter({
   categories,
   value,
   onChange,
 }: {
-  categories: readonly PortfolioCategory[];
-  value: PortfolioCategory;
-  onChange: (value: PortfolioCategory) => void;
+  categories: readonly string[];
+  value: string;
+  onChange: (value: string) => void;
 }) {
   const reduceMotion = useReducedMotion();
 

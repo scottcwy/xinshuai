@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -9,6 +9,14 @@ const routesRoot = join(root, 'src/routes/api/admin');
 function read(path) {
   return readFileSync(path, 'utf8');
 }
+
+test('unscoped assignment collection route does not exist', () => {
+  assert.equal(
+    existsSync(join(routesRoot, 'assignments.ts')),
+    false,
+    'assignment collections must be accessed through a course-scoped route'
+  );
+});
 
 test('course-scoped assignment collection route enforces assignment permissions', () => {
   const source = read(join(routesRoot, 'courses/$courseId/assignments.ts'));
@@ -126,7 +134,7 @@ test('review creation route forwards rich feedback and keeps text fallback', () 
   );
 });
 
-test('admin review listing exposes invalidation fields, learner listing untouched', () => {
+test('learner review listing exposes rich feedback without admin invalidation fields', () => {
   const source = read(join(root, 'src/modules/submissions/service.ts'));
   const adminStart = source.indexOf(
     'export async function listSubmissionReviews(input'
@@ -143,7 +151,7 @@ test('admin review listing exposes invalidation fields, learner listing untouche
     adminSegment,
     /invalidationReason: submissionReview\.invalidationReason/
   );
-  assert.ok(!/feedbackDoc: submissionReview\.feedbackDoc/.test(learnerSegment));
+  assert.match(learnerSegment, /feedbackDoc: submissionReview\.feedbackDoc/);
   assert.ok(
     !/invalidatedBy: submissionReview\.invalidatedBy/.test(learnerSegment)
   );

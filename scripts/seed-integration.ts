@@ -810,11 +810,20 @@ async function publishFixtureCourses(actorId: string) {
     INTEGRATION_FIXTURE_IDS.restrictedCourseId,
   ]) {
     const [row] = await db()
-      .select({ isPublished: course.isPublished })
+      .select({
+        isPublished: course.isPublished,
+        draftVersion: course.draftVersion,
+      })
       .from(course)
       .where(eq(course.id, courseId))
       .limit(1);
-    if (!row?.isPublished) await publishCourse(courseId, actorId);
+    if (!row?.isPublished) {
+      await publishCourse({
+        courseId,
+        expectedDraftVersion: row?.draftVersion ?? 0,
+        actorId,
+      });
+    }
   }
 }
 
