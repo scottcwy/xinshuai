@@ -8,9 +8,22 @@ import {
   getCourseRequestPlan,
   mergeLessonProgress,
   shouldRenewPlaybackToken,
+  shouldScheduleProgressSave,
   validateSubmissionFiles,
 } from '../src/lib/learner-academy';
 import * as learnerAcademy from '../src/lib/learner-academy';
+
+type ProgressSave = (
+  position: number,
+  options?: { keepalive?: boolean }
+) => Promise<void>;
+type ProgressQueue = {
+  isPending: boolean;
+  enqueue: (
+    position: number,
+    options?: { keepalive?: boolean }
+  ) => Promise<void>;
+};
 
 describe('learner callback URL', () => {
   it('preserves pathname, search, and hash in the sign-in return URL', () => {
@@ -32,6 +45,27 @@ describe('learner callback URL', () => {
 });
 
 describe('playback progress scheduling', () => {
+  it('does not schedule the first media event as an immediate periodic save', () => {
+    assert.equal(
+      shouldScheduleProgressSave({
+        lastSavedAt: null,
+        now: 20_000,
+        saving: false,
+        intervalMs: 12_000,
+      }),
+      false
+    );
+    assert.equal(
+      shouldScheduleProgressSave({
+        lastSavedAt: 8_001,
+        now: 20_000,
+        saving: false,
+        intervalMs: 12_000,
+      }),
+      false
+    );
+  });
+
   it('does not start another periodic save while one is in flight', () => {
     const shouldSchedule = (learnerAcademy as Record<string, unknown>)
       .shouldScheduleProgressSave;
@@ -46,6 +80,73 @@ describe('playback progress scheduling', () => {
       }),
       false
     );
+  });
+
+  it('serializes playback, pause, and keepalive writes without dropping a seek', async () => {
+    const createQueue = (learnerAcademy as Record<string, unknown>)
+      .createProgressSaveQueue as (save: ProgressSave) => ProgressQueue;
+    assert.equal(typeof createQueue, 'function');
+
+    const writes: Array<{
+      position: number;
+      keepalive: boolean;
+    }> = [];
+    let active = 0;
+    let maxActive = 0;
+    let releaseCurrent: (() => void) | null = null;
+    let resolveStarted: (() => void) | null = null;
+
+    const queue = createQueue(async (position, options) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      writes.push({ position, keepalive: options?.keepalive === true });
+      resolveStarted?.();
+      resolveStarted = null;
+      await new Promise<void>((resolve) => {
+        releaseCurrent = resolve;
+      });
+      active -= 1;
+    });
+
+    const waitForStart = () =>
+      new Promise<void>((resolve) => {
+        resolveStarted = resolve;
+      });
+    const release = () => {
+      const current = releaseCurrent;
+      releaseCurrent = null;
+      current?.();
+    };
+
+    const playback = queue.enqueue(20);
+    await waitForStart();
+    const pause = queue.enqueue(21);
+    const pagehide = queue.enqueue(600, { keepalive: true });
+
+    assert.deepEqual(writes, [{ position: 20, keepalive: false }]);
+    assert.equal(queue.isPending, true);
+    assert.equal(maxActive, 1);
+
+    release();
+    await playback;
+    await Promise.resolve();
+    assert.deepEqual(writes, [
+      { position: 20, keepalive: false },
+      { position: 21, keepalive: false },
+    ]);
+    release();
+    await pause;
+    await Promise.resolve();
+    assert.deepEqual(writes, [
+      { position: 20, keepalive: false },
+      { position: 21, keepalive: false },
+      { position: 600, keepalive: true },
+    ]);
+    release();
+    await pagehide;
+
+    assert.equal(queue.isPending, false);
+    assert.equal(maxActive, 1);
   });
 
   it('renews native HLS only for a network media error', () => {

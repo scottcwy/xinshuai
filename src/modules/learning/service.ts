@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import {
@@ -23,11 +23,7 @@ import {
   type PublishedChapter,
 } from '@/modules/courses/lifecycle-service';
 
-import {
-  assertPositionWithinDuration,
-  assertProgressPayload,
-  mergeCompleted,
-} from './policy';
+import { assertPositionWithinDuration, assertProgressPayload } from './policy';
 
 type LearningServiceError = Error & { code: string };
 
@@ -459,7 +455,51 @@ export async function updateLessonProgress(
       );
     }
 
-    const [existingLessonProgress] = await tx
+    const completedInput = payload.completed === true;
+    const completedAtParam = sql.param(now, lessonProgress.completedAt);
+    await tx
+      .insert(lessonProgress)
+      .values({
+        userId,
+        lessonId,
+        completed: completedInput,
+        completedAt: completedInput ? now : null,
+        lastActivityAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [lessonProgress.userId, lessonProgress.lessonId],
+        set: {
+          completed: sql`${lessonProgress.completed} OR ${completedInput}`,
+          completedAt: sql`CASE
+            WHEN ${lessonProgress.completed} THEN ${lessonProgress.completedAt}
+            WHEN ${completedInput} THEN ${completedAtParam}
+            ELSE ${lessonProgress.completedAt}
+          END`,
+          lastActivityAt: now,
+        },
+      });
+
+    if (payload.positionSeconds !== undefined) {
+      await tx
+        .insert(videoProgress)
+        .values({
+          userId,
+          lessonId,
+          positionSeconds: payload.positionSeconds,
+          durationSeconds: context.durationSeconds,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [videoProgress.userId, videoProgress.lessonId],
+          set: {
+            positionSeconds: payload.positionSeconds,
+            durationSeconds: context.durationSeconds,
+            updatedAt: now,
+          },
+        });
+    }
+
+    const [savedLessonProgress] = await tx
       .select()
       .from(lessonProgress)
       .where(
@@ -469,7 +509,7 @@ export async function updateLessonProgress(
         )
       )
       .limit(1);
-    const [existingVideoProgress] = await tx
+    const [savedVideoProgress] = await tx
       .select()
       .from(videoProgress)
       .where(
@@ -480,72 +520,15 @@ export async function updateLessonProgress(
       )
       .limit(1);
 
-    const completed = mergeCompleted(
-      existingLessonProgress?.completed ?? false,
-      payload.completed
-    );
-    const completedAt = completed
-      ? (existingLessonProgress?.completedAt ?? now)
-      : (existingLessonProgress?.completedAt ?? null);
-
-    if (existingLessonProgress) {
-      await tx
-        .update(lessonProgress)
-        .set({ completed, completedAt, lastActivityAt: now })
-        .where(
-          and(
-            eq(lessonProgress.userId, userId),
-            eq(lessonProgress.lessonId, lessonId)
-          )
-        );
-    } else {
-      await tx.insert(lessonProgress).values({
-        userId,
-        lessonId,
-        completed,
-        completedAt,
-        lastActivityAt: now,
-      });
-    }
-
-    if (payload.positionSeconds !== undefined) {
-      if (existingVideoProgress) {
-        await tx
-          .update(videoProgress)
-          .set({
-            positionSeconds: payload.positionSeconds,
-            durationSeconds: context.durationSeconds,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(videoProgress.userId, userId),
-              eq(videoProgress.lessonId, lessonId)
-            )
-          );
-      } else {
-        await tx.insert(videoProgress).values({
-          userId,
-          lessonId,
-          positionSeconds: payload.positionSeconds,
-          durationSeconds: context.durationSeconds,
-          updatedAt: now,
-        });
-      }
-    }
-
     return progressItem({
       lessonId,
-      completed,
-      completedAt,
+      completed: savedLessonProgress?.completed ?? completedInput,
+      completedAt: savedLessonProgress?.completedAt ?? null,
       positionSeconds:
-        payload.positionSeconds ?? existingVideoProgress?.positionSeconds ?? 0,
+        payload.positionSeconds ?? savedVideoProgress?.positionSeconds ?? 0,
       durationSeconds: context.durationSeconds,
-      lastActivityAt: now,
-      videoUpdatedAt:
-        payload.positionSeconds === undefined
-          ? (existingVideoProgress?.updatedAt ?? null)
-          : now,
+      lastActivityAt: savedLessonProgress?.lastActivityAt ?? now,
+      videoUpdatedAt: savedVideoProgress?.updatedAt ?? null,
     });
   });
 }

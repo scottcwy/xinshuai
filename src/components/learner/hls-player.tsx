@@ -4,11 +4,13 @@ import { AlertTriangle, LoaderCircle, RotateCcw } from 'lucide-react';
 
 import { ApiError, apiPost } from '@/lib/api-client';
 import {
+  createProgressSaveQueue,
   shouldFlushKeepalivePosition,
   shouldRenewNativePlayback,
   shouldRenewPlaybackToken,
   shouldScheduleProgressSave,
   type PlaybackAuthorization,
+  type ProgressSaveOptions,
 } from '@/lib/learner-academy';
 
 type PlaybackState =
@@ -33,10 +35,22 @@ export function HlsLessonPlayer({
   onSyncError?: (error: unknown) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const onSavePositionRef = useRef(onSavePosition);
+  onSavePositionRef.current = onSavePosition;
+  const onSyncErrorRef = useRef(onSyncError);
+  onSyncErrorRef.current = onSyncError;
+  const progressQueueRef = useRef<ReturnType<
+    typeof createProgressSaveQueue
+  > | null>(null);
+  if (!progressQueueRef.current) {
+    progressQueueRef.current = createProgressSaveQueue((position, options) =>
+      onSavePositionRef.current(position, options)
+    );
+  }
   const positionRef = useRef(Math.max(0, initialPosition));
-  const lastSavedAtRef = useRef(0);
+  const hasPlaybackStartedRef = useRef(false);
+  const lastSavedAtRef = useRef<number | null>(null);
   const lastKeepalivePositionRef = useRef<number | null>(null);
-  const savingPositionRef = useRef(false);
   const renewalCountRef = useRef(0);
   const requestIdRef = useRef(0);
   const [authorization, setAuthorization] =
@@ -44,45 +58,35 @@ export function HlsLessonPlayer({
   const [state, setState] = useState<PlaybackState>('authorizing');
   const [message, setMessage] = useState('');
 
-  const flushPosition = useCallback(
-    async (options?: { keepalive?: boolean }) => {
-      const video = videoRef.current;
-      const duration = Number.isFinite(video?.duration)
-        ? Math.floor(video?.duration ?? 0)
-        : null;
-      const raw = Math.max(
-        0,
-        Math.floor(video?.currentTime ?? positionRef.current)
-      );
-      const position = duration && duration > 0 ? Math.min(raw, duration) : raw;
-      positionRef.current = position;
-      const periodic = !options?.keepalive;
-      if (
-        options?.keepalive &&
-        !shouldFlushKeepalivePosition(
-          lastKeepalivePositionRef.current,
-          position
-        )
-      ) {
-        return;
-      }
-      if (periodic && savingPositionRef.current) return;
-      if (periodic) {
-        savingPositionRef.current = true;
-        lastSavedAtRef.current = Date.now();
-      } else {
-        lastKeepalivePositionRef.current = position;
-      }
-      try {
-        await onSavePosition(position, options);
-      } catch (error) {
-        onSyncError?.(error);
-      } finally {
-        if (periodic) savingPositionRef.current = false;
-      }
-    },
-    [onSavePosition, onSyncError]
-  );
+  const flushPosition = useCallback(async (options?: ProgressSaveOptions) => {
+    const video = videoRef.current;
+    const duration = Number.isFinite(video?.duration)
+      ? Math.floor(video?.duration ?? 0)
+      : null;
+    const raw = Math.max(
+      0,
+      Math.floor(video?.currentTime ?? positionRef.current)
+    );
+    const position = duration && duration > 0 ? Math.min(raw, duration) : raw;
+    positionRef.current = position;
+    const periodic = !options?.keepalive;
+    if (
+      options?.keepalive &&
+      !shouldFlushKeepalivePosition(lastKeepalivePositionRef.current, position)
+    ) {
+      return;
+    }
+    if (periodic) {
+      lastSavedAtRef.current = Date.now();
+    } else {
+      lastKeepalivePositionRef.current = position;
+    }
+    try {
+      await progressQueueRef.current?.enqueue(position, options);
+    } catch (error) {
+      onSyncErrorRef.current?.(error);
+    }
+  }, []);
 
   const authorize = useCallback(
     async (renewing = false) => {
@@ -113,14 +117,32 @@ export function HlsLessonPlayer({
 
   useEffect(() => {
     renewalCountRef.current = 0;
+    hasPlaybackStartedRef.current = false;
     positionRef.current = Math.max(0, initialPosition);
+    lastSavedAtRef.current = null;
+    lastKeepalivePositionRef.current = null;
     setAuthorization(null);
     void authorize(false);
     return () => {
       requestIdRef.current += 1;
       setAuthorization(null);
     };
-  }, [authorize, initialPosition, lessonId]);
+  }, [authorize, lessonId]);
+
+  useEffect(() => {
+    if (hasPlaybackStartedRef.current) return;
+
+    const nextPosition = Math.max(0, initialPosition);
+    positionRef.current = nextPosition;
+    const video = videoRef.current;
+    if (!video || video.readyState < 1) return;
+
+    const duration = Number.isFinite(video.duration)
+      ? Math.floor(video.duration)
+      : 0;
+    video.currentTime =
+      duration > 0 ? Math.min(nextPosition, duration) : nextPosition;
+  }, [initialPosition]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -156,6 +178,7 @@ export function HlsLessonPlayer({
         duration > 0
           ? Math.min(positionRef.current, duration)
           : positionRef.current;
+      lastSavedAtRef.current = Date.now();
       setState('ready');
     };
 
@@ -208,15 +231,19 @@ export function HlsLessonPlayer({
         shouldScheduleProgressSave({
           lastSavedAt: lastSavedAtRef.current,
           now: Date.now(),
-          saving: savingPositionRef.current,
+          saving: progressQueueRef.current?.isPending ?? false,
         })
       ) {
         void flushPosition();
       }
     };
+    const markPlaybackStarted = () => {
+      hasPlaybackStartedRef.current = true;
+    };
     const saveOnPause = () => void flushPosition();
     const saveOnPageHide = () => void flushPosition({ keepalive: true });
     video.addEventListener('timeupdate', saveDuringPlayback);
+    video.addEventListener('play', markPlaybackStarted);
     video.addEventListener('pause', saveOnPause);
     window.addEventListener('pagehide', saveOnPageHide);
 
@@ -224,6 +251,7 @@ export function HlsLessonPlayer({
       disposed = true;
       void flushPosition({ keepalive: true });
       video.removeEventListener('timeupdate', saveDuringPlayback);
+      video.removeEventListener('play', markPlaybackStarted);
       video.removeEventListener('pause', saveOnPause);
       video.removeEventListener('loadedmetadata', setInitialPosition);
       if (handleNativeError) {
@@ -237,7 +265,7 @@ export function HlsLessonPlayer({
         video.load();
       }
     };
-  }, [authorization?.manifestUrl, authorize, flushPosition]);
+  }, [authorization?.manifestUrl, lessonId]);
 
   return (
     <div className="overflow-hidden border border-white/10 bg-black">

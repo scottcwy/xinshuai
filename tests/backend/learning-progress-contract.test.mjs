@@ -104,6 +104,166 @@ test('learning service uses transaction, verified access, and own progress rows'
   assert.doesNotMatch(service, /delete\(courseAccessGrant\)/);
 });
 
+test('learning progress writes use atomic PostgreSQL upserts for both progress rows', async () => {
+  const service = await read('src/modules/learning/service.ts');
+  const updateBlock = service.slice(
+    service.indexOf('export async function updateLessonProgress'),
+    service.indexOf('async function getCourseProgressCount')
+  );
+
+  assert.match(
+    updateBlock,
+    /insert\(lessonProgress\)[\s\S]*onConflictDoUpdate\([\s\S]*target: \[lessonProgress\.userId, lessonProgress\.lessonId\]/
+  );
+  assert.match(
+    updateBlock,
+    /insert\(videoProgress\)[\s\S]*onConflictDoUpdate\([\s\S]*target: \[videoProgress\.userId, videoProgress\.lessonId\]/
+  );
+  assert.match(updateBlock, /lessonProgress\.completed[\s\S]*OR/);
+  assert.doesNotMatch(updateBlock, /GREATEST\(/);
+  assert.doesNotMatch(
+    updateBlock,
+    /const \[existingLessonProgress\][\s\S]*const \[existingVideoProgress\][\s\S]*if \(existingLessonProgress\)/
+  );
+});
+
+test(
+  'PostgreSQL accepts concurrent learner progress creation and preserves rewind/completion semantics',
+  { skip: process.env.LEARNING_PROGRESS_POSTGRES_TEST !== 'true' },
+  async () => {
+    assert.match(
+      process.env.DATABASE_PROVIDER || '',
+      /^(postgres|postgresql)$/,
+      'this integration test requires DATABASE_PROVIDER=postgres'
+    );
+
+    const { and, eq } = await import('drizzle-orm');
+    const { closeDb, db } = await import('../../src/core/db/index.ts');
+    const { lessonProgress, mediaAsset, user, videoProgress } =
+      await import('../../src/config/db/schema.ts');
+    const { updateLessonProgress } =
+      await import('../../src/modules/learning/service.ts');
+
+    const userEmail =
+      process.env.LEARNING_PROGRESS_TEST_EMAIL || 'student.test@example.com';
+    const lessonId = '28aa23e2-e3ba-493b-b9c6-8f54e4ed80ef';
+    const videoAssetId = 'f7a756b1-a48c-4a8a-8b1e-579d3e4545e8';
+    const database = db();
+
+    const [learner] = await database
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, userEmail))
+      .limit(1);
+    assert.ok(learner, `learner account ${userEmail} must exist`);
+
+    const [asset] = await database
+      .select({
+        id: mediaAsset.id,
+        durationSeconds: mediaAsset.durationSeconds,
+      })
+      .from(mediaAsset)
+      .where(eq(mediaAsset.id, videoAssetId))
+      .limit(1);
+    assert.ok(asset, `video asset ${videoAssetId} must exist`);
+    assert.ok(
+      (asset.durationSeconds ?? 0) >= 600,
+      `fixture ${videoAssetId} must be at least 600 seconds`
+    );
+
+    const lessonWhere = and(
+      eq(lessonProgress.userId, learner.id),
+      eq(lessonProgress.lessonId, lessonId)
+    );
+    const videoWhere = and(
+      eq(videoProgress.userId, learner.id),
+      eq(videoProgress.lessonId, lessonId)
+    );
+    const previousLesson = await database
+      .select()
+      .from(lessonProgress)
+      .where(lessonWhere)
+      .limit(1);
+    const previousVideo = await database
+      .select()
+      .from(videoProgress)
+      .where(videoWhere)
+      .limit(1);
+
+    try {
+      await database.delete(videoProgress).where(videoWhere);
+      await database.delete(lessonProgress).where(lessonWhere);
+
+      const now = new Date();
+      await Promise.all([
+        updateLessonProgress(
+          learner.id,
+          lessonId,
+          { positionSeconds: 42 },
+          now
+        ),
+        updateLessonProgress(
+          learner.id,
+          lessonId,
+          { positionSeconds: 43 },
+          now
+        ),
+        updateLessonProgress(
+          learner.id,
+          lessonId,
+          { completed: true, positionSeconds: 44 },
+          now
+        ),
+      ]);
+
+      const [createdLesson] = await database
+        .select()
+        .from(lessonProgress)
+        .where(lessonWhere)
+        .limit(1);
+      const [createdVideo] = await database
+        .select()
+        .from(videoProgress)
+        .where(videoWhere)
+        .limit(1);
+      assert.equal(createdLesson?.completed, true);
+      assert.ok(createdVideo);
+
+      await updateLessonProgress(learner.id, lessonId, {
+        positionSeconds: 600,
+      });
+      await updateLessonProgress(learner.id, lessonId, { positionSeconds: 5 });
+      const [rewound] = await database
+        .select()
+        .from(videoProgress)
+        .where(videoWhere)
+        .limit(1);
+      assert.equal(rewound?.positionSeconds, 5);
+
+      await updateLessonProgress(learner.id, lessonId, {
+        completed: false,
+        positionSeconds: 5,
+      });
+      const [completion] = await database
+        .select()
+        .from(lessonProgress)
+        .where(lessonWhere)
+        .limit(1);
+      assert.equal(completion?.completed, true);
+    } finally {
+      await database.delete(videoProgress).where(videoWhere);
+      await database.delete(lessonProgress).where(lessonWhere);
+      if (previousLesson.length > 0) {
+        await database.insert(lessonProgress).values(previousLesson);
+      }
+      if (previousVideo.length > 0) {
+        await database.insert(videoProgress).values(previousVideo);
+      }
+      await closeDb();
+    }
+  }
+);
+
 test('learning routes expose only the frozen me endpoints and auth boundaries', async () => {
   const paths = [
     'src/routes/api/me/courses.ts',
