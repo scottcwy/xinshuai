@@ -187,7 +187,7 @@ export function createDb(config: DbConfig): any {
 }
 
 export async function closeDb(config: DbConfig) {
-  if (config.database_provider === 'postgresql') {
+  if (['postgres', 'postgresql'].includes(config.database_provider)) {
     await closePostgresDb(config);
     return;
   }

@@ -22,6 +22,7 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   const restore = await read('scripts/restore-check.mjs');
   const workflow = await read('.github/workflows/backend-quality.yml');
   const packageJson = await read('package.json');
+  const packageManifest = JSON.parse(packageJson);
   const deployment = await read('docs/backend/DEPLOYMENT.md');
   const roadmap = await read('docs/backend/ROADMAP.md');
 
@@ -63,7 +64,12 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   }
   assert.match(packageJson, /"test"[^\n]*tests\/\*\*\/\*\.test\.ts/);
   assert.match(packageJson, /"check"[^\n]*pnpm test/);
-  assert.match(packageJson, /"verify"[^\n]*pnpm db:verify[^\n]*pnpm build/);
+  assert.deepEqual(packageManifest.scripts.verify.split(' && '), [
+    'pnpm build',
+    'pnpm check',
+    'pnpm db:verify',
+    'pnpm audit:dependencies',
+  ]);
   assert.match(packageJson, /"backup:postgres"/);
   assert.match(packageJson, /"backup:restore-check"/);
   assert.match(deployment, /backup-postgres\.mjs/);

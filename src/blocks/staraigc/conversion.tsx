@@ -112,6 +112,8 @@ export function StarAIGCFooter() {
               <img
                 src="/logo.png"
                 alt="浮光AIGC"
+                width={1886}
+                height={834}
                 className="-ml-[38px] h-auto w-64 max-w-none object-contain"
               />
               <p className="mt-6 max-w-sm leading-7 text-[#b9b9cc]">

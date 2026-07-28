@@ -25,6 +25,49 @@
 
 `media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
 
+Worker 接收 `SIGTERM/SIGINT` 后停止领取新任务；当前轮处理结束后关闭数据库连接并以
+状态码 0 退出。`stop_grace_period: 2h` 只用于给在途转码和补偿清理留时间，空闲
+Worker 不应等待到强杀超时。
+
+### 本地生产拓扑演练
+
+仓库的 `compose.prodlike.yml` 用于在本地验证腾讯云 4C8G 目标拓扑，不连接或
+修改远程服务器。默认使用 `linux/amd64`，仅将 Caddy 绑定到
+`127.0.0.1:8080/8443`；PostgreSQL、ClamAV、Web 和 Worker 均不发布宿主机端口。
+
+```bash
+pnpm ops:local:smoke
+```
+
+该命令依次执行 Compose 配置校验、构建 Web/Worker/Tools 镜像、启动
+PostgreSQL 和 ClamAV、运行 forward-only migration、启动 Web/Worker/Caddy，
+最后对 Caddy 入口执行 Playwright Ops。容器保留以便查看日志，演练后执行：
+
+```bash
+pnpm ops:local:down
+```
+
+默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
+本地示例的 `NODE_IMAGE` 使用 DaoCloud 镜像以避免 Docker Hub 在中国网络的超时；
+`PNPM_REGISTRY` 使用可覆盖的国内 npm 镜像，Dockerfile 同时复用 BuildKit pnpm
+下载缓存，避免偶发网络中断导致每次从零下载依赖。
+正式发布必须在 CI 中将已验证的 Node 22 多架构镜像同步到腾讯云 CCR，并将
+`NODE_IMAGE` 替换为带 digest 的 CCR 地址；`PNPM_REGISTRY` 应替换为受控的企业
+代理源或经过审核的镜像源。服务器不现场构建业务镜像。
+要演练真实 R2，创建不入库的环境文件并显式指定：
+
+```bash
+OPS_COMPOSE_ENV_FILE=/absolute/path/to/compose.env pnpm ops:local:smoke
+```
+
+4C8G 资源上限为：Web `900m/0.75 CPU`、Worker `2300m/1.75 CPU`、
+PostgreSQL `1800m/0.75 CPU`、ClamAV `1900m/0.5 CPU`、Caddy `200m/0.25 CPU`。
+内存合计约 7.1 GB，为宿主机、Docker 和页缓存保留约 0.9 GB；生产机仍应
+配置 2-4 GB swap 作为故障缓冲。
+
+本地演练验证 ClamAV 容器健康，但不代替上传 API 的无害文件/EICAR/R2 补偿
+清理 smoke；这些仍需在配置真实 R2 的隔离预发环境验收。
+
 ## PostgreSQL 初始配置
 
 ```text
@@ -73,19 +116,21 @@ Node `22.22.0`、pnpm `10.30.0` 和 PostgreSQL `16.10`，第三方 Action 固定
 commit SHA。Docker 构建显式传入 `DATABASE_PROVIDER=postgres`，使镜像中的 Drizzle
 Schema 与生产 PostgreSQL 一致。
 
-- Pull Request：通过 `pnpm verify` 后构建镜像但不登录 Registry、不推送镜像。
-- `main` Push：通过同一质量门禁后构建一次并推送 `sha-<40 位 Git SHA>` 与 `main`。
-- `v*` Git Tag：通过同一质量门禁后构建一次并推送 Git SHA 标签与同名版本标签。
+- Pull Request：通过 `pnpm verify` 后分别构建 `runner`、`worker`、`tools`，但不登录
+  Registry、不推送镜像。
+- `main` Push：通过同一质量门禁后发布 App、Worker、Tools 三个镜像的
+  `sha-<40 位 Git SHA>` 与 `main` 标签。
+- `v*` Git Tag：通过同一质量门禁后为三个镜像发布 Git SHA 标签与同名版本标签。
 
-发布镜像为 `ghcr.io/<owner>/<repository>:sha-<git-sha>`。实际部署应记录构建输出中的
-OCI digest，并优先按 digest 固定运行版本。`.dockerignore` 排除 `.env` 和 `.env.*`
+发布镜像分别为 `ghcr.io/<owner>/<repository>-app`、`-worker` 和 `-tools`。实际部署
+应记录三个构建输出中的 OCI digest，并优先按 digest 固定运行版本。`.dockerignore`
+排除 `.env` 和 `.env.*`
 （仅保留无 Secret 的 `.env.example`）；Workflow 不读取 production Environment Secret。
 生产环境文件只能由部署主机或 Compose 运行环境提供。
 
-镜像同时包含 Web 输出、Drizzle migration、运行依赖与 Media Worker 源码，因此同一
-镜像可分别执行默认 Web 命令、`pnpm db:migrate` 和 `pnpm worker:media`。镜像内置
-`/health/live` Docker healthcheck；`/health/ready` 仍必须由部署流程在注入真实运行时
-配置后检查。
+App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Tools 镜像只执行
+一次性 Drizzle migration。App 镜像内置 `/health/live` Docker healthcheck；
+`/health/ready` 仍必须由部署流程在注入真实运行时配置后检查。
 
 ## 网络与安全组
 
@@ -140,7 +185,7 @@ OCI digest，并优先按 digest 固定运行版本。`.dockerignore` 排除 `.e
 1. `pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 全量测试。
 2. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
 3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
-4. PR 镜像构建，或 main/tag 的单次 GHCR 镜像构建与推送。
+4. PR 的 App/Worker/Tools 三 target 镜像构建，或 main/tag 的三个 GHCR 镜像构建与推送。
 
 任一关键链路失败必须阻断发布。
 
@@ -154,8 +199,8 @@ OCI digest，并优先按 digest 固定运行版本。`.dockerignore` 排除 `.e
 
 1. 为 `main` 创建 Ruleset 或 Branch Protection，要求 Pull Request，禁止 force push
    和删除分支。
-2. 将 `CI / quality` 与 `CI / image-build` 设为必需状态检查，要求分支为最新，禁止管理员
-   或自定义角色绕过。
+2. 将 `CI / quality` 与三个 `CI / image-build` matrix 检查设为必需状态检查，要求分支
+   为最新，禁止管理员或自定义角色绕过。
 3. GHCR Package 继承仓库访问权限，并允许本仓库 Actions 使用 `GITHUB_TOKEN` 写入
    Package；当前 Workflow 不需要自定义 Registry Secret。
 4. 创建 `production` Environment，启用 required reviewers、禁止 self-review，并按团队
@@ -169,13 +214,14 @@ CVM SSH 私钥或生产应用 Secret。后续实现 CVM 部署前，必须先明
 
 ## 生产发布与回滚
 
-CI 全部通过只会发布 GHCR 镜像，不会自动部署生产。仓库当前没有受审计的 CVM SSH
-入口、`compose.yaml`、服务器部署目录或备份状态 API，因此没有安全可靠的
+CI 全部通过只会发布 GHCR 镜像，不会自动部署生产。仓库已有本地验证的
+`compose.prodlike.yml` 和 Caddy 配置，但没有受审计的 CVM SSH 入口、服务器部署目录、
+生产环境文件或备份状态 API，因此没有安全可靠的
 `workflow_dispatch` 部署 job。授权管理员只能在仓库外既有且已审核的运维流程中：
 
 1. 公告维护窗口并停止新写入。
 2. 执行上线前完整备份并验证可读。
-3. 记录当前镜像 digest，拉取目标 `sha-<40 位 Git SHA>` 镜像，并核对其 digest。
+3. 记录当前三个镜像 digest，拉取目标 `sha-<40 位 Git SHA>` 镜像，并核对 digest。
 4. 在已审核的 Compose 配置中执行 `docker compose config --quiet`。
 5. 运行一次性迁移，启动应用并检查 `/health/live` 和 `/health/ready`。
 6. 启动 Worker，验证心跳，执行关键 smoke test。
@@ -197,11 +243,14 @@ curl --fail --silent --show-error https://<production-host>/health/ready
 回滚首先拉取上次发布记录中的不可变镜像：
 
 ```bash
-docker pull ghcr.io/<owner>/<repository>:sha-<previous-git-sha>
+docker pull ghcr.io/<owner>/<repository>-app:sha-<previous-git-sha>
+docker pull ghcr.io/<owner>/<repository>-worker:sha-<previous-git-sha>
+docker pull ghcr.io/<owner>/<repository>-tools:sha-<previous-git-sha>
 ```
 
-然后由已审核的服务器 Compose 配置把 Web 与 Media Worker 同时切回该镜像。仓库尚未拥有
-该 Compose 文件和镜像变量契约，因此不能在这里虚构可执行的 `docker compose up` 命令。
+然后由已审核的服务器环境文件通过 `APP_IMAGE`、`WORKER_IMAGE` 和 `TOOLS_IMAGE` 把三个
+服务切回对应 digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
+宿主机目录与备份证明仍必须在目标 CVM 上单独验收。
 若新 migration 与旧镜像不兼容，必须先停止写入，从上线前 custom-format 备份恢复数据库，
 再启动上一镜像；forward-only migration 不能当作数据库回滚。
 
@@ -211,10 +260,8 @@ docker pull ghcr.io/<owner>/<repository>:sha-<previous-git-sha>
 
 以下条件补齐前，GHCR 是本仓库自动化边界：
 
-- 受版本控制并经 `docker compose config --quiet` 验证的生产 Compose/Caddy 配置。
 - 明确的 CVM 主机、受限 SSH 用户、部署目录、主机架构和 SSH host key 校验方式。
 - 可机器验证的上线前备份状态，以及隔离恢复演练记录。
-- Web、Media Worker、migration 服务的镜像变量和启动顺序契约。
 - production Environment 的审批人、生产 URL、专用 Smoke 账号与媒体 fixture。
 - Caddy、腾讯云和 CDN playback token 日志脱敏验收。
 

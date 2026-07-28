@@ -65,6 +65,10 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [runner, worker, tools]
     permissions:
       contents: read
     steps:
@@ -77,6 +81,7 @@ jobs:
         with:
           context: .
           build-args: DATABASE_PROVIDER=postgres
+          target: ${{ matrix.target }}
           push: false
 
   image-publish:
@@ -84,6 +89,16 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: runner
+            image_suffix: app
+          - target: worker
+            image_suffix: worker
+          - target: tools
+            image_suffix: tools
     permissions:
       contents: read
       packages: write
@@ -102,7 +117,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f # v5.8.0
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-${{ matrix.image_suffix }}
           tags: |
             type=sha,format=long,prefix=sha-
             type=raw,value=main,enable={{is_default_branch}}
@@ -112,6 +127,7 @@ jobs:
         with:
           context: .
           build-args: DATABASE_PROVIDER=postgres
+          target: ${{ matrix.target }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

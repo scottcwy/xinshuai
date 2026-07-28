@@ -36,6 +36,8 @@ export function ContactPageBlock() {
                 <img
                   src="/meeai-contact/ai-hand.png"
                   alt="AI 技术与人的创意协作"
+                  width={2000}
+                  height={2000}
                 />
               </figure>
               <article className="staraigc-contact-info-card">

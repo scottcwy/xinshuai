@@ -1,4 +1,5 @@
-FROM node:22.22.0-alpine3.22 AS base
+ARG NODE_IMAGE=node:22.22.0-alpine3.22
+FROM ${NODE_IMAGE} AS base
 
 ARG PNPM_VERSION=10.30.0
 RUN npm install --global pnpm@${PNPM_VERSION}
@@ -20,9 +21,12 @@ COPY src/config/db/schema.mysql.ts src/config/db/schema.mysql.ts
 # DATABASE_PROVIDER must be set at build time so prebuild / postinstall pick
 # the matching schema template. Production CI passes `DATABASE_PROVIDER=postgres`.
 ARG DATABASE_PROVIDER=sqlite
+ARG PNPM_REGISTRY=https://registry.npmjs.org
 ENV DATABASE_PROVIDER=${DATABASE_PROVIDER}
 
-RUN pnpm i --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm config set registry "${PNPM_REGISTRY}" && \
+    pnpm i --frozen-lockfile
 
 # Rebuild the source code only when needed
 FROM deps AS builder
@@ -31,25 +35,40 @@ WORKDIR /app
 
 # Build in production mode without copying runtime configuration or secrets.
 ENV NODE_ENV=production
+ARG VITE_APP_URL=http://localhost:3000
+ENV VITE_APP_URL=${VITE_APP_URL}
 
 COPY . .
 RUN pnpm build
 
-# Production image supports the web process, migrations, and the media worker.
-FROM base AS runner
+# Operational image used for one-shot migrations. It deliberately contains the
+# migration files and build-time tooling, but no runtime secrets.
+FROM deps AS tools
 WORKDIR /app
 
-RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 appuser
+ENV NODE_ENV=production
+COPY . .
+RUN node scripts/db-setup.mjs
 
-COPY --from=deps --chown=appuser:nodejs /app/node_modules ./node_modules
+CMD ["pnpm", "db:migrate"]
+
+# FFprobe is required by the web upload path and FFmpeg by the media worker.
+# Keep the OS layer shared while preserving separate final process images.
+FROM base AS media-runtime
+WORKDIR /app
+
+RUN apk add --no-cache ffmpeg && \
+    addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 appuser && \
+    mkdir -p /opt/staraigc/tmp/media && \
+    chown -R appuser:nodejs /opt/staraigc/tmp/media
+
+ENV MEDIA_TEMP_DIR=/opt/staraigc/tmp/media
+
+# Production web image — run the Nitro server output only.
+FROM media-runtime AS runner
+
 COPY --from=builder --chown=appuser:nodejs /app/.output ./.output
-COPY --from=builder --chown=appuser:nodejs /app/package.json ./package.json
-COPY --from=builder --chown=appuser:nodejs /app/drizzle ./drizzle
-COPY --from=builder --chown=appuser:nodejs /app/scripts ./scripts
-COPY --from=builder --chown=appuser:nodejs /app/src ./src
-COPY --from=builder --chown=appuser:nodejs /app/drizzle.config.ts ./drizzle.config.ts
-COPY --from=builder --chown=appuser:nodejs /app/tsconfig.json ./tsconfig.json
 
 USER appuser
 
@@ -63,3 +82,18 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/health/live >/dev/null || exit 1
 
 CMD ["node", ".output/server/index.mjs"]
+
+# The worker receives the TypeScript runtime and source, but runs a distinct
+# entrypoint and cannot accidentally start the web server.
+FROM media-runtime AS worker
+
+COPY --from=tools --chown=appuser:nodejs /app/node_modules ./node_modules
+COPY --from=tools --chown=appuser:nodejs /app/package.json ./package.json
+COPY --from=tools --chown=appuser:nodejs /app/tsconfig.json ./tsconfig.json
+COPY --from=tools --chown=appuser:nodejs /app/src ./src
+
+USER appuser
+
+ENV NODE_ENV=production
+
+CMD ["node", "--import", "tsx", "src/workers/media.ts"]

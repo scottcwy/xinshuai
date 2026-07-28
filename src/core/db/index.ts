@@ -1,6 +1,6 @@
 import { envConfigs } from '@/config';
 
-import { createDb } from './create-db';
+import { closeDb as closeDbConnection, createDb } from './create-db';
 
 // workerd forbids reusing TCP sockets across requests ("Cannot perform I/O on
 // behalf of a different request"), so TCP-backed drivers (postgres/mysql) must
@@ -15,17 +15,21 @@ const TCP_PROVIDERS = ['postgresql', 'postgres', 'mysql'];
 
 let dbInstance: any = null;
 
-export function db() {
-  if (dbInstance) return dbInstance;
-
-  const instance = createDb({
+function dbConfig() {
+  return {
     database_provider: envConfigs.database_provider,
     database_url: envConfigs.database_url || 'file:data/local.db',
     database_auth_token: envConfigs.database_auth_token || undefined,
     db_schema: envConfigs.db_schema,
     db_singleton_enabled: envConfigs.db_singleton_enabled,
     db_max_connections: envConfigs.db_max_connections,
-  });
+  };
+}
+
+export function db() {
+  if (dbInstance) return dbInstance;
+
+  const instance = createDb(dbConfig());
 
   if (
     !isCloudflareWorker ||
@@ -37,5 +41,10 @@ export function db() {
   return instance;
 }
 
+export async function closeDb() {
+  await closeDbConnection(dbConfig());
+  dbInstance = null;
+}
+
 export type { DbConfig } from './types';
-export { createDb, closeDb } from './create-db';
+export { createDb } from './create-db';

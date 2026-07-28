@@ -1,0 +1,74 @@
+# 生产运维验收
+
+运维验收与功能回归分开。`pnpm test:e2e` 继续负责本地页面质量；
+`pnpm test:ops` 只对已部署环境做无写入的黑盒检查，不启动本地 Web
+服务，不连接数据库，也不依赖教师或课程页面的 DOM 结构。
+
+## 验收分层
+
+| 层级           | 执行时机                  | 自动验收                                                   | 不能替代的证据                    |
+| -------------- | ------------------------- | ---------------------------------------------------------- | --------------------------------- |
+| PR 质量门禁    | 每个 PR                   | 单测、类型、构建、依赖审计、响应式/CLS                     | 部署环境的 TLS、R2、ClamAV 和日志 |
+| 部署黑盒门禁   | 预发/生产发布前           | TLS 证书、HSTS、安全头、`live/ready`、错误页脱敏、公开入口 | 数据库可恢复性和外部日志内容      |
+| 真实依赖 smoke | GitHub Environment 审批后 | Cookie 身份、权限、真实 R2 签名播放、附件授权              | ClamAV 恶意样本拒绝及清理         |
+| 发布演练       | 每月及重大迁移前          | 迁移副本、备份恢复、回滚决策                               | 实际 RPO/RTO 和负责人签字         |
+
+## Playwright Ops
+
+本地对预发环境执行：
+
+```bash
+OPS_BASE_URL=https://staging.example.com pnpm test:ops
+```
+
+只有本地 Compose 演练允许 HTTP：
+
+```bash
+pnpm ops:local:smoke
+```
+
+该命令使用 `compose.prodlike.yml` 构建和启动 4C8G 资源预算下的完整本地拓扑，
+再以 `OPS_BASE_URL=http://127.0.0.1:8080` 和 `OPS_ALLOW_HTTP=true` 执行黑盒检查。
+
+HTTP 开关不得配置到 `staging` 或 `production` GitHub Environment。
+
+`.github/workflows/production-readiness.yml` 只能手动触发，并绑定 GitHub
+Environment 的审批规则。每个环境必须配置：
+
+- Variable `OPS_BASE_URL`。
+- Secrets `INTEGRATION_ADMIN_EMAIL`、`INTEGRATION_ADMIN_PASSWORD`、
+  `INTEGRATION_LEARNER_EMAIL`、`INTEGRATION_LEARNER_PASSWORD`。
+- Variables `INTEGRATION_VIDEO_ASSET_ID`、
+  `INTEGRATION_SUBMISSION_ATTACHMENT_ID`；对应对象必须是专用、可重复读取的
+  smoke fixture。
+- 如要验收公开案例播放，再配置 `INTEGRATION_PORTFOLIO_CASE_ID`。
+
+## 仍然阻断发布的项目
+
+Playwright 通过不代表下列项目已通过：
+
+1. **教师对象权限**：必须有两个教师和两门隔离课程的负向集成测试，证明教师
+   不能读写未绑定课程、他人提交和私有媒体。当前 smoke 只覆盖 admin/learner，
+   不能替代这项证据。
+2. **ClamAV 真实 smoke**：需要一个专用上传 fixture，分别提交无害文件和
+   EICAR 样本，验证无害文件进入 `ready`、EICAR 被拒绝、R2 无残留对象、
+   临时文件被清理。在实现确定性清理前，不在生产自动运行。
+3. **Playback 外部日志**：需要日志平台的只读查询通道。使用一枚专用 canary
+   token 请求 manifest 后，必须在 Caddy、宿主机、CDN/WAF 和错误上报中证明原 token
+   为零命中，且只出现 `[REDACTED]`。
+4. **迁移副本演练**：必须在脱敏的生产副本上执行 `pnpm db:migrate`，不能用
+   空库迁移代替。
+5. **恢复演练**：必须从真实备份 Bucket 取得最新 dump，在临时 PostgreSQL
+   执行 `ALLOW_RESTORE_CHECK=true pnpm backup:restore-check`，记录 SHA-256、关键表行数和实际 RTO。
+   上述任一项缺少证据时，发布状态仍为不通过。
+
+## 已在本地闭环的部署基线
+
+- `compose.prodlike.yml` 已提供 Caddy、Web、独立 Media Worker、PostgreSQL、
+  ClamAV 和一次性 migration 服务，并按 4 核 8 GB 设置资源上限。
+- Dockerfile 已提供相互独立的 Web、Worker 和 Tools target；Web/Worker 镜像均包含
+  FFmpeg/FFprobe，Worker 不再伪装为 Web 进程。
+- Caddy 是唯一发布宿主机端口的服务；本地默认只绑定 loopback，生产只应开放
+  TCP 80/443。Playback manifest 路径不写入 Caddy access log。
+- `pnpm ops:local:smoke` 会执行真实容器构建、空库 migration、服务健康检查和
+  Playwright Ops。该结果证明部署基线可运行，但不替代上述真实外部依赖与生产数据证据。
