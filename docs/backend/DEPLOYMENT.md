@@ -48,6 +48,10 @@ pnpm ops:local:down
 ```
 
 默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
+`pnpm ops:local:smoke` 和 `pnpm ops:local:down` 会根据当前 worktree 的绝对路径生成稳定的
+Compose project name、Web/Worker/Tools 镜像名和命名卷前缀；多个 worktree 可以并行运行。
+Compose 不再为这些名称提供共享静态默认值，直接执行原始 Compose 命令时必须显式提供
+`COMPOSE_PROJECT_NAME`、`APP_IMAGE`、`WORKER_IMAGE` 和 `TOOLS_IMAGE`。
 本地示例的 `NODE_IMAGE` 使用 DaoCloud 镜像以避免 Docker Hub 在中国网络的超时；
 `PNPM_REGISTRY` 使用可覆盖的国内 npm 镜像，Dockerfile 同时复用 BuildKit pnpm
 下载缓存，避免偶发网络中断导致每次从零下载依赖。
@@ -248,8 +252,8 @@ docker pull ghcr.io/<owner>/<repository>-worker:sha-<previous-git-sha>
 docker pull ghcr.io/<owner>/<repository>-tools:sha-<previous-git-sha>
 ```
 
-然后由已审核的服务器环境文件通过 `APP_IMAGE`、`WORKER_IMAGE` 和 `TOOLS_IMAGE` 把三个
-服务切回对应 digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
+然后由已审核的服务器环境文件通过 `COMPOSE_PROJECT_NAME`、`APP_IMAGE`、`WORKER_IMAGE` 和
+`TOOLS_IMAGE` 把三个服务切回对应 digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
 宿主机目录与备份证明仍必须在目标 CVM 上单独验收。
 若新 migration 与旧镜像不兼容，必须先停止写入，从上线前 custom-format 备份恢复数据库，
 再启动上一镜像；forward-only migration 不能当作数据库回滚。

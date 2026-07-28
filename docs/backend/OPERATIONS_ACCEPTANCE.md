@@ -27,7 +27,8 @@ OPS_BASE_URL=https://staging.example.com pnpm test:ops
 pnpm ops:local:smoke
 ```
 
-该命令使用 `compose.prodlike.yml` 构建和启动 4C8G 资源预算下的完整本地拓扑，
+该命令使用 `compose.prodlike.yml` 构建和启动 4C8G 资源预算下的完整本地拓扑；
+它会按当前 worktree 隔离 Compose project、应用镜像和命名卷，
 再以 `OPS_BASE_URL=http://127.0.0.1:8080` 和 `OPS_ALLOW_HTTP=true` 执行黑盒检查。
 
 HTTP 开关不得配置到 `staging` 或 `production` GitHub Environment。

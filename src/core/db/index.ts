@@ -16,9 +16,16 @@ const TCP_PROVIDERS = ['postgresql', 'postgres', 'mysql'];
 let dbInstance: any = null;
 
 function dbConfig() {
+  const databaseProvider = envConfigs.database_provider;
+  const databaseUrl =
+    envConfigs.database_url ||
+    (['sqlite', 'turso', 'd1'].includes(databaseProvider)
+      ? 'file:data/local.db'
+      : '');
+
   return {
-    database_provider: envConfigs.database_provider,
-    database_url: envConfigs.database_url || 'file:data/local.db',
+    database_provider: databaseProvider,
+    database_url: databaseUrl,
     database_auth_token: envConfigs.database_auth_token || undefined,
     db_schema: envConfigs.db_schema,
     db_singleton_enabled: envConfigs.db_singleton_enabled,

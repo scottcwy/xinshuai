@@ -49,6 +49,12 @@ yarn-error.log*
 playwright-report/
 test-results/
 
+# 重构像素验证截图归档（本地留档，不进仓库）
+/test_image/
+
+# Local debug scripts and logs
+/tmp/
+
 # env — local files hold secrets, never commit (keep .env.example tracked)
 .env
 .env.*

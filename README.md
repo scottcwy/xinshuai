@@ -29,7 +29,8 @@ pnpm rbac:init --admin-email=admin@example.com --admin-password=your-password
 pnpm dev
 ```
 
-本地环境变量放在被 Git 忽略的 `.env.development`。生产数据库使用 PostgreSQL，权威 Schema 为 `src/config/db/schema.postgres.ts`。生产默认部署是腾讯云 CVM 上的 Caddy、TanStack Start、PostgreSQL、ClamAV 和独立 Media Worker；Cloudflare Workers Skill 仅是显式选择时使用的替代方案。
+本地环境变量放在被 Git 忽略的 `.env.development`，默认数据库也是 PostgreSQL；生产数据库使用 PostgreSQL，权威 Schema 为 `src/config/db/schema.postgres.ts`。生产默认部署是腾讯云 CVM 上的 Caddy、TanStack Start、PostgreSQL、ClamAV 和独立 Media Worker；Cloudflare Workers Skill 仅是显式选择时使用的替代方案。
+`pnpm dev` 会在启动 Vite 前按 `DATABASE_PROVIDER` 同步当前 Schema；切换数据库方言后无需手动复制 Schema 文件。
 
 ## 常用检查
 

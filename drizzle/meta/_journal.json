@@ -99,6 +99,13 @@
       "when": 1785212939796,
       "tag": "0014_course_publish_runtime",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1785241844476,
+      "tag": "0015_repair_course_version_runtime",
+      "breakpoints": true
     }
   ]
 }

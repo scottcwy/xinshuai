@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 
+import { getComposeEnvironment } from './prodlike-compose-config.mjs';
+
 const composeFile = 'compose.prodlike.yml';
 const envFile =
   process.env.OPS_COMPOSE_ENV_FILE || 'deploy/compose.env.example';
@@ -27,6 +29,13 @@ function run(command, args, options = {}) {
   }
 }
 
+function runCompose(args, options = {}) {
+  return run('docker', [...compose, ...args], {
+    ...options,
+    env: { ...composeEnvironment, ...options.env },
+  });
+}
+
 const compose = [
   'compose',
   '--env-file',
@@ -36,32 +45,26 @@ const compose = [
   '--profile',
   'tools',
 ];
+const composeEnvironment = getComposeEnvironment(
+  process.cwd(),
+  process.env,
+  envFile
+);
 
 mkdirSync(readEnvValue('MEDIA_TEMP_HOST_PATH') || './data/media-tmp', {
   recursive: true,
 });
 
-run('docker', [...compose, 'config', '--quiet']);
-run('docker', [...compose, 'build', 'app', 'media-worker', 'migrate'], {
+runCompose(['config', '--quiet']);
+runCompose(['build', 'app', 'media-worker', 'migrate'], {
   timeout: 20 * 60_000,
 });
-run(
-  'docker',
-  [
-    ...compose,
-    'up',
-    '-d',
-    '--wait',
-    '--wait-timeout',
-    '600',
-    'postgres',
-    'clamav',
-  ],
+runCompose(
+  ['up', '-d', '--wait', '--wait-timeout', '600', 'postgres', 'clamav'],
   { timeout: 11 * 60_000 }
 );
-run('docker', [...compose, 'run', '--rm', 'migrate']);
-run('docker', [
-  ...compose,
+runCompose(['run', '--rm', 'migrate']);
+runCompose([
   'up',
   '-d',
   '--wait',
@@ -70,8 +73,7 @@ run('docker', [
   'app',
   'media-worker',
 ]);
-run('docker', [
-  ...compose,
+runCompose([
   'up',
   '-d',
   '--force-recreate',
@@ -89,4 +91,4 @@ run('pnpm', ['test:ops'], {
   },
 });
 
-run('docker', [...compose, 'ps', '--all']);
+runCompose(['ps', '--all']);

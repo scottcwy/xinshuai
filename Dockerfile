@@ -20,7 +20,7 @@ COPY src/config/db/schema.mysql.ts src/config/db/schema.mysql.ts
 
 # DATABASE_PROVIDER must be set at build time so prebuild / postinstall pick
 # the matching schema template. Production CI passes `DATABASE_PROVIDER=postgres`.
-ARG DATABASE_PROVIDER=sqlite
+ARG DATABASE_PROVIDER=postgres
 ARG PNPM_REGISTRY=https://registry.npmjs.org
 ENV DATABASE_PROVIDER=${DATABASE_PROVIDER}
 

@@ -7,7 +7,7 @@
 - 课程发布会生成不可变 `course_version` 快照，记录课程结构、小节视频、教师和按顺序排列的作业版本绑定。
 - 公开课程、学员课程、小节播放和作业提交均读取当前 `published_version_id` 指向的快照；课程草稿修改不会穿透线上。
 - 下架停止公开和学员读取；再次发布生成新版本，不覆盖历史版本。
-- 迁移 `0014_course_publish_runtime.sql` 为既有已发布课程生成规范化快照，避免升级后课程目录消失。
+- 迁移 `0014_course_publish_runtime.sql` 为既有已发布课程生成规范化快照，避免升级后课程目录消失；`0015_repair_course_version_runtime.sql` 修复曾记录为已执行但未完整安装规范化字段的 PostgreSQL 数据库。
 
 ## 二、学员作业契约
 

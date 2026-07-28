@@ -159,7 +159,23 @@ export function HlsLessonPlayer({
       setState('ready');
     };
 
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    if (Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true });
+      hls.loadSource(manifestUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, setInitialPosition);
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        const response = data.response as { code?: number } | undefined;
+        const status = response?.code;
+        if (status === 400 || status === 403) {
+          renewOnce(status);
+          return;
+        }
+        setState('error');
+        setMessage('视频加载失败，小节文字、作业和完成操作仍可使用。');
+      });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       nativeMode = true;
       video.src = manifestUrl;
       video.addEventListener('loadedmetadata', setInitialPosition, {
@@ -181,22 +197,6 @@ export function HlsLessonPlayer({
         );
       };
       video.addEventListener('error', handleNativeError);
-    } else if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true });
-      hls.loadSource(manifestUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, setInitialPosition);
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        const response = data.response as { code?: number } | undefined;
-        const status = response?.code;
-        if (status === 400 || status === 403) {
-          renewOnce(status);
-          return;
-        }
-        setState('error');
-        setMessage('视频加载失败，小节文字、作业和完成操作仍可使用。');
-      });
     } else {
       setState('unsupported');
       setMessage('当前浏览器不支持此视频格式。');

@@ -37,6 +37,17 @@ test('course lifecycle has a tracked forward migration and rollback artifact', a
   assert.match(rollback, /DROP COLUMN "draft_version"/);
 });
 
+test('course version runtime repair migration is idempotent and backfills snapshots', async () => {
+  const migration = await read(
+    'drizzle/0015_repair_course_version_runtime.sql'
+  );
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS "draft_version" integer/);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS "title" text/);
+  assert.match(migration, /"snapshot_json"->>'title'/);
+  assert.match(migration, /ALTER COLUMN "sort_order" SET NOT NULL/);
+});
+
 test('course lifecycle service owns immutable snapshots and optimistic draft writes', async () => {
   const service = await read('src/modules/courses/lifecycle-service.ts');
 
