@@ -54,7 +54,9 @@ SecretId 和输出路径，权限为 `600`；CVM 实例角色只允许读取这�
 
 配置拉取由 `staraigc-config.service` 执行，成功后生成 `/opt/staraigc/.env.production`；
 配置变化由 `staraigc-config-refresh.timer` 每 6 小时检查，拉取失败不得重启业务；配置变化
-后的业务重启失败必须返回非零并触发 `OnFailure`，不能静默成功。
+后的业务重启失败必须返回非零并触发 `OnFailure`，不能静默成功。主机用
+`/opt/staraigc/.env.production.applied.sha256` 记录最后一次成功应用的 hash；重启失败时 marker
+不更新，下一次 timer 必须再次尝试。
 GHCR token 单独保存为 `/opt/staraigc/.ghcr-token`，权限为 `600`，只授予 package read。
 
 镜像发布仍只发生在 GHCR。人工发布执行：
@@ -85,8 +87,9 @@ sudo systemctl enable --now staraigc-config-refresh.timer staraigc-backup.timer 
 首次发布后必须在维护窗口重启一次 CVM，确认配置、当前 digest release、Compose 健康检查
 和上述 timer 均能自动恢复。
 
-备份会上传 dump、SHA-256 和 metadata；恢复演练使用 `restore-check` profile 的隔离
-PostgreSQL，不能连接生产库作为恢复目标，`restore-rehearsal.sh` 会收口临时 volume。
+备份会依次上传 dump、SHA-256、metadata，最后上传 `.complete` 标记；恢复演练只接受同时存在
+这四个对象的完整备份集，使用 `restore-check` profile 的隔离 PostgreSQL，不能连接生产库作为
+恢复目标，`restore-rehearsal.sh` 会收口临时 volume。
 备份/容量/配置/应用任务失败通过 `OnFailure` 接入生产告警；`OPS_ALERT_WEBHOOK_URL` 在
 生产必须配置并验证实际到达，未配置时只能本地记录，不能算告警闭环。
 
@@ -106,7 +109,7 @@ Playwright 通过不代表下列项目已通过：
 4. **迁移副本演练**：必须在脱敏的生产副本上执行 `pnpm db:migrate`，不能用
    空库迁移代替。
 5. **恢复演练**：必须从真实备份 Bucket 取得最新 dump，在临时 PostgreSQL
-   执行 `ALLOW_RESTORE_CHECK=true pnpm backup:restore-check`，记录 SHA-256、关键表行数和实际 RTO。
+   执行 `ALLOW_RESTORE_CHECK=true pnpm backup:restore-check`，记录 SHA-256、固定关键表的精确行数和实际 RTO。
    上述任一项缺少证据时，发布状态仍为不通过。
 
 ## 已在本地闭环的部署基线

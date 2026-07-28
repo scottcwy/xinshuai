@@ -52,9 +52,12 @@ async function pruneLocalBackups(directory, retention) {
     files
       .slice(retention)
       .flatMap((file) =>
-        [file.filePath, `${file.filePath}.sha256`, `${file.filePath}.json`].map(
-          async (path) => unlink(path).catch(() => undefined)
-        )
+        [
+          file.filePath,
+          `${file.filePath}.sha256`,
+          `${file.filePath}.json`,
+          `${file.filePath}.complete`,
+        ].map(async (path) => unlink(path).catch(() => undefined))
       )
   );
 }
@@ -96,6 +99,7 @@ export async function runBackup(env = process.env) {
   const objectKey = `postgres/${filename}`;
   const checksumPath = `${filePath}.sha256`;
   const metadataPath = `${filePath}.json`;
+  const completePath = `${filePath}.complete`;
 
   try {
     await execFile('pg_dump', [
@@ -120,6 +124,20 @@ export async function runBackup(env = process.env) {
     await writeFile(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`, {
       mode: 0o600,
     });
+    await writeFile(
+      completePath,
+      `${JSON.stringify(
+        {
+          objectKey,
+          sha256: checksum,
+          bytes: fileStat.size,
+          completedAt: new Date().toISOString(),
+        },
+        null,
+        2
+      )}\n`,
+      { mode: 0o600 }
+    );
 
     const aws = env.AWS_CLI_BIN?.trim() || 'aws';
     const awsEnv = awsEnvironment(env, accessKeyId, secretAccessKey);
@@ -142,11 +160,12 @@ export async function runBackup(env = process.env) {
     await upload(filePath, objectKey, 'application/octet-stream');
     await upload(`${filePath}.sha256`, `${objectKey}.sha256`, 'text/plain');
     await upload(`${filePath}.json`, `${objectKey}.json`, 'application/json');
+    await upload(completePath, `${objectKey}.complete`, 'application/json');
     await execFile(
       aws,
       buildS3ApiArgs('head-object', {
         bucket: backupBucket,
-        key: objectKey,
+        key: `${objectKey}.complete`,
         endpoint: r2Endpoint,
       }),
       { env: awsEnv }

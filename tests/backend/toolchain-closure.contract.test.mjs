@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -423,6 +431,8 @@ test('config refresh returns failure when the changed config cannot restart the 
   const puller = path.join(directory, 'puller');
   const fakeNode = path.join(directory, 'fake-node');
   const systemctlLog = path.join(directory, 'systemctl.log');
+  const appliedHashFile = path.join(directory, 'applied-config.sha256');
+  const systemctlSuccessFile = path.join(directory, 'systemctl-success');
   await mkdir(fakeBin);
   await writeFile(envFile, 'VALUE=before\n');
   await executable(
@@ -432,7 +442,7 @@ test('config refresh returns failure when the changed config cannot restart the 
   await executable(fakeNode, '#!/bin/sh\nexec "$@"\n');
   await executable(
     path.join(fakeBin, 'systemctl'),
-    `#!/bin/sh\nprintf '%s\\n' "$*" > "${systemctlLog}"\nexit 17\n`
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "${systemctlLog}"\nif [ -f "${systemctlSuccessFile}" ]; then exit 0; fi\nexit 17\n`
   );
 
   const result = await run(
@@ -444,6 +454,7 @@ test('config refresh returns failure when the changed config cannot restart the 
       STARAIGC_ENV_FILE: envFile,
       STARAIGC_CONFIG_PULLER: puller,
       STARAIGC_NODE_RUNNER: fakeNode,
+      STARAIGC_CONFIG_APPLIED_HASH_FILE: appliedHashFile,
     }
   );
 
@@ -451,6 +462,40 @@ test('config refresh returns failure when the changed config cannot restart the 
   assert.equal(
     await readFile(systemctlLog, 'utf8'),
     'try-restart staraigc.service\n'
+  );
+  await assert.rejects(stat(appliedHashFile), { code: 'ENOENT' });
+
+  await writeFile(systemctlSuccessFile, 'ready\n');
+  const retry = await run(path.join(root, 'deploy/cvm/refresh-config.sh'), [], {
+    ...process.env,
+    PATH: `${fakeBin}:${process.env.PATH}`,
+    STARAIGC_ENV_FILE: envFile,
+    STARAIGC_CONFIG_PULLER: puller,
+    STARAIGC_NODE_RUNNER: fakeNode,
+    STARAIGC_CONFIG_APPLIED_HASH_FILE: appliedHashFile,
+  });
+  assert.equal(retry.code, 0, `${retry.stdout}\n${retry.stderr}`);
+  assert.equal(
+    await readFile(appliedHashFile, 'utf8'),
+    `${createHash('sha256').update('VALUE=after\n').digest('hex')}\n`
+  );
+
+  const unchanged = await run(
+    path.join(root, 'deploy/cvm/refresh-config.sh'),
+    [],
+    {
+      ...process.env,
+      PATH: `${fakeBin}:${process.env.PATH}`,
+      STARAIGC_ENV_FILE: envFile,
+      STARAIGC_CONFIG_PULLER: puller,
+      STARAIGC_NODE_RUNNER: fakeNode,
+      STARAIGC_CONFIG_APPLIED_HASH_FILE: appliedHashFile,
+    }
+  );
+  assert.equal(unchanged.code, 0, `${unchanged.stdout}\n${unchanged.stderr}`);
+  assert.equal(
+    await readFile(systemctlLog, 'utf8'),
+    'try-restart staraigc.service\ntry-restart staraigc.service\n'
   );
 });
 

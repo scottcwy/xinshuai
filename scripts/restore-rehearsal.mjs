@@ -33,11 +33,36 @@ async function runAws(args, env) {
   });
 }
 
+const BACKUP_SIDECARS = ['.sha256', '.json', '.complete'];
+
+export function selectLatestCompleteBackup(objects) {
+  const objectsByKey = new Map(
+    objects
+      .filter((object) => typeof object?.Key === 'string')
+      .map((object) => [object.Key, object])
+  );
+  const candidates = [...objectsByKey.values()].filter((object) => {
+    if (!object.Key.endsWith('.dump')) return false;
+    return BACKUP_SIDECARS.every((suffix) =>
+      objectsByKey.has(`${object.Key}${suffix}`)
+    );
+  });
+  candidates.sort((left, right) =>
+    String(right.LastModified || '').localeCompare(
+      String(left.LastModified || '')
+    )
+  );
+  if (!candidates[0]?.Key) {
+    throw new Error('backup bucket contains no complete postgres backup');
+  }
+  return candidates[0].Key;
+}
+
 async function latestBackupKey(env) {
   const bucket = required(env, 'BACKUP_BUCKET');
   const endpoint = required(env, 'BACKUP_R2_ENDPOINT');
   let continuationToken;
-  let latest;
+  const objects = [];
   do {
     const args = buildS3ApiArgs('list-objects-v2', {
       bucket,
@@ -47,21 +72,12 @@ async function latestBackupKey(env) {
     });
     const { stdout } = await runAws(args, env);
     const page = JSON.parse(stdout || '{}');
-    for (const object of page.Contents || []) {
-      if (!object.Key?.endsWith('.dump')) continue;
-      if (
-        !latest ||
-        String(object.LastModified) > String(latest.LastModified)
-      ) {
-        latest = object;
-      }
-    }
+    objects.push(...(page.Contents || []));
     continuationToken = page.IsTruncated
       ? page.NextContinuationToken
       : undefined;
   } while (continuationToken);
-  if (!latest?.Key) throw new Error('backup bucket contains no postgres dump');
-  return { bucket, endpoint, key: latest.Key };
+  return { bucket, endpoint, key: selectLatestCompleteBackup(objects) };
 }
 
 async function sha256File(filePath) {

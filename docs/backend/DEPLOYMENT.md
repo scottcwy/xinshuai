@@ -117,7 +117,8 @@ Secrets Manager SecretId 和输出路径，CVM 通过绑定的 CAM 实例角色�
 `scripts/cvm-pull-config.mjs` 拉取 runtime secret 与 ops secret，先校验生产配置，再以原子方式
 替换权限 `600` 的 `.env.production`；校验失败保留旧文件，配置变化由 refresh service 决定是否
 重启 Compose；如果配置已变化但重启失败，refresh service 返回非零并触发 `OnFailure`，不把失败
-吞掉。Secret 内容支持 JSON 键值对象或 `.env` 文本；脚本不会输出 Secret。GHCR token
+吞掉，并保留未更新的 `.env.production.applied.sha256`，下一次 refresh 会继续重试；只有重启
+成功后才原子更新这个 marker。Secret 内容支持 JSON 键值对象或 `.env` 文本；脚本不会输出 Secret。GHCR token
 单独写入权限 `600` 的 `.ghcr-token`，并要求 ops Secret 提供 `GHCR_USERNAME`；若 Secret 撤销 token，旧 token 文件会被删除。`release.env`
 只保存四个镜像的 digest 引用，不保存应用凭据。SSR 读取 `VITE_APP_URL` 时优先使用运行时
 `.env.production`，浏览器端仍使用构建期公开值；因此 CI 可以构建一次镜像，生产域名由 CVM
@@ -208,9 +209,9 @@ FreshClam 完成首轮下载、`daily.*` 在 freshness 窗口内、容器进入 
 
 仓库提供三个不执行原地生产恢复的脚本：
 
-- `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，计算 SHA-256，并使用独立 `BACKUP_R2_*` 凭据上传 dump、checksum 和 metadata 到 `BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。脚本失败返回非零状态且不打印连接串或 Secret。
-- `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，执行 `pg_restore --exit-on-error --clean --if-exists`、`psql select 1`、`ANALYZE` 和固定关键表统计。`NODE_ENV=production` 时硬拒绝执行。
-- `scripts/restore-rehearsal.mjs`（`pnpm backup:restore-rehearsal`）从备份 Bucket 选择最新 dump，下载 dump、`.sha256` 和 metadata，必须校验远端 sidecar 后再恢复；输出 SHA-256、Schema 版本、关键表统计和实际 RTO。`compose.prodlike.yml` 的 `restore-check` profile 提供隔离 PostgreSQL 容器；CVM 上用 `deploy/cvm/restore-rehearsal.sh` 触发，退出时只清理明确的恢复 volume 和临时下载文件。
+- `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，计算 SHA-256，并使用独立 `BACKUP_R2_*` 凭据依次上传 dump、checksum 和 metadata，最后上传 `.complete` 提交标记到 `BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。脚本失败返回非零状态且不打印连接串或 Secret。
+- `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，执行 `pg_restore --exit-on-error --clean --if-exists`、`psql select 1`、`ANALYZE`，显式校验固定关键表集合，并对每张表执行精确 `COUNT(*)`。`NODE_ENV=production` 时硬拒绝执行。
+- `scripts/restore-rehearsal.mjs`（`pnpm backup:restore-rehearsal`）只从备份 Bucket 选择同时具备 dump、`.sha256`、metadata 和 `.complete` 的最新完整备份集，下载 dump、`.sha256` 和 metadata，必须校验远端 sidecar 后再恢复；输出 SHA-256、Schema 版本、关键表统计和实际 RTO。`compose.prodlike.yml` 的 `restore-check` profile 提供隔离 PostgreSQL 容器；CVM 上用 `deploy/cvm/restore-rehearsal.sh` 触发，退出时只清理明确的恢复 volume 和临时下载文件。
 
 备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。CVM systemd
 通过 `staraigc-backup.timer` 每日执行备份，通过 `staraigc-capacity.timer` 每 30 分钟
