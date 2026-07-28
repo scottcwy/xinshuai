@@ -10,6 +10,7 @@
   },
   "scripts": {
     "predev": "node scripts/db-setup.mjs",
+    "test:teacher-isolation": "npx tsx scripts/with-env.ts npx tsx tests/backend/teacher-object-isolation.int.mts",
     "dev": "vite dev --port 3000",
     "prebuild": "node scripts/db-setup.mjs",
     "build": "vite build",
