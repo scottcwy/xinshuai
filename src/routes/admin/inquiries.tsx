@@ -231,7 +231,7 @@ function InquiriesPage() {
         `/api/admin/inquiries/${encodeURIComponent(inquiryId)}`
       ),
     onSuccess: () => {
-      toast.success('留言已软删除');
+      toast.success('留言已删除');
       setDeleteTarget(null);
       setDeleteConfirmation('');
       setSelectedInquiry(null);
@@ -474,7 +474,7 @@ function InquiriesPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 官网内容"
         title="商务留言"
-        description="查询官网商务留言，查看完整内容，标记阅读状态，并按保留策略软删除或恢复记录。"
+        description="查询官网商务留言，查看完整内容、标记阅读状态，并删除或恢复保留期内的记录。"
       />
 
       {!canWrite && permissionsQuery.isSuccess && (
@@ -767,7 +767,7 @@ function InquiriesPage() {
                     disabled={mutationPending}
                   >
                     <Trash2 data-icon="inline-start" />
-                    软删除
+                    删除
                   </Button>
                 </>
               )}
@@ -803,7 +803,7 @@ function InquiriesPage() {
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>确认软删除留言</DialogTitle>
+            <DialogTitle>确认删除留言</DialogTitle>
             <DialogDescription>
               留言会从默认列表隐藏，但在保留期限内可以恢复；历史处理记录会保留。
             </DialogDescription>
@@ -863,7 +863,7 @@ function InquiriesPage() {
                 deleteMutation.isPending || deleteConfirmation.trim() !== '删除'
               }
             >
-              {deleteMutation.isPending ? '删除中' : '确认软删除'}
+              {deleteMutation.isPending ? '删除中' : '确认删除'}
             </Button>
           </DialogFooter>
         </DialogContent>

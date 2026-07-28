@@ -743,7 +743,7 @@ function DeleteConfirmationDialog({
         <DialogHeader>
           <DialogTitle>删除社交账号</DialogTitle>
           <DialogDescription>
-            此操作将软删除该记录。删除后不会立即可见，但数据保留并可恢复。
+            删除后，该记录将不再展示，但仍可恢复。
           </DialogDescription>
         </DialogHeader>
         {writeConflict && (
@@ -773,7 +773,7 @@ function DeleteConfirmationDialog({
               </dd>
               <dt className="text-muted-foreground">操作后果</dt>
               <dd className="min-w-0 break-words">
-                该社交账号将被软删除，不再出现在管理列表和官网中。
+                删除后，该社交账号将不再出现在管理列表和官网中。
               </dd>
             </dl>
           </div>

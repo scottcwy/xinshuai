@@ -34,12 +34,29 @@ pnpm dev
 ## 常用检查
 
 ```bash
-pnpm exec tsc --noEmit --pretty false
-pnpm test:backend
-pnpm build
+pnpm check
 ```
 
-具体环境变量、迁移、备份、恢复和发布流程以 [`docs/backend/DEPLOYMENT.md`](./docs/backend/DEPLOYMENT.md) 为准，不能从旧 ShipAny 模板说明推断当前生产能力。
+`pnpm check` 依次执行格式检查、类型检查和全部自动化测试（包括
+`tests/backend/`、顶层 `tests/` 与 `src/**/*.test.ts`）。与 CI 完全一致的发布前检查使用
+Node `22.22.0`、pnpm `10.30.0` 和 PostgreSQL `16.10`：
+
+```bash
+nvm use
+pnpm install --frozen-lockfile
+DATABASE_PROVIDER=postgres pnpm verify
+```
+
+`pnpm verify` 在 `check` 之后实际执行全部 Drizzle migration、migration
+一致性检查、high 等级依赖审计和 PostgreSQL 生产构建。数据库必须是可丢弃的本地或 CI
+临时库，并在执行前通过环境变量提供 `DATABASE_URL`；不能把该命令直接指向生产库，也不要
+把数据库凭据写进命令或版本库。
+
+Pull Request 和 `main` Push 统一进入 `.github/workflows/backend-quality.yml`。PR 在
+`pnpm verify` 后只构建镜像；`main` 或 `v*` Tag 只有质量门禁通过后才构建一次并推送
+GHCR。镜像标签为 `sha-<40 位 Git SHA>`，`main` 另外更新 `main` 标签，`v*` Tag
+另外生成同名版本标签。生产部署尚未接入仓库自动化，具体边界、审批、健康检查、Smoke
+Test 和回滚见 [`docs/backend/DEPLOYMENT.md`](./docs/backend/DEPLOYMENT.md)。
 
 ## 约束
 

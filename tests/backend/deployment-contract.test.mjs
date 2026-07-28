@@ -40,13 +40,30 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   assert.match(restore, /redact|sanitize/i);
 
   assert.match(workflow, /pull_request/);
-  assert.match(workflow, /test:backend/);
-  assert.match(workflow, /tsc --noEmit/);
-  assert.match(workflow, /pnpm build/);
-  assert.match(workflow, /drizzle-kit check/);
-  assert.match(workflow, /pnpm audit/);
+  assert.match(workflow, /branches:\s*\[?main\]?/);
+  assert.match(workflow, /tags:\s*\[?['"]v\*['"]\]?/);
+  assert.match(workflow, /concurrency:/);
+  assert.match(workflow, /cancel-in-progress:\s*true/);
+  assert.match(workflow, /timeout-minutes:/);
+  assert.match(workflow, /pnpm verify/);
+  assert.match(workflow, /postgres:16/);
+  assert.match(workflow, /packages:\s*write/);
+  assert.match(workflow, /github\.event_name != 'pull_request'/);
   assert.doesNotMatch(workflow, /docker compose.*deploy|wrangler deploy/);
 
+  for (const script of [
+    'test',
+    'test:backend',
+    'typecheck',
+    'check',
+    'db:verify',
+    'verify',
+  ]) {
+    assert.match(packageJson, new RegExp(`"${script.replace(':', '\\:')}"`));
+  }
+  assert.match(packageJson, /"test"[^\n]*tests\/\*\*\/\*\.test\.ts/);
+  assert.match(packageJson, /"check"[^\n]*pnpm test/);
+  assert.match(packageJson, /"verify"[^\n]*pnpm db:verify[^\n]*pnpm build/);
   assert.match(packageJson, /"backup:postgres"/);
   assert.match(packageJson, /"backup:restore-check"/);
   assert.match(deployment, /backup-postgres\.mjs/);

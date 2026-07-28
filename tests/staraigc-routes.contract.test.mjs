@@ -34,7 +34,7 @@ test('dynamic routes resolve content and call notFound for unknown ids', async (
   }
 });
 
-test('contact form uses exact approved state copy and fields', async () => {
+test('contact form submits approved fields through the inquiry API', async () => {
   const source = await read('src/components/staraigc/contact-form.tsx');
   for (const label of [
     '邮箱',
@@ -45,6 +45,7 @@ test('contact form uses exact approved state copy and fields', async () => {
     '需求描述',
   ])
     assert.match(source, new RegExp(label));
-  assert.match(source, /已为你打开邮件客户端/);
-  assert.doesNotMatch(source, /咨询已提交/);
+  assert.match(source, /\/api\/public\/inquiries/);
+  assert.match(source, /咨询已提交，我们会尽快与你联系/);
+  assert.doesNotMatch(source, /mailto:/);
 });

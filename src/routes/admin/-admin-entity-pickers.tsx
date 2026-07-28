@@ -319,7 +319,7 @@ export function AdminCoursePicker({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label htmlFor={`${id}-manual`}>课程 ID</Label>
           {restrictedOnly && (
-            <Badge variant="outline">仅已发布 restricted</Badge>
+            <Badge variant="outline">仅已发布的受限课程</Badge>
           )}
         </div>
         <Input
@@ -335,8 +335,7 @@ export function AdminCoursePicker({
         />
         {error && <p className="text-destructive text-sm">{error}</p>}
         <p className="text-muted-foreground text-xs leading-5">
-          保留手动输入课程
-          ID；订单接口仍由后端校验课程存在、发布状态和访问策略。
+          保留手动输入课程 ID；提交订单时会再次校验用户、课程状态和访问策略。
         </p>
       </div>
     </div>

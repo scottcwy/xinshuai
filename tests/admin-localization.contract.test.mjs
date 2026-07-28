@@ -123,3 +123,29 @@ test('admin user-facing fallbacks use the Chinese brand and copy', async () => {
     /['"`](?:Unauthorized|Forbidden|Internal error|Invalid body|ID is required|Invalid status|code, resource, action, and title are required)['"`]/
   );
 });
+
+test('admin production copy does not expose implementation-stage language', async () => {
+  const [adminState, adminRouteSources] = await Promise.all([
+    read('src/components/admin/admin-state.tsx'),
+    readSourceTree('src/routes/admin/'),
+  ]);
+  const productionCopy = `${adminState}\n${adminRouteSources}`;
+
+  for (const internalTerm of [
+    /后端/,
+    /契约/,
+    /固定字段 Schema|Schema v/,
+    /V1 管理模型/,
+    /当前 API/,
+    /权限码/,
+    /docs\/backend/,
+    /软删除/,
+    /sourceType=order/,
+  ]) {
+    assert.doesNotMatch(
+      productionCopy,
+      internalTerm,
+      `admin copy exposes implementation term: ${internalTerm.source}`
+    );
+  }
+});

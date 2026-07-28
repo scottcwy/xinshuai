@@ -837,8 +837,8 @@ function CourseAssignmentsPage() {
           <DialogHeader>
             <DialogTitle>确认删除作业</DialogTitle>
             <DialogDescription>
-              此操作会软删除“{deleteTarget?.name}
-              ”。仍绑定在有效小节上的作业无法删除。
+              删除“{deleteTarget?.name}
+              ”后将不再显示；仍绑定在有效小节上的作业无法删除。
             </DialogDescription>
           </DialogHeader>
           {deleteMutation.error &&

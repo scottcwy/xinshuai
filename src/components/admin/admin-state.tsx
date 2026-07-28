@@ -181,7 +181,7 @@ export function AdminReadOnlyNotice({
         <p className="text-sm font-medium">只有读取权限</p>
         <p className="text-muted-foreground mt-1 text-sm leading-6">
           当前账号可以查看{resource}
-          ，但没有写入权限；创建、编辑、删除和状态操作入口已隐藏。
+          ，但不能进行创建、编辑、删除或状态变更。如需操作，请联系管理员调整权限。
         </p>
       </div>
     </div>
@@ -381,9 +381,6 @@ export function AdminErrorState({
 }
 
 export function AdminContractState({
-  endpoint,
-  fields,
-  errorCodes,
   connected = false,
   onRetry,
   retrying = false,
@@ -404,7 +401,7 @@ export function AdminContractState({
           ) : (
             <CircleOff className="text-muted-foreground size-4" />
           )}
-          {connected ? '接口已连接' : '等待后端契约'}
+          {connected ? '功能配置中' : '功能暂不可用'}
         </CardTitle>
         {onRetry && (
           <Button
@@ -412,8 +409,8 @@ export function AdminContractState({
             size="icon"
             onClick={onRetry}
             disabled={retrying}
-            aria-label="重新检查接口"
-            title="重新检查接口"
+            aria-label="重新检查状态"
+            title="重新检查状态"
           >
             <RefreshCw
               className={
@@ -426,23 +423,15 @@ export function AdminContractState({
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground leading-6">
           {connected
-            ? '接口已经响应，但固定字段 Schema 和写入交互仍待冻结；字段契约待接入后才能启用表单。'
-            : '页面结构已准备，但后端尚未提供此接口。接口可用后将自动进入真实联调，不使用临时数据。'}
+            ? '相关服务已连通，但该功能尚未开放操作。'
+            : '该功能尚未开放，请使用其他已启用的管理功能。'}
         </p>
-        <dl className="bg-muted/30 grid min-w-0 gap-2 rounded-lg border p-3 sm:grid-cols-[120px_1fr]">
-          <dt className="text-muted-foreground">接口地址</dt>
-          <dd className="font-mono text-xs break-all">{endpoint}</dd>
-          <dt className="text-muted-foreground">字段</dt>
-          <dd className="min-w-0 break-words">{fields}</dd>
-          <dt className="text-muted-foreground">错误码</dt>
-          <dd className="min-w-0 break-words">{errorCodes}</dd>
-        </dl>
         <div className="text-muted-foreground flex items-start gap-2 text-xs leading-5">
           <CheckCircle2 className="text-primary mt-0.5 size-4 shrink-0" />
           <span>
             {connected
-              ? '当前页面只展示契约状态，不会把未冻结字段伪装成可编辑表单。'
-              : '当前页面只展示契约状态，不会把缺失接口伪装成空数据。'}
+              ? '开放时间确定后，相关操作将在此页面启用。'
+              : '当前没有可执行的操作。'}
           </span>
         </div>
       </CardContent>
@@ -457,11 +446,10 @@ export function AdminUnavailableRouteState({ pathname }: { pathname: string }) {
         <CircleOff className="text-muted-foreground size-9" />
         <div>
           <p className="font-medium" role="alert">
-            页面未纳入当前管理后台
+            页面不存在
           </p>
           <p className="text-muted-foreground mt-1 max-w-md text-sm leading-6">
-            该地址不是当前内部后台的信息架构页面，旧版业务页面不会通过直接 URL
-            继续渲染。
+            访问地址无效或页面已下线，请从左侧导航选择可用功能。
           </p>
           <code className="bg-muted mt-3 inline-block max-w-full rounded px-2 py-1 text-xs break-all">
             {pathname}
@@ -501,7 +489,7 @@ export function AdminContractWorkflowState({
                 variant="outline"
                 role="status"
               >
-                字段契约待接入
+                暂不可用
               </Badge>
             </li>
           ))}
@@ -559,14 +547,14 @@ export function AdminContractRiskState({
                       id={passwordId}
                       type="password"
                       disabled
-                      placeholder="字段契约待接入"
+                      placeholder="当前不可操作"
                       aria-label={`${operation.name}的当前密码`}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge variant="outline">字段契约待接入</Badge>
+                      <Badge variant="outline">暂不可用</Badge>
                       <Button type="button" size="sm" disabled>
                         <LockKeyhole className="size-4" />
-                        等待接口契约
+                        暂不可用
                       </Button>
                     </div>
                   </div>
@@ -619,8 +607,8 @@ export function AdminContractPage({
               size="icon-lg"
               onClick={() => query.refetch()}
               disabled={query.isFetching}
-              aria-label="重新检查接口"
-              title="重新检查接口"
+              aria-label="重新检查状态"
+              title="重新检查状态"
             >
               <RefreshCw
                 className={

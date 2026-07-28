@@ -35,7 +35,7 @@ test('course order creation sends the frozen body and keeps pending semantics', 
   ]) {
     assert.ok(source.includes(field), `missing frozen field mapping: ${field}`);
   }
-  assert.match(source, /当前状态为 pending/);
+  assert.match(source, /当前状态为待确认收款/);
   assert.match(source, /createForm\.reset\(\)/);
 });
 
@@ -59,8 +59,8 @@ test('course orders expose all frozen states and order qualification linkage', a
   for (const status of ['pending', 'paid', 'cancelled', 'refunded']) {
     assert.match(source, new RegExp(status));
   }
-  assert.match(source, /sourceType=order/);
-  assert.match(source, /sourceId=\$\{order\.id\}/);
+  assert.match(source, /由订单 \$\{order\.orderNo\} 开通/);
+  assert.match(source, /订单 \$\{order\.orderNo\} 已退款/);
   assert.match(source, /订单确认收款后才会写入资格/);
 });
 
@@ -96,7 +96,7 @@ test('course order creation offers existing user and restricted course candidate
   assert.match(picker, /users\.read/);
   assert.match(picker, /courses\.read/);
   assert.match(picker, /保留手动输入用户 ID/);
-  assert.match(picker, /保留手动输入课程[\s\S]*?ID；订单接口/);
+  assert.match(picker, /保留手动输入课程[\s\S]*?ID；提交订单时/);
 });
 
 test('course order picker IDs do not collide with the filter controls', async () => {

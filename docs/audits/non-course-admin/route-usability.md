@@ -2,7 +2,7 @@
 
 ## 审计边界
 
-- 工作树：`/Users/macbookpro/Documents/星枢AI/.worktrees/admin-route-usability`
+- 工作树：`.worktrees/admin-route-usability`
 - 分支：`codex/admin-route-usability`
 - 基线：`3c7c27d74df2af379dcc7d43bb8a87a18bf47128`
 - 范围：非课程 Admin 路由的局部状态、路由匹配和窄屏可用性。

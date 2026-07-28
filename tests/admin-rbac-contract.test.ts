@@ -153,7 +153,7 @@ test('permission bootstrap contract failures can be rechecked in place', async (
     /<AdminContractState[\s\S]*onRetry=\{\(\) => permissionsQuery\.refetch\(\)\}[\s\S]*retrying=\{permissionsQuery\.isFetching\}/
   );
   assert.match(contractState, /onRetry\?: \(\) => void/);
-  assert.match(contractState, /aria-label="重新检查接口"/);
+  assert.match(contractState, /aria-label="重新检查状态"/);
 });
 
 test('the shared admin entry is gated by the concrete admin.access permission', async () => {

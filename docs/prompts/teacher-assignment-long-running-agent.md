@@ -3,13 +3,13 @@
 你在以下仓库工作：
 
 ```text
-/Users/macbookpro/Documents/星枢AI/shipany-tanstack
+.
 ```
 
 你的目标是持续推进教师端“课程内创建、维护、发布和批改作业”的完整实现。冻结产品规格位于：
 
 ```text
-/Users/macbookpro/Documents/星枢AI/shipany-tanstack/docs/specs/teacher-assignment-workflow.md
+docs/specs/teacher-assignment-workflow.md
 ```
 
 该规格是本任务的产品语义权威。先完整阅读仓库 `AGENTS.md`、`/Users/macbookpro/.codex/RTK.md`、冻结规格、现有后端文档和相关代码，再制定实施计划。不要停在分析或计划；在边界允许的范围内持续完成实现、迁移、测试、文档同步和验证。
