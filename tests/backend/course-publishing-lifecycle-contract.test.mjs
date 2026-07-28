@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+const read = (path) => readFile(new URL(path, root), 'utf8');
+
+test('published courses are immutable until explicitly unpublished', async () => {
+  const policy = await import('../../src/modules/courses/content-policy.ts');
+  assert.equal(typeof policy.assertCourseEditable, 'function');
+  const { assertCourseEditable } = policy;
+  assert.doesNotThrow(() => assertCourseEditable(false));
+  assert.throws(
+    () => assertCourseEditable(true),
+    (error) => error.code === 'COURSE_PUBLISHED_IMMUTABLE'
+  );
+});
+
+test('course publish lifecycle stores immutable versions in every dialect', async () => {
+  for (const dialect of ['postgres', 'mysql', 'sqlite']) {
+    const schema = await read(`src/config/db/schema.${dialect}.ts`);
+    assert.match(schema, /export const courseVersion = table\(/);
+    assert.match(schema, /uq_course_version_no/);
+    assert.match(schema, /snapshotJson/);
+  }
+});
+
+test('course lifecycle exposes version history and explicit unpublish routes', async () => {
+  const [versions, unpublish] = await Promise.all([
+    read('src/routes/api/admin/courses/$courseId/versions.ts'),
+    read('src/routes/api/admin/courses/$courseId/unpublish.ts'),
+  ]);
+  assert.match(versions, /requireCoursePermission/);
+  assert.match(versions, /listCourseVersions/);
+  assert.match(unpublish, /requireSafeMutationOrigin/);
+  assert.match(unpublish, /unpublishCourse/);
+});
+
+test('every course content mutation enforces lifecycle and writes audit', async () => {
+  const [contentService, teacherService] = await Promise.all([
+    read('src/modules/courses/content-service.ts'),
+    read('src/modules/courses/service.ts'),
+  ]);
+  assert.match(contentService, /assertCourseEditable/);
+  for (const action of [
+    'course.update',
+    'course.delete',
+    'course.chapter.create',
+    'course.lesson.create',
+    'course.publish',
+    'course.unpublish',
+  ]) {
+    assert.match(contentService, new RegExp(`action: ['"]${action}['"]`));
+  }
+  assert.match(contentService, /courseVersion/);
+  assert.match(
+    contentService,
+    /buildCourseSnapshot\(tx, \{[\s\S]*isPublished: true/
+  );
+  assert.match(teacherService, /assertCourseEditable/);
+  assert.match(teacherService, /action: ['"]course\.teachers\.replace['"]/);
+});
+
+test('course admin UI exposes unpublish and hides content writes while published', async () => {
+  const page = await read('src/routes/admin/courses/$courseId.tsx');
+  assert.match(page, /\/unpublish/);
+  assert.match(page, /unpublishMutation\.isPending \? '下架中' :/);
+  assert.match(page, /canEditDraft/);
+  assert.match(page, /canEditDraft &&/);
+});

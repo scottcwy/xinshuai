@@ -74,8 +74,8 @@
 ### 1.5 Learning Status 数据边界
 
 - `LearningStatusCard` 是展示组件，所有文案和数值由调用方传入；无效、负数和小数统一规范化为非负整数，学习占比上限为 100%。
-- 当前代码仍请求不存在的 `/api/config/public`，失败后回退到静态 `1284/3672`。这些数字不是已验证的实时数据，也不能写成管理员可配置能力。
-- 在公开数据源及其字段契约实现前，Learning Status 只能视为不可信展示占位；正式发布必须移除占位值或完成真实数据接入。该项记录为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`，动态跟踪见 [`dashboard/BACKEND-BLOCKERS.md`](./dashboard/BACKEND-BLOCKERS.md)。
+- 首页已移除 Learning Status 模块和静态 `1284/3672`，不再展示未验证的实时数字。可复用展示组件只保留在开发 playground，不构成首页发布内容。
+- 原 `/api/config/public` 已移除；前端运行时公开配置改用严格白名单的 `/api/public/runtime-config`。
 
 ## 2. 全局信息结构
 
@@ -129,18 +129,17 @@ type Media = {
 
 ### 3.2 页面模块与内容映射
 
-| 顺序 | 当前模块           | 浮光AIGC内容                                        |
-| ---: | ------------------ | --------------------------------------------------- |
-|    1 | Hero               | 品牌定位、课程培训与企业 AI 落地主张、咨询 CTA      |
-|    2 | LearningStatus     | 学习状态展示；真实数据源实现前按 1.5 的发布阻断处理 |
-|    3 | Marquee            | Prompt、AI 影视、AI 图像、短片实战等能力标签        |
-|    4 | CompanyPositioning | 公司定位与服务对象                                  |
-|    5 | CoreBusiness       | 核心业务方向                                        |
-|    6 | Strength           | 能力与交付优势                                      |
-|    7 | FeaturedCases      | 已确认的代表案例                                    |
-|    8 | Feedback           | 经业务复核的匿名评价，不使用虚构头像或量化成果      |
-|    9 | FAQ                | 零基础、交付形式、课程选择和企业培训问题            |
-|   10 | CTA                | 统一引导至 `/contact`                               |
+| 顺序 | 当前模块           | 浮光AIGC内容                                   |
+| ---: | ------------------ | ---------------------------------------------- |
+|    1 | Hero               | 品牌定位、课程培训与企业 AI 落地主张、咨询 CTA |
+|    2 | Marquee            | Prompt、AI 影视、AI 图像、短片实战等能力标签   |
+|    3 | CompanyPositioning | 公司定位与服务对象                             |
+|    4 | CoreBusiness       | 核心业务方向                                   |
+|    5 | Strength           | 能力与交付优势                                 |
+|    6 | FeaturedCases      | 已确认的代表案例                               |
+|    7 | Feedback           | 经业务复核的匿名评价，不使用虚构头像或量化成果 |
+|    8 | FAQ                | 零基础、交付形式、课程选择和企业培训问题       |
+|    9 | CTA                | 统一引导至 `/contact`                          |
 
 MEE AI 中的 Pricing、Newsletter 或其他 SaaS 模块，只有在浮光AIGC原官网和当前业务有对应内容时才能使用。
 
@@ -471,6 +470,7 @@ MEE AI 中的 Pricing、Newsletter 或其他 SaaS 模块，只有在浮光AIGC�
 - 选择服务类型后再提交咨询。
 - 邮箱、姓名字段必须提供前端校验。
 - 提交中禁用按钮并显示进行中状态。
+- 服务选项从 `GET /api/public/site-config` 读取；表单完成 Turnstile 后提交 `POST /api/public/inquiries`，不依赖本地邮件客户端。
 - 成功后显示已收到咨询的反馈；失败保留已填内容并允许重试。
 - 办公地点邮箱是可点击的 `mailto:` 链接。
 - 页底继续显示统一 CTA 和全局联系邮箱。

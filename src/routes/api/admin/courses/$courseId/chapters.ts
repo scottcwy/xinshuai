@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireCoursePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import { createChapter, listChapters } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
@@ -30,7 +31,11 @@ async function POST({
   params: { courseId: string };
 }) {
   try {
-    await requireCoursePermission(request, params.courseId, 'courses.write');
+    const current = await requireCoursePermission(
+      request,
+      params.courseId,
+      'courses.write'
+    );
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
     if (
@@ -48,6 +53,8 @@ async function POST({
         courseId: params.courseId,
         title: values.title as string,
         sortOrder: values.sortOrder as number | undefined,
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
       }),
       { status: 201 }
     );

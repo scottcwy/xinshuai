@@ -7,7 +7,7 @@ import { usePublicConfig } from '@/hooks/use-public-config';
 
 // Mounts the Google One Tap prompt for signed-out visitors when the
 // admin has enabled it. Self-contained: pulls config from
-// /api/config/public, gates on session, and triggers at most once
+// /api/public/runtime-config, gates on session, and triggers at most once
 // per page load.
 export function GoogleOneTap() {
   const { data: session, isPending } = useSession();

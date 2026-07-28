@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  EyeOff,
   Pencil,
   Plus,
   Send,
@@ -568,6 +569,20 @@ function CourseDetailPage() {
     onError: setPublishError,
   });
 
+  const unpublishMutation = useMutation({
+    mutationFn: () =>
+      apiPost<unknown>(
+        `/api/admin/courses/${encodeURIComponent(courseId)}/unpublish`
+      ),
+    onSuccess: () => {
+      toast.success('课程已下架，可继续编辑草稿');
+      setPublishError(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-course', courseId] });
+      queryClient.invalidateQueries({ queryKey: ['admin-courses'] });
+    },
+    onError: setPublishError,
+  });
+
   function openEdit() {
     if (!courseQuery.data) return;
     updateMutation.reset();
@@ -612,6 +627,8 @@ function CourseDetailPage() {
   }
 
   const course = courseQuery.data;
+  const canEditDraft = canWrite && course?.isPublished === false;
+  const canBindDraftTeachers = canBindTeachers && course?.isPublished === false;
   const rawChapters = chaptersQuery.data ?? [];
   const chapters = rawChapters.map((chapter, index) => ({
     ...chapter,
@@ -686,7 +703,7 @@ function CourseDetailPage() {
         description={course.excerpt || '暂无课程简介'}
         action={
           <div className="flex flex-wrap gap-2">
-            {canWrite && (
+            {canEditDraft && (
               <Button
                 variant="outline"
                 onClick={openEdit}
@@ -703,6 +720,16 @@ function CourseDetailPage() {
               >
                 <Send data-icon="inline-start" />
                 {publishMutation.isPending ? '发布中' : '发布课程'}
+              </Button>
+            )}
+            {canPublish && course.isPublished && (
+              <Button
+                variant="outline"
+                onClick={() => unpublishMutation.mutate()}
+                disabled={unpublishMutation.isPending}
+              >
+                <EyeOff data-icon="inline-start" />
+                {unpublishMutation.isPending ? '下架中' : '下架课程'}
               </Button>
             )}
           </div>
@@ -809,7 +836,7 @@ function CourseDetailPage() {
               章节和小节当前支持新增；视频只记录已有 assetId，不在此页面上传。
             </CardDescription>
           </div>
-          {canWrite && (
+          {canEditDraft && (
             <ChapterCreateForm
               form={chapterForm}
               mutation={chapterMutation}
@@ -844,7 +871,7 @@ function CourseDetailPage() {
                     {chapter.id}
                   </p>
                 </div>
-                {canWrite && (
+                {canEditDraft && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -1013,7 +1040,7 @@ function CourseDetailPage() {
                 进行整体替换。
               </CardDescription>
             </div>
-            {canBindTeachers && (
+            {canBindDraftTeachers && (
               <Button variant="outline" size="sm" onClick={openTeachers}>
                 <Pencil data-icon="inline-start" />
                 编辑绑定
@@ -1118,7 +1145,7 @@ function CourseDetailPage() {
         </CardContent>
       </Card>
 
-      {canWrite && (
+      {canEditDraft && (
         <Card className="border-destructive/30">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -1126,7 +1153,7 @@ function CourseDetailPage() {
               删除课程
             </CardTitle>
             <CardDescription>
-              删除是软删除，会让课程停止发布并从课程列表移除。
+              草稿课程可以软删除；已发布课程必须先下架。
             </CardDescription>
           </CardHeader>
           <CardContent>

@@ -8,21 +8,35 @@ const read = async (path) =>
     error.code === 'ENOENT' ? '' : Promise.reject(error)
   );
 
-test('admin settings expose editable learning status counts', async () => {
+test('admin settings do not expose placeholder learning status counts', async () => {
   const settings = await read('src/modules/config/settings.ts');
 
-  assert.match(settings, /name: 'learning_status'/);
-  assert.match(settings, /name: 'learning_active_count'/);
-  assert.match(settings, /name: 'learning_online_count'/);
-  assert.match(settings, /defaultValue: '1284'/);
-  assert.match(settings, /defaultValue: '3672'/);
+  assert.doesNotMatch(settings, /name: 'learning_status'/);
+  assert.doesNotMatch(settings, /name: 'learning_active_count'/);
+  assert.doesNotMatch(settings, /name: 'learning_online_count'/);
 });
 
-test('public config exposes only the learning status display values', async () => {
-  const route = await read('src/routes/api/config/public.ts');
+test('public runtime config replaces the deleted legacy config endpoint', async () => {
+  const [hook, route, service] = await Promise.all([
+    read('src/hooks/use-public-config.ts'),
+    read('src/routes/api/public/runtime-config.ts'),
+    read('src/modules/config/service.ts'),
+  ]);
+  assert.match(hook, /\/api\/public\/runtime-config/);
+  assert.doesNotMatch(hook, /\/api\/config\/public/);
+  assert.match(route, /getPublicRuntimeConfigs/);
+  assert.match(service, /PUBLIC_RUNTIME_CONFIG_KEYS/);
+  assert.doesNotMatch(route, /getAllConfigs/);
+});
 
-  assert.match(route, /'learning_active_count'/);
-  assert.match(route, /'learning_online_count'/);
+test('homepage does not publish placeholder learning status numbers', async () => {
+  const [landing, block] = await Promise.all([
+    read('src/blocks/staraigc/landing.tsx'),
+    read('src/blocks/staraigc/learning-status.tsx'),
+  ]);
+
+  assert.doesNotMatch(landing, /LearningStatusSection/);
+  assert.doesNotMatch(block, /1284|3672|\/api\/config\/public/);
 });
 
 test('learning status component normalizes editable values', async () => {
@@ -67,37 +81,6 @@ test('learning status card omits the public config footer and sync status row', 
   assert.doesNotMatch(playground, /syncLabel:|footer:/);
 });
 
-test('homepage learning status uses a macOS-style glass window frame', async () => {
-  const [block, styles] = await Promise.all([
-    read('src/blocks/staraigc/learning-status.tsx'),
-    read('src/styles/globals.css'),
-  ]);
-
-  assert.match(block, /staraigc-learning-window/);
-  assert.match(block, /\['close', 'minimize', 'maximize'\]/);
-  assert.match(block, /staraigc-learning-window__control/);
-  assert.match(block, /staraigc-learning-window__panel/);
-  assert.match(block, /bg-\[var\(--staraigc-learning-surface\)\]/);
-  assert.match(
-    styles,
-    /\.staraigc-learning-window\s*\{[^}]*backdrop-filter:\s*blur\(/s
-  );
-  assert.match(
-    styles,
-    /\.staraigc-learning-window__chrome\s*\{[^}]*background:/s
-  );
-  const chromeRule = styles.match(
-    /\.staraigc-learning-window__chrome\s*\{([^}]*)\}/s
-  )?.[1];
-  assert.ok(chromeRule);
-  assert.doesNotMatch(chromeRule, /border-bottom:/);
-  assert.match(chromeRule, /background:\s*var\(--staraigc-learning-surface\)/);
-  assert.match(
-    styles,
-    /\.staraigc-learning-window__control\[data-control='close'\]/
-  );
-});
-
 test('learning status glass removes top lighting and excessive separators', async () => {
   const component = await read(
     'src/components/staraigc/learning-status-card.tsx'
@@ -127,25 +110,4 @@ test('learning status metrics use evenly spaced glass tiles', async () => {
     /rounded-lg bg-white\/\[0\.045\][^"']*ring-1 ring-white\/10[^"']*backdrop-blur-md/
   );
   assert.doesNotMatch(component, /\bhighlight\b/);
-});
-
-test('homepage dashboard names its four product metrics', async () => {
-  const block = await read('src/blocks/staraigc/learning-status.tsx');
-
-  for (const label of ['用户', '视频量', '学院', '工作流']) {
-    assert.match(block, new RegExp(label));
-  }
-});
-
-test('homepage dashboard has a purple ambient glow behind the window', async () => {
-  const [block, styles] = await Promise.all([
-    read('src/blocks/staraigc/learning-status.tsx'),
-    read('src/styles/globals.css'),
-  ]);
-
-  assert.match(block, /staraigc-learning-window__glow/);
-  assert.match(
-    styles,
-    /\.staraigc-learning-window__glow\s*\{[^}]*background:\s*radial-gradient\([^}]*rgba\(126, 76, 255/s
-  );
 });

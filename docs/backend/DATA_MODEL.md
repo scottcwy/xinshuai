@@ -44,6 +44,7 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 | 表                      | 关键字段                                                                                                                   |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `course`                | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at` |
+| `course_version`        | `course_id, version_no, snapshot_json, created_by, created_at`                                                             |
 | `course_teacher`        | `course_id, teacher_user_id, assigned_by, created_at`                                                                      |
 | `chapter`               | `course_id, title, sort_order, deleted_at`                                                                                 |
 | `lesson`                | `chapter_id, title, description, video_asset_id, assignment_id, is_required, sort_order, deleted_at`                       |
@@ -57,6 +58,7 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 约束：
 
 - `course.access_policy` 只允许 `free/restricted`。
+- `course_version(course_id, version_no)` 唯一；每次发布追加一份包含课程、章节、小节和教师 ID 的不可变 JSON 快照，历史版本不覆盖。
 - `course_teacher(course_id, teacher_user_id)` 唯一；教师用户必须当前拥有 `teacher` 角色。
 - `chapter(course_id, sort_order, id)` 和 `lesson(chapter_id, sort_order, id)` 支持稳定排序。
 - `submission(assignment_id, user_id, attempt_no)` 唯一；每次提交都是新记录。

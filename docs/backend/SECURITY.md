@@ -70,11 +70,10 @@
 
 ## Release Blockers
 
-以下规则仍然有效且不得从契约中删除，但当前实现未满足；每项状态均为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：
+已实现的课程安全边界：无课程范围的全局作业集合路由已删除；课程作用域作业接口执行 `course_teacher` 对象范围。发布态课程拒绝 PATCH、软删除、结构新增和教师替换，必须先显式下架；发布、下架及课程内容变更与审计写入同一事务。
 
-- `GET/POST /api/admin/assignments` 必须执行 `course_teacher` 对象范围，教师不得枚举全局作业或为未绑定课程创建作业。
-- 已发布课程的 PATCH、结构新增和教师替换不得直接改变线上版本；必须先冻结并实现草稿版本、下架和再次发布生命周期。
-- 课程更新、软删除、章节/小节结构调整和教师绑定必须与业务写入在同一事务中记录审计。
+以下规则仍为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：
+
 - 生产 Web、反向代理和 CDN 的 access log 必须脱敏 playback manifest 路径 token；完成部署级验证前不能宣称播放链路满足日志保密要求。
 
 ## 播放与下载授权

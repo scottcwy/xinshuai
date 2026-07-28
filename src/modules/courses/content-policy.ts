@@ -1,5 +1,15 @@
 export const COURSE_ACCESS_POLICIES = ['free', 'restricted'] as const;
 
+export function assertCourseEditable(isPublished: boolean) {
+  if (isPublished) {
+    const error = new Error('已发布课程必须先下架才能修改') as Error & {
+      code: string;
+    };
+    error.code = 'COURSE_PUBLISHED_IMMUTABLE';
+    throw error;
+  }
+}
+
 export type CourseAccessPolicy = (typeof COURSE_ACCESS_POLICIES)[number];
 
 type CoursePolicyError = Error & { code: string };

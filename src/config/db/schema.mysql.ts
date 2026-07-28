@@ -542,6 +542,26 @@ export const course = table(
   ]
 );
 
+export const courseVersion = table(
+  'course_version',
+  {
+    id: varchar191('id').primaryKey(),
+    courseId: varchar191('course_id')
+      .notNull()
+      .references(() => course.id, { onDelete: 'cascade' }),
+    versionNo: int('version_no').notNull(),
+    snapshotJson: json('snapshot_json').notNull(),
+    createdBy: varchar191('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_course_version_no').on(table.courseId, table.versionNo),
+    index('idx_course_version_created').on(table.courseId, table.createdAt),
+  ]
+);
+
 export const courseTeacher = table(
   'course_teacher',
   {
@@ -1396,6 +1416,8 @@ export type ChatMessage = typeof chatMessage.$inferSelect;
 export type NewChatMessage = typeof chatMessage.$inferInsert;
 export type Course = typeof course.$inferSelect;
 export type NewCourse = typeof course.$inferInsert;
+export type CourseVersion = typeof courseVersion.$inferSelect;
+export type NewCourseVersion = typeof courseVersion.$inferInsert;
 export type CourseTeacher = typeof courseTeacher.$inferSelect;
 export type NewCourseTeacher = typeof courseTeacher.$inferInsert;
 export type CourseAccessGrant = typeof courseAccessGrant.$inferSelect;

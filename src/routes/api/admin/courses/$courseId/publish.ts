@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireCoursePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import { publishCourse } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
@@ -21,7 +22,13 @@ async function POST({
       'courses.publish'
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
-    return respData(await publishCourse(params.courseId, current.user.id));
+    return respData(
+      await publishCourse(
+        params.courseId,
+        current.user.id,
+        requestAuditContext(request)
+      )
+    );
   } catch (error) {
     return courseErrorResponse(error);
   }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
@@ -104,12 +104,20 @@ test('course management routes expose structure and publish operations', async (
     read('src/routes/api/admin/courses/$courseId/publish.ts'),
     read('src/routes/api/admin/courses/$courseId/chapters.ts'),
     read('src/routes/api/admin/chapters/$chapterId/lessons.ts'),
-    read('src/routes/api/admin/assignments.ts'),
   ]);
   assert.match(routes[0], /courses\.read/);
   assert.match(routes[1], /requireCoursePermission/);
   assert.match(routes[2], /publishCourse/);
   assert.match(routes[3], /courses\.write/);
   assert.match(routes[4], /courses\.write/);
-  assert.match(routes[5], /assignments\.write/);
+});
+
+test('unscoped assignment collection route is absent', async () => {
+  await assert.rejects(
+    access(new URL('src/routes/api/admin/assignments.ts', root)),
+    (error) => error.code === 'ENOENT'
+  );
+  const service = await read('src/modules/courses/content-service.ts');
+  assert.doesNotMatch(service, /export async function listAssignments\(/);
+  assert.doesNotMatch(service, /export async function createAssignment\(/);
 });

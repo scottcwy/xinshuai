@@ -9,9 +9,14 @@ import {
   user,
   userRole,
 } from '@/config/db/schema';
+import {
+  writeAuditLogInTransaction,
+  type AuditContext,
+} from '@/modules/audit/service';
 import { getUserPermissionCodes, getUserRoles } from '@/modules/rbac/service';
 import { getUuid } from '@/lib/hash';
 
+import { assertCourseEditable } from './content-policy';
 import { canAccessManagedCourse } from './policy';
 
 type CourseAccessError = Error & { code: string };
@@ -73,17 +78,25 @@ export async function hasManagedCoursePermission(
 export async function replaceCourseTeachers(
   courseId: string,
   teacherUserIds: string[],
-  assignedBy: string
+  assignedBy: string,
+  auditContext?: AuditContext
 ) {
   const ids = [...new Set(teacherUserIds.filter(Boolean))];
 
   return db().transaction(async (tx: any) => {
     const [targetCourse] = await tx
-      .select({ id: course.id })
+      .select({ id: course.id, isPublished: course.isPublished })
       .from(course)
       .where(and(eq(course.id, courseId), isNull(course.deletedAt)))
       .limit(1);
     if (!targetCourse) throw courseError('NOT_FOUND', '课程不存在');
+    assertCourseEditable(targetCourse.isPublished);
+
+    const before = await tx
+      .select({ teacherUserId: courseTeacher.teacherUserId })
+      .from(courseTeacher)
+      .where(eq(courseTeacher.courseId, courseId))
+      .orderBy(asc(courseTeacher.teacherUserId));
 
     const validTeachers = ids.length
       ? await tx
@@ -119,6 +132,16 @@ export async function replaceCourseTeachers(
         }))
       );
     }
+
+    await writeAuditLogInTransaction(tx, {
+      actorId: assignedBy,
+      action: 'course.teachers.replace',
+      resourceType: 'course',
+      resourceId: courseId,
+      before: { teacherUserIds: before.map((item: any) => item.teacherUserId) },
+      after: { teacherUserIds: ids },
+      auditContext,
+    });
 
     return ids;
   });
