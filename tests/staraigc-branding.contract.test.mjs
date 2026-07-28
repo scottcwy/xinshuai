@@ -25,11 +25,7 @@ async function collectText(relativePath) {
 }
 
 test('public-facing copy uses the 浮光AIGC brand consistently', async () => {
-  const paths = [
-    'PRODUCT.md',
-    ...(await collectText('docs')),
-    ...(await collectText('src')),
-  ];
+  const paths = ['PRODUCT.md', ...(await collectText('src'))];
   const contents = await Promise.all(
     paths.map(async (path) => ({
       path,

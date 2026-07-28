@@ -45,7 +45,8 @@ test('contact form submits approved fields through the inquiry API', async () =>
     '需求描述',
   ])
     assert.match(source, new RegExp(label));
-  assert.match(source, /\/api\/public\/inquiries/);
-  assert.match(source, /咨询已提交，我们会尽快与你联系/);
+  assert.match(source, /apiPost\('\/api\/public\/inquiries'/);
+  assert.match(source, /咨询已提交，我们会尽快与你联系。/);
+  assert.match(source, /输入已保留/);
   assert.doesNotMatch(source, /mailto:/);
 });
