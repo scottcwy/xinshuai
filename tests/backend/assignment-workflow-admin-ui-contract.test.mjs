@@ -104,10 +104,15 @@ test('admin course types expose versioned assignment normalizers', () => {
 
 test('grading page consumes the derived queue and review invalidation contract', () => {
   const source = read('src/routes/admin/grading.tsx');
+  const selector = read('src/routes/admin/-grading-assignment-selector.tsx');
+  const dialog = read('src/routes/admin/-grading-review-dialog.tsx');
+  const shared = read('src/routes/admin/-grading-shared.tsx');
   // 统一 course-scoped 路径：教师与管理员共用，无全局作业列表
-  assert.doesNotMatch(source, /pageQuery\('\/api\/admin\/assignments'/);
-  assert.doesNotMatch(source, /courseStructureQueries/);
-  assert.doesNotMatch(source, /isTeacherScopeBlocked/);
+  for (const file of [source, selector, dialog, shared]) {
+    assert.doesNotMatch(file, /pageQuery\('\/api\/admin\/assignments'/);
+    assert.doesNotMatch(file, /courseStructureQueries/);
+    assert.doesNotMatch(file, /isTeacherScopeBlocked/);
+  }
   assert.match(source, /pageQuery\('\/api\/admin\/courses'/);
   assert.match(
     source,
@@ -118,14 +123,14 @@ test('grading page consumes the derived queue and review invalidation contract',
   assert.match(source, /status=\$\{statusFilter\}/);
   for (const status of ['pending', 'reviewed', 'superseded', 'late']) {
     assert.match(
-      source,
+      shared,
       new RegExp(`'${status}'`),
       `missing queue filter ${status}`
     );
   }
   // 批改反馈走受限 Tiptap 文档，禁用 strike（服务端 FEEDBACK_MARK_TYPES 无 strike）
-  assert.match(source, /AssignmentDocEditor/);
-  assert.match(source, /allowStrike=\{false\}/);
+  assert.match(dialog, /AssignmentDocEditor/);
+  assert.match(dialog, /allowStrike=\{false\}/);
   assert.match(source, /feedbackDoc: input\.feedbackDoc/);
   assert.doesNotMatch(source, /feedback: input\.feedback\b/);
   // 撤回批改：必填原因，不硬删除
