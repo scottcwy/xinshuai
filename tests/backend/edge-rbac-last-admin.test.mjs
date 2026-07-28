@@ -33,6 +33,8 @@ const ADMIN_PASSWORD =
   '';
 const ADMIN2_EMAIL = process.env.EDGE_TEST_ADMIN2_EMAIL || '';
 const ADMIN2_PASSWORD = process.env.EDGE_TEST_ADMIN2_PASSWORD || '';
+const LEARNER_EMAIL = process.env.EDGE_TEST_LEARNER_EMAIL || '';
+const LEARNER_PASSWORD = process.env.EDGE_TEST_LEARNER_PASSWORD || '';
 
 const hasCreds = ADMIN_EMAIL && ADMIN_PASSWORD;
 const hasTwoAdmins = hasCreds && ADMIN2_EMAIL && ADMIN2_PASSWORD;
@@ -43,14 +45,71 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
     return;
   }
 
-  const adminCookie = await signIn(ADMIN_EMAIL, ADMIN_PASSWORD);
+  let adminCookie = await signIn(ADMIN_EMAIL, ADMIN_PASSWORD);
   const database = await getDb();
   const schema = await getSchema();
   const { eq, and } = await import('drizzle-orm');
 
+  async function activeAdminCount() {
+    const rows = await database
+      .select({
+        expiresAt: schema.userRole.expiresAt,
+        isActive: schema.user.isActive,
+        emailVerified: schema.user.emailVerified,
+      })
+      .from(schema.userRole)
+      .innerJoin(schema.role, eq(schema.userRole.roleId, schema.role.id))
+      .innerJoin(schema.user, eq(schema.userRole.userId, schema.user.id))
+      .where(
+        and(
+          eq(schema.role.name, 'admin'),
+          eq(schema.role.isSystem, true),
+          eq(schema.role.status, 'active')
+        )
+      );
+    const now = Date.now();
+    return rows.filter(
+      (row) =>
+        row.isActive &&
+        row.emailVerified &&
+        (!row.expiresAt || row.expiresAt.getTime() > now)
+    ).length;
+  }
+
+  async function restoreFixtureAdmin(userId, roleId) {
+    await database
+      .update(schema.user)
+      .set({ isActive: true })
+      .where(eq(schema.user.id, userId));
+    const [existing] = await database
+      .select({ id: schema.userRole.id })
+      .from(schema.userRole)
+      .where(
+        and(
+          eq(schema.userRole.userId, userId),
+          eq(schema.userRole.roleId, roleId)
+        )
+      )
+      .limit(1);
+    if (existing) {
+      await database
+        .update(schema.userRole)
+        .set({ expiresAt: null })
+        .where(eq(schema.userRole.id, existing.id));
+    } else {
+      await database.insert(schema.userRole).values({
+        id: runId('restore-admin-' + userId),
+        userId,
+        roleId,
+        assignedBy: userId,
+        expiresAt: null,
+      });
+    }
+  }
+
   // ── 1. Two admins concurrently remove each other's admin role ───────────
   await t.test(
-    'concurrent mutual admin role removal — at least one fails',
+    'concurrent mutual admin role removal preserves a global admin',
     async (t2) => {
       if (!hasTwoAdmins) {
         t2.skip('Requires two admin accounts');
@@ -67,7 +126,7 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       assert.ok(uid1 && uid2, 'both admin profiles must resolve');
 
       // Get admin role ID
-      const rolesResult = await api('/api/admin/roles', {
+      const rolesResult = await api('/api/admin/roles?page=1&pageSize=100', {
         cookie: adminCookie,
       });
       const roles =
@@ -84,42 +143,44 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
           api('/api/admin/users/' + uid2 + '/roles', {
             method: 'PUT',
             cookie: adminCookie,
-            body: JSON.stringify({ roleIds: [] }),
+            body: JSON.stringify({
+              roleIds: [],
+              currentPassword: ADMIN_PASSWORD,
+            }),
           }),
         () =>
           api('/api/admin/users/' + uid1 + '/roles', {
             method: 'PUT',
             cookie: admin2Cookie,
-            body: JSON.stringify({ roleIds: [] }),
+            body: JSON.stringify({
+              roleIds: [],
+              currentPassword: ADMIN2_PASSWORD,
+            }),
           }),
       ]);
 
-      // At least one must fail with LAST_ADMIN_REQUIRED (409)
       const statuses = results.map((r) => (r.ok ? r.value.status : 500));
-      const hasConflict = statuses.some((s) => s === 409);
-      const hasSuccess = statuses.some((s) => s === 200);
-      // Valid outcomes: both fail (409), or one succeeds and one fails
       assert.ok(
-        hasConflict || !hasSuccess,
-        'mutual removal must not both succeed — statuses: ' +
+        statuses.every((status) => status === 200 || status === 409),
+        'mutual removal must return business responses: ' +
           JSON.stringify(statuses)
+      );
+      assert.ok(
+        (await activeAdminCount()) >= 1,
+        'system must retain at least one active admin'
       );
       console.log('[Phase2] mutual removal statuses:', statuses);
 
-      // Restore: re-assign admin role to both
       for (const uid of [uid1, uid2]) {
-        await api('/api/admin/users/' + uid + '/roles', {
-          method: 'PUT',
-          cookie: adminCookie,
-          body: JSON.stringify({ roleIds: [adminRole.id] }),
-        });
+        await restoreFixtureAdmin(uid, adminRole.id);
       }
+      adminCookie = await signIn(ADMIN_EMAIL, ADMIN_PASSWORD);
     }
   );
 
   // ── 2. Same admin disabled + role removed simultaneously ────────────────
   await t.test(
-    'concurrent disable user + remove role — last admin protected',
+    'concurrent disable and role removal preserve a global admin',
     async (t2) => {
       if (!hasTwoAdmins) {
         t2.skip('Requires two admin accounts');
@@ -130,7 +191,7 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       const p2 = await api('/api/me/profile', { cookie: admin2Cookie });
       const uid2 = p2.json?.data?.id;
 
-      const rolesResult = await api('/api/admin/roles', {
+      const rolesResult = await api('/api/admin/roles?page=1&pageSize=100', {
         cookie: adminCookie,
       });
       const roles =
@@ -144,63 +205,51 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       // Concurrently: disable user2 AND remove admin role from user2
       const results = await concurrentAll([
         () =>
-          api('/api/admin/users/' + uid2, {
+          api('/api/admin/users/' + uid2 + '/status', {
             method: 'PATCH',
             cookie: adminCookie,
-            body: JSON.stringify({ isActive: false }),
+            body: JSON.stringify({
+              isActive: false,
+              currentPassword: ADMIN_PASSWORD,
+            }),
           }),
         () =>
           api('/api/admin/users/' + uid2 + '/roles', {
             method: 'PUT',
             cookie: adminCookie,
-            body: JSON.stringify({ roleIds: [] }),
+            body: JSON.stringify({
+              roleIds: [],
+              currentPassword: ADMIN_PASSWORD,
+            }),
           }),
       ]);
 
       const statuses = results.map((r) => (r.ok ? r.value.status : 500));
       console.log('[Phase2] disable+remove statuses:', statuses);
-      // At least one should hit LAST_ADMIN_REQUIRED or succeed safely
-      // The key invariant: system must still have at least one admin after
-      const permCheck = await api('/api/me/permissions', {
-        cookie: adminCookie,
-      });
-      assertStatus(
-        permCheck,
-        200,
-        'admin still has permissions after concurrent ops'
+      assert.ok(
+        statuses.every((status) => status === 200 || status === 409),
+        'disable/remove must return business responses'
+      );
+      assert.ok(
+        (await activeAdminCount()) >= 1,
+        'system must retain at least one active admin'
       );
 
-      // Restore user2
-      await api('/api/admin/users/' + uid2, {
-        method: 'PATCH',
-        cookie: adminCookie,
-        body: JSON.stringify({ isActive: true }),
-      });
-      await api('/api/admin/users/' + uid2 + '/roles', {
-        method: 'PUT',
-        cookie: adminCookie,
-        body: JSON.stringify({ roleIds: [adminRole.id] }),
-      });
+      await restoreFixtureAdmin(uid2, adminRole.id);
+      adminCookie = await signIn(ADMIN_EMAIL, ADMIN_PASSWORD);
     }
   );
 
-  // ── 3. Last admin role expiresAt boundary ───────────────────────────────
+  // ── 3. Expired admin assignment ─────────────────────────────────────────
   await t.test(
-    'last admin with expiring role assignment — change blocked',
+    'expired admin assignment no longer authorizes admin APIs',
     async (t2) => {
       if (!hasTwoAdmins) {
         t2.skip('Requires two admin accounts');
         return;
       }
 
-      // This tests that the activeRoleAssignmentCondition (expiresAt > now)
-      // is correctly evaluated when an admin's role is about to expire.
-      // We verify the system counts only non-expired assignments.
-      const p1 = await api('/api/me/profile', { cookie: adminCookie });
-      const uid1 = p1.json?.data?.id;
-
-      // Try to remove our own admin role (as last admin) — must fail
-      const rolesResult = await api('/api/admin/roles', {
+      const rolesResult = await api('/api/admin/roles?page=1&pageSize=100', {
         cookie: adminCookie,
       });
       const roles =
@@ -211,35 +260,32 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
         return;
       }
 
-      const r = await api('/api/admin/users/' + uid1 + '/roles', {
-        method: 'PUT',
-        cookie: adminCookie,
-        body: JSON.stringify({ roleIds: [] }),
+      const admin2Cookie = await signIn(ADMIN2_EMAIL, ADMIN2_PASSWORD);
+      const profile = await api('/api/me/profile', { cookie: admin2Cookie });
+      const userId = profile.json?.data?.id;
+      await database
+        .update(schema.userRole)
+        .set({ expiresAt: new Date(Date.now() - 1_000) })
+        .where(
+          and(
+            eq(schema.userRole.userId, userId),
+            eq(schema.userRole.roleId, adminRole.id)
+          )
+        );
+      const denied = await api('/api/admin/roles?page=1&pageSize=100', {
+        cookie: admin2Cookie,
       });
-      // If this admin is the only admin, it must fail with 409
-      // If there are other admins, it might succeed — either way, record it
-      console.log('[Phase2] self role removal status:', r.status);
-      assert.ok(
-        [200, 409].includes(r.status),
-        'expected 200 or 409, got ' + r.status
-      );
-
-      // Restore if it succeeded
-      if (r.status === 200) {
-        const admin2Cookie = await signIn(ADMIN2_EMAIL, ADMIN2_PASSWORD);
-        await api('/api/admin/users/' + uid1 + '/roles', {
-          method: 'PUT',
-          cookie: admin2Cookie,
-          body: JSON.stringify({ roleIds: [adminRole.id] }),
-        });
-      }
+      assertStatus(denied, 403, 'expired admin role must not authorize');
+      await restoreFixtureAdmin(userId, adminRole.id);
     }
   );
 
   // ── 4. Permission change invalidates old session ────────────────────────
   await t.test('custom role permission change revokes sessions', async (t2) => {
-    // Create a custom role, assign to a user, then change permissions
-    // The old session should be invalidated
+    if (!LEARNER_EMAIL || !LEARNER_PASSWORD) {
+      t2.skip('Requires learner credentials');
+      return;
+    }
     const createResult = await api('/api/admin/roles', {
       method: 'POST',
       cookie: adminCookie,
@@ -254,22 +300,48 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
     }
     const roleId = createResult.json?.data?.id;
     assert.ok(roleId, 'role must have an id');
+    const learnerProfileCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
+    const learnerProfile = await api('/api/me/profile', {
+      cookie: learnerProfileCookie,
+    });
+    const learnerId = learnerProfile.json?.data?.id;
+    assert.ok(learnerId, 'learner profile must resolve');
 
     // Get permissions list
     const permsResult = await api('/api/admin/permissions', {
       cookie: adminCookie,
     });
-    const perms = permsResult.json?.data || [];
+    const perms = permsResult.json?.data?.items || [];
     const coursesRead = perms.find((p) => p.code === 'courses.read');
 
     // Assign permission to role
     if (coursesRead) {
-      await api('/api/admin/roles/' + roleId + '/permissions', {
+      const permissionResult = await api(
+        '/api/admin/roles/' + roleId + '/permissions',
+        {
+          method: 'PUT',
+          cookie: adminCookie,
+          body: JSON.stringify({
+            permissionIds: [coursesRead.id],
+            currentPassword: ADMIN_PASSWORD,
+          }),
+        }
+      );
+      assertStatus(permissionResult, 200, 'initial permission assignment');
+    }
+    const assignmentResult = await api(
+      '/api/admin/users/' + learnerId + '/roles',
+      {
         method: 'PUT',
         cookie: adminCookie,
-        body: JSON.stringify({ permissionIds: [coursesRead.id] }),
-      });
-    }
+        body: JSON.stringify({
+          roleIds: [roleId],
+          currentPassword: ADMIN_PASSWORD,
+        }),
+      }
+    );
+    assertStatus(assignmentResult, 200, 'custom role assignment');
+    const staleLearnerCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
 
     // Now change permissions (empty) — this should revoke sessions of affected users
     const changeResult = await api(
@@ -284,18 +356,23 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       }
     );
     assertStatus(changeResult, 200, 'permission change should succeed');
+    const staleProfile = await api('/api/me/profile', {
+      cookie: staleLearnerCookie,
+    });
+    assertStatus(staleProfile, 401, 'permission change must revoke sessions');
 
     // Cleanup: delete the test role
     await api('/api/admin/roles/' + roleId, {
       method: 'DELETE',
       cookie: adminCookie,
+      body: JSON.stringify({ currentPassword: ADMIN_PASSWORD }),
     });
   });
 
   // ── 5. Old cookie after role deletion / user disable ────────────────────
   await t.test('deleted role invalidates sessions', async (t2) => {
-    if (!hasTwoAdmins) {
-      t2.skip('Requires two admin accounts');
+    if (!LEARNER_EMAIL || !LEARNER_PASSWORD) {
+      t2.skip('Requires learner credentials');
       return;
     }
 
@@ -314,8 +391,24 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
     }
     const roleId = createResult.json?.data?.id;
 
-    const p2 = await api('/api/me/profile', { cookie: adminCookie });
-    const uid2 = p2.json?.data?.id;
+    const learnerCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
+    const learnerProfile = await api('/api/me/profile', {
+      cookie: learnerCookie,
+    });
+    const learnerId = learnerProfile.json?.data?.id;
+    const assignmentResult = await api(
+      '/api/admin/users/' + learnerId + '/roles',
+      {
+        method: 'PUT',
+        cookie: adminCookie,
+        body: JSON.stringify({
+          roleIds: [roleId],
+          currentPassword: ADMIN_PASSWORD,
+        }),
+      }
+    );
+    assertStatus(assignmentResult, 200, 'role assignment before deletion');
+    const staleLearnerCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
 
     // Delete the role — sessions of users with this role should be revoked
     const delResult = await api('/api/admin/roles/' + roleId, {
@@ -324,6 +417,10 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       body: JSON.stringify({ currentPassword: ADMIN_PASSWORD }),
     });
     assertStatus(delResult, 200, 'role deletion should succeed');
+    const staleProfile = await api('/api/me/profile', {
+      cookie: staleLearnerCookie,
+    });
+    assertStatus(staleProfile, 401, 'role deletion must revoke sessions');
   });
 
   // ── 6. Self-deactivation forbidden ──────────────────────────────────────
@@ -331,10 +428,13 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
     const p = await api('/api/me/profile', { cookie: adminCookie });
     const uid = p.json?.data?.id;
 
-    const r = await api('/api/admin/users/' + uid, {
+    const r = await api('/api/admin/users/' + uid + '/status', {
       method: 'PATCH',
       cookie: adminCookie,
-      body: JSON.stringify({ isActive: false }),
+      body: JSON.stringify({
+        isActive: false,
+        currentPassword: ADMIN_PASSWORD,
+      }),
     });
     assertStatus(r, 409, 'self-deactivation must return 409');
     const env = assertEnvelope(r, 'self-deactivation');
@@ -362,7 +462,10 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       const r = await api('/api/admin/roles/' + roleId + '/permissions', {
         method: 'PUT',
         cookie: adminCookie,
-        body: JSON.stringify({ permissionIds: ['nonexistent-perm-id-00000'] }),
+        body: JSON.stringify({
+          permissionIds: ['nonexistent-perm-id-00000'],
+          currentPassword: ADMIN_PASSWORD,
+        }),
       });
       // Should fail with 404 (PERMISSION_NOT_FOUND)
       assert.ok(
@@ -386,6 +489,7 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       await api('/api/admin/roles/' + roleId, {
         method: 'DELETE',
         cookie: adminCookie,
+        body: JSON.stringify({ currentPassword: ADMIN_PASSWORD }),
       });
     }
   );
@@ -394,6 +498,10 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
   await t.test(
     'custom role with admin.access still requires system admin role',
     async (t2) => {
+      if (!LEARNER_EMAIL || !LEARNER_PASSWORD) {
+        t2.skip('Requires learner credentials');
+        return;
+      }
       // The system design requires ROLES.ADMIN (system role) for admin endpoints.
       // A custom role that happens to have admin.access permission should NOT
       // grant access to admin-only endpoints (requireAdminPermission checks role name).
@@ -415,34 +523,62 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
       const permsResult = await api('/api/admin/permissions', {
         cookie: adminCookie,
       });
-      const perms = permsResult.json?.data || [];
+      const perms = permsResult.json?.data?.items || [];
       const adminAccess = perms.find((p) => p.code === 'admin.access');
-      if (adminAccess) {
-        await api('/api/admin/roles/' + roleId + '/permissions', {
+      assert.ok(adminAccess, 'admin.access permission must exist');
+      const permissionResult = await api(
+        '/api/admin/roles/' + roleId + '/permissions',
+        {
           method: 'PUT',
           cookie: adminCookie,
-          body: JSON.stringify({ permissionIds: [adminAccess.id] }),
-        });
-      }
-
-      // A user with ONLY this custom role should be denied admin endpoints
-      // (We can't easily create a new user here, so we verify the design by
-      // checking that requireAdminPermission checks role.name === 'admin')
-      // This is a design verification — the actual enforcement is tested
-      // by the fact that teacherA (who has courses.* but not admin role)
-      // is denied admin-only endpoints in Phase 1.
+          body: JSON.stringify({
+            permissionIds: [adminAccess.id],
+            currentPassword: ADMIN_PASSWORD,
+          }),
+        }
+      );
+      assertStatus(permissionResult, 200, 'fake admin permission assignment');
+      const learnerCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
+      const learnerProfile = await api('/api/me/profile', {
+        cookie: learnerCookie,
+      });
+      const learnerId = learnerProfile.json?.data?.id;
+      const assignmentResult = await api(
+        '/api/admin/users/' + learnerId + '/roles',
+        {
+          method: 'PUT',
+          cookie: adminCookie,
+          body: JSON.stringify({
+            roleIds: [roleId],
+            currentPassword: ADMIN_PASSWORD,
+          }),
+        }
+      );
+      assertStatus(assignmentResult, 200, 'fake admin role assignment');
+      const fakeAdminCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
+      const denied = await api('/api/admin/roles?page=1&pageSize=100', {
+        cookie: fakeAdminCookie,
+      });
+      assertStatus(
+        denied,
+        403,
+        'custom admin.access must not bypass admin gate'
+      );
 
       // Cleanup
       await api('/api/admin/roles/' + roleId, {
         method: 'DELETE',
         cookie: adminCookie,
+        body: JSON.stringify({ currentPassword: ADMIN_PASSWORD }),
       });
     }
   );
 
   // ── 9. System role immutability ─────────────────────────────────────────
   await t.test('system admin role cannot be deleted', async () => {
-    const rolesResult = await api('/api/admin/roles', { cookie: adminCookie });
+    const rolesResult = await api('/api/admin/roles?page=1&pageSize=100', {
+      cookie: adminCookie,
+    });
     const roles = rolesResult.json?.data?.items || rolesResult.json?.data || [];
     const adminRole = roles.find((r) => r.name === 'admin');
     if (!adminRole) return;
@@ -456,7 +592,9 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
   });
 
   await t.test('system admin role permissions cannot be modified', async () => {
-    const rolesResult = await api('/api/admin/roles', { cookie: adminCookie });
+    const rolesResult = await api('/api/admin/roles?page=1&pageSize=100', {
+      cookie: adminCookie,
+    });
     const roles = rolesResult.json?.data?.items || rolesResult.json?.data || [];
     const adminRole = roles.find((r) => r.name === 'admin');
     if (!adminRole) return;
@@ -482,7 +620,7 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
         title: 'Edge Audit Role',
       }),
     });
-    if (createResult.status !== 200) return;
+    if (createResult.status !== 201) return;
     const roleId = createResult.json?.data?.id;
 
     // Check audit logs contain the role creation
@@ -500,6 +638,7 @@ test('Phase 2: RBAC and last-admin edge cases', async (t) => {
     await api('/api/admin/roles/' + roleId, {
       method: 'DELETE',
       cookie: adminCookie,
+      body: JSON.stringify({ currentPassword: ADMIN_PASSWORD }),
     });
   });
 });

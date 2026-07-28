@@ -732,7 +732,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 ## 线下课程订单
 
 - `GET /api/admin/course-orders`：支持 `status, userId, courseId` 白名单筛选和通用分页。
-- `POST /api/admin/course-orders`：只能创建 `pending`，请求体为 `{ userId, courseId, amountCents, paymentMethod, externalTradeNo?, accessDays }`。
+- `POST /api/admin/course-orders`：只能创建 `pending`，请求体为 `{ userId, courseId, amountCents, paymentMethod, externalTradeNo?, accessDays }`。`accessDays` 必须是 `1..36500` 的整数；超出范围返回 `400 COURSE_ORDER_INVALID`。重复 `externalTradeNo` 返回 `409 COURSE_ORDER_EXTERNAL_TRADE_CONFLICT`。
 - `POST /api/admin/course-orders/:orderId/confirm`
 - `POST /api/admin/course-orders/:orderId/cancel`
 - `POST /api/admin/course-orders/:orderId/refund`

@@ -54,47 +54,74 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
   const learnerCookie = await signIn(LEARNER_EMAIL, LEARNER_PASSWORD);
   const database = await getDb();
   const schema = await getSchema();
-  const { eq, and, sql, desc } = await import('drizzle-orm');
+  const { eq, and, inArray, sql, desc } = await import('drizzle-orm');
 
-  // Find a published assignment with maxAttempts constraint
+  // Resolve the dedicated published fixture assignment.
   const learnerProfile = await api('/api/me/profile', {
     cookie: learnerCookie,
   });
   const learnerUserId = learnerProfile.json?.data?.id;
 
-  // Find an assignment the learner can submit to
-  const assignments = await database
+  const [targetAssignment] = await database
     .select({
       id: schema.assignment.id,
       courseId: schema.assignment.courseId,
     })
     .from(schema.assignment)
-    .where(sql`${schema.assignment.deletedAt} IS NULL`)
-    .limit(10);
-
-  if (!assignments.length) {
-    t.skip('No assignments found');
-    return;
-  }
-
-  // Find the learner's accessible assignment (via course access)
-  let targetAssignment = null;
-  let targetVersionId = null;
-
-  for (const a of assignments) {
-    const r = await api('/api/me/assignments/' + a.id, {
-      cookie: learnerCookie,
-    });
-    if (r.status === 200 && r.json?.data?.assignment?.versionId) {
-      targetAssignment = a;
-      targetVersionId = r.json.data.assignment.versionId;
-      break;
-    }
-  }
+    .where(
+      and(
+        eq(schema.assignment.name, 'Edge Assignment A'),
+        eq(schema.assignment.maxAttempts, 1),
+        sql`${schema.assignment.deletedAt} IS NULL`
+      )
+    )
+    .limit(1);
 
   if (!targetAssignment) {
-    t.skip('No accessible assignment for learner');
+    t.skip('Edge Assignment A fixture not found');
     return;
+  }
+  const assignmentResult = await api(
+    '/api/me/assignments/' + targetAssignment.id,
+    { cookie: learnerCookie }
+  );
+  assertStatus(assignmentResult, 200, 'fixture assignment must be accessible');
+  const targetVersionId =
+    assignmentResult.json?.data?.assignment?.versionId || '';
+  assert.ok(
+    targetVersionId,
+    'fixture assignment must have a published version'
+  );
+
+  async function clearTargetSubmissions() {
+    const rows = await database
+      .select({ id: schema.submission.id })
+      .from(schema.submission)
+      .where(
+        and(
+          eq(schema.submission.assignmentId, targetAssignment.id),
+          eq(schema.submission.userId, learnerUserId)
+        )
+      );
+    const ids = rows.map((row) => row.id);
+    if (!ids.length) return;
+    await database
+      .delete(schema.submissionReview)
+      .where(inArray(schema.submissionReview.submissionId, ids));
+    await database
+      .delete(schema.submissionAttachment)
+      .where(inArray(schema.submissionAttachment.submissionId, ids));
+    await database
+      .delete(schema.auditLog)
+      .where(
+        and(
+          eq(schema.auditLog.resourceType, 'submission'),
+          inArray(schema.auditLog.resourceId, ids)
+        )
+      );
+    await database
+      .delete(schema.submission)
+      .where(inArray(schema.submission.id, ids));
   }
 
   // ── 1. 10x concurrent submission — maxAttempts enforcement ──────────────
@@ -127,12 +154,17 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
       );
 
       // All must be valid business responses
-      const validCodes = [200, 400, 403, 409];
+      const validCodes = [201, 400, 403, 409];
       for (const s of statuses) {
         assert.ok(validCodes.includes(s), 'unexpected status ' + s);
       }
 
-      const successes = statuses.filter((s) => s === 200);
+      const successes = statuses.filter((s) => s === 201);
+      assert.equal(
+        successes.length,
+        1,
+        'maxAttempts=1 must allow exactly one successful creation'
+      );
       console.log(
         '[Phase4] 10x concurrent submit: ' +
           successes.length +
@@ -162,6 +194,7 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
       'attemptNo must be unique, got duplicates: ' + JSON.stringify(attemptNos)
     );
   });
+  await clearTargetSubmissions();
 
   // ── 3. Stale version conflict ───────────────────────────────────────────
   await t.test('stale expectedAssignmentVersionId returns 409', async () => {
@@ -267,7 +300,7 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
   // ── 7. Concurrent submissions with overlapping attachment lists ─────────
   await t.test(
     'concurrent submissions with same attachment — one wins',
-    async () => {
+    async (t2) => {
       // Find a ready attachment owned by the learner
       const attachments = await database
         .select({ id: schema.mediaAsset.id })
@@ -284,10 +317,7 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
         .limit(1);
 
       if (!attachments.length) {
-        // No pending attachments available — skip gracefully
-        console.log(
-          '[Phase4] no pending attachments for learner, skipping attachment race'
-        );
+        t2.skip('No pending learner attachment fixture');
         return;
       }
 
@@ -317,7 +347,7 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
 
       const statuses = results.map((r) => (r.ok ? r.value.status : 500));
       // At most one can succeed with the same attachment
-      const successes = statuses.filter((s) => s === 200);
+      const successes = statuses.filter((s) => s === 201);
       assert.ok(
         successes.length <= 1,
         'same attachment cannot bind to two submissions: ' +
@@ -352,7 +382,7 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
       r.status
     );
     assert.ok(
-      [200, 403, 409].includes(r.status),
+      [201, 403, 409].includes(r.status),
       'expected business response, got ' + r.status
     );
   });

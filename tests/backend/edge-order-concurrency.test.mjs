@@ -281,7 +281,7 @@ test('Phase 3: order and grant concurrency', async (t) => {
     const order = await createOrder();
     const orderId = order.json?.data?.id;
 
-    // Fire confirm and refund simultaneously (refund should fail on pending)
+    // Fire confirm and refund simultaneously. Row locking must serialize them.
     const results = await concurrentAll([
       () =>
         api('/api/admin/course-orders/' + orderId + '/confirm', {
@@ -298,14 +298,18 @@ test('Phase 3: order and grant concurrency', async (t) => {
     ]);
 
     const statuses = results.map((r) => (r.ok ? r.value.status : 500));
-    // Refund on pending must fail (409); confirm may succeed
+    assert.ok(
+      statuses.every((status) => status === 200 || status === 409),
+      'confirm/refund must return business responses: ' +
+        JSON.stringify(statuses)
+    );
     const [finalOrder] = await database
       .select({ status: schema.courseOrder.status })
       .from(schema.courseOrder)
       .where(eq(schema.courseOrder.id, orderId));
     assert.ok(
-      ['paid', 'pending'].includes(finalOrder.status),
-      'order cannot be refunded without being paid first'
+      ['paid', 'refunded'].includes(finalOrder.status),
+      'order must reflect a valid serialization of confirm/refund'
     );
   });
 
@@ -392,7 +396,7 @@ test('Phase 3: order and grant concurrency', async (t) => {
     ]);
 
     const statuses = results.map((r) => (r.ok ? r.value.status : 500));
-    const successes = statuses.filter((s) => s === 200);
+    const successes = statuses.filter((s) => s === 201);
     const conflicts = statuses.filter((s) => s === 409);
     assert.equal(
       successes.length,
@@ -400,6 +404,13 @@ test('Phase 3: order and grant concurrency', async (t) => {
       'exactly one order with same tradeNo: ' + JSON.stringify(statuses)
     );
     assert.equal(conflicts.length, 1, 'exactly one conflict');
+    const conflict = results.find(
+      (result) => result.ok && result.value.status === 409
+    );
+    assert.equal(
+      conflict?.value.json?.code,
+      'COURSE_ORDER_EXTERNAL_TRADE_CONFLICT'
+    );
   });
 
   // ── 7. Concurrent manual grants — non-overlapping intervals ─────────────
@@ -449,12 +460,8 @@ test('Phase 3: order and grant concurrency', async (t) => {
     'accessDays=Number.MAX_SAFE_INTEGER rejected or handled',
     async () => {
       const r = await createOrder({ accessDays: Number.MAX_SAFE_INTEGER });
-      // Either rejected (400) or accepted — record behaviour
-      console.log('[Phase3] MAX_SAFE_INTEGER accessDays status:', r.status);
-      assert.ok(
-        [200, 400].includes(r.status),
-        'must be 200 or 400, got ' + r.status
-      );
+      assertStatus(r, 400, 'unsafe accessDays must be rejected');
+      assert.equal(r.json?.code, 'COURSE_ORDER_INVALID');
     }
   );
 

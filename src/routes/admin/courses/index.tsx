@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import { Link } from '@/core/i18n/navigation';
+import { MAX_ACCESS_DAYS } from '@/lib/access-days';
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
@@ -66,6 +67,10 @@ const courseSchema = z.object({
     .refine(
       (value) => value === '' || Number(value) > 0,
       '资格天数必须是正整数'
+    )
+    .refine(
+      (value) => value === '' || Number(value) <= MAX_ACCESS_DAYS,
+      `资格天数不能超过 ${MAX_ACCESS_DAYS} 天`
     ),
   sortOrder: z
     .string()

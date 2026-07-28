@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MAX_ACCESS_DAYS } from '@/lib/access-days';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,6 +48,10 @@ export const courseSchema = z.object({
     .refine(
       (value) => value === '' || Number(value) > 0,
       '资格天数必须是正整数'
+    )
+    .refine(
+      (value) => value === '' || Number(value) <= MAX_ACCESS_DAYS,
+      `资格天数不能超过 ${MAX_ACCESS_DAYS} 天`
     ),
   sortOrder: z
     .string()

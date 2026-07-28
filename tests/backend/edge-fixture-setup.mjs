@@ -7,21 +7,14 @@
  */
 import crypto from 'node:crypto';
 
+import {
+  FIXTURE_PASSWORD as PASSWORD,
+  FIXTURE_USERS as USERS,
+} from './edge-fixture-config.mjs';
+
 const BASE_URL = (
   process.env.EDGE_TEST_BASE_URL || 'http://localhost:3000'
 ).replace(/\/$/, '');
-const PASSWORD =
-  'EdgeTest2026!x' +
-  crypto.createHash('sha256').update('edge-fixture').digest('hex').slice(0, 8);
-
-const USERS = {
-  admin: { email: 'edge-admin@fixture.test', name: 'Edge Admin' },
-  admin2: { email: 'edge-admin2@fixture.test', name: 'Edge Admin2' },
-  teacherA: { email: 'edge-teacher-a@fixture.test', name: 'Edge Teacher A' },
-  teacherB: { email: 'edge-teacher-b@fixture.test', name: 'Edge Teacher B' },
-  learner: { email: 'edge-learner@fixture.test', name: 'Edge Learner' },
-};
-
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   headers.set('accept', 'application/json');
@@ -61,7 +54,7 @@ async function main() {
 
   const { db } = await import('../../src/core/db/index.ts');
   const schema = await import('../../src/config/db/schema.ts');
-  const { eq, and, sql } = await import('drizzle-orm');
+  const { eq, and, inArray, sql } = await import('drizzle-orm');
   const database = db();
 
   // ── 1. Ensure users ──────────────────────────────────────────────────────
@@ -289,6 +282,133 @@ async function main() {
     { chapterId: chapterBId, title: 'Edge Lesson B', sortOrder: 0 },
     'lessonB'
   );
+
+  async function ensurePublishedAssignment(assignmentId, lessonId, label) {
+    const [binding] = await database
+      .select({ assignmentId: schema.lessonAssignment.assignmentId })
+      .from(schema.lessonAssignment)
+      .where(
+        and(
+          eq(schema.lessonAssignment.lessonId, lessonId),
+          eq(schema.lessonAssignment.assignmentId, assignmentId)
+        )
+      )
+      .limit(1);
+    if (!binding) {
+      await database.insert(schema.lessonAssignment).values({
+        lessonId,
+        assignmentId,
+        sortOrder: 0,
+        createdBy: sessions.admin.userId,
+      });
+    }
+
+    const [target] = await database
+      .select({
+        currentVersionId: schema.assignment.currentVersionId,
+        publishedVersionId: schema.assignment.publishedVersionId,
+      })
+      .from(schema.assignment)
+      .where(eq(schema.assignment.id, assignmentId))
+      .limit(1);
+    let versionId = target?.currentVersionId;
+    if (!versionId) {
+      versionId = crypto.randomUUID();
+      await database.insert(schema.assignmentVersion).values({
+        id: versionId,
+        assignmentId,
+        versionNo: 1,
+        name: label,
+        contentDoc: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text: 'Edge test assignment' }],
+            },
+          ],
+        },
+        documentSchemaVersion: 1,
+        changeNote: 'edge fixture',
+        createdBy: sessions.admin.userId,
+      });
+    }
+    await database
+      .update(schema.assignment)
+      .set({
+        currentVersionId: versionId,
+        publishedVersionId: versionId,
+        contentHtml: '<p>Edge test assignment</p>',
+        contentText: 'Edge test assignment',
+        maxAttempts: 1,
+      })
+      .where(eq(schema.assignment.id, assignmentId));
+  }
+
+  await ensurePublishedAssignment(
+    assignmentAId,
+    lessonAId,
+    'Edge Assignment A'
+  );
+  await ensurePublishedAssignment(
+    assignmentBId,
+    lessonBId,
+    'Edge Assignment B'
+  );
+
+  await database
+    .update(schema.course)
+    .set({ excerpt: 'Edge test course' })
+    .where(inArray(schema.course.id, [courseAId, courseBId]));
+  const { publishCourse } =
+    await import('../../src/modules/courses/content-service.ts');
+  for (const courseId of [courseAId, courseBId]) {
+    const [target] = await database
+      .select({
+        draftVersion: schema.course.draftVersion,
+        publishedVersionId: schema.course.publishedVersionId,
+      })
+      .from(schema.course)
+      .where(eq(schema.course.id, courseId))
+      .limit(1);
+    if (!target?.publishedVersionId) {
+      await publishCourse({
+        courseId,
+        expectedDraftVersion: target?.draftVersion,
+        actorId: sessions.admin.userId,
+      });
+      console.log(`  + published course snapshot ${courseId.slice(0, 8)}...`);
+    }
+  }
+
+  const fixtureSubmissionRows = await database
+    .select({ id: schema.submission.id })
+    .from(schema.submission)
+    .where(
+      and(
+        eq(schema.submission.userId, sessions.learner.userId),
+        inArray(schema.submission.assignmentId, [assignmentAId, assignmentBId])
+      )
+    );
+  const fixtureSubmissionIds = fixtureSubmissionRows.map((row) => row.id);
+  if (fixtureSubmissionIds.length) {
+    await database
+      .delete(schema.submissionReview)
+      .where(
+        inArray(schema.submissionReview.submissionId, fixtureSubmissionIds)
+      );
+    await database
+      .delete(schema.submissionAttachment)
+      .where(
+        inArray(schema.submissionAttachment.submissionId, fixtureSubmissionIds)
+      );
+    await database
+      .delete(schema.submission)
+      .where(inArray(schema.submission.id, fixtureSubmissionIds));
+    console.log(
+      `  - cleared ${fixtureSubmissionIds.length} fixture submissions`
+    );
+  }
 
   // ── 6. Grant learner access ──────────────────────────────────────────────
   console.log('\n[6/7] Granting learner access...');

@@ -12,26 +12,28 @@
 | D    | `edge-submission-race.test.mjs`   | 作业提交次数与附件竞争                |
 | E    | `edge-token-lifecycle.test.mjs`   | 授权过期、撤销与已签发 playback token |
 
-**约束**：不修改任何产品代码；发现产品 bug 保留失败测试并标记。
+**修复原则**：先保留失败测试确认根因，再以最小产品改动修复，并保持 fixture 与真实 API 契约一致。
 
 ## 2. 环境信息
 
-| 项目          | 值                                                                      |
-| ------------- | ----------------------------------------------------------------------- |
-| Worktree 路径 | `/Users/macbookpro/Documents/星枢AI/shipany-edge-auth-business`         |
-| 分支          | `codex/edge-auth-business`                                              |
-| 基线提交      | `f3e9604527410ddc58c187e415c072a2bfd4b0a7`                              |
-| 最终提交      | `9e44608528cce52bfe3865953377366ab3e5f1fd`                              |
-| 数据库        | PostgreSQL `postgres://xinshu_dev:xinshu_dev@127.0.0.1:5432/xinshu_dev` |
-| 应用服务      | `http://localhost:3000`（从主 worktree 运行 `pnpm dev`）                |
-| Node          | v22.23.1                                                                |
+| 项目          | 值                                                              |
+| ------------- | --------------------------------------------------------------- |
+| Worktree 路径 | `/Users/macbookpro/Documents/星枢AI/shipany-edge-auth-business` |
+| 分支          | `codex/edge-auth-business`                                      |
+| 产品基线      | `f3e9604527410ddc58c187e415c072a2bfd4b0a7`                      |
+| 修复起点      | `b79d543`                                                       |
+| 数据库        | PostgreSQL，由 `.env.development` 提供 `DATABASE_URL`           |
+| 应用服务      | 默认 `http://localhost:3000`                                    |
+| 测试入口      | `pnpm test:edge`                                                |
 
 ## 3. 文件清单
 
 ```
 tests/backend/
+├── edge-fixture-config.mjs       # 固定 fixture 账号和测试环境变量
 ├── edge-shared.mjs              # 共享基础设施（request/signIn/Barrier/Latch/DB helpers）
 ├── edge-fixture-setup.mjs       # 幂等 fixture 脚本（创建用户/角色/课程/章节/作业/授权）
+├── run-edge-tests.mjs           # 顺序执行 fixture 与测试文件
 ├── edge-teacher-isolation.test.mjs
 ├── edge-rbac-last-admin.test.mjs
 ├── edge-order-concurrency.test.mjs
@@ -42,24 +44,20 @@ tests/backend/
 ## 4. 运行方式
 
 ```bash
-# 前置：确保 postgres 和 dev server (localhost:3000) 运行中
+# 前置：确保 PostgreSQL 运行中
 cd /Users/macbookpro/Documents/星枢AI/shipany-edge-auth-business
 
-# 1. 生成 schema.ts（如不存在）
-node scripts/db-setup.mjs
+# 1. 启动当前分支服务
+pnpm dev
 
-# 2. 安装依赖（如 node_modules 不存在）
-pnpm install --frozen-lockfile
+# 2. 在另一个终端运行全部边缘测试
+EDGE_TEST_BASE_URL=http://localhost:3000 pnpm test:edge
 
-# 3. 创建/更新 fixture 数据（幂等）
-node --import tsx tests/backend/edge-fixture-setup.mjs
-
-# 4. 运行全部边缘测试
-node --import tsx --test tests/backend/edge-*.test.mjs
-
-# 5. 运行单个阶段
-node --import tsx --test tests/backend/edge-teacher-isolation.test.mjs
+# 3. 运行单个阶段（仍会先刷新 fixture）
+EDGE_TEST_BASE_URL=http://localhost:3000 pnpm test:edge -- edge-teacher-isolation.test.mjs
 ```
+
+`VITE_APP_URL` 必须与 `EDGE_TEST_BASE_URL` 同源，否则写请求会被 CSRF 校验拒绝。runner 会加载 `.env.development`、注入固定 fixture 账号，并用 `--test-concurrency=1` 顺序运行测试文件；每个文件内部的并发测试仍由 Barrier 同步执行。
 
 ## 5. Fixture 设计
 
@@ -69,50 +67,50 @@ node --import tsx --test tests/backend/edge-teacher-isolation.test.mjs
   - `edge-teacher-a@fixture.test` — teacher 角色，绑定 courseA
   - `edge-teacher-b@fixture.test` — teacher 角色，绑定 courseB
   - `edge-learner@fixture.test` — 无角色，拥有 courseA 访问资格
-- **课程**：`edge-course-a`（含 chapter/lesson/assignment）、`edge-course-b`
-- **结构**：通过 DB 直插（绕过 admin API 的 `expectedDraftVersion` 乐观锁要求）
-- **幂等性**：所有创建操作先查询是否存在，存在则复用
+- **课程**：`Edge Course A (Isolation)` 与 `Edge Course B (Isolation)`，均含 chapter/lesson/assignment 和完整发布快照
+- **结构**：固定创建 assignmentVersion、lessonAssignment，并通过课程发布服务生成完整 courseVersion 快照
+- **幂等性**：固定实体存在则复用；每次运行清理 edge learner 在 fixture assignment 上的提交
+- **隔离性**：测试文件顺序执行，避免 RBAC session 撤销影响订单、教师与 token 阶段
 
 ## 6. 测试结果（最终运行）
 
-| 阶段             | Pass   | Fail  | Skip  | 说明                                                               |
-| ---------------- | ------ | ----- | ----- | ------------------------------------------------------------------ |
-| A 教师隔离       | 17     | 4     | 0     | 4 fail = fixture 缺少完整 courseVersion                            |
-| B RBAC           | 6      | 3     | 3     | 3 fail = 产品 bug + roles API 格式；3 skip = 依赖 roles API        |
-| C 订单并发       | 9      | 3     | 0     | 全部 3 fail = 产品 bug                                             |
-| D 提交竞争       | 9      | 2     | 0     | 2 fail = fixture 缺少 assignmentVersion                            |
-| E Token          | 10     | 1     | 4     | 1 fail = fixture 无 published version；4 skip = 依赖 manifest 端点 |
-| **既有测试回归** | **19** | **0** | **0** | 无回归                                                             |
+| 阶段       | Pass   | Fail  | Skip  | 说明                                                     |
+| ---------- | ------ | ----- | ----- | -------------------------------------------------------- |
+| A 教师隔离 | 21     | 0     | 0     | 固定 Edge Course A/B 与完整发布快照                      |
+| B RBAC     | 12     | 0     | 0     | 分页、密码确认、session 撤销和全局管理员不变量均真实执行 |
+| C 订单并发 | 12     | 0     | 0     | 重复交易号返回稳定 409，极大天数返回 400                 |
+| D 提交竞争 | 10     | 0     | 1     | attachment race 因缺少 pending attachment fixture 跳过   |
+| E Token    | 12     | 0     | 3     | 2 个 R2 manifest 场景和 1 个公开作品视频场景跳过         |
+| **合计**   | **67** | **0** | **4** | 无产品失败；skip 均有明确外部 fixture 原因               |
 
-## 7. 已确认产品 Bug（稳定复现）
+## 7. 已修复产品 Bug
 
-| #   | 位置                                                               | 现象                                             | 预期                                    |
-| --- | ------------------------------------------------------------------ | ------------------------------------------------ | --------------------------------------- |
-| 1   | `POST /api/course-assignments/:id/submissions` 并发                | 10 并发中 8 个返回 HTTP 500                      | 应返回 409 + `SUBMISSION_LIMIT_REACHED` |
-| 2   | `POST /api/admin/course-orders` 重复 externalTradeNo               | HTTP 500 + `INTERNAL_ERROR`                      | 应返回 409 + 业务错误码                 |
-| 3   | `POST /api/admin/course-access-grants` accessDays=MAX_SAFE_INTEGER | HTTP 500（date 溢出）                            | 应返回 400 参数校验错误                 |
-| 4   | `PATCH /api/admin/users/:id` 自我禁用                              | HTTP 500 "Only HTML requests are supported here" | 应返回 409 业务拒绝                     |
+| #   | 根因                                                                     | 修复后行为                                                                            |
+| --- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| 1   | Drizzle 将 PostgreSQL `23505` 包在 `error.cause`，提交服务只检查顶层错误 | 并发 attemptNo 冲突返回 `409 SUBMISSION_STATE_CONFLICT`；`maxAttempts=1` 恰好一个 201 |
+| 2   | 订单服务同样漏掉嵌套唯一约束错误                                         | 重复 `externalTradeNo` 恰好一个 201、一个 `409 COURSE_ORDER_EXTERNAL_TRADE_CONFLICT`  |
+| 3   | `accessDays/days` 只校验正整数，没有业务上限                             | 统一限制 `1..36500`；超限在课程、订单、手工授权入口返回 400                           |
 
-## 8. 已知 Fixture 限制（非产品 Bug）
+原文档中的“自我禁用产品 Bug”是错误测试契约：正确端点为 `PATCH /api/admin/users/:id/status`，并要求 `currentPassword`。修正测试后稳定返回 `409 SELF_DEACTIVATION_FORBIDDEN`，无需修改产品实现。
 
-| 问题                                               | 原因                                               | 修复方向                                        |
-| -------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
-| 学员端 `/api/courses/:id` 返回 404                 | 课程无完整 `courseVersion`（admin API 要求乐观锁） | fixture 需通过 structure API 正确创建 version   |
-| `/api/course-assignments/:id/submissions` 返回 404 | 同上，需要 published version 中的 assignment 映射  | 同上                                            |
-| Roles API 创建/删除失败                            | 请求体格式或权限校验细节未对齐                     | 需阅读 `src/modules/admin/roles.ts` 确认 schema |
-| Playback manifest 端点 404                         | 需要真实 mediaAsset + HLS manifest 文件            | 需集成 storage 模块或 mock R2                   |
+## 8. 剩余 Fixture 限制
+
+| 问题                                | 原因                                             | 后续方向                               |
+| ----------------------------------- | ------------------------------------------------ | -------------------------------------- |
+| attachment 绑定竞争跳过             | 没有 learner 所有、ready 且仍处于 pending 的附件 | fixture 增加最小 attachment mediaAsset |
+| admin/learner manifest 读取跳过     | 本地未配置 private R2 bucket                     | 使用测试 bucket 或 storage test double |
+| public portfolio token 生命周期跳过 | 没有绑定 ready 视频的 active portfolio case      | 增加专用 portfolio/video fixture       |
 
 ## 9. 审查要点
 
-1. **测试隔离性**：测试是否可能污染开发数据库？（使用 `edge-` 前缀隔离，可安全删除）
-2. **并发正确性**：Barrier/Latch 实现是否正确？是否存在虚假通过？
-3. **断言充分性**：DB 状态验证是否覆盖了所有关键不变量？
-4. **产品 bug 判定**：4 个 bug 是否确认为产品问题而非测试环境问题？
-5. **Fixture 限制**：4 个 fixture 限制是否应视为测试覆盖缺口需要补齐？
+1. **测试隔离性**：固定 fixture 可重复运行；随机角色均清理；fixture submission 每次清理。
+2. **并发正确性**：测试文件顺序执行，文件内部 Barrier 并发；避免跨阶段共享 session 竞争。
+3. **断言充分性**：并发提交断言恰好一个 201、其余稳定 409，并复核 DB attemptNo 唯一性。
+4. **管理员不变量**：开发库可能存在两个以上管理员，因此断言全局有效管理员数不降到 0，而不是错误假设两个 fixture 用户就是全部管理员。
+5. **错误判定**：区分产品错误、错误测试端点、存储配置缺失和 fixture 缺口。
 
 ## 10. 后续建议
 
-- 修复 4 个产品 bug（优先级：#1 并发提交 > #2 重复订单 > #3 边界值 > #4 自我禁用）
-- 补齐 fixture 的 courseVersion 创建逻辑，解锁 Phase A/D/E 的 7 个被阻塞测试
-- 对齐 roles API 请求格式，解锁 Phase B 的 3 个 skip 测试
-- 考虑将 playback token 集成测试对接真实 storage（或 test double）
+- 增加 pending attachment fixture，解锁附件唯一绑定竞争测试。
+- 为 private R2 使用隔离测试 bucket 或 test double，解锁 admin/learner manifest 内容断言。
+- 增加 active portfolio + ready video fixture，完成公开 token 生命周期覆盖。

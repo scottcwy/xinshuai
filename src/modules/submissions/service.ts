@@ -23,6 +23,7 @@ import {
 } from '@/modules/assignments/policy';
 import { hasActiveCourseAccess } from '@/modules/course-access/service';
 import { loadPublishedCourseSnapshot } from '@/modules/courses/lifecycle-service';
+import { isDatabaseUniqueConflict } from '@/lib/database-errors';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -470,24 +471,11 @@ async function hydrateSubmissions(query: any, rows: any[]) {
   }));
 }
 
-function isUniqueConflict(error: unknown) {
-  const typed = error as { code?: unknown; message?: unknown } | null;
-  return (
-    typed?.code === '23505' ||
-    (typeof typed?.message === 'string' &&
-      /unique|duplicate/i.test(typed.message))
-  );
-}
-
 function isAttachmentUniqueConflict(error: unknown) {
-  const typed = error as { constraint?: unknown; message?: unknown } | null;
-  return (
-    typed?.constraint === 'uq_submission_attachment_asset' ||
-    (typeof typed?.message === 'string' &&
-      /uq_submission_attachment_asset|submission_attachment\.asset_id/.test(
-        typed.message
-      ))
-  );
+  return isDatabaseUniqueConflict(error, [
+    'uq_submission_attachment_asset',
+    /submission_attachment\.asset_id/,
+  ]);
 }
 
 export async function createSubmission(input: {
@@ -669,7 +657,9 @@ export async function createSubmission(input: {
         '提交附件已绑定到其他提交'
       );
     }
-    if (isUniqueConflict(error)) {
+    if (
+      isDatabaseUniqueConflict(error, 'uq_submission_assignment_user_attempt')
+    ) {
       throw submissionError(
         'SUBMISSION_STATE_CONFLICT',
         '提交次数已被其他请求占用，请重新读取后重试'

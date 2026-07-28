@@ -104,6 +104,13 @@ test('Phase 5: token lifecycle and authorization boundaries', async (t) => {
 
     // Access manifest
     const manifest = await api(manifestUrl, { cookie: adminCookie });
+    if (
+      manifest.status === 503 &&
+      manifest.json?.code === 'MEDIA_STORAGE_UNAVAILABLE'
+    ) {
+      t2.skip('Private media storage is not configured');
+      return;
+    }
     assertStatus(manifest, 200, 'admin manifest access');
   });
 
@@ -153,10 +160,13 @@ test('Phase 5: token lifecycle and authorization boundaries', async (t) => {
       t2.skip('Cannot issue token');
       return;
     }
-    const { manifestUrl } = tokenResult.json?.data || {};
+    const { playbackToken } = tokenResult.json?.data || {};
+    assert.ok(playbackToken, 'must return playbackToken');
 
-    // Tamper with the token in the URL
-    const tamperedUrl = manifestUrl.replace(/.$/, 'X');
+    const replacement = playbackToken.endsWith('X') ? 'Y' : 'X';
+    const tamperedToken = playbackToken.slice(0, -1) + replacement;
+    const tamperedUrl =
+      '/api/admin/media-playback/' + tamperedToken + '/manifest.m3u8';
     const r = await api(tamperedUrl, { cookie: adminCookie });
     assert.ok(
       [400, 401, 403, 404].includes(r.status),
@@ -282,6 +292,13 @@ test('Phase 5: token lifecycle and authorization boundaries', async (t) => {
     const { manifestUrl } = tokenResult.json?.data || {};
 
     const manifest = await api(manifestUrl, { cookie: learnerCookie });
+    if (
+      manifest.status === 503 &&
+      manifest.json?.code === 'MEDIA_STORAGE_UNAVAILABLE'
+    ) {
+      t2.skip('Private media storage is not configured');
+      return;
+    }
     assertStatus(manifest, 200, 'learner manifest access');
   });
 

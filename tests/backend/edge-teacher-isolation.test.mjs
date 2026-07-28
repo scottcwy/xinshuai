@@ -76,16 +76,22 @@ test('Phase 1: teacher object-level isolation', async (t) => {
   // Resolve fixture IDs from the database
   const database = await getDb();
   const schema = await getSchema();
-  const { eq, and, isNull, desc } = await import('drizzle-orm');
+  const { eq, and, inArray, isNull, desc } = await import('drizzle-orm');
 
   // Find two published restricted courses with teacher bindings
   const courses = await database
     .select({ id: schema.course.id, title: schema.course.title })
     .from(schema.course)
     .where(
-      and(eq(schema.course.isPublished, true), isNull(schema.course.deletedAt))
-    )
-    .limit(10);
+      and(
+        eq(schema.course.isPublished, true),
+        inArray(schema.course.title, [
+          'Edge Course A (Isolation)',
+          'Edge Course B (Isolation)',
+        ]),
+        isNull(schema.course.deletedAt)
+      )
+    );
 
   const teachers = await database
     .select({
@@ -107,8 +113,18 @@ test('Phase 1: teacher object-level isolation', async (t) => {
     .filter((r) => r.teacherUserId === teacherBUserId)
     .map((r) => r.courseId);
 
-  courseAId = coursesForA[0] || '';
-  courseBId = coursesForB[0] || '';
+  courseAId =
+    courses.find(
+      (item) =>
+        item.title === 'Edge Course A (Isolation)' &&
+        coursesForA.includes(item.id)
+    )?.id || '';
+  courseBId =
+    courses.find(
+      (item) =>
+        item.title === 'Edge Course B (Isolation)' &&
+        coursesForB.includes(item.id)
+    )?.id || '';
 
   if (!courseAId || !courseBId) {
     t.skip('Need at least one course bound to each teacher');

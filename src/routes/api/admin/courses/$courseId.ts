@@ -9,6 +9,7 @@ import {
   updateCourse,
 } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
+import { isValidAccessDays } from '@/lib/access-days';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr } from '@/lib/resp';
 
@@ -60,8 +61,7 @@ async function PATCH({
         typeof body.accessPolicy !== 'string') ||
       (body.accessDays !== undefined &&
         body.accessDays !== null &&
-        (!Number.isInteger(body.accessDays) ||
-          (body.accessDays as number) <= 0)) ||
+        !isValidAccessDays(body.accessDays)) ||
       (body.sortOrder !== undefined && !Number.isInteger(body.sortOrder)) ||
       !Number.isInteger(body.expectedDraftVersion)
     ) {
