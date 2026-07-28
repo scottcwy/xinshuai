@@ -45,7 +45,7 @@ test('Docker build context never includes the production environment file', asyn
 test('Dockerfile selects the database provider without a production env file', async () => {
   const dockerfile = await fs.readFile(path.join(root, 'Dockerfile'), 'utf8');
 
-  assert.match(dockerfile, /ARG DATABASE_PROVIDER=sqlite/);
+  assert.match(dockerfile, /ARG DATABASE_PROVIDER=postgres/);
   assert.match(dockerfile, /ENV DATABASE_PROVIDER=\$\{DATABASE_PROVIDER\}/);
   assert.match(dockerfile, /npm install --global pnpm@\$\{PNPM_VERSION\}/);
   assert.doesNotMatch(dockerfile, /corepack prepare/);

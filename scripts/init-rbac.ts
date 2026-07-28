@@ -15,8 +15,11 @@ import * as schema from '../src/config/db/schema';
 import { REGISTERED_PERMISSIONS } from '../src/core/auth/permissions';
 
 async function createScriptDb() {
-  const provider = process.env.DATABASE_PROVIDER || 'sqlite';
-  const url = process.env.DATABASE_URL || 'file:data/local.db';
+  const provider = process.env.DATABASE_PROVIDER || 'postgres';
+  const url =
+    process.env.DATABASE_URL ||
+    (['sqlite', 'turso', 'd1'].includes(provider) ? 'file:data/local.db' : '');
+  if (!url) throw new Error('DATABASE_URL is required');
 
   if (provider === 'postgres' || provider === 'postgresql') {
     const { drizzle } = await import('drizzle-orm/postgres-js');
@@ -88,7 +91,7 @@ const defaultRoles = [
 async function initializeRBAC() {
   console.log('Starting RBAC initialization...\n');
 
-  const provider = process.env.DATABASE_PROVIDER || 'sqlite';
+  const provider = process.env.DATABASE_PROVIDER || 'postgres';
   console.log(`Database provider: ${provider}\n`);
 
   const { db, close } = await createScriptDb();

@@ -3,7 +3,7 @@
 // build always lines up with the runtime dialect.
 //
 // Templates committed to git:
-//   schema.sqlite.ts   (default; also used by turso / d1)
+//   schema.sqlite.ts   (used by sqlite / turso / d1)
 //   schema.postgres.ts (used by postgres / postgresql)
 //   schema.mysql.ts    (mysql)
 //
@@ -49,7 +49,7 @@ const TEMPLATE_BY_PROVIDER = {
   mysql: 'mysql',
 };
 
-const provider = (process.env.DATABASE_PROVIDER || 'sqlite').toLowerCase();
+const provider = (process.env.DATABASE_PROVIDER || 'postgres').toLowerCase();
 const templateName = TEMPLATE_BY_PROVIDER[provider];
 
 if (!templateName) {

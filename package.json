@@ -9,6 +9,7 @@
     "pnpm": "10.30.0"
   },
   "scripts": {
+    "predev": "node scripts/db-setup.mjs",
     "dev": "vite dev --port 3000",
     "prebuild": "node scripts/db-setup.mjs",
     "build": "vite build",
@@ -40,7 +41,7 @@
     "test:e2e": "playwright test",
     "test:ops": "playwright test --config=playwright.ops.config.ts",
     "ops:local:smoke": "node scripts/prodlike-smoke.mjs",
-    "ops:local:down": "docker compose --env-file deploy/compose.env.example -f compose.prodlike.yml down",
+    "ops:local:down": "node scripts/prodlike-down.mjs",
     "test:e2e:install": "playwright install chromium",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

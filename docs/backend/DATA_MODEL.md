@@ -41,19 +41,19 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 
 ## 课程与教学
 
-| 表                      | 关键字段                                                                                                                   |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `course`                | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at` |
-| `course_version`        | `course_id, version_no, snapshot_json, created_by, created_at`                                                             |
-| `course_teacher`        | `course_id, teacher_user_id, assigned_by, created_at`                                                                      |
-| `chapter`               | `course_id, title, sort_order, deleted_at`                                                                                 |
-| `lesson`                | `chapter_id, title, description, video_asset_id, assignment_id, is_required, sort_order, deleted_at`                       |
-| `assignment`            | `name, content_html, content_text, deleted_at`                                                                             |
-| `submission`            | `assignment_id, user_id, attempt_no, content_html, submitted_at`                                                           |
-| `submission_attachment` | `submission_id, asset_id, original_name, size_bytes, created_at`                                                           |
-| `submission_review`     | `submission_id, reviewer_id, grade(0..100), feedback, created_at, invalidated_at`                                          |
-| `lesson_progress`       | `user_id, lesson_id, completed, completed_at, last_activity_at`                                                            |
-| `video_progress`        | `user_id, lesson_id, position_seconds, duration_seconds, updated_at`                                                       |
+| 表                      | 关键字段                                                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `course`                | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at`                                                    |
+| `course_version`        | `course_id, version_no, draft_version, title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, sort_order, snapshot_json, created_by, created_at` |
+| `course_teacher`        | `course_id, teacher_user_id, assigned_by, created_at`                                                                                                                         |
+| `chapter`               | `course_id, title, sort_order, deleted_at`                                                                                                                                    |
+| `lesson`                | `chapter_id, title, description, video_asset_id, assignment_id, is_required, sort_order, deleted_at`                                                                          |
+| `assignment`            | `name, content_html, content_text, deleted_at`                                                                                                                                |
+| `submission`            | `assignment_id, user_id, attempt_no, content_html, submitted_at`                                                                                                              |
+| `submission_attachment` | `submission_id, asset_id, original_name, size_bytes, created_at`                                                                                                              |
+| `submission_review`     | `submission_id, reviewer_id, grade(0..100), feedback, created_at, invalidated_at`                                                                                             |
+| `lesson_progress`       | `user_id, lesson_id, completed, completed_at, last_activity_at`                                                                                                               |
+| `video_progress`        | `user_id, lesson_id, position_seconds, duration_seconds, updated_at`                                                                                                          |
 
 约束：
 

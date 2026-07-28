@@ -28,7 +28,7 @@ const driverStub = new URL('./src/core/db/driver-stub.ts', import.meta.url)
   .pathname;
 
 // Prefer wrangler.jsonc over the build-time env, which can be polluted by
-// .env.local (e.g. DATABASE_PROVIDER=sqlite for local dev).
+// .env.local (e.g. DATABASE_PROVIDER=sqlite when explicitly targeting SQLite).
 function workersDbProvider(): string {
   try {
     const raw = readFileSync(

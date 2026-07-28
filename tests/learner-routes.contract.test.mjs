@@ -31,11 +31,17 @@ describe('learner route surface', () => {
   });
 
   it('keeps historical courses on public structure and history progress', () => {
-    const source = read('src/routes/learn/courses/$courseId.tsx');
+    const source = read('src/routes/learn/courses/$courseId/index.tsx');
     assert.match(source, /\/api\/public\/courses\/\$\{courseId\}/);
     assert.match(source, /accessState === 'historical'/);
     assert.match(source, /\/api\/me\/courses\/\$\{courseId\}\/progress/);
     assert.match(source, /\/api\/me\/courses\/\$\{courseId\}\/assignments/);
+  });
+
+  it('renders nested lesson routes through the course layout outlet', () => {
+    const source = read('src/routes/learn/courses/$courseId.tsx');
+    assert.match(source, /from '@tanstack\/react-router'/);
+    assert.match(source, /<Outlet\s*\/>/);
   });
 
   it('loads standalone assignment metadata and enforces its access state', () => {
@@ -55,6 +61,11 @@ describe('learner playback', () => {
     assert.match(source, /from 'hls\.js'/);
     assert.match(source, /canPlayType\('application\/vnd\.apple\.mpegurl'\)/);
     assert.match(source, /Hls\.isSupported\(\)/);
+    assert.ok(
+      source.indexOf('Hls.isSupported()') <
+        source.indexOf("video.canPlayType('application/vnd.apple.mpegurl')"),
+      'Hls.js must be preferred before the native HLS fallback'
+    );
     assert.match(source, /hls\.destroy\(\)/);
     assert.match(source, /removeAttribute\('src'\)/);
     assert.match(source, /video\.load\(\)/);

@@ -1,4 +1,4 @@
-name: ${COMPOSE_PROJECT_NAME:-staraigc-prodlike}
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required; use pnpm ops:local:smoke}
 
 x-app-environment: &app-environment
   NODE_ENV: production
@@ -76,7 +76,8 @@ services:
     networks: [backend]
 
   migrate:
-    image: ${TOOLS_IMAGE:-staraigc-tools:prodlike}
+    image: ${TOOLS_IMAGE:?TOOLS_IMAGE is required}
+    pull_policy: ${COMPOSE_PULL_POLICY:-missing}
     platform: ${TARGET_PLATFORM:-linux/amd64}
     build:
       context: .
@@ -94,7 +95,8 @@ services:
     networks: [backend]
 
   app:
-    image: ${APP_IMAGE:-staraigc-app:prodlike}
+    image: ${APP_IMAGE:?APP_IMAGE is required}
+    pull_policy: ${COMPOSE_PULL_POLICY:-missing}
     platform: ${TARGET_PLATFORM:-linux/amd64}
     build:
       context: .
@@ -132,7 +134,8 @@ services:
     networks: [backend]
 
   media-worker:
-    image: ${WORKER_IMAGE:-staraigc-media-worker:prodlike}
+    image: ${WORKER_IMAGE:?WORKER_IMAGE is required}
+    pull_policy: ${COMPOSE_PULL_POLICY:-missing}
     platform: ${TARGET_PLATFORM:-linux/amd64}
     build:
       context: .
