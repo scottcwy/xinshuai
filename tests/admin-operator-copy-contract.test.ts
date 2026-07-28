@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
 const read = (path: string) => readFile(new URL(path, root), 'utf8');
 
 const operatorRoutes = [
-  'src/routes/admin/users.tsx',
+  'src/routes/admin/users/index.tsx',
   'src/routes/admin/users/$userId.tsx',
   'src/routes/admin/roles.tsx',
   'src/routes/admin/permissions.tsx',
@@ -61,4 +61,28 @@ test('operator pages retain only secondary identifiers needed for operations', a
   assert.doesNotMatch(brand, /Logo 资产 ID/);
   assert.doesNotMatch(media, /按创建者 ID 筛选|资产 ID/);
   assert.doesNotMatch(audit, /对象 ID|操作者 ID/);
+});
+
+test('audit copy names every current role and assignment operation', async () => {
+  const audit = await read('src/routes/admin/audit-log.tsx');
+
+  for (const action of [
+    'assignment.create',
+    'assignment.delete',
+    'assignment.publish',
+    'assignment.update',
+    'assignment.version.restore',
+    'lesson.assignments.update',
+    'role.created',
+    'role.deleted',
+    'role.updated',
+    'submission.review.invalidate',
+    'user.roles_changed',
+  ]) {
+    assert.match(audit, new RegExp(`'${action.replaceAll('.', '\\.')}':`));
+  }
+
+  for (const resource of ['assignment', 'lesson', 'submission_review']) {
+    assert.match(audit, new RegExp(`\\b${resource}:`));
+  }
 });
