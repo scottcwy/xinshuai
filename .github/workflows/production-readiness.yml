@@ -1,0 +1,101 @@
+name: production-readiness
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub Environment containing the deployment URL and smoke credentials
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+concurrency:
+  group: production-readiness-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  supply-chain:
+    name: High-severity dependency gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.30.0 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level=high
+
+  deployment-blackbox:
+    name: Deployment black-box gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    env:
+      CI: 'true'
+      OPS_BASE_URL: ${{ vars.OPS_BASE_URL }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate environment contract
+        run: test -n "$OPS_BASE_URL"
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.30.0 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:ops
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ops-playwright-report-${{ inputs.environment }}
+          path: playwright-report/ops/
+          retention-days: 30
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ops-playwright-results-${{ inputs.environment }}
+          path: test-results/ops/
+          retention-days: 14
+
+  real-media-smoke:
+    name: Auth and real R2 playback gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    env:
+      SMOKE_BASE_URL: ${{ vars.OPS_BASE_URL }}
+      INTEGRATION_MEDIA_SMOKE: 'true'
+      INTEGRATION_ADMIN_EMAIL: ${{ secrets.INTEGRATION_ADMIN_EMAIL }}
+      INTEGRATION_ADMIN_PASSWORD: ${{ secrets.INTEGRATION_ADMIN_PASSWORD }}
+      INTEGRATION_LEARNER_EMAIL: ${{ secrets.INTEGRATION_LEARNER_EMAIL }}
+      INTEGRATION_LEARNER_PASSWORD: ${{ secrets.INTEGRATION_LEARNER_PASSWORD }}
+      INTEGRATION_VIDEO_ASSET_ID: ${{ vars.INTEGRATION_VIDEO_ASSET_ID }}
+      INTEGRATION_SUBMISSION_ATTACHMENT_ID: ${{ vars.INTEGRATION_SUBMISSION_ATTACHMENT_ID }}
+      INTEGRATION_PORTFOLIO_CASE_ID: ${{ vars.INTEGRATION_PORTFOLIO_CASE_ID }}
+      INTEGRATION_LESSON_ID: ${{ vars.INTEGRATION_LESSON_ID }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate environment contract
+        run: |
+          test -n "$SMOKE_BASE_URL"
+          test -n "$INTEGRATION_ADMIN_EMAIL"
+          test -n "$INTEGRATION_ADMIN_PASSWORD"
+          test -n "$INTEGRATION_LEARNER_EMAIL"
+          test -n "$INTEGRATION_LEARNER_PASSWORD"
+          test -n "$INTEGRATION_VIDEO_ASSET_ID"
+          test -n "$INTEGRATION_SUBMISSION_ATTACHMENT_ID"
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.30.0 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm integration:smoke

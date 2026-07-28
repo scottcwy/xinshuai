@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = (path) => readFileSync(path, 'utf8');
+
+test('repository configures Playwright as a responsive and CLS quality gate', () => {
+  assert.equal(existsSync('playwright.config.ts'), true);
+  assert.equal(existsSync('tests/e2e/public-pages-quality.spec.ts'), true);
+  assert.equal(existsSync('.github/workflows/playwright-quality.yml'), true);
+
+  const packageJson = JSON.parse(read('package.json'));
+  assert.equal(packageJson.scripts['test:e2e'], 'playwright test');
+  assert.equal(
+    packageJson.scripts['test:e2e:install'],
+    'playwright install chromium'
+  );
+  assert.equal(
+    typeof packageJson.devDependencies['@playwright/test'],
+    'string'
+  );
+
+  const config = read('playwright.config.ts');
+  assert.match(config, /name: 'mobile-390'/);
+  assert.match(config, /name: 'tablet-768'/);
+  assert.match(config, /name: 'desktop-1440'/);
+  assert.match(config, /trace: 'on-first-retry'/);
+  assert.match(config, /screenshot: 'only-on-failure'/);
+
+  const qualitySpec = read('tests/e2e/public-pages-quality.spec.ts');
+  assert.match(qualitySpec, /scrollWidth/);
+  assert.match(qualitySpec, /layout-shift/);
+  assert.match(qualitySpec, /naturalWidth/);
+
+  const gitignore = read('.gitignore');
+  assert.match(gitignore, /^playwright-report\/$/m);
+  assert.match(gitignore, /^test-results\/$/m);
+});

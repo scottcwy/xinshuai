@@ -87,6 +87,8 @@ export function StarNavigation() {
           <img
             src="/logo.png"
             alt=""
+            width={1886}
+            height={834}
             className="size-full object-contain object-left"
           />
         </Link>

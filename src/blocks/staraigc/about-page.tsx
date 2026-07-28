@@ -140,6 +140,8 @@ export function AboutPageBlock() {
                 <img
                   src="/meeai-index2/about-img.jpg"
                   alt="抽象建筑与未来城市视觉"
+                  width={1202}
+                  height={800}
                   loading="lazy"
                   decoding="async"
                 />
@@ -239,6 +241,8 @@ export function AboutPageBlock() {
                     <img
                       src={teamImages[index]}
                       alt={member.name}
+                      width={400}
+                      height={550}
                       loading="lazy"
                       decoding="async"
                     />

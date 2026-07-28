@@ -25,6 +25,49 @@
 
 `media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
 
+Worker 接收 `SIGTERM/SIGINT` 后停止领取新任务；当前轮处理结束后关闭数据库连接并以
+状态码 0 退出。`stop_grace_period: 2h` 只用于给在途转码和补偿清理留时间，空闲
+Worker 不应等待到强杀超时。
+
+### 本地生产拓扑演练
+
+仓库的 `compose.prodlike.yml` 用于在本地验证腾讯云 4C8G 目标拓扑，不连接或
+修改远程服务器。默认使用 `linux/amd64`，仅将 Caddy 绑定到
+`127.0.0.1:8080/8443`；PostgreSQL、ClamAV、Web 和 Worker 均不发布宿主机端口。
+
+```bash
+pnpm ops:local:smoke
+```
+
+该命令依次执行 Compose 配置校验、构建 Web/Worker/Tools 镜像、启动
+PostgreSQL 和 ClamAV、运行 forward-only migration、启动 Web/Worker/Caddy，
+最后对 Caddy 入口执行 Playwright Ops。容器保留以便查看日志，演练后执行：
+
+```bash
+pnpm ops:local:down
+```
+
+默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
+本地示例的 `NODE_IMAGE` 使用 DaoCloud 镜像以避免 Docker Hub 在中国网络的超时；
+`PNPM_REGISTRY` 使用可覆盖的国内 npm 镜像，Dockerfile 同时复用 BuildKit pnpm
+下载缓存，避免偶发网络中断导致每次从零下载依赖。
+正式发布必须在 CI 中将已验证的 Node 22 多架构镜像同步到腾讯云 CCR，并将
+`NODE_IMAGE` 替换为带 digest 的 CCR 地址；`PNPM_REGISTRY` 应替换为受控的企业
+代理源或经过审核的镜像源。服务器不现场构建业务镜像。
+要演练真实 R2，创建不入库的环境文件并显式指定：
+
+```bash
+OPS_COMPOSE_ENV_FILE=/absolute/path/to/compose.env pnpm ops:local:smoke
+```
+
+4C8G 资源上限为：Web `900m/0.75 CPU`、Worker `2300m/1.75 CPU`、
+PostgreSQL `1800m/0.75 CPU`、ClamAV `1900m/0.5 CPU`、Caddy `200m/0.25 CPU`。
+内存合计约 7.1 GB，为宿主机、Docker 和页缓存保留约 0.9 GB；生产机仍应
+配置 2-4 GB swap 作为故障缓冲。
+
+本地演练验证 ClamAV 容器健康，但不代替上传 API 的无害文件/EICAR/R2 补偿
+清理 smoke；这些仍需在配置真实 R2 的隔离预发环境验收。
+
 ## PostgreSQL 初始配置
 
 ```text

@@ -1,0 +1,203 @@
+name: ${COMPOSE_PROJECT_NAME:-staraigc-prodlike}
+
+x-app-environment: &app-environment
+  NODE_ENV: production
+  DATABASE_PROVIDER: postgres
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-10}
+  DB_SINGLETON_ENABLED: 'true'
+  AUTH_URL: ${AUTH_URL:?AUTH_URL is required}
+  AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+  VITE_APP_URL: ${VITE_APP_URL:?VITE_APP_URL is required}
+  CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY:?CONFIG_ENCRYPTION_KEY is required}
+  MEDIA_TEMP_DIR: /opt/staraigc/tmp/media
+  MEDIA_CLAMAV_HOST: clamav
+  MEDIA_CLAMAV_PORT: '3310'
+  MEDIA_FFMPEG_PATH: ffmpeg
+  MEDIA_FFPROBE_PATH: ffprobe
+  MEDIA_PLAYBACK_SECRET: ${MEDIA_PLAYBACK_SECRET:?MEDIA_PLAYBACK_SECRET is required}
+  R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET:-}
+  R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT:-}
+  R2_PUBLIC_DOMAIN: ${R2_PUBLIC_DOMAIN:-}
+  R2_PUBLIC_ACCESS_KEY: ${R2_PUBLIC_ACCESS_KEY:-}
+  R2_PUBLIC_SECRET_KEY: ${R2_PUBLIC_SECRET_KEY:-}
+  R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-}
+  R2_PRIVATE_ENDPOINT: ${R2_PRIVATE_ENDPOINT:-}
+  R2_PRIVATE_ACCESS_KEY: ${R2_PRIVATE_ACCESS_KEY:-}
+  R2_PRIVATE_SECRET_KEY: ${R2_PRIVATE_SECRET_KEY:-}
+
+services:
+  postgres:
+    image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
+    platform: ${TARGET_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    command:
+      - postgres
+      - -c
+      - max_connections=30
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - wal_compression=on
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1800m
+    cpus: 0.75
+    pids_limit: 200
+    shm_size: 256mb
+    networks: [backend]
+
+  clamav:
+    image: clamav/clamav:stable@sha256:7f5389ccaa2368c383fa80e167ccfe44348d71e685f926fce4755eed1757673a
+    platform: linux/amd64
+    restart: unless-stopped
+    volumes:
+      - clamav_data:/var/lib/clamav
+    mem_limit: 1900m
+    cpus: 0.5
+    pids_limit: 200
+    networks: [backend]
+
+  migrate:
+    image: ${TOOLS_IMAGE:-staraigc-tools:prodlike}
+    platform: ${TARGET_PLATFORM:-linux/amd64}
+    build:
+      context: .
+      target: tools
+      args:
+        DATABASE_PROVIDER: postgres
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
+        PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    profiles: [tools]
+    networks: [backend]
+
+  app:
+    image: ${APP_IMAGE:-staraigc-app:prodlike}
+    platform: ${TARGET_PLATFORM:-linux/amd64}
+    build:
+      context: .
+      target: runner
+      args:
+        DATABASE_PROVIDER: postgres
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
+        PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
+        VITE_APP_URL: ${VITE_APP_URL:?VITE_APP_URL is required}
+    restart: unless-stopped
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    volumes:
+      - ${MEDIA_TEMP_HOST_PATH:-./data/media-tmp}:/opt/staraigc/tmp/media
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    mem_limit: 900m
+    cpus: 0.75
+    pids_limit: 200
+    networks: [backend]
+
+  media-worker:
+    image: ${WORKER_IMAGE:-staraigc-media-worker:prodlike}
+    platform: ${TARGET_PLATFORM:-linux/amd64}
+    build:
+      context: .
+      target: worker
+      args:
+        DATABASE_PROVIDER: postgres
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
+        PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
+    restart: unless-stopped
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    volumes:
+      - ${MEDIA_TEMP_HOST_PATH:-./data/media-tmp}:/opt/staraigc/tmp/media
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    healthcheck:
+      test: [CMD, node, -e, 'process.kill(1, 0)']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 2300m
+    cpus: 1.75
+    pids_limit: 300
+    stop_grace_period: 2h
+    networks: [backend]
+
+  caddy:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    platform: ${TARGET_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    environment:
+      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:?CADDY_SITE_ADDRESS is required}
+    ports:
+      - ${CADDY_BIND_IP:-127.0.0.1}:${CADDY_HTTP_PORT:-8080}:80
+      - ${CADDY_BIND_IP:-127.0.0.1}:${CADDY_HTTPS_PORT:-8443}:443
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1/health/live]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 200m
+    cpus: 0.25
+    pids_limit: 100
+    networks: [edge, backend]
+
+volumes:
+  postgres_data:
+  clamav_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+  backend:
+    internal: true
