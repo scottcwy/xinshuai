@@ -40,7 +40,7 @@ export default defineConfig({
     ? undefined
     : {
         command:
-          "sh -c 'export DATABASE_PROVIDER=sqlite DATABASE_URL=file:data/playwright.db AUTH_SECRET=playwright-only-secret VITE_APP_URL=http://127.0.0.1:4173; node scripts/prepare-playwright-db.mjs && pnpm db:setup && pnpm db:push --force && exec pnpm exec vite dev --host 127.0.0.1 --port 4173'",
+          "sh -c 'export DATABASE_PROVIDER=sqlite DATABASE_URL=file:data/playwright.db AUTH_SECRET=playwright-only-secret VITE_APP_URL=http://127.0.0.1:4173 PORT=4173 HOST=127.0.0.1; node scripts/prepare-playwright-db.mjs && pnpm db:setup && pnpm db:push --force && pnpm build && exec pnpm start'",
         url: localBaseUrl,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
