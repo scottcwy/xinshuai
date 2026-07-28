@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.10-alpine
+        image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
         env:
           POSTGRES_USER: staraigc
           POSTGRES_PASSWORD: staraigc-ci
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [runner, worker, tools]
+        target: [runner, worker, tools, ops]
     permissions:
       contents: read
     steps:
@@ -82,6 +82,7 @@ jobs:
           context: .
           build-args: DATABASE_PROVIDER=postgres
           target: ${{ matrix.target }}
+          platforms: linux/amd64
           push: false
 
   image-publish:
@@ -99,6 +100,8 @@ jobs:
             image_suffix: worker
           - target: tools
             image_suffix: tools
+          - target: ops
+            image_suffix: ops
     permissions:
       contents: read
       packages: write
@@ -123,11 +126,67 @@ jobs:
             type=raw,value=main,enable={{is_default_branch}}
             type=ref,event=tag
       - name: Build and publish image
+        id: build
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: .
           build-args: DATABASE_PROVIDER=postgres
           target: ${{ matrix.target }}
+          platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Write image digest
+        if: github.event_name == 'push'
+        run: |
+          test -n "${{ steps.build.outputs.digest }}"
+          mkdir -p digest
+          printf '%s\n' '${{ steps.build.outputs.digest }}' > "digest/${{ matrix.image_suffix }}.digest"
+
+      - name: Upload image digest
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: image-digest-${{ matrix.image_suffix }}
+          path: digest/${{ matrix.image_suffix }}.digest
+          if-no-files-found: error
+          retention-days: 90
+
+  release-manifest:
+    if: github.event_name == 'push'
+    needs: image-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Download image digests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: image-digest-*
+          path: digest
+          merge-multiple: true
+      - name: Build release manifest
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+        run: |
+          node scripts/build-release-manifest.mjs \
+            --sha "$RELEASE_SHA" \
+            --image-prefix "$IMAGE_PREFIX" \
+            --input-dir digest \
+            --output release-manifest.json
+      - name: Upload release manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-manifest-${{ github.sha }}
+          path: release-manifest.json
+          if-no-files-found: error
+          retention-days: 365

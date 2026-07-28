@@ -24,6 +24,37 @@ function redactErrorMessage(error, secrets) {
   );
 }
 
+const KEY_TABLE_STATS_QUERY = `
+  SELECT coalesce(
+    json_object_agg(relname, n_live_tup ORDER BY relname),
+    '{}'::json
+  )::text
+  FROM pg_stat_user_tables
+  WHERE schemaname = 'public'
+    AND relname IN (
+      'user', 'course', 'course_version', 'media_asset', 'media_job',
+      'assignment', 'submission', 'inquiry', 'storage_capacity_snapshot'
+    )
+`;
+
+async function collectKeyTableStats(restoreDatabaseUrl) {
+  await execFile('psql', [
+    `--dbname=${restoreDatabaseUrl}`,
+    '--command=ANALYZE',
+  ]);
+  const { stdout } = await execFile('psql', [
+    `--dbname=${restoreDatabaseUrl}`,
+    '--no-align',
+    '--tuples-only',
+    `--command=${KEY_TABLE_STATS_QUERY}`,
+  ]);
+  try {
+    return JSON.parse(stdout.trim() || '{}');
+  } catch {
+    throw new Error('restore key table statistics were not valid JSON');
+  }
+}
+
 export async function runRestoreCheck(env = process.env) {
   if (env.NODE_ENV === 'production' || env.ALLOW_RESTORE_CHECK !== 'true') {
     throw new Error(
@@ -37,6 +68,8 @@ export async function runRestoreCheck(env = process.env) {
     await execFile('pg_restore', ['--list', backupFile]);
     await execFile('pg_restore', [
       '--exit-on-error',
+      '--clean',
+      '--if-exists',
       '--no-owner',
       `--dbname=${restoreDatabaseUrl}`,
       backupFile,
@@ -47,8 +80,12 @@ export async function runRestoreCheck(env = process.env) {
       '--tuples-only',
       '--command=select 1',
     ]);
-    logEvent('postgres_restore_check_succeeded', { backupFile });
-    return true;
+    const keyTableStats = await collectKeyTableStats(restoreDatabaseUrl);
+    logEvent('postgres_restore_check_succeeded', {
+      backupFile,
+      keyTableStats,
+    });
+    return { keyTableStats };
   } catch (error) {
     logEvent('postgres_restore_check_failed', {
       backupFile,

@@ -1,6 +1,10 @@
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
+
+import { buildS3ApiArgs } from './r2-cli.mjs';
 
 const execFile = promisify(execFileCallback);
 
@@ -45,8 +49,30 @@ async function pruneLocalBackups(directory, retention) {
   }
   files.sort((left, right) => right.mtimeMs - left.mtimeMs);
   await Promise.all(
-    files.slice(retention).map((file) => unlink(file.filePath))
+    files
+      .slice(retention)
+      .flatMap((file) =>
+        [file.filePath, `${file.filePath}.sha256`, `${file.filePath}.json`].map(
+          async (path) => unlink(path).catch(() => undefined)
+        )
+      )
   );
+}
+
+async function sha256File(filePath) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+function awsEnvironment(env, accessKeyId, secretAccessKey) {
+  return {
+    ...env,
+    AWS_ACCESS_KEY_ID: accessKeyId,
+    AWS_SECRET_ACCESS_KEY: secretAccessKey,
+    AWS_DEFAULT_REGION: 'auto',
+    AWS_EC2_METADATA_DISABLED: 'true',
+  };
 }
 
 export async function runBackup(env = process.env) {
@@ -56,6 +82,7 @@ export async function runBackup(env = process.env) {
   const accessKeyId = requiredEnv(env, 'BACKUP_R2_ACCESS_KEY_ID');
   const secretAccessKey = requiredEnv(env, 'BACKUP_R2_SECRET_ACCESS_KEY');
   const backupDir = env.BACKUP_DIR?.trim() || DEFAULT_BACKUP_DIR;
+  const schemaVersion = env.BACKUP_SCHEMA_VERSION?.trim() || 'unknown';
   const retention = Number(
     env.BACKUP_LOCAL_RETENTION || DEFAULT_LOCAL_RETENTION
   );
@@ -67,6 +94,8 @@ export async function runBackup(env = process.env) {
   const filename = `postgres-${backupTimestamp()}.dump`;
   const filePath = `${backupDir}/${filename}`;
   const objectKey = `postgres/${filename}`;
+  const checksumPath = `${filePath}.sha256`;
+  const metadataPath = `${filePath}.json`;
 
   try {
     await execFile('pg_dump', [
@@ -76,35 +105,69 @@ export async function runBackup(env = process.env) {
       `--file=${filePath}`,
     ]);
     await execFile('pg_restore', ['--list', filePath]);
+    const fileStat = await stat(filePath);
+    const checksum = await sha256File(filePath);
+    const metadata = {
+      schemaVersion,
+      objectKey,
+      bytes: fileStat.size,
+      sha256: checksum,
+      createdAt: new Date().toISOString(),
+    };
+    await writeFile(checksumPath, `${checksum}  ${filename}\n`, {
+      mode: 0o600,
+    });
+    await writeFile(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`, {
+      mode: 0o600,
+    });
 
+    const aws = env.AWS_CLI_BIN?.trim() || 'aws';
+    const awsEnv = awsEnvironment(env, accessKeyId, secretAccessKey);
+    const upload = async (path, key, contentType) =>
+      execFile(
+        aws,
+        [
+          's3',
+          'cp',
+          path,
+          `s3://${backupBucket}/${key}`,
+          '--endpoint-url',
+          r2Endpoint,
+          '--only-show-errors',
+          '--content-type',
+          contentType,
+        ],
+        { env: awsEnv }
+      );
+    await upload(filePath, objectKey, 'application/octet-stream');
+    await upload(`${filePath}.sha256`, `${objectKey}.sha256`, 'text/plain');
+    await upload(`${filePath}.json`, `${objectKey}.json`, 'application/json');
     await execFile(
-      env.AWS_CLI_BIN?.trim() || 'aws',
-      [
-        's3',
-        'cp',
-        filePath,
-        `s3://${backupBucket}/${objectKey}`,
-        '--endpoint-url',
-        r2Endpoint,
-        '--only-show-errors',
-      ],
-      {
-        env: {
-          ...env,
-          AWS_ACCESS_KEY_ID: accessKeyId,
-          AWS_SECRET_ACCESS_KEY: secretAccessKey,
-          AWS_DEFAULT_REGION: 'auto',
-          AWS_EC2_METADATA_DISABLED: 'true',
-        },
-      }
+      aws,
+      buildS3ApiArgs('head-object', {
+        bucket: backupBucket,
+        key: objectKey,
+        endpoint: r2Endpoint,
+      }),
+      { env: awsEnv }
     );
     await pruneLocalBackups(backupDir, retention);
     logEvent('postgres_backup_succeeded', {
       file: filename,
       objectKey,
       bucket: backupBucket,
+      bytes: fileStat.size,
+      sha256: checksum,
+      schemaVersion,
     });
-    return { filePath, objectKey, bucket: backupBucket };
+    return {
+      filePath,
+      objectKey,
+      bucket: backupBucket,
+      bytes: fileStat.size,
+      sha256: checksum,
+      schemaVersion,
+    };
   } catch (error) {
     logEvent('postgres_backup_failed', {
       file: filename,

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the StarAIGC PostgreSQL backup
+Requires=docker.service staraigc.service
+After=docker.service staraigc.service
+OnFailure=staraigc-alert@backup.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/staraigc
+ExecStart=/opt/staraigc/bin/staraigc-compose --profile backup run --rm backup
+TimeoutStartSec=2h

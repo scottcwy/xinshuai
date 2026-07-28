@@ -44,6 +44,10 @@ const compose = [
   composeFile,
   '--profile',
   'tools',
+  '--profile',
+  'backup',
+  '--profile',
+  'capacity',
 ];
 const composeEnvironment = getComposeEnvironment(
   process.cwd(),
@@ -56,7 +60,7 @@ mkdirSync(readEnvValue('MEDIA_TEMP_HOST_PATH') || './data/media-tmp', {
 });
 
 runCompose(['config', '--quiet']);
-runCompose(['build', 'app', 'media-worker', 'migrate'], {
+runCompose(['build', 'app', 'media-worker', 'migrate', 'backup'], {
   timeout: 20 * 60_000,
 });
 runCompose(
@@ -82,6 +86,11 @@ runCompose([
   '180',
   'caddy',
 ]);
+
+if (process.env.OPS_LOCAL_OPS_SMOKE === 'true') {
+  runCompose(['run', '--rm', 'backup'], { timeout: 20 * 60_000 });
+  runCompose(['run', '--rm', 'capacity'], { timeout: 20 * 60_000 });
+}
 
 const port = readEnvValue('CADDY_HTTP_PORT') || '8080';
 run('pnpm', ['test:ops'], {

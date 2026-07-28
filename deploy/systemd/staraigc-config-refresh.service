@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh StarAIGC production configuration
+Wants=network-online.target
+After=network-online.target
+OnFailure=staraigc-alert@config-refresh.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/staraigc
+EnvironmentFile=/etc/staraigc/config.env
+ExecStart=/opt/staraigc/bin/refresh-config.sh
