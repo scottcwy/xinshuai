@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { z } from 'zod';
 
 import {
   apiDelete,
-  ApiError,
   apiGet,
   apiPatch,
   apiPost,
@@ -25,11 +23,9 @@ import {
   AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
-import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -38,104 +34,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Field, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
 
-import { MediaAssetField } from './-media-asset-picker';
 import type { AdminPortfolioCase } from './-portfolio-types';
+import { DeleteConfirmationDialog } from './-team-delete-dialog';
+import { renderTeamFields } from './-team-form-fields';
+import {
+  emptyForm,
+  PAGE_SIZE,
+  teamSchema,
+  toFormValue,
+  toRequestValue,
+  type IsActiveFilter,
+} from './-team-shared';
 import type { AdminTeamMember } from './-team-types';
-
-const PAGE_SIZE = 10;
-type IsActiveFilter = 'all' | 'active' | 'inactive';
-
-interface TeamForm {
-  name: string;
-  role: string;
-  location: string;
-  experience: string;
-  education: string;
-  honors: string;
-  bio: string;
-  experienceItems: string[];
-  portraitImageAssetId: string;
-  portfolioCaseIds: string[];
-  sortOrder: number;
-}
-
-const teamSchema = z.object({
-  name: z.string().trim().min(1, '姓名不能为空').max(200),
-  role: z.string().trim().min(1, '职位不能为空').max(200),
-  location: z.string().max(200),
-  experience: z.string().max(5000),
-  education: z.string().max(5000),
-  honors: z.string().max(5000),
-  bio: z.string().max(5000),
-  experienceItems: z.array(z.string().max(1000)).max(20),
-  portraitImageAssetId: z.string().max(128),
-  portfolioCaseIds: z.array(z.string().min(1).max(128)).max(20),
-  sortOrder: z.number().int().min(0).max(100000),
-});
-
-const emptyForm: TeamForm = {
-  name: '',
-  role: '',
-  location: '',
-  experience: '',
-  education: '',
-  honors: '',
-  bio: '',
-  experienceItems: [],
-  portraitImageAssetId: '',
-  portfolioCaseIds: [],
-  sortOrder: 0,
-};
-
-function toFormValue(item: AdminTeamMember): TeamForm {
-  return {
-    name: item.name,
-    role: item.role,
-    location: item.location,
-    experience: item.experience,
-    education: item.education,
-    honors: item.honors,
-    bio: item.bio,
-    experienceItems: item.experienceItems,
-    portraitImageAssetId: item.portraitImageAssetId ?? '',
-    portfolioCaseIds: item.portfolioCaseIds,
-    sortOrder: item.sortOrder,
-  };
-}
-
-function toRequestValue(value: TeamForm, isActive: boolean) {
-  return {
-    name: value.name.trim(),
-    role: value.role.trim(),
-    location: value.location.trim(),
-    experience: value.experience.trim(),
-    education: value.education.trim(),
-    honors: value.honors.trim(),
-    bio: value.bio.trim(),
-    experienceItems: nonEmptyText(value.experienceItems),
-    portraitImageAssetId: value.portraitImageAssetId.trim() || null,
-    portfolioCaseIds: [...new Set(value.portfolioCaseIds)],
-    sortOrder: Number(value.sortOrder),
-    isActive,
-  };
-}
-
-function withoutIndex<T>(values: T[], index: number) {
-  return values.slice(0, index).concat(values.slice(index + 1));
-}
-
-function nonEmptyText(values: string[]) {
-  return values.reduce<string[]>((result, value) => {
-    const trimmed = value.trim();
-    if (trimmed) result.push(trimmed);
-    return result;
-  }, []);
-}
 
 function TeamPage() {
   const permissionsQuery = useUserPermissions();
@@ -399,263 +310,6 @@ function TeamPage() {
     },
   ];
 
-  function renderTeamFields(form: typeof createForm) {
-    const portfolioOptions = portfolioOptionsQuery.data?.items ?? [];
-    return (
-      <div className="space-y-4 py-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <form.Field name="name">
-            {(field) => (
-              <TextField
-                field={field}
-                label="姓名"
-                placeholder="输入成员姓名"
-              />
-            )}
-          </form.Field>
-          <form.Field name="role">
-            {(field) => (
-              <TextField
-                field={field}
-                label="职位"
-                placeholder="输入公开职位"
-              />
-            )}
-          </form.Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <form.Field name="location">
-            {(field) => (
-              <TextField field={field} label="地点" placeholder="可选" />
-            )}
-          </form.Field>
-          <form.Field name="sortOrder">
-            {(field) => (
-              <TextField
-                field={field}
-                label="排序"
-                type="number"
-                placeholder="0"
-              />
-            )}
-          </form.Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <form.Field name="experience">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor={field.name}>经历</FieldLabel>
-                <Textarea
-                  id={field.name}
-                  name={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  rows={4}
-                  placeholder="输入主要经历"
-                />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="education">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor={field.name}>教育背景</FieldLabel>
-                <Textarea
-                  id={field.name}
-                  name={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  rows={4}
-                  placeholder="可选"
-                />
-              </Field>
-            )}
-          </form.Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <form.Field name="honors">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor={field.name}>荣誉</FieldLabel>
-                <Textarea
-                  id={field.name}
-                  name={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  rows={4}
-                  placeholder="可选"
-                />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="bio">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor={field.name}>个人简介</FieldLabel>
-                <Textarea
-                  id={field.name}
-                  name={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  rows={4}
-                  placeholder="可选"
-                />
-              </Field>
-            )}
-          </form.Field>
-        </div>
-        <form.Field name="portraitImageAssetId">
-          {(field) => (
-            <MediaAssetField field={field} label="头像图片" kind="image" />
-          )}
-        </form.Field>
-        <form.Field name="experienceItems">
-          {(field) => {
-            const items = field.state.value;
-            return (
-              <Field>
-                <div className="flex items-center justify-between gap-3">
-                  <FieldLabel>经历条目</FieldLabel>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (items.length >= 20) return;
-                      field.handleChange([...items, '']);
-                    }}
-                    disabled={items.length >= 20}
-                  >
-                    <Plus className="size-3.5" />
-                    添加条目
-                  </Button>
-                </div>
-                <p className="text-muted-foreground text-xs">
-                  最多 20 条，每条为纯文本。
-                </p>
-                <div className="space-y-2">
-                  {items.length === 0 && (
-                    <p className="text-muted-foreground rounded-md border border-dashed p-3 text-sm">
-                      暂无经历条目
-                    </p>
-                  )}
-                  {items.map((item, itemIndex) => (
-                    <div key={itemIndex} className="flex items-center gap-2">
-                      <Input
-                        value={item}
-                        onChange={(event) =>
-                          field.handleChange(
-                            items.map((current, index) =>
-                              index === itemIndex ? event.target.value : current
-                            )
-                          )
-                        }
-                        placeholder={`经历条目 ${itemIndex + 1}`}
-                        aria-label={`经历条目 ${itemIndex + 1}`}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8"
-                        onClick={() =>
-                          field.handleChange(withoutIndex(items, itemIndex))
-                        }
-                        aria-label={`删除经历条目 ${itemIndex + 1}`}
-                        title="删除经历条目"
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </Field>
-            );
-          }}
-        </form.Field>
-        <form.Field name="portfolioCaseIds">
-          {(field) => {
-            const selectedIds = field.state.value;
-            return (
-              <Field>
-                <FieldLabel>关联案例</FieldLabel>
-                <p className="text-muted-foreground text-xs">
-                  只能选择未删除案例，最多 20 个；保存时会按选择顺序写入。
-                </p>
-                {portfolioOptionsQuery.isError && (
-                  <AdminErrorState
-                    error={portfolioOptionsQuery.error}
-                    onRetry={() => portfolioOptionsQuery.refetch()}
-                    retrying={portfolioOptionsQuery.isFetching}
-                    compact
-                  />
-                )}
-                {portfolioOptionsQuery.isPending && (
-                  <div className="space-y-2" role="status" aria-busy="true">
-                    <Skeleton className="h-8 w-full" />
-                    <Skeleton className="h-8 w-full" />
-                    <span className="sr-only">正在加载案例候选</span>
-                  </div>
-                )}
-                {!portfolioOptionsQuery.isPending &&
-                  !portfolioOptionsQuery.isError && (
-                    <div className="max-h-48 space-y-2 overflow-y-auto rounded-md border p-3">
-                      {portfolioOptions.length === 0 ? (
-                        <p className="text-muted-foreground text-sm">
-                          暂无可关联案例
-                        </p>
-                      ) : (
-                        portfolioOptions.map((portfolioCase) => (
-                          <label
-                            key={portfolioCase.id}
-                            className="hover:bg-muted flex min-w-0 items-start gap-3 rounded-md p-2"
-                          >
-                            <Checkbox
-                              checked={selectedIds.includes(portfolioCase.id)}
-                              disabled={
-                                !selectedIds.includes(portfolioCase.id) &&
-                                selectedIds.length >= 20
-                              }
-                              onCheckedChange={(checked) => {
-                                if (checked === true) {
-                                  field.handleChange(
-                                    selectedIds.includes(portfolioCase.id)
-                                      ? selectedIds
-                                      : [...selectedIds, portfolioCase.id]
-                                  );
-                                } else {
-                                  const selectedIndex = selectedIds.indexOf(
-                                    portfolioCase.id
-                                  );
-                                  if (selectedIndex >= 0) {
-                                    field.handleChange(
-                                      withoutIndex(selectedIds, selectedIndex)
-                                    );
-                                  }
-                                }
-                              }}
-                              aria-label={`关联案例 ${portfolioCase.title}`}
-                            />
-                            <span className="min-w-0 text-sm break-words">
-                              {portfolioCase.title}
-                            </span>
-                          </label>
-                        ))
-                      )}
-                    </div>
-                  )}
-              </Field>
-            );
-          }}
-        </form.Field>
-      </div>
-    );
-  }
-
   function renderWriteState(mutation: {
     error: Error | null;
     isPending: boolean;
@@ -713,7 +367,7 @@ function TeamPage() {
                     void createForm.handleSubmit();
                   }}
                 >
-                  {renderTeamFields(createForm)}
+                  {renderTeamFields(createForm, portfolioOptionsQuery)}
                   <DialogFooter>
                     <Button
                       type="button"
@@ -811,7 +465,7 @@ function TeamPage() {
               void editForm.handleSubmit();
             }}
           >
-            {renderTeamFields(editForm)}
+            {renderTeamFields(editForm, portfolioOptionsQuery)}
             {editingMember && (
               <div className="flex items-center justify-between gap-3 rounded-md border p-3">
                 <div className="min-w-0">
@@ -882,111 +536,6 @@ function TeamPage() {
         }}
       />
     </div>
-  );
-}
-
-function DeleteConfirmationDialog({
-  member,
-  confirmText,
-  onConfirmTextChange,
-  pending,
-  writeConflict,
-  writeError,
-  onReloadAfterConflict,
-  isListFetching,
-  onRetryWrite,
-  onConfirm,
-  onCancel,
-}: {
-  member: AdminTeamMember | null;
-  confirmText: string;
-  onConfirmTextChange: (value: string) => void;
-  pending: boolean;
-  writeConflict: ApiError | null;
-  writeError: Error | null;
-  onReloadAfterConflict: () => void;
-  isListFetching: boolean;
-  onRetryWrite: () => void;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (member && inputRef.current) inputRef.current.focus();
-  }, [member]);
-
-  if (!member) return null;
-
-  const expectedText = member.name;
-  const canConfirm = confirmText === expectedText && !pending;
-
-  return (
-    <Dialog
-      open={!!member}
-      onOpenChange={(open) => {
-        if (!open) onCancel();
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>删除团队成员</DialogTitle>
-        </DialogHeader>
-        {writeConflict && (
-          <AdminConflictState
-            message={writeConflict.message}
-            onReload={onReloadAfterConflict}
-            retrying={isListFetching}
-            compact
-          />
-        )}
-        {writeError && (
-          <AdminErrorState
-            error={writeError}
-            onRetry={onRetryWrite}
-            retrying={pending}
-            title="操作失败"
-            compact
-          />
-        )}
-        <div className="bg-destructive/5 border-destructive/30 flex min-w-0 items-start gap-3 rounded-lg border p-3 text-sm">
-          <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
-          <dl className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[72px_1fr]">
-            <dt className="text-muted-foreground">目标成员</dt>
-            <dd className="min-w-0 font-medium break-words">{member.name}</dd>
-            <dt className="text-muted-foreground">操作后果</dt>
-            <dd className="min-w-0 break-words">
-              该成员将从管理列表和官网隐藏；如果仍关联案例，请先解除关联后再删除。
-            </dd>
-          </dl>
-        </div>
-        <div className="space-y-1.5 py-2">
-          <label className="text-sm font-medium" htmlFor="delete-team-confirm">
-            请输入成员姓名 <strong>{expectedText}</strong> 确认删除：
-          </label>
-          <Input
-            ref={inputRef}
-            id="delete-team-confirm"
-            value={confirmText}
-            onChange={(event) => onConfirmTextChange(event.target.value)}
-            autoComplete="off"
-            placeholder={expectedText}
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            取消
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={!canConfirm}
-            onClick={onConfirm}
-          >
-            确认删除
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

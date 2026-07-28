@@ -47,7 +47,7 @@ test('all supported asset references use the shared picker', async () => {
     read('src/routes/admin/courses/-course-info-section.tsx'),
     read('src/routes/admin/courses/-lessons-section.tsx'),
     read('src/routes/admin/-cases-form-fields.tsx'),
-    read('src/routes/admin/team.tsx'),
+    read('src/routes/admin/-team-form-fields.tsx'),
     read('src/routes/admin/brand.tsx'),
     read('src/routes/admin/social-links.tsx'),
     read('src/routes/admin/-site-content-editor.tsx'),
