@@ -11,7 +11,13 @@ const metaEnv: Record<string, string | undefined> =
 const procEnv: Record<string, string | undefined> =
   typeof process !== 'undefined' && process.env ? process.env : {};
 
-const publicEnv = (key: string) => metaEnv[key] ?? procEnv[key];
+// SSR must resolve public runtime configuration from the container environment
+// before falling back to values baked into the client bundle at build time.
+// Browser code can only use the statically injected Vite values.
+const publicEnv = (key: string) =>
+  typeof window === 'undefined'
+    ? (procEnv[key] ?? metaEnv[key])
+    : (metaEnv[key] ?? procEnv[key]);
 
 export const envConfigs: Record<string, string> = {
   // App (public)

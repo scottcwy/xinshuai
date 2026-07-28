@@ -130,6 +130,26 @@ test('production env validation requires amd64 and digest-pinned images', () => 
   assert.equal(parseEnvText('A="value with spaces"\nB=plain').B, 'plain');
 });
 
+test('SSR production config prefers runtime VITE_APP_URL over build defaults', async () => {
+  const config = await readFile('src/config/index.ts', 'utf8');
+  assert.match(
+    config,
+    /typeof window === 'undefined'[\s\S]*procEnv\[key\] \?\? metaEnv\[key\][\s\S]*metaEnv\[key\] \?\? procEnv\[key\]/
+  );
+});
+
+test('production readiness uses the pinned CI Node toolchain', async () => {
+  const workflow = await readFile(
+    '.github/workflows/production-readiness.yml',
+    'utf8'
+  );
+  assert.match(workflow, /NODE_VERSION: 22\.22\.0/);
+  assert.match(workflow, /PNPM_VERSION: 10\.30\.0/);
+  assert.match(workflow, /pnpm\/action-setup@/);
+  assert.match(workflow, /actions\/setup-node@/);
+  assert.doesNotMatch(workflow, /corepack prepare/);
+});
+
 test('release manifest records four immutable image references', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'staraigc-release-'));
   const output = path.join(directory, 'release.json');

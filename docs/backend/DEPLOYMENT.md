@@ -119,7 +119,9 @@ Secrets Manager SecretId 和输出路径，CVM 通过绑定的 CAM 实例角色�
 重启 Compose；如果配置已变化但重启失败，refresh service 返回非零并触发 `OnFailure`，不把失败
 吞掉。Secret 内容支持 JSON 键值对象或 `.env` 文本；脚本不会输出 Secret。GHCR token
 单独写入权限 `600` 的 `.ghcr-token`，若 Secret 撤销 token，旧 token 文件会被删除。`release.env`
-只保存四个镜像的 digest 引用，不保存应用凭据。
+只保存四个镜像的 digest 引用，不保存应用凭据。SSR 读取 `VITE_APP_URL` 时优先使用运行时
+`.env.production`，浏览器端仍使用构建期公开值；因此 CI 可以构建一次镜像，生产域名由 CVM
+配置拉取注入，不会把 `localhost` 固定进生产 SSR 链路。
 
 - 应用凭证可按最小权限访问公开和私有业务 Bucket，不能访问备份 Bucket。
 - Worker 凭证只访问私有业务 Bucket。
@@ -220,9 +222,10 @@ FreshClam 完成首轮下载、`daily.*` 在 freshness 窗口内、容器进入 
 当前 CI 自动执行：
 
 1. `pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 全量测试。
-2. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
-3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
-4. PR 的 App/Worker/Tools/Ops 四 target 镜像构建，或 main/tag 的四个 GHCR 镜像构建与推送；
+2. `pnpm test:toolchain` 单独执行 CVM 配置、digest manifest、x86_64 和 ops 镜像契约测试。
+3. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
+4. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
+5. PR 的 App/Worker/Tools/Ops 四 target 镜像构建，或 main/tag 的四个 GHCR 镜像构建与推送；
    推送后聚合 digest 为 release manifest artifact。
 
 任一关键链路失败必须阻断发布。
