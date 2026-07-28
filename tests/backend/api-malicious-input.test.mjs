@@ -157,15 +157,11 @@ describe('Phase 3: API malicious input matrix', () => {
           Number.isInteger(result.pageSize),
           'pageSize must be integer'
         );
-        // BUG FINDING: parsePageParams returns pageSize=0 for fractional input "0.5"
-        // because Math.trunc(0.5)=0 passes the >0 check before truncation.
-        // Expected: pageSize should always be >= 1. Actual: 0 for (0,1) range.
-        // This is documented as a product bug, not a test issue.
         if (value === '0.5') {
           assert.equal(
             result.pageSize,
-            0,
-            'KNOWN BUG: fractional (0,1) yields pageSize=0'
+            1,
+            'fractional pageSize in (0,1) clamps to the minimum'
           );
         } else {
           assert.ok(

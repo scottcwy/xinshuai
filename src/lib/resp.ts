@@ -318,9 +318,7 @@ export function parsePageParams(searchParams: URLSearchParams) {
   const page = normalizePositiveInteger(rawPage, 1);
   const pageSize = Math.min(
     100,
-    rawPageSize > 0 && Number.isFinite(rawPageSize)
-      ? Math.trunc(rawPageSize)
-      : 20
+    rawPageSize > 0 ? normalizePositiveInteger(rawPageSize, 20) : 20
   );
 
   return {
