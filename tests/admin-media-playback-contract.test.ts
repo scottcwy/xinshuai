@@ -7,7 +7,7 @@ const read = (path: string) => readFile(new URL(path, root), 'utf8');
 
 test('admin media playback renders an HLS-capable video player', async () => {
   const [source, packageJson] = await Promise.all([
-    read('src/routes/admin/media.tsx'),
+    read('src/routes/admin/-media-playback-dialog.tsx'),
     read('package.json'),
   ]);
   const packageData = JSON.parse(packageJson) as {
@@ -27,7 +27,7 @@ test('admin media playback renders an HLS-capable video player', async () => {
 });
 
 test('admin media playback prefers HLS.js before native HLS fallback', async () => {
-  const source = await read('src/routes/admin/media.tsx');
+  const source = await read('src/routes/admin/-media-playback-dialog.tsx');
   const hlsJsCheck = source.indexOf('Hls.isSupported()');
   const nativeHlsCheck = source.indexOf(
     "canPlayType('application/vnd.apple.mpegurl')"

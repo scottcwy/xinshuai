@@ -20,6 +20,11 @@ const operatorRoutes = [
   'src/routes/admin/social-links.tsx',
   'src/routes/admin/inquiries.tsx',
   'src/routes/admin/media.tsx',
+  'src/routes/admin/-media-shared.tsx',
+  'src/routes/admin/-media-upload-dialog.tsx',
+  'src/routes/admin/-media-detail-dialog.tsx',
+  'src/routes/admin/-media-edit-dialogs.tsx',
+  'src/routes/admin/-media-playback-dialog.tsx',
   'src/routes/admin/media-tasks.tsx',
   'src/routes/admin/storage.tsx',
   'src/routes/admin/alerts.tsx',
@@ -49,17 +54,19 @@ test('non-course admin pages keep operator copy free of implementation terms', a
 });
 
 test('operator pages retain only secondary identifiers needed for operations', async () => {
-  const [brand, media, audit] = await Promise.all([
+  const [brand, media, mediaDetailDialog, audit] = await Promise.all([
     read('src/routes/admin/brand.tsx'),
     read('src/routes/admin/media.tsx'),
+    read('src/routes/admin/-media-detail-dialog.tsx'),
     read('src/routes/admin/audit-log.tsx'),
   ]);
 
   assert.match(brand, /素材标识/);
-  assert.match(media, /素材标识/);
+  assert.match(mediaDetailDialog, /素材标识/);
   assert.match(audit, /对象标识|操作者标识/);
   assert.doesNotMatch(brand, /Logo 资产 ID/);
   assert.doesNotMatch(media, /按创建者 ID 筛选|资产 ID/);
+  assert.doesNotMatch(mediaDetailDialog, /资产 ID/);
   assert.doesNotMatch(audit, /对象 ID|操作者 ID/);
 });
 

@@ -210,6 +210,7 @@ test('course lesson video selection uses the frozen ready media filter', async (
 
 test('media pages consume frozen management APIs without inventing a job list', async () => {
   const media = await read('src/routes/admin/media.tsx');
+  const shared = await read('src/routes/admin/-media-shared.tsx');
   const tasks = await read('src/routes/admin/media-tasks.tsx');
 
   assert.match(media, /\/api\/admin\/media-assets/);
@@ -218,7 +219,7 @@ test('media pages consume frozen management APIs without inventing a job list', 
   assert.match(media, /playback-token/);
   assert.match(media, /AdminConflictState/);
   assert.match(media, /AdminErrorState/);
-  assert.match(media, /isConflict/);
+  assert.match(shared, /isConflict/);
   assert.match(media, /reloadAfterConflict/);
   assert.match(media, /idempotencyKey/);
   assert.match(media, /media\.write/);
@@ -250,6 +251,7 @@ test('media assets expose the frozen createdBy server-side filter', async () => 
 
 test('media assets expose a detail view backed by the frozen single-asset endpoint', async () => {
   const media = await read('src/routes/admin/media.tsx');
+  const detailDialog = await read('src/routes/admin/-media-detail-dialog.tsx');
 
   assert.match(media, /selectedAsset/);
   assert.match(
@@ -259,8 +261,8 @@ test('media assets expose a detail view backed by the frozen single-asset endpoi
   assert.match(media, /queryKey: \['admin-media-asset', selectedAsset\?\.id\]/);
   assert.match(media, /详情/);
   assert.match(media, /AdminErrorState/);
-  assert.match(media, /detailQuery\.refetch\(\)/);
-  assert.match(media, /errorCode/);
+  assert.match(detailDialog, /detailQuery\.refetch\(\)/);
+  assert.match(detailDialog, /errorCode/);
   assert.match(media, /durationSeconds/);
 });
 
