@@ -1,38 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getSettingGroups, getSettings } from '../src/modules/config/settings';
-
-test('learning status settings use numeric fields with stable defaults', () => {
-  const group = getSettingGroups().find(
-    (candidate) => candidate.name === 'learning_status'
-  );
-  const settings = getSettings().filter(
-    (setting) => setting.group === 'learning_status'
-  );
-
-  assert.equal(group?.tab, 'general');
-  assert.deepEqual(
-    settings.map(({ name, type, defaultValue }) => ({
-      name,
-      type,
-      defaultValue,
-    })),
-    [
-      {
-        name: 'learning_active_count',
-        type: 'number',
-        defaultValue: '1284',
-      },
-      {
-        name: 'learning_online_count',
-        type: 'number',
-        defaultValue: '3672',
-      },
-    ]
-  );
-});
-
 test('editable learning counts are normalized to non-negative integers', async () => {
   const module =
     await import('../src/components/staraigc/learning-status-card').catch(

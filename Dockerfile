@@ -1,10 +1,11 @@
-FROM node:22-alpine AS base
+FROM node:22.22.0-alpine3.22 AS base
+
+ARG PNPM_VERSION=10.30.0
+RUN npm install --global pnpm@${PNPM_VERSION}
 
 # Install dependencies only when needed
 FROM base AS deps
-# Pin pnpm to v10 — v11 makes ignored-build-scripts fatal even when
-# `pnpm.onlyBuiltDependencies` is set in package.json, breaking CI install.
-RUN apk add --no-cache libc6-compat && npm install -g pnpm@10
+RUN apk add --no-cache libc6-compat
 
 WORKDIR /app
 
@@ -34,14 +35,21 @@ ENV NODE_ENV=production
 COPY . .
 RUN pnpm build
 
-# Production image — run the nitro server output
+# Production image supports the web process, migrations, and the media worker.
 FROM base AS runner
 WORKDIR /app
 
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 appuser
 
+COPY --from=deps --chown=appuser:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=appuser:nodejs /app/.output ./.output
+COPY --from=builder --chown=appuser:nodejs /app/package.json ./package.json
+COPY --from=builder --chown=appuser:nodejs /app/drizzle ./drizzle
+COPY --from=builder --chown=appuser:nodejs /app/scripts ./scripts
+COPY --from=builder --chown=appuser:nodejs /app/src ./src
+COPY --from=builder --chown=appuser:nodejs /app/drizzle.config.ts ./drizzle.config.ts
+COPY --from=builder --chown=appuser:nodejs /app/tsconfig.json ./tsconfig.json
 
 USER appuser
 
@@ -50,5 +58,8 @@ EXPOSE 3000
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOST=0.0.0.0
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/health/live >/dev/null || exit 1
 
 CMD ["node", ".output/server/index.mjs"]

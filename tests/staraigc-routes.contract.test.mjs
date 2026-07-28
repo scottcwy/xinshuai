@@ -45,6 +45,8 @@ test('contact form uses exact approved state copy and fields', async () => {
     '需求描述',
   ])
     assert.match(source, new RegExp(label));
-  assert.match(source, /已为你打开邮件客户端/);
-  assert.doesNotMatch(source, /咨询已提交/);
+  assert.match(source, /apiPost\('\/api\/public\/inquiries'/);
+  assert.match(source, /咨询已提交，我们会尽快与你联系。/);
+  assert.match(source, /输入已保留/);
+  assert.doesNotMatch(source, /mailto:/);
 });

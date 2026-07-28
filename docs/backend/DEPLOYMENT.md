@@ -68,11 +68,24 @@ wal_compression = on
 
 ## 容器镜像构建
 
-`.github/workflows/docker-build.yaml` 构建镜像时显式传入
-`DATABASE_PROVIDER=postgres`，使构建期生成的 Drizzle Schema 与生产 PostgreSQL
-运行时一致。Pull Request 只执行不推送的镜像构建，不登录容器 Registry，也不把
-`.env.production` 或其他生产 Secret 写入构建上下文；分支推送和手动触发才允许登录
-Registry 并推送镜像。生产环境文件由部署主机或 Compose 运行环境提供，不由 CI 注入。
+`.github/workflows/backend-quality.yml` 是唯一 CI 和镜像构建 Workflow。它固定使用
+Node `22.22.0`、pnpm `10.30.0` 和 PostgreSQL `16.10`，第三方 Action 固定到具体
+commit SHA。Docker 构建显式传入 `DATABASE_PROVIDER=postgres`，使镜像中的 Drizzle
+Schema 与生产 PostgreSQL 一致。
+
+- Pull Request：通过 `pnpm verify` 后构建镜像但不登录 Registry、不推送镜像。
+- `main` Push：通过同一质量门禁后构建一次并推送 `sha-<40 位 Git SHA>` 与 `main`。
+- `v*` Git Tag：通过同一质量门禁后构建一次并推送 Git SHA 标签与同名版本标签。
+
+发布镜像为 `ghcr.io/<owner>/<repository>:sha-<git-sha>`。实际部署应记录构建输出中的
+OCI digest，并优先按 digest 固定运行版本。`.dockerignore` 排除 `.env` 和 `.env.*`
+（仅保留无 Secret 的 `.env.example`）；Workflow 不读取 production Environment Secret。
+生产环境文件只能由部署主机或 Compose 运行环境提供。
+
+镜像同时包含 Web 输出、Drizzle migration、运行依赖与 Media Worker 源码，因此同一
+镜像可分别执行默认 Web 命令、`pnpm db:migrate` 和 `pnpm worker:media`。镜像内置
+`/health/live` Docker healthcheck；`/health/ready` 仍必须由部署流程在注入真实运行时
+配置后检查。
 
 ## 网络与安全组
 
@@ -114,37 +127,100 @@ Registry 并推送镜像。生产环境文件由部署主机或 Compose 运行�
 
 ## CI 质量门禁
 
-仓库的 `.github/workflows/backend-quality.yml` 只负责质量门禁，不自动部署生产；生产发布仍需要授权管理员人工批准。
+仓库的 `.github/workflows/backend-quality.yml` 负责质量门禁和 GHCR 持续交付，不自动
+部署生产；生产发布仍需要授权管理员人工批准。
 
 依赖安全门禁固定要求 `better-auth >=1.6.13`、`drizzle-orm >=0.45.2` 和 `uuid >=13.0.1`；lockfile
 对仍在上游兼容范围内的传递依赖固定已修复版本，CI 使用
 `pnpm audit --audit-level=high` 阻断 high/critical 漏洞。剩余 low/moderate
 报告仍需持续跟踪，不通过降低审计等级或忽略 lockfile 解决。
 
-生产发布前 CI 必须自动通过：
+当前 CI 自动执行：
 
-1. 格式、类型检查、单元/集成测试和生产构建。
-2. 密钥泄漏、依赖与应用安全扫描。
-3. 在上线前数据库副本上执行迁移和回滚演练。
-4. 备份恢复演练。
-5. `admin/teacher/User` 身份与教师课程对象权限测试。
-6. 课程发布、免费/受限访问、资格顺延/撤销、订单确认/退款。
-7. 媒体上传/转码/播放授权、作业版本提交/批改、站点内容发布/回滚。
+1. `pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 全量测试。
+2. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
+3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
+4. PR 镜像构建，或 main/tag 的单次 GHCR 镜像构建与推送。
 
 任一关键链路失败必须阻断发布。
 
+当前 CI **没有**执行生产备份、备份恢复演练、真实账号 `integration:smoke`、ClamAV/R2
+媒体 Smoke、CVM 部署或生产健康检查。这些步骤依赖部署环境、测试账号和外部服务，不能
+用源码正则测试代替，也不能在 PR 中注入生产 Secret。
+
+## GitHub 仓库设置
+
+代码合并后仍需在 GitHub 网页端配置：
+
+1. 为 `main` 创建 Ruleset 或 Branch Protection，要求 Pull Request，禁止 force push
+   和删除分支。
+2. 将 `CI / quality` 与 `CI / image-build` 设为必需状态检查，要求分支为最新，禁止管理员
+   或自定义角色绕过。
+3. GHCR Package 继承仓库访问权限，并允许本仓库 Actions 使用 `GITHUB_TOKEN` 写入
+   Package；当前 Workflow 不需要自定义 Registry Secret。
+4. 创建 `production` Environment，启用 required reviewers、禁止 self-review，并按团队
+   需要设置等待时间。当前仓库没有部署 job，因此该 Environment 暂时不会被 Workflow
+   消费。
+
+当前 CI 只使用 GitHub 自动提供的 `GITHUB_TOKEN`。不得创建或向 PR 暴露数据库密码、
+CVM SSH 私钥或生产应用 Secret。后续实现 CVM 部署前，必须先明确并评审 SSH 用户、主机、
+部署目录、Compose 文件、镜像变量、备份成功证明、生产 URL、Smoke 测试账号和日志脱敏
+验收；届时再为这些确定的输入建立 Environment Secret/Variable，不能提前猜命名或值。
+
 ## 生产发布与回滚
 
-CI 全部通过不会自动部署生产。授权管理员必须人工批准，然后：
+CI 全部通过只会发布 GHCR 镜像，不会自动部署生产。仓库当前没有受审计的 CVM SSH
+入口、`compose.yaml`、服务器部署目录或备份状态 API，因此没有安全可靠的
+`workflow_dispatch` 部署 job。授权管理员只能在仓库外既有且已审核的运维流程中：
 
 1. 公告维护窗口并停止新写入。
 2. 执行上线前完整备份并验证可读。
-3. 拉取固定版本镜像，执行 `docker compose config --quiet`。
-4. 运行一次性迁移，启动应用并检查 `/health/live` 和 `/health/ready`。
-5. 启动 Worker，验证心跳，执行关键 smoke test。
-6. smoke test 通过后恢复写入；失败则自动停止继续发布。若 schema 兼容则回滚固定镜像；若 schema 不兼容则按备份恢复预案回滚数据库后再启动上一版本镜像。
+3. 记录当前镜像 digest，拉取目标 `sha-<40 位 Git SHA>` 镜像，并核对其 digest。
+4. 在已审核的 Compose 配置中执行 `docker compose config --quiet`。
+5. 运行一次性迁移，启动应用并检查 `/health/live` 和 `/health/ready`。
+6. 启动 Worker，验证心跳，执行关键 smoke test。
+7. smoke test 通过后恢复写入；失败则自动停止继续发布。若 schema 兼容则回滚固定镜像；
+   若 schema 不兼容则按备份恢复预案回滚数据库后再启动上一版本镜像。
+
+健康检查可直接请求：
+
+```bash
+curl --fail --silent --show-error https://<production-host>/health/live
+curl --fail --silent --show-error https://<production-host>/health/ready
+```
+
+核心业务 Smoke 使用仓库现有 `pnpm integration:smoke`，由 production Environment 注入
+`SMOKE_BASE_URL`、管理员/学员测试账号与密码；媒体 Smoke 还需显式设置
+`INTEGRATION_MEDIA_SMOKE=true` 及媒体 fixture ID。完整变量和覆盖矩阵见
+[`INTEGRATION.md`](./INTEGRATION.md)。任何命令返回非零都必须停止发布。
+
+回滚首先拉取上次发布记录中的不可变镜像：
+
+```bash
+docker pull ghcr.io/<owner>/<repository>:sha-<previous-git-sha>
+```
+
+然后由已审核的服务器 Compose 配置把 Web 与 Media Worker 同时切回该镜像。仓库尚未拥有
+该 Compose 文件和镜像变量契约，因此不能在这里虚构可执行的 `docker compose up` 命令。
+若新 migration 与旧镜像不兼容，必须先停止写入，从上线前 custom-format 备份恢复数据库，
+再启动上一镜像；forward-only migration 不能当作数据库回滚。
 
 旧 `mg.staraigc.cn` 不是回滚目标。
+
+## CD 外部阻塞
+
+以下条件补齐前，GHCR 是本仓库自动化边界：
+
+- 受版本控制并经 `docker compose config --quiet` 验证的生产 Compose/Caddy 配置。
+- 明确的 CVM 主机、受限 SSH 用户、部署目录、主机架构和 SSH host key 校验方式。
+- 可机器验证的上线前备份状态，以及隔离恢复演练记录。
+- Web、Media Worker、migration 服务的镜像变量和启动顺序契约。
+- production Environment 的审批人、生产 URL、专用 Smoke 账号与媒体 fixture。
+- Caddy、腾讯云和 CDN playback token 日志脱敏验收。
+
+补齐后才应新增 `workflow_dispatch` 部署：输入必须是完整 Git SHA 或 OCI digest，job 必须绑定
+`production` Environment，并按“备份确认 -> migration -> Web -> live/ready -> Worker ->
+Smoke”的顺序失败即停。当前不自动化这些步骤是有意的安全边界。
 
 ## 运维检查
 
