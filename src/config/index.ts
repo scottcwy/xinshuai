@@ -35,6 +35,7 @@ export const envConfigs: Record<string, string> = {
   email_verification_enabled: procEnv.EMAIL_VERIFICATION_ENABLED ?? '',
 
   // Cloudflare Turnstile
+  turnstile_site_key: procEnv.TURNSTILE_SITE_KEY ?? '',
   turnstile_secret: procEnv.TURNSTILE_SECRET ?? '',
   turnstile_expected_hostname: procEnv.TURNSTILE_EXPECTED_HOSTNAME ?? '',
 

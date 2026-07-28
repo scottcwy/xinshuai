@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  buildContactMailto,
   validateContact,
   type ContactFormValues,
 } from '../src/content/staraigc/contact';
@@ -30,13 +29,4 @@ test('contact validation enforces email, name and service only', () => {
     '请输入有效邮箱'
   );
   assert.deepEqual(validateContact(valid), {});
-});
-
-test('mailto contains every supplied field and official recipient', () => {
-  const href = buildContactMailto(valid);
-  assert.match(href, /^mailto:hello@staraigc\.cn\?/);
-  const params = new URLSearchParams(href.split('?')[1]);
-  assert.equal(params.get('subject'), '企业 AI 工作流咨询｜李雷');
-  assert.match(params.get('body') ?? '', /星河科技/);
-  assert.match(params.get('body') ?? '', /希望搭建销售自动化流程/);
 });

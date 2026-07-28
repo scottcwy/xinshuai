@@ -16,13 +16,21 @@ test('contact page follows the MeeAI hero and workspace topology', async () => {
   assert.doesNotMatch(page, /officeLocations\.map/);
 });
 
-test('contact form keeps behavior while using reference-style controls', async () => {
-  const form = await read('src/components/staraigc/contact-form.tsx');
+test('contact form persists inquiries instead of opening a mail client', async () => {
+  const [form, page] = await Promise.all([
+    read('src/components/staraigc/contact-form.tsx'),
+    read('src/blocks/staraigc/contact-page.tsx'),
+  ]);
 
   assert.match(form, /staraigc-contact-form__title/);
   assert.match(form, /staraigc-contact-form__fields/);
   assert.match(form, /staraigc-contact-form__submit/);
-  assert.match(form, /buildMailto\(values\)/);
+  assert.match(form, /apiPost/);
+  assert.match(form, /\/api\/public\/inquiries/);
+  assert.match(form, /turnstileToken/);
+  assert.match(form, /inquiryServices/);
+  assert.doesNotMatch(form, /buildMailto|window\.location\.href/);
+  assert.doesNotMatch(page, /buildContactMailto|siteContent\.services/);
   assert.match(form, /aria-live="polite"/);
 });
 

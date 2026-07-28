@@ -3,7 +3,6 @@ import { ArrowUpRight, Mail, MapPin, Radio } from 'lucide-react';
 import { ContactForm } from '@/components/staraigc/contact-form';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import {
-  buildContactMailto,
   emptyContactValues,
   validateContact,
 } from '@/content/staraigc/contact';
@@ -55,9 +54,7 @@ export function ContactPageBlock() {
 
             <ContactForm
               initialValues={emptyContactValues}
-              services={siteContent.services}
               validate={validateContact}
-              buildMailto={buildContactMailto}
             />
           </div>
 

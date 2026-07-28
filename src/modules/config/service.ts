@@ -26,6 +26,19 @@ const AUTH_SENSITIVE_CONFIG_KEYS = [
   'github_client_secret',
 ] as const;
 
+export const PUBLIC_RUNTIME_CONFIG_KEYS = [
+  'app_name',
+  'email_auth_enabled',
+  'google_auth_enabled',
+  'google_one_tap_enabled',
+  'google_client_id',
+  'github_auth_enabled',
+  'invite_code_required',
+  'password_reset_enabled',
+  'select_payment_enabled',
+  'default_payment_provider',
+] as const;
+
 async function materializeConfigRows(
   rows: Array<{ name: string; value: string | null }>
 ) {
@@ -77,6 +90,18 @@ export async function getDbConfigs(): Promise<ConfigMap> {
 export async function getAllConfigs(): Promise<ConfigMap> {
   const dbConfigs = await getDbConfigs();
   return { ...envConfigs, ...dbConfigs };
+}
+
+export async function getPublicRuntimeConfigs(): Promise<ConfigMap> {
+  const configs = await getAllConfigs();
+  const result: ConfigMap = {};
+  for (const key of PUBLIC_RUNTIME_CONFIG_KEYS) {
+    if (configs[key] !== undefined) result[key] = configs[key];
+  }
+  if (envConfigs.turnstile_site_key) {
+    result.turnstile_site_key = envConfigs.turnstile_site_key;
+  }
+  return result;
 }
 
 /** Read authentication policy and provider switches fresh on every request. */

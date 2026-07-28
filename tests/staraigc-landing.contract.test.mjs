@@ -20,27 +20,9 @@ test('homepage assembles the StarAIGC landing experience', async () => {
   assert.doesNotMatch(route, /<Pricing\s*\/>/);
 });
 
-test('homepage places the live learning panel directly below the hero', async () => {
-  const [landing, statusBlock] = await Promise.all([
-    read('src/blocks/staraigc/landing.tsx'),
-    read('src/blocks/staraigc/learning-status.tsx'),
-  ]);
-
-  assert.match(landing, /<LearningStatusSection\s*\/>/);
-  assert.ok(
-    landing.indexOf('<StarHero') < landing.indexOf('<LearningStatusSection'),
-    'the live panel must follow the hero'
-  );
-  assert.ok(
-    landing.indexOf('<LearningStatusSection') <
-      landing.indexOf('<StarEcosystemMarquee'),
-    'the live panel must precede the ecosystem marquee'
-  );
-  assert.match(statusBlock, /usePublicConfig\(\)/);
-  assert.match(statusBlock, /learning_active_count/);
-  assert.match(statusBlock, /learning_online_count/);
-  assert.match(statusBlock, /<LearningStatusCard/);
-  assert.doesNotMatch(statusBlock, /<Input|Component playground|预览数据/);
+test('homepage omits the unverified learning status panel', async () => {
+  const landing = await read('src/blocks/staraigc/landing.tsx');
+  assert.doesNotMatch(landing, /LearningStatusSection/);
 });
 
 test('homepage mounts exactly one globally fixed WebGL orb background', async () => {

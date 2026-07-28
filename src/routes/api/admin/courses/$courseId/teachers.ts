@@ -5,6 +5,7 @@ import {
   requireCoursePermission,
 } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import {
   getCourseTeachers,
   replaceCourseTeachers,
@@ -64,7 +65,8 @@ async function PUT({
     await replaceCourseTeachers(
       params.courseId,
       teacherUserIds as string[],
-      current.user.id
+      current.user.id,
+      requestAuditContext(request)
     );
     return respData(await getCourseTeachers(params.courseId));
   } catch (error) {

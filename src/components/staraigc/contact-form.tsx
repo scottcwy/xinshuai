@@ -1,28 +1,99 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, LoaderCircle, RotateCcw } from 'lucide-react';
 
+import { apiGet, apiPost } from '@/lib/api-client';
+import { usePublicConfig } from '@/hooks/use-public-config';
 import type {
   ContactErrors,
   ContactFormValues,
 } from '@/content/staraigc/contact';
 
-type Status = 'idle' | 'validating' | 'opening' | 'success' | 'error';
+type InquiryService = { id: string; label: string; sortOrder: number };
+type PublicSiteConfig = {
+  content: { inquiryServices: InquiryService[] };
+};
+type Status = 'idle' | 'validating' | 'submitting' | 'success' | 'error';
 type Props = {
   initialValues: ContactFormValues;
-  services: readonly string[];
   validate: (value: ContactFormValues) => ContactErrors;
-  buildMailto: (value: ContactFormValues) => string;
 };
 
-export function ContactForm({
-  initialValues,
-  services,
-  validate,
-  buildMailto,
-}: Props) {
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        element: HTMLElement,
+        options: Record<string, unknown>
+      ) => string;
+      reset: (widgetId?: string) => void;
+      remove: (widgetId: string) => void;
+    };
+  }
+}
+
+const TURNSTILE_SCRIPT =
+  'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+
+export function ContactForm({ initialValues, validate }: Props) {
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState<ContactErrors>({});
   const [status, setStatus] = useState<Status>('idle');
+  const [statusMessage, setStatusMessage] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const challengeRef = useRef<HTMLDivElement>(null);
+  const widgetIdRef = useRef<string | undefined>(undefined);
+  const configQuery = usePublicConfig();
+  const siteConfigQuery = useQuery({
+    queryKey: ['public-site-config'],
+    queryFn: () =>
+      apiGet<PublicSiteConfig>('/api/public/site-config', {
+        cache: 'no-store',
+      }),
+  });
+  const turnstileSiteKey = configQuery.data?.turnstile_site_key || '';
+  const inquiryServices = [
+    ...(siteConfigQuery.data?.content.inquiryServices || []),
+  ].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+
+  useEffect(() => {
+    if (!turnstileSiteKey || !challengeRef.current) return;
+    let cancelled = false;
+    const render = () => {
+      if (cancelled || !window.turnstile || !challengeRef.current) return;
+      if (widgetIdRef.current) window.turnstile.remove(widgetIdRef.current);
+      widgetIdRef.current = window.turnstile.render(challengeRef.current, {
+        sitekey: turnstileSiteKey,
+        action: 'inquiry-submit',
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      });
+    };
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-staraigc-turnstile]'
+    );
+    if (window.turnstile) render();
+    else if (existing)
+      existing.addEventListener('load', render, { once: true });
+    else {
+      const script = document.createElement('script');
+      script.src = TURNSTILE_SCRIPT;
+      script.async = true;
+      script.defer = true;
+      script.dataset.staraigcTurnstile = 'true';
+      script.addEventListener('load', render, { once: true });
+      document.head.appendChild(script);
+    }
+    return () => {
+      cancelled = true;
+      if (widgetIdRef.current && window.turnstile) {
+        window.turnstile.remove(widgetIdRef.current);
+        widgetIdRef.current = undefined;
+      }
+    };
+  }, [turnstileSiteKey]);
+
   const update = (key: keyof ContactFormValues, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
   const submit = async (event: FormEvent) => {
@@ -34,13 +105,27 @@ export function ContactForm({
       setStatus('idle');
       return;
     }
-    setStatus('opening');
-    await Promise.resolve();
-    try {
-      window.location.href = buildMailto(values);
-      setStatus('success');
-    } catch {
+    if (!turnstileToken) {
       setStatus('error');
+      setStatusMessage('请先完成安全验证');
+      return;
+    }
+    setStatus('submitting');
+    setStatusMessage('');
+    try {
+      await apiPost('/api/public/inquiries', { ...values, turnstileToken });
+      setStatus('success');
+      setStatusMessage('咨询已提交，我们会尽快与你联系。');
+      setValues(initialValues);
+      setTurnstileToken('');
+      window.turnstile?.reset(widgetIdRef.current);
+    } catch (error) {
+      setStatus('error');
+      setStatusMessage(
+        error instanceof Error ? error.message : '提交失败，请稍后重试'
+      );
+      setTurnstileToken('');
+      window.turnstile?.reset(widgetIdRef.current);
     }
   };
   const field = (
@@ -91,14 +176,17 @@ export function ContactForm({
             onChange={(event) => update('service', event.target.value)}
           >
             <option value="">请选择服务类型</option>
-            {services.map((service) => (
-              <option key={service}>{service}</option>
+            {inquiryServices.map((service) => (
+              <option key={service.id} value={service.id}>
+                {service.label}
+              </option>
             ))}
           </select>
           {errors.service ? (
             <small id="service-error">{errors.service}</small>
           ) : null}
         </label>
+        {field('budget', '预算范围', false, 'is-full')}
         <label className="is-full">
           <span>需求描述</span>
           <textarea
@@ -113,30 +201,32 @@ export function ContactForm({
       <button
         className="staraigc-contact-form__submit"
         type="submit"
-        disabled={status === 'validating' || status === 'opening'}
+        disabled={
+          status === 'validating' ||
+          status === 'submitting' ||
+          !turnstileSiteKey ||
+          siteConfigQuery.isLoading
+        }
       >
-        <span>{status === 'opening' ? '正在打开邮件客户端…' : '发送咨询'}</span>
+        <span>{status === 'submitting' ? '正在提交…' : '发送咨询'}</span>
         <span className="staraigc-contact-form__submit-icon">
-          {status === 'validating' || status === 'opening' ? (
+          {status === 'validating' || status === 'submitting' ? (
             <LoaderCircle className="animate-spin" />
           ) : (
             <ArrowUpRight />
           )}
         </span>
       </button>
+      <div ref={challengeRef} className="is-full" />
       <div className="staraigc-form-status" aria-live="polite">
-        {status === 'success' ? (
-          <p>已为你打开邮件客户端。请在邮件应用中确认并发送。</p>
-        ) : null}
+        {status === 'success' ? <p>{statusMessage}</p> : null}
         {status === 'error' ? (
           <p>
-            未能打开邮件客户端，输入已保留。
+            {statusMessage}，输入已保留。
             <button type="submit">
               <RotateCcw />
               重试
-            </button>{' '}
-            或发送邮件至{' '}
-            <a href="mailto:hello@staraigc.cn">hello@staraigc.cn</a>
+            </button>
           </p>
         ) : null}
       </div>

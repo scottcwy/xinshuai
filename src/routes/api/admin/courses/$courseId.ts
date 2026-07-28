@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireCoursePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import {
   getCourseWithStructure,
   softDeleteCourse,
@@ -38,7 +39,11 @@ async function PATCH({
   params: { courseId: string };
 }) {
   try {
-    await requireCoursePermission(request, params.courseId, 'courses.write');
+    const current = await requireCoursePermission(
+      request,
+      params.courseId,
+      'courses.write'
+    );
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
     if (!isRecord(body)) return respErr('VALIDATION_ERROR', '请求参数无效');
@@ -62,16 +67,21 @@ async function PATCH({
       return respErr('VALIDATION_ERROR', '课程字段类型无效');
     }
     return respData(
-      await updateCourse(params.courseId, {
-        title: body.title as string | undefined,
-        category: body.category as string | undefined,
-        excerpt: body.excerpt as string | undefined,
-        contentHtml: body.contentHtml as string | undefined,
-        coverAssetId: body.coverAssetId as string | null | undefined,
-        accessPolicy: body.accessPolicy as string | undefined,
-        accessDays: body.accessDays as number | null | undefined,
-        sortOrder: body.sortOrder as number | undefined,
-      })
+      await updateCourse(
+        params.courseId,
+        {
+          title: body.title as string | undefined,
+          category: body.category as string | undefined,
+          excerpt: body.excerpt as string | undefined,
+          contentHtml: body.contentHtml as string | undefined,
+          coverAssetId: body.coverAssetId as string | null | undefined,
+          accessPolicy: body.accessPolicy as string | undefined,
+          accessDays: body.accessDays as number | null | undefined,
+          sortOrder: body.sortOrder as number | undefined,
+        },
+        current.user.id,
+        requestAuditContext(request)
+      )
     );
   } catch (error) {
     return courseErrorResponse(error);
@@ -86,9 +96,19 @@ async function DELETE({
   params: { courseId: string };
 }) {
   try {
-    await requireCoursePermission(request, params.courseId, 'courses.write');
+    const current = await requireCoursePermission(
+      request,
+      params.courseId,
+      'courses.write'
+    );
     requireSafeMutationOrigin(request, envConfigs.app_url);
-    return respData(await softDeleteCourse(params.courseId));
+    return respData(
+      await softDeleteCourse(
+        params.courseId,
+        current.user.id,
+        requestAuditContext(request)
+      )
+    );
   } catch (error) {
     return courseErrorResponse(error);
   }

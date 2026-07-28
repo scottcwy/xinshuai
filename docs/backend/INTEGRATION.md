@@ -145,7 +145,6 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 - GET /api/admin/chapters/:chapterId/lessons
 - GET /api/admin/courses/:courseId/access-grants
 - GET /api/admin/course-orders
-- GET /api/admin/assignments
 - GET /api/admin/assignments/:assignmentId/submissions
 - GET /api/admin/submissions/:submissionId/reviews
 - GET /api/admin/site-content/site-config

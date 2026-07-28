@@ -4,19 +4,24 @@ import { ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
 import {
   assignment,
-  auditLog,
   chapter,
   course,
   courseTeacher,
+  courseVersion,
   lesson,
   mediaAsset,
 } from '@/config/db/schema';
+import {
+  writeAuditLogInTransaction,
+  type AuditContext,
+} from '@/modules/audit/service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { getUuid } from '@/lib/hash';
 
 import {
   areLinkedMediaAssetsReady,
   assertCourseAccessPolicy,
+  assertCourseEditable,
   assertCoursePublishable,
 } from './content-policy';
 
@@ -55,6 +60,50 @@ async function getChapterOrThrow(query: any, chapterId: string) {
     .limit(1);
   if (!result) throw contentError('NOT_FOUND', '章节不存在');
   return result;
+}
+
+async function buildCourseSnapshot(tx: any, targetCourse: any) {
+  const chapters = await tx
+    .select()
+    .from(chapter)
+    .where(
+      and(eq(chapter.courseId, targetCourse.id), isNull(chapter.deletedAt))
+    )
+    .orderBy(asc(chapter.sortOrder), asc(chapter.id));
+  const lessons = chapters.length
+    ? await tx
+        .select()
+        .from(lesson)
+        .where(
+          and(
+            inArray(
+              lesson.chapterId,
+              chapters.map((item: any) => item.id)
+            ),
+            isNull(lesson.deletedAt)
+          )
+        )
+        .orderBy(asc(lesson.sortOrder), asc(lesson.id))
+    : [];
+  const teachers = await tx
+    .select({ teacherUserId: courseTeacher.teacherUserId })
+    .from(courseTeacher)
+    .where(eq(courseTeacher.courseId, targetCourse.id))
+    .orderBy(asc(courseTeacher.teacherUserId));
+  const lessonsByChapter = new Map<string, any[]>();
+  for (const item of lessons) {
+    const rows = lessonsByChapter.get(item.chapterId) || [];
+    rows.push(item);
+    lessonsByChapter.set(item.chapterId, rows);
+  }
+  return {
+    course: targetCourse,
+    chapters: chapters.map((item: any) => ({
+      ...item,
+      lessons: lessonsByChapter.get(item.id) || [],
+    })),
+    teacherUserIds: teachers.map((item: any) => item.teacherUserId),
+  };
 }
 
 export async function listCoursesForUser(
@@ -206,9 +255,10 @@ export async function updateCourse(
     accessPolicy: string;
     accessDays: number | null;
     sortOrder: number;
-  }>
+  }>,
+  actorId: string,
+  auditContext?: AuditContext
 ) {
-  await getCourseOrThrow(db(), courseId);
   if (input.title !== undefined && !input.title.trim()) {
     throw contentError('VALIDATION_ERROR', '课程标题不能为空');
   }
@@ -233,25 +283,54 @@ export async function updateCourse(
     ...(input.accessDays === undefined ? {} : { accessDays: input.accessDays }),
     ...(input.sortOrder === undefined ? {} : { sortOrder: input.sortOrder }),
   };
-  if (Object.keys(values).length === 0) return getCourseOrThrow(db(), courseId);
-  const [result] = await db()
-    .update(course)
-    .set(values)
-    .where(eq(course.id, courseId))
-    .returning();
-  if (!result) throw contentError('NOT_FOUND', '课程不存在');
-  return result;
+  return db().transaction(async (tx: any) => {
+    const targetCourse = await getCourseOrThrow(tx, courseId);
+    assertCourseEditable(targetCourse.isPublished);
+    if (Object.keys(values).length === 0) return targetCourse;
+    const [result] = await tx
+      .update(course)
+      .set(values)
+      .where(eq(course.id, courseId))
+      .returning();
+    if (!result) throw contentError('NOT_FOUND', '课程不存在');
+    await writeAuditLogInTransaction(tx, {
+      actorId,
+      action: 'course.update',
+      resourceType: 'course',
+      resourceId: courseId,
+      before: targetCourse,
+      after: result,
+      auditContext,
+    });
+    return result;
+  });
 }
 
-export async function softDeleteCourse(courseId: string) {
-  await getCourseOrThrow(db(), courseId);
-  const [result] = await db()
-    .update(course)
-    .set({ deletedAt: new Date(), isPublished: false })
-    .where(eq(course.id, courseId))
-    .returning();
-  if (!result) throw contentError('NOT_FOUND', '课程不存在');
-  return result;
+export async function softDeleteCourse(
+  courseId: string,
+  actorId: string,
+  auditContext?: AuditContext
+) {
+  return db().transaction(async (tx: any) => {
+    const targetCourse = await getCourseOrThrow(tx, courseId);
+    assertCourseEditable(targetCourse.isPublished);
+    const [result] = await tx
+      .update(course)
+      .set({ deletedAt: new Date() })
+      .where(eq(course.id, courseId))
+      .returning();
+    if (!result) throw contentError('NOT_FOUND', '课程不存在');
+    await writeAuditLogInTransaction(tx, {
+      actorId,
+      action: 'course.delete',
+      resourceType: 'course',
+      resourceId: courseId,
+      before: targetCourse,
+      after: result,
+      auditContext,
+    });
+    return result;
+  });
 }
 
 export async function listChapters(courseId: string) {
@@ -267,20 +346,33 @@ export async function createChapter(input: {
   courseId: string;
   title: string;
   sortOrder?: number;
+  actorId: string;
+  auditContext?: AuditContext;
 }) {
-  await getCourseOrThrow(db(), input.courseId);
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '章节标题不能为空');
-  const [result] = await db()
-    .insert(chapter)
-    .values({
-      id: getUuid(),
-      courseId: input.courseId,
-      title,
-      sortOrder: input.sortOrder ?? 0,
-    })
-    .returning();
-  return result;
+  return db().transaction(async (tx: any) => {
+    const targetCourse = await getCourseOrThrow(tx, input.courseId);
+    assertCourseEditable(targetCourse.isPublished);
+    const [result] = await tx
+      .insert(chapter)
+      .values({
+        id: getUuid(),
+        courseId: input.courseId,
+        title,
+        sortOrder: input.sortOrder ?? 0,
+      })
+      .returning();
+    await writeAuditLogInTransaction(tx, {
+      actorId: input.actorId,
+      action: 'course.chapter.create',
+      resourceType: 'chapter',
+      resourceId: result.id,
+      after: result,
+      auditContext: input.auditContext,
+    });
+    return result;
+  });
 }
 
 export async function getChapterCourseId(chapterId: string) {
@@ -305,15 +397,19 @@ export async function createLesson(input: {
   assignmentId?: string | null;
   isRequired?: boolean;
   sortOrder?: number;
+  actorId: string;
+  auditContext?: AuditContext;
 }) {
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '小节标题不能为空');
   try {
     return await db().transaction(async (tx: any) => {
-      await getChapterOrThrow(tx, input.chapterId);
+      const targetChapter = await getChapterOrThrow(tx, input.chapterId);
+      const targetCourse = await getCourseOrThrow(tx, targetChapter.courseId);
+      assertCourseEditable(targetCourse.isPublished);
       if (input.assignmentId) {
         const [targetAssignment] = await tx
-          .select({ id: assignment.id })
+          .select({ id: assignment.id, courseId: assignment.courseId })
           .from(assignment)
           .where(
             and(
@@ -324,6 +420,12 @@ export async function createLesson(input: {
           .limit(1);
         if (!targetAssignment) {
           throw contentError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+        }
+        if (targetAssignment.courseId !== targetChapter.courseId) {
+          throw contentError(
+            'ASSIGNMENT_COURSE_CONFLICT',
+            '作业与小节不属于同一课程'
+          );
         }
         const [existingLink] = await tx
           .select({ id: lesson.id })
@@ -353,6 +455,14 @@ export async function createLesson(input: {
           sortOrder: input.sortOrder ?? 0,
         })
         .returning();
+      await writeAuditLogInTransaction(tx, {
+        actorId: input.actorId,
+        action: 'course.lesson.create',
+        resourceType: 'lesson',
+        resourceId: result.id,
+        after: { ...result, courseId: targetChapter.courseId },
+        auditContext: input.auditContext,
+      });
       return result;
     });
   } catch (error) {
@@ -363,49 +473,14 @@ export async function createLesson(input: {
   }
 }
 
-export async function listAssignments(options: {
-  page: number;
-  pageSize: number;
-}) {
-  const [totalResult] = await db()
-    .select({ count: count() })
-    .from(assignment)
-    .where(isNull(assignment.deletedAt));
-  const items = await db()
-    .select()
-    .from(assignment)
-    .where(isNull(assignment.deletedAt))
-    .orderBy(desc(assignment.createdAt), asc(assignment.id))
-    .limit(options.pageSize)
-    .offset((options.page - 1) * options.pageSize);
-  return {
-    items,
-    total: Number(totalResult?.count || 0),
-  };
-}
-
-export async function createAssignment(input: {
-  name: string;
-  contentHtml?: string;
-  contentText?: string;
-}) {
-  const name = input.name.trim();
-  if (!name) throw contentError('VALIDATION_ERROR', '作业名称不能为空');
-  const [result] = await db()
-    .insert(assignment)
-    .values({
-      id: getUuid(),
-      name,
-      contentHtml: input.contentHtml || '',
-      contentText: input.contentText || '',
-    })
-    .returning();
-  return result;
-}
-
-export async function publishCourse(courseId: string, actorId: string) {
+export async function publishCourse(
+  courseId: string,
+  actorId: string,
+  auditContext?: AuditContext
+) {
   return db().transaction(async (tx: any) => {
     const targetCourse = await getCourseOrThrow(tx, courseId);
+    assertCourseEditable(targetCourse.isPublished);
     const [chapterCount] = await tx
       .select({ count: count() })
       .from(chapter)
@@ -471,22 +546,81 @@ export async function publishCourse(courseId: string, actorId: string) {
       requiresManualReview,
       allVideosReady,
     });
+    const [latestVersion] = await tx
+      .select({ versionNo: courseVersion.versionNo })
+      .from(courseVersion)
+      .where(eq(courseVersion.courseId, courseId))
+      .orderBy(desc(courseVersion.versionNo))
+      .limit(1);
+    const versionNo = Number(latestVersion?.versionNo || 0) + 1;
+    const versionId = getUuid();
+    await tx.insert(courseVersion).values({
+      id: versionId,
+      courseId,
+      versionNo,
+      snapshotJson: await buildCourseSnapshot(tx, {
+        ...targetCourse,
+        isPublished: true,
+      }),
+      createdBy: actorId,
+    });
     const [published] = await tx
       .update(course)
       .set({ isPublished: true })
       .where(eq(course.id, courseId))
       .returning();
-    await tx.insert(auditLog).values({
-      id: getUuid(),
+    await writeAuditLogInTransaction(tx, {
       actorId,
       action: 'course.publish',
       resourceType: 'course',
       resourceId: courseId,
-      beforeJson: JSON.stringify({ isPublished: targetCourse.isPublished }),
-      afterJson: JSON.stringify({ isPublished: true }),
-      ip: null,
-      userAgent: null,
+      before: { isPublished: targetCourse.isPublished },
+      after: { isPublished: true, versionId, versionNo },
+      auditContext,
     });
-    return published;
+    return { ...published, publishedVersionId: versionId, versionNo };
   });
+}
+
+export async function unpublishCourse(
+  courseId: string,
+  actorId: string,
+  auditContext?: AuditContext
+) {
+  return db().transaction(async (tx: any) => {
+    const targetCourse = await getCourseOrThrow(tx, courseId);
+    if (!targetCourse.isPublished) {
+      throw contentError('COURSE_NOT_PUBLISHED', '课程尚未发布');
+    }
+    const [result] = await tx
+      .update(course)
+      .set({ isPublished: false })
+      .where(eq(course.id, courseId))
+      .returning();
+    await writeAuditLogInTransaction(tx, {
+      actorId,
+      action: 'course.unpublish',
+      resourceType: 'course',
+      resourceId: courseId,
+      before: { isPublished: true },
+      after: { isPublished: false },
+      auditContext,
+    });
+    return result;
+  });
+}
+
+export async function listCourseVersions(courseId: string) {
+  await getCourseOrThrow(db(), courseId);
+  return db()
+    .select({
+      id: courseVersion.id,
+      versionNo: courseVersion.versionNo,
+      snapshotJson: courseVersion.snapshotJson,
+      createdBy: courseVersion.createdBy,
+      createdAt: courseVersion.createdAt,
+    })
+    .from(courseVersion)
+    .where(eq(courseVersion.courseId, courseId))
+    .orderBy(desc(courseVersion.versionNo));
 }

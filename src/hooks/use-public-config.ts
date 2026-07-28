@@ -11,7 +11,7 @@ export function usePublicConfig() {
   return useQuery({
     queryKey: ['public-config'],
     queryFn: () =>
-      apiGet<PublicConfig>('/api/config/public', { cache: 'no-store' }),
+      apiGet<PublicConfig>('/api/public/runtime-config', { cache: 'no-store' }),
     staleTime: 0,
   });
 }

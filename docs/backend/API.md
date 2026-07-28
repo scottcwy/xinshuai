@@ -159,6 +159,9 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 - `GET /api/public/site-config`
 - `GET /api/public/home-content`
+- `GET /api/public/runtime-config`
+
+`runtime-config` 使用显式白名单，只返回登录和支付前端所需的非敏感开关、公开 OAuth client ID，以及 `turnstile_site_key`；响应设置 `Cache-Control: no-store`。不得通过该接口暴露 OAuth secret、支付密钥、Turnstile secret 或完整配置表。
 
 公开课程接口状态：`VERIFIED`。
 
@@ -418,11 +421,13 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 ## 课程、结构与教师
 
-当前子切片状态：基础课程结构和首次发布为 `IMPLEMENTED`。教师作业接口已执行 `course_teacher` 对象范围（契约见「作业、提交与批改」）。以下安全与生命周期规则为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：已发布课程不得由 PATCH、结构新增或教师替换直接改变线上版本；课程更新、软删除、结构调整和教师绑定必须写审计。
+当前子切片状态：课程结构、教师对象范围、发布生命周期和课程变更审计为 `IMPLEMENTED`。发布态课程不可修改；管理员必须显式下架后才能编辑，再次发布会生成新的不可变版本快照。
 
 - `/api/admin/courses`：课程列表与创建。
 - `/api/admin/courses/:courseId`：课程详情、修改和软删除。
 - `POST /api/admin/courses/:courseId/publish`
+- `POST /api/admin/courses/:courseId/unpublish`
+- `GET /api/admin/courses/:courseId/versions`
 - `/api/admin/courses/:courseId/chapters`
 - `/api/admin/chapters/:chapterId/lessons`
 - `/api/admin/courses/:courseId/assignments`（课程作用域作业，见「作业、提交与批改」）
@@ -430,9 +435,11 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 课程字段包含 `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order`，`access_policy` 只允许 `free/restricted`。教师对所有课程子资源的访问都必须验证 `course_teacher`。
 
-无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节目前仍没有 PATCH、DELETE 或 reorder 契约。已发布课程的 draft/version/unpublish/republish 模型尚未实现；调用方不得把当前直接写线上记录的行为描述为完整发布生命周期。
+无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节目前仍没有 PATCH、DELETE 或 reorder 契约。
 
-发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。
+发布态课程的 PATCH、软删除、章节/小节新增和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
+
+发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
 
 ## 学习与进度
 

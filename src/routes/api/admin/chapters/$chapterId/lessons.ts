@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireChapterPermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { requestAuditContext } from '@/modules/audit/service';
 import { createLesson, listLessons } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
@@ -38,7 +39,11 @@ async function POST({
   params: { chapterId: string };
 }) {
   try {
-    await requireChapterPermission(request, params.chapterId, 'courses.write');
+    const current = await requireChapterPermission(
+      request,
+      params.chapterId,
+      'courses.write'
+    );
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
     if (!isRecord(body) || typeof body.title !== 'string') {
@@ -67,6 +72,8 @@ async function POST({
         assignmentId: body.assignmentId as string | null | undefined,
         isRequired: body.isRequired as boolean | undefined,
         sortOrder: body.sortOrder as number | undefined,
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
       }),
       { status: 201 }
     );
