@@ -1,7 +1,7 @@
 # 非课程 Admin 运营文案审计
 
-审计日期：2026-07-28  
-候选分支：`codex/admin-operator-copy`  
+审计日期：2026-07-28
+候选分支：`codex/admin-operator-copy`
 基线：`3c7c27d74df2af379dcc7d43bb8a87a18bf47128`
 
 ## 范围
