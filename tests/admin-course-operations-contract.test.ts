@@ -7,17 +7,27 @@ const read = (path: string) => readFile(new URL(path, root), 'utf8');
 
 test('course operations use the frozen request fields', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const courseInfo = await read(
+    'src/routes/admin/courses/-course-info-section.tsx'
+  );
 
   for (const field of [
     'title: value.title',
-    'accessPolicy: value.accessPolicy',
-    'accessDays: value.accessDays',
     'description: value.description',
     'videoAssetId: value.videoAssetId',
     'assignmentId: value.assignmentId',
     'teacherUserIds',
   ]) {
     assert.ok(detail.includes(field), `missing frozen field mapping: ${field}`);
+  }
+  for (const field of [
+    'accessPolicy: value.accessPolicy',
+    'accessDays: value.accessDays',
+  ]) {
+    assert.ok(
+      courseInfo.includes(field),
+      `missing frozen field mapping: ${field}`
+    );
   }
 });
 
@@ -36,23 +46,34 @@ test('course operations expose admin and teacher permission boundaries in the UI
 
 test('course mutations retain input on failure and refresh affected queries', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const shared = await read(
+    'src/routes/admin/courses/-course-detail-shared.tsx'
+  );
+  const chapters = await read('src/routes/admin/courses/-chapters-section.tsx');
 
   assert.match(detail, /AdminErrorState/);
-  assert.match(detail, /AdminConflictState/);
+  assert.match(shared, /AdminConflictState/);
   assert.match(detail, /onRetry/);
   assert.match(detail, /onReload/);
-  assert.match(detail, /mutation\.variables/);
+  assert.match(detail, /updateMutation\.variables/);
+  assert.match(
+    chapters,
+    /mutation\.variables && mutation\.mutate\(mutation\.variables\)/
+  );
   assert.match(detail, /isPending/);
   assert.match(detail, /queryClient\.invalidateQueries/);
   assert.match(detail, /courseForm\.reset\(\)/);
 });
 
 test('course detail does not fall back to stale structure after nested query errors', async () => {
-  const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const chapters = await read('src/routes/admin/courses/-chapters-section.tsx');
+  const shared = await read(
+    'src/routes/admin/courses/-course-detail-shared.tsx'
+  );
 
-  assert.match(detail, /chaptersQuery\.isError/);
-  assert.match(detail, /lessonQuery\?\.isError/);
-  assert.match(detail, /timeZone: 'Asia\/Shanghai'/);
+  assert.match(chapters, /chaptersQuery\.isError/);
+  assert.match(chapters, /lessonQuery\?\.isError/);
+  assert.match(shared, /timeZone: 'Asia\/Shanghai'/);
 });
 
 test('course detail loads course-scoped assignments without an admin-only gate', async () => {
@@ -81,6 +102,9 @@ test('teacher course detail relies on course-scoped assignment endpoints only', 
 
 test('publish feedback exposes backend validation outcomes without inventing a state machine', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const shared = await read(
+    'src/routes/admin/courses/-course-detail-shared.tsx'
+  );
 
   for (const code of [
     'COURSE_INCOMPLETE',
@@ -88,7 +112,7 @@ test('publish feedback exposes backend validation outcomes without inventing a s
     'FREE_COURSE_REVIEW_FORBIDDEN',
     'TEACHER_REQUIRED',
   ]) {
-    assert.match(detail, new RegExp(code));
+    assert.match(shared, new RegExp(code));
   }
   assert.match(detail, /发布前校验/);
   assert.match(detail, /ready/);

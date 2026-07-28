@@ -192,6 +192,7 @@ test('storage capacity page consumes the frozen read-only contract', async () =>
 test('course lesson video selection uses the frozen ready media filter', async () => {
   const picker = await read('src/routes/admin/-media-asset-picker.tsx');
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const lessons = await read('src/routes/admin/courses/-lessons-section.tsx');
 
   assert.match(picker, /\/api\/admin\/media-assets/);
   assert.match(picker, /params\.set\('kind', kind\)/);
@@ -202,7 +203,8 @@ test('course lesson video selection uses the frozen ready media filter', async (
   assert.match(picker, /AdminErrorState/);
   assert.match(picker, /AdminEmptyState/);
   assert.match(picker, /aria-label=\{`清除已选\$\{assetLabel\}资产`\}/);
-  assert.match(detail, /MediaAssetPicker/);
+  assert.match(lessons, /MediaAssetPicker/);
+  assert.doesNotMatch(lessons, /媒体上传尚未接入/);
   assert.doesNotMatch(detail, /媒体上传尚未接入/);
 });
 
