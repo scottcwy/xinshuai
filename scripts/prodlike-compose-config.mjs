@@ -7,6 +7,7 @@ const NAMED_COMPOSE_VALUES = [
   'APP_IMAGE',
   'WORKER_IMAGE',
   'TOOLS_IMAGE',
+  'OPS_IMAGE',
   'COMPOSE_PULL_POLICY',
 ];
 
@@ -70,6 +71,7 @@ export function getComposeEnvironment(
     APP_IMAGE: `${identity.projectName}-app:prodlike`,
     WORKER_IMAGE: `${identity.projectName}-media-worker:prodlike`,
     TOOLS_IMAGE: `${identity.projectName}-tools:prodlike`,
+    OPS_IMAGE: `${identity.projectName}-ops:prodlike`,
     COMPOSE_PULL_POLICY: 'never',
   };
 

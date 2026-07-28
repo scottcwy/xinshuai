@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect StarAIGC R2 capacity every thirty minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

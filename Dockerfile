@@ -1,4 +1,4 @@
-ARG NODE_IMAGE=node:22.22.0-alpine3.22
+ARG NODE_IMAGE=node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
 FROM ${NODE_IMAGE} AS base
 
 ARG PNPM_VERSION=10.30.0
@@ -51,6 +51,33 @@ COPY . .
 RUN node scripts/db-setup.mjs
 
 CMD ["pnpm", "db:migrate"]
+
+# Operational image for scheduled backup, restore rehearsal and R2 capacity
+# collection. It is separate from the migration image so backup credentials
+# and database client binaries never enter the application images.
+FROM base AS ops
+WORKDIR /app
+
+RUN apk add --no-cache ca-certificates postgresql16-client aws-cli && \
+    addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 appuser && \
+    mkdir -p /var/lib/staraigc/backups && \
+    chown -R appuser:nodejs /var/lib/staraigc
+
+ENV NODE_ENV=production
+
+COPY --from=tools --chown=appuser:nodejs /app/node_modules ./node_modules
+COPY --from=tools --chown=appuser:nodejs /app/package.json ./package.json
+COPY --from=tools --chown=appuser:nodejs /app/tsconfig.json ./tsconfig.json
+COPY --from=tools --chown=appuser:nodejs /app/src ./src
+COPY --chown=appuser:nodejs scripts/backup-postgres.mjs scripts/backup-postgres.mjs
+COPY --chown=appuser:nodejs scripts/r2-cli.mjs scripts/r2-cli.mjs
+COPY --chown=appuser:nodejs scripts/restore-check.mjs scripts/restore-check.mjs
+COPY --chown=appuser:nodejs scripts/restore-rehearsal.mjs scripts/restore-rehearsal.mjs
+
+USER appuser
+
+CMD ["pnpm", "ops:help"]
 
 # FFprobe is required by the web upload path and FFmpeg by the media worker.
 # Keep the OS layer shared while preserving separate final process images.

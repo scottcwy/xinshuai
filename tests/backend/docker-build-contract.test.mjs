@@ -20,7 +20,7 @@ test('Docker image workflow publishes only after the shared quality gate', async
     workflow,
     /push:\s*\$\{\{.*pull_request|if:.*event_name.*pull_request/s
   );
-  for (const target of ['runner', 'worker', 'tools']) {
+  for (const target of ['runner', 'worker', 'tools', 'ops']) {
     assert.match(workflow, new RegExp(`target: ${target}|- ${target}`));
   }
   assert.match(workflow, /target:\s*\$\{\{ matrix\.target \}\}/);
@@ -50,6 +50,11 @@ test('Dockerfile selects the database provider without a production env file', a
   assert.match(dockerfile, /npm install --global pnpm@\$\{PNPM_VERSION\}/);
   assert.doesNotMatch(dockerfile, /corepack prepare/);
   assert.match(dockerfile, /FROM deps AS tools/);
+  assert.match(dockerfile, /FROM base AS ops/);
+  assert.match(dockerfile, /postgresql16-client aws-cli/);
+  assert.match(dockerfile, /scripts\/backup-postgres\.mjs/);
+  assert.match(dockerfile, /scripts\/restore-rehearsal\.mjs/);
+  assert.match(dockerfile, /CMD \["pnpm", "ops:help"\]/);
   assert.match(dockerfile, /FROM media-runtime AS runner/);
   assert.match(dockerfile, /FROM media-runtime AS worker/);
   assert.match(dockerfile, /COPY --from=builder[^\n]*\/app\/\.output/);

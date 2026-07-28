@@ -1,0 +1,15 @@
+[Unit]
+Description=Pull StarAIGC production configuration from Tencent Secrets Manager
+Wants=network-online.target
+After=network-online.target
+Before=staraigc.service
+OnFailure=staraigc-alert@config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+WorkingDirectory=/opt/staraigc
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/staraigc/config.env
+ExecStart=/opt/staraigc/bin/node-run.sh /opt/staraigc/bin/cvm-pull-config.mjs

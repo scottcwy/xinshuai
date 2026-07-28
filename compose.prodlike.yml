@@ -1,6 +1,6 @@
 name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required; use pnpm ops:local:smoke}
 
-x-app-environment: &app-environment
+x-runtime-environment: &runtime-environment
   NODE_ENV: production
   DATABASE_PROVIDER: postgres
   DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -16,6 +16,9 @@ x-app-environment: &app-environment
   MEDIA_FFMPEG_PATH: ffmpeg
   MEDIA_FFPROBE_PATH: ffprobe
   MEDIA_PLAYBACK_SECRET: ${MEDIA_PLAYBACK_SECRET:?MEDIA_PLAYBACK_SECRET is required}
+
+x-app-environment: &app-environment
+  <<: *runtime-environment
   R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET:-}
   R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT:-}
   R2_PUBLIC_DOMAIN: ${R2_PUBLIC_DOMAIN:-}
@@ -25,16 +28,44 @@ x-app-environment: &app-environment
   R2_PRIVATE_ENDPOINT: ${R2_PRIVATE_ENDPOINT:-}
   R2_PRIVATE_ACCESS_KEY: ${R2_PRIVATE_ACCESS_KEY:-}
   R2_PRIVATE_SECRET_KEY: ${R2_PRIVATE_SECRET_KEY:-}
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+  TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+  TURNSTILE_EXPECTED_HOSTNAME: ${TURNSTILE_EXPECTED_HOSTNAME:-}
+
+x-worker-environment: &worker-environment
+  <<: *runtime-environment
+  R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-}
+  R2_PRIVATE_ENDPOINT: ${R2_PRIVATE_ENDPOINT:-}
+  R2_PRIVATE_ACCESS_KEY: ${R2_PRIVATE_ACCESS_KEY:-}
+  R2_PRIVATE_SECRET_KEY: ${R2_PRIVATE_SECRET_KEY:-}
+
+x-migration-environment: &migration-environment
+  NODE_ENV: production
+  DATABASE_PROVIDER: postgres
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+
+x-ops-image: &ops-image
+  image: ${OPS_IMAGE:?OPS_IMAGE is required}
+  pull_policy: ${COMPOSE_PULL_POLICY:-missing}
+  platform: linux/amd64
+  build:
+    context: .
+    target: ops
+    args:
+      DATABASE_PROVIDER: postgres
+      NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
+      PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
 
 services:
   postgres:
     image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
-    platform: ${TARGET_PLATFORM:-linux/amd64}
+    platform: linux/amd64
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_HOST_AUTH_METHOD: ${POSTGRES_HOST_AUTH_METHOD:-}
     command:
       - postgres
       - -c
@@ -70,15 +101,32 @@ services:
     restart: unless-stopped
     volumes:
       - clamav_data:/var/lib/clamav
+    environment:
+      CLAMAV_DB_MAX_AGE_MINUTES: ${CLAMAV_DB_MAX_AGE_MINUTES:-2880}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          clamdcheck.sh && find /var/lib/clamav -maxdepth 1 -type f
+          -name 'main.*' ! -name '*.sign' -print -quit | grep -q . &&
+          find /var/lib/clamav -maxdepth 1 -type f -name 'bytecode.*'
+          ! -name '*.sign' -print -quit | grep -q . &&
+          find /var/lib/clamav -maxdepth 1 -type f -name 'daily.*'
+          ! -name '*.sign' -mmin "-$${CLAMAV_DB_MAX_AGE_MINUTES}"
+          -print -quit | grep -q .
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 10m
     mem_limit: 1900m
     cpus: 0.5
     pids_limit: 200
-    networks: [backend]
+    networks: [backend, egress]
 
   migrate:
     image: ${TOOLS_IMAGE:?TOOLS_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:-missing}
-    platform: ${TARGET_PLATFORM:-linux/amd64}
+    platform: linux/amd64
     build:
       context: .
       target: tools
@@ -86,7 +134,7 @@ services:
         DATABASE_PROVIDER: postgres
         NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
         PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
-    environment: *app-environment
+    environment: *migration-environment
     depends_on:
       postgres:
         condition: service_healthy
@@ -97,7 +145,7 @@ services:
   app:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:-missing}
-    platform: ${TARGET_PLATFORM:-linux/amd64}
+    platform: linux/amd64
     build:
       context: .
       target: runner
@@ -131,12 +179,12 @@ services:
     mem_limit: 900m
     cpus: 0.75
     pids_limit: 200
-    networks: [backend]
+    networks: [backend, egress]
 
   media-worker:
     image: ${WORKER_IMAGE:?WORKER_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:-missing}
-    platform: ${TARGET_PLATFORM:-linux/amd64}
+    platform: linux/amd64
     build:
       context: .
       target: worker
@@ -145,7 +193,7 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
         PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
     restart: unless-stopped
-    environment: *app-environment
+    environment: *worker-environment
     depends_on:
       postgres:
         condition: service_healthy
@@ -166,11 +214,11 @@ services:
     cpus: 1.75
     pids_limit: 300
     stop_grace_period: 2h
-    networks: [backend]
+    networks: [backend, egress]
 
   caddy:
     image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
-    platform: ${TARGET_PLATFORM:-linux/amd64}
+    platform: linux/amd64
     restart: unless-stopped
     environment:
       CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:?CADDY_SITE_ADDRESS is required}
@@ -194,13 +242,110 @@ services:
     pids_limit: 100
     networks: [edge, backend]
 
+  backup:
+    <<: *ops-image
+    command: ['pnpm', 'backup:postgres']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_R2_ENDPOINT: ${BACKUP_R2_ENDPOINT:-}
+      BACKUP_R2_ACCESS_KEY_ID: ${BACKUP_R2_ACCESS_KEY_ID:-}
+      BACKUP_R2_SECRET_ACCESS_KEY: ${BACKUP_R2_SECRET_ACCESS_KEY:-}
+      BACKUP_DIR: /var/lib/staraigc/backups
+      BACKUP_LOCAL_RETENTION: ${BACKUP_LOCAL_RETENTION:-3}
+      BACKUP_SCHEMA_VERSION: ${BACKUP_SCHEMA_VERSION:-unknown}
+      AWS_EC2_METADATA_DISABLED: 'true'
+    volumes:
+      - backup_data:/var/lib/staraigc/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    profiles: [backup]
+    networks: [backend, egress]
+
+  capacity:
+    <<: *ops-image
+    command: ['pnpm', 'ops:capacity']
+    environment:
+      <<: *migration-environment
+      R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET:-}
+      R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT:-}
+      R2_PUBLIC_ACCESS_KEY: ${R2_PUBLIC_ACCESS_KEY:-}
+      R2_PUBLIC_SECRET_KEY: ${R2_PUBLIC_SECRET_KEY:-}
+      R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-}
+      R2_PRIVATE_ENDPOINT: ${R2_PRIVATE_ENDPOINT:-}
+      R2_PRIVATE_ACCESS_KEY: ${R2_PRIVATE_ACCESS_KEY:-}
+      R2_PRIVATE_SECRET_KEY: ${R2_PRIVATE_SECRET_KEY:-}
+      R2_BACKUP_BUCKET: ${R2_BACKUP_BUCKET:-}
+      R2_BACKUP_ENDPOINT: ${R2_BACKUP_ENDPOINT:-}
+      R2_BACKUP_ACCESS_KEY: ${R2_BACKUP_ACCESS_KEY:-}
+      R2_BACKUP_SECRET_KEY: ${R2_BACKUP_SECRET_KEY:-}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    profiles: [capacity]
+    networks: [backend, egress]
+
+  restore-postgres:
+    image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: ${RESTORE_POSTGRES_DB:-staraigc_restore}
+      POSTGRES_USER: ${RESTORE_POSTGRES_USER:-staraigc_restore}
+      POSTGRES_PASSWORD: ${RESTORE_POSTGRES_PASSWORD:-}
+      POSTGRES_HOST_AUTH_METHOD: ${RESTORE_POSTGRES_HOST_AUTH_METHOD:-trust}
+    volumes:
+      - restore_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: 'no'
+    profiles: [restore-check]
+    networks: [backend]
+
+  restore-check:
+    <<: *ops-image
+    command: ['pnpm', 'backup:restore-rehearsal']
+    environment:
+      NODE_ENV: restore-rehearsal
+      ALLOW_RESTORE_CHECK: 'true'
+      DATABASE_URL: ${DATABASE_URL:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_R2_ENDPOINT: ${BACKUP_R2_ENDPOINT:-}
+      BACKUP_R2_ACCESS_KEY_ID: ${BACKUP_R2_ACCESS_KEY_ID:-}
+      BACKUP_R2_SECRET_ACCESS_KEY: ${BACKUP_R2_SECRET_ACCESS_KEY:-}
+      BACKUP_DIR: /var/lib/staraigc/backups
+      RESTORE_DATABASE_URL: ${RESTORE_DATABASE_URL:-postgres://staraigc_restore@restore-postgres:5432/staraigc_restore}
+      AWS_EC2_METADATA_DISABLED: 'true'
+    volumes:
+      - backup_data:/var/lib/staraigc/backups:rw
+    depends_on:
+      restore-postgres:
+        condition: service_healthy
+    restart: 'no'
+    profiles: [restore-check]
+    networks: [backend, egress]
+
 volumes:
   postgres_data:
   clamav_data:
   caddy_data:
   caddy_config:
+  backup_data:
+  restore_postgres_data:
 
 networks:
   edge:
   backend:
     internal: true
+  egress:

@@ -1,0 +1,16 @@
+[Unit]
+Description=StarAIGC production Compose stack
+Requires=docker.service staraigc-config.service
+After=docker.service network-online.target staraigc-config.service
+Wants=network-online.target
+OnFailure=staraigc-alert@application.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+WorkingDirectory=/opt/staraigc
+ExecStart=/opt/staraigc/bin/start.sh
+ExecStop=/opt/staraigc/bin/staraigc-compose down
+TimeoutStartSec=30min
+TimeoutStopSec=10min
