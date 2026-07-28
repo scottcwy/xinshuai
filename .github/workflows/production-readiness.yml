@@ -10,6 +10,10 @@ on:
         options:
           - staging
           - production
+      target_revision:
+        description: Exact Git SHA, image tag, or OCI digest exposed by the target deployment
+        required: true
+        type: string
 
 concurrency:
   group: production-readiness-${{ inputs.environment }}
@@ -40,10 +44,13 @@ jobs:
     env:
       CI: 'true'
       OPS_BASE_URL: ${{ vars.OPS_BASE_URL }}
+      OPS_EXPECTED_REVISION: ${{ inputs.target_revision }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Validate environment contract
-        run: test -n "$OPS_BASE_URL"
+        run: |
+          test -n "$OPS_BASE_URL"
+          test -n "$OPS_EXPECTED_REVISION"
       - name: Enable pnpm
         run: |
           corepack enable
@@ -74,14 +81,25 @@ jobs:
     env:
       SMOKE_BASE_URL: ${{ vars.OPS_BASE_URL }}
       INTEGRATION_MEDIA_SMOKE: 'true'
+      INTEGRATION_TEACHER_ISOLATION_SMOKE: 'true'
       INTEGRATION_ADMIN_EMAIL: ${{ secrets.INTEGRATION_ADMIN_EMAIL }}
       INTEGRATION_ADMIN_PASSWORD: ${{ secrets.INTEGRATION_ADMIN_PASSWORD }}
       INTEGRATION_LEARNER_EMAIL: ${{ secrets.INTEGRATION_LEARNER_EMAIL }}
       INTEGRATION_LEARNER_PASSWORD: ${{ secrets.INTEGRATION_LEARNER_PASSWORD }}
+      INTEGRATION_TEACHER_A_EMAIL: ${{ secrets.INTEGRATION_TEACHER_A_EMAIL }}
+      INTEGRATION_TEACHER_A_PASSWORD: ${{ secrets.INTEGRATION_TEACHER_A_PASSWORD }}
+      INTEGRATION_TEACHER_B_EMAIL: ${{ secrets.INTEGRATION_TEACHER_B_EMAIL }}
+      INTEGRATION_TEACHER_B_PASSWORD: ${{ secrets.INTEGRATION_TEACHER_B_PASSWORD }}
       INTEGRATION_VIDEO_ASSET_ID: ${{ vars.INTEGRATION_VIDEO_ASSET_ID }}
       INTEGRATION_SUBMISSION_ATTACHMENT_ID: ${{ vars.INTEGRATION_SUBMISSION_ATTACHMENT_ID }}
       INTEGRATION_PORTFOLIO_CASE_ID: ${{ vars.INTEGRATION_PORTFOLIO_CASE_ID }}
       INTEGRATION_LESSON_ID: ${{ vars.INTEGRATION_LESSON_ID }}
+      INTEGRATION_TEACHER_A_COURSE_ID: ${{ vars.INTEGRATION_TEACHER_A_COURSE_ID }}
+      INTEGRATION_TEACHER_B_COURSE_ID: ${{ vars.INTEGRATION_TEACHER_B_COURSE_ID }}
+      INTEGRATION_TEACHER_A_SUBMISSION_ID: ${{ vars.INTEGRATION_TEACHER_A_SUBMISSION_ID }}
+      INTEGRATION_TEACHER_B_SUBMISSION_ID: ${{ vars.INTEGRATION_TEACHER_B_SUBMISSION_ID }}
+      INTEGRATION_TEACHER_A_MEDIA_ASSET_ID: ${{ vars.INTEGRATION_TEACHER_A_MEDIA_ASSET_ID }}
+      INTEGRATION_TEACHER_B_MEDIA_ASSET_ID: ${{ vars.INTEGRATION_TEACHER_B_MEDIA_ASSET_ID }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Validate environment contract
@@ -91,8 +109,18 @@ jobs:
           test -n "$INTEGRATION_ADMIN_PASSWORD"
           test -n "$INTEGRATION_LEARNER_EMAIL"
           test -n "$INTEGRATION_LEARNER_PASSWORD"
+          test -n "$INTEGRATION_TEACHER_A_EMAIL"
+          test -n "$INTEGRATION_TEACHER_A_PASSWORD"
+          test -n "$INTEGRATION_TEACHER_B_EMAIL"
+          test -n "$INTEGRATION_TEACHER_B_PASSWORD"
           test -n "$INTEGRATION_VIDEO_ASSET_ID"
           test -n "$INTEGRATION_SUBMISSION_ATTACHMENT_ID"
+          test -n "$INTEGRATION_TEACHER_A_COURSE_ID"
+          test -n "$INTEGRATION_TEACHER_B_COURSE_ID"
+          test -n "$INTEGRATION_TEACHER_A_SUBMISSION_ID"
+          test -n "$INTEGRATION_TEACHER_B_SUBMISSION_ID"
+          test -n "$INTEGRATION_TEACHER_A_MEDIA_ASSET_ID"
+          test -n "$INTEGRATION_TEACHER_B_MEDIA_ASSET_ID"
       - name: Enable pnpm
         run: |
           corepack enable

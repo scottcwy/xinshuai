@@ -8,6 +8,7 @@ x-app-environment: &app-environment
   DB_SINGLETON_ENABLED: 'true'
   AUTH_URL: ${AUTH_URL:?AUTH_URL is required}
   AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+  BUILD_REVISION: ${BUILD_REVISION:-prodlike-local}
   VITE_APP_URL: ${VITE_APP_URL:?VITE_APP_URL is required}
   CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY:?CONFIG_ENCRYPTION_KEY is required}
   MEDIA_TEMP_DIR: /opt/staraigc/tmp/media
@@ -84,6 +85,7 @@ services:
       target: tools
       args:
         DATABASE_PROVIDER: postgres
+        BUILD_REVISION: ${BUILD_REVISION:-prodlike-local}
         NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
         PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
     environment: *app-environment
@@ -103,6 +105,7 @@ services:
       target: runner
       args:
         DATABASE_PROVIDER: postgres
+        BUILD_REVISION: ${BUILD_REVISION:-prodlike-local}
         NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
         PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
         VITE_APP_URL: ${VITE_APP_URL:?VITE_APP_URL is required}
@@ -142,6 +145,7 @@ services:
       target: worker
       args:
         DATABASE_PROVIDER: postgres
+        BUILD_REVISION: ${BUILD_REVISION:-prodlike-local}
         NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2}
         PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
     restart: unless-stopped

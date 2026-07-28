@@ -33,6 +33,15 @@ test('repository configures Playwright as a responsive and CLS quality gate', ()
   assert.match(qualitySpec, /layout-shift/);
   assert.match(qualitySpec, /naturalWidth/);
 
+  const workflow = read('.github/workflows/playwright-quality.yml');
+  assert.match(workflow, /^name: playwright-quality$/m);
+  assert.match(workflow, /^  pull_request:$/m);
+  assert.match(workflow, /^    branches:\s*$/m);
+  assert.match(workflow, /^      - main$/m);
+  assert.match(workflow, /public-pages:/);
+  assert.match(workflow, /pnpm test:e2e/);
+  assert.match(workflow, /if: failure\(\)/);
+
   const gitignore = read('.gitignore');
   assert.match(gitignore, /^playwright-report\/$/m);
   assert.match(gitignore, /^test-results\/$/m);

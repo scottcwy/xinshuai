@@ -6,19 +6,21 @@
 
 ## 验收分层
 
-| 层级           | 执行时机                  | 自动验收                                                   | 不能替代的证据                    |
-| -------------- | ------------------------- | ---------------------------------------------------------- | --------------------------------- |
-| PR 质量门禁    | 每个 PR                   | 单测、类型、构建、依赖审计、响应式/CLS                     | 部署环境的 TLS、R2、ClamAV 和日志 |
-| 部署黑盒门禁   | 预发/生产发布前           | TLS 证书、HSTS、安全头、`live/ready`、错误页脱敏、公开入口 | 数据库可恢复性和外部日志内容      |
-| 真实依赖 smoke | GitHub Environment 审批后 | Cookie 身份、权限、真实 R2 签名播放、附件授权              | ClamAV 恶意样本拒绝及清理         |
-| 发布演练       | 每月及重大迁移前          | 迁移副本、备份恢复、回滚决策                               | 实际 RPO/RTO 和负责人签字         |
+| 层级           | 执行时机                  | 自动验收                                                                   | 不能替代的证据                    |
+| -------------- | ------------------------- | -------------------------------------------------------------------------- | --------------------------------- |
+| PR 质量门禁    | 每个 PR                   | 单测、类型、构建、依赖审计、响应式/CLS                                     | 部署环境的 TLS、R2、ClamAV 和日志 |
+| 部署黑盒门禁   | 预发/生产发布前           | TLS 证书、HSTS、安全头、`live/ready`、build revision、错误页脱敏、公开入口 | 数据库可恢复性和外部日志内容      |
+| 真实依赖 smoke | GitHub Environment 审批后 | Cookie 身份、admin/teacher 对象权限、真实 R2 签名播放、附件授权            | ClamAV 恶意样本拒绝及清理         |
+| 发布演练       | 每月及重大迁移前          | 迁移副本、备份恢复、回滚决策                                               | 实际 RPO/RTO 和负责人签字         |
 
 ## Playwright Ops
 
 本地对预发环境执行：
 
 ```bash
-OPS_BASE_URL=https://staging.example.com pnpm test:ops
+OPS_BASE_URL=https://staging.example.com \
+OPS_EXPECTED_REVISION=<exact-git-sha-or-image-tag-or-oci-digest> \
+pnpm test:ops
 ```
 
 只有本地 Compose 演练允许 HTTP：
@@ -37,20 +39,30 @@ HTTP 开关不得配置到 `staging` 或 `production` GitHub Environment。
 Environment 的审批规则。每个环境必须配置：
 
 - Variable `OPS_BASE_URL`。
+- Workflow input `target_revision`，必须与被测部署只读 `GET /health/version` 返回的
+  `revision` 完全一致；缺失或不一致时 `pnpm test:ops` 失败。部署运行环境必须将同一
+  值作为 `BUILD_REVISION` 暴露给应用。
 - Secrets `INTEGRATION_ADMIN_EMAIL`、`INTEGRATION_ADMIN_PASSWORD`、
-  `INTEGRATION_LEARNER_EMAIL`、`INTEGRATION_LEARNER_PASSWORD`。
+  `INTEGRATION_LEARNER_EMAIL`、`INTEGRATION_LEARNER_PASSWORD`、
+  `INTEGRATION_TEACHER_A_EMAIL`、`INTEGRATION_TEACHER_A_PASSWORD`、
+  `INTEGRATION_TEACHER_B_EMAIL`、`INTEGRATION_TEACHER_B_PASSWORD`。
 - Variables `INTEGRATION_VIDEO_ASSET_ID`、
   `INTEGRATION_SUBMISSION_ATTACHMENT_ID`；对应对象必须是专用、可重复读取的
   smoke fixture。
+- Variables `INTEGRATION_TEACHER_A_COURSE_ID`、`INTEGRATION_TEACHER_B_COURSE_ID`、
+  `INTEGRATION_TEACHER_A_SUBMISSION_ID`、`INTEGRATION_TEACHER_B_SUBMISSION_ID`、
+  `INTEGRATION_TEACHER_A_MEDIA_ASSET_ID`、`INTEGRATION_TEACHER_B_MEDIA_ASSET_ID`；
+  两名教师各自只绑定对应课程，提交和私有媒体必须分别属于对应课程。
 - 如要验收公开案例播放，再配置 `INTEGRATION_PORTFOLIO_CASE_ID`。
 
 ## 仍然阻断发布的项目
 
 Playwright 通过不代表下列项目已通过：
 
-1. **教师对象权限**：必须有两个教师和两门隔离课程的负向集成测试，证明教师
-   不能读写未绑定课程、他人提交和私有媒体。当前 smoke 只覆盖 admin/learner，
-   不能替代这项证据。
+1. **教师对象权限**：production-readiness 的 Cookie Session smoke 已接入两个教师、
+   两门隔离课程、两组提交和两组私有媒体 fixture。它双向验证教师只能读取绑定课程，
+   `course_teacher` 绑定之外的课程和对象读取被拒绝，读取他人提交返回 `403`，读取无权私有媒体沿用现有 `404` 语义。该门禁通过只证明
+   远端 fixture 和 API 黑盒结果，不替代外部部署配置审查。
 2. **ClamAV 真实 smoke**：需要一个专用上传 fixture，分别提交无害文件和
    EICAR 样本，验证无害文件进入 `ready`、EICAR 被拒绝、R2 无残留对象、
    临时文件被清理。在实现确定性清理前，不在生产自动运行。
