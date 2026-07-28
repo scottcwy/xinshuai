@@ -46,6 +46,7 @@ test('portfolio page consumes the frozen paginated CRUD contract', async () => {
 
 test('portfolio page uses shared client, fixed form fields, and error states', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const formFields = await read('src/routes/admin/-cases-form-fields.tsx');
   const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /from '@\/lib\/api-client'/);
@@ -54,8 +55,8 @@ test('portfolio page uses shared client, fixed form fields, and error states', a
   assert.match(source, /apiPatch\(/);
   assert.match(source, /apiDelete\(/);
   assert.match(source, /useForm/);
-  assert.match(source, /TextField/);
-  assert.match(source, /Textarea/);
+  assert.match(formFields, /TextField/);
+  assert.match(formFields, /Textarea/);
   assert.match(source, /AdminConflictState/);
   assert.match(source, /AdminErrorState/);
   assert.match(hook, /error instanceof ApiError && error\.isConflict/);
@@ -63,28 +64,34 @@ test('portfolio page uses shared client, fixed form fields, and error states', a
 
 test('portfolio page exposes the fixed category and section editors', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const shared = await read('src/routes/admin/-cases-shared.tsx');
+  const formFields = await read('src/routes/admin/-cases-form-fields.tsx');
 
   for (const category of ['AI 工作流', '商业影像', 'AIGC 培训']) {
-    assert.match(source, new RegExp(category));
+    assert.match(shared, new RegExp(category));
   }
   assert.match(source, /completedMonth/);
   assert.match(source, /sections/);
   assert.match(source, /section/);
   assert.match(source, /items/);
-  assert.match(source, /内容最多分为 20 个区块|每个区块最多添加 20 条内容/);
-  assert.doesNotMatch(source, /JSON/);
-  assert.doesNotMatch(source, /contentHtml/);
-  assert.doesNotMatch(source, /richText|富文本|页面搭建器/);
+  assert.match(formFields, /内容最多分为 20 个区块|每个区块最多添加 20 条内容/);
+  for (const part of [source, shared, formFields]) {
+    assert.doesNotMatch(part, /JSON/);
+    assert.doesNotMatch(part, /contentHtml/);
+    assert.doesNotMatch(part, /richText|富文本|页面搭建器/);
+  }
 });
 
 test('portfolio deletion names the target and confirms the soft-delete consequence', async () => {
   const source = await read('src/routes/admin/cases.tsx');
+  const deleteDialog = await read('src/routes/admin/-cases-delete-dialog.tsx');
 
   assert.match(source, /DeleteConfirmationDialog/);
-  assert.match(source, /confirmText === expectedText/);
-  assert.match(source, /请输入案例标题/);
-  assert.match(source, /操作后果/);
+  assert.match(deleteDialog, /confirmText === expectedText/);
+  assert.match(deleteDialog, /请输入案例标题/);
+  assert.match(deleteDialog, /操作后果/);
   assert.doesNotMatch(source, /currentPassword/);
+  assert.doesNotMatch(deleteDialog, /currentPassword/);
 });
 
 test('portfolio writes preserve input, block duplicate submissions, and invalidate queries', async () => {
@@ -103,12 +110,19 @@ test('portfolio writes preserve input, block duplicate submissions, and invalida
 });
 
 test('portfolio page sends only the frozen fields and no upload API', async () => {
-  const source = await read('src/routes/admin/cases.tsx');
+  const sources = await Promise.all([
+    read('src/routes/admin/cases.tsx'),
+    read('src/routes/admin/-cases-shared.tsx'),
+    read('src/routes/admin/-cases-form-fields.tsx'),
+    read('src/routes/admin/-cases-delete-dialog.tsx'),
+  ]);
 
-  assert.doesNotMatch(source, /\bplatform\b|\bhandle\b|\bdescription\b/);
-  assert.doesNotMatch(source, /\/api\/admin\/media-assets/);
-  assert.doesNotMatch(source, /\/upload/);
-  assert.doesNotMatch(source, /\bmock\b|\bfixture\b/i);
+  for (const source of sources) {
+    assert.doesNotMatch(source, /\bplatform\b|\bhandle\b|\bdescription\b/);
+    assert.doesNotMatch(source, /\/api\/admin\/media-assets/);
+    assert.doesNotMatch(source, /\/upload/);
+    assert.doesNotMatch(source, /\bmock\b|\bfixture\b/i);
+  }
 });
 
 test('portfolio type mirrors the frozen admin response shape', async () => {
