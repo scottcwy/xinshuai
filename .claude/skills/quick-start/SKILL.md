@@ -1,6 +1,6 @@
 ---
 name: quick-start
-description: "Build a complete SaaS project from a brief, reference URL, or content source. Handles everything: project config, pixel-perfect landing page (cloned from reference or generated), content extraction, dashboard pages, module wiring. Use when the user says they want to build something, gives a reference URL, provides a GitHub repo, or describes a product idea. Triggers on: 'new project', 'build a site for...', 'make it look like...', 'clone this...', 'I want to build...', any URL + product description combo."
+description: "Build a complete SaaS project from a brief, an explicitly requested reference URL, or a content source. Handles everything: project config, pixel-perfect landing page (cloned from reference or generated), content extraction, dashboard pages, module wiring. Use when the user says they want to build something, gives an explicit visual reference to clone, provides a GitHub repo as content, or describes a product idea. A content-source URL alone does not trigger cloning."
 argument-hint: "<what to build — product brief, reference URL, content source URL, or all three>"
 user-invocable: true
 ---
@@ -20,17 +20,21 @@ From "$ARGUMENTS", extract:
 - **Domain** — production URL if known (default: `http://localhost:3000`)
 - **Features** — what the user wants to build (helps decide modules + dashboard pages)
 
+A URL is a content source unless the user explicitly identifies it as a visual
+reference to clone, copy, replicate, or rebuild. Do not infer a clone request from
+the presence of a URL.
+
 ## Mode Selection
 
 Based on what the user provided, automatically select the right mode:
 
 ### Mode A: Reference Site + Content Source
-**Triggers:** User provided a reference URL (and optionally a separate content source)
+**Triggers:** User explicitly identified a visual reference URL (and optionally a separate content source)
 **Example:** "做一个 AI 写作工具叫 WriteAI，参考 jasper.ai 的网站风格，内容参考 https://github.com/xxx/yyy 的 README"
 **Action:** Full pipeline — extract reference site's design, extract content from source, generate pixel-perfect landing page with swapped content, wire up modules.
 
 ### Mode B: Reference Site Only
-**Triggers:** User provided a reference URL but no separate content source
+**Triggers:** User explicitly identified a visual reference URL but no separate content source
 **Example:** "参考 linear.app 做一个项目管理工具"
 **Action:** Extract reference site's design AND content structure, rewrite content based on user's product description, generate pixel-perfect landing page.
 
@@ -49,13 +53,13 @@ Before doing anything, ask the user these questions (skip any already answered i
 
 1. **App name and description** — "What's the product called? One sentence describing what it does."
 2. **Database** — "Do you need a database? If yes, which one?"
-   - **SQLite** (default) — zero setup, good for prototyping and small apps. Data stored in a local file.
-   - **PostgreSQL** — production-grade, recommended for most SaaS apps.
+   - **PostgreSQL** (default) — the project's production-aligned default.
+   - **SQLite** — zero setup, good for prototyping and small apps. Data stored in a local file.
    - **MySQL** — if the user already has a MySQL instance or preference.
    - **None** — skip database setup entirely (static site, no auth/payment features).
 3. **Domain** — "Do you have a domain? Or just localhost for now?"
 
-If the user doesn't specify, default to **SQLite** and move on — don't block on this.
+If the user doesn't specify, default to **PostgreSQL** and move on — don't block on this.
 
 ### 0.2 Configure environment
 
@@ -130,7 +134,7 @@ placeholder files (no code change needed):
 
 1. **Letter** = first character of the app name, uppercased (e.g. `Acme` → `A`). For a
    CJK-only name, use the first character as-is, or the initial of its English name if one exists.
-2. **Color** = the theme's primary color (read `--primary` from `src/app/globals.css`); fall
+2. **Color** = the theme's primary color (read `--primary` from `src/styles/globals.css`); fall
    back to `#0a0a0a` background + `#ffffff` letter. Ensure the letter contrasts the background.
 3. Write `public/logo.svg` and `public/favicon.svg` from this template (swap the letter,
    `fill`, and text color; favicon uses a larger `font-size` so the glyph reads at 16px):
@@ -154,7 +158,7 @@ it to `icons`.
 
 ## Phase 1 & 2: Landing Page Build (Mode A & B — delegate to /clone-website)
 
-**When the user provides a reference URL (Mode A or B), do NOT attempt to extract CSS or assets yourself.**
+**When the user explicitly requests cloning a reference URL (Mode A or B), do NOT attempt to extract CSS or assets yourself.**
 
 Instead, after Phase 0 (project config) is complete, invoke the `/clone-website` skill with the reference URL:
 
@@ -307,19 +311,11 @@ Connect landing page elements to modules:
 
 ## Git Remotes
 
-This project starts as a clone of the ShipAny Next template — rewire the remotes
-before handing off:
-
-1. **Wire the template as `upstream`** (enables `/sync-upstream` for future
-   template updates — local changes win on conflict):
-   ```bash
-   git remote get-url upstream 2>/dev/null \
-     || git remote add upstream git@github.com:shipany-ai/shipany-tanstack.git
-   ```
-2. **Point `origin` at the user's own repository.** If `origin` still points at
-   `shipany-ai/shipany-tanstack`, ask the user for their new repo URL and run
-   `git remote set-url origin <their-repo-url>`. If they haven't created one
-   yet, include the command in the completion report for them to run later.
+Never add, remove, or change a Git remote as part of Quick Start. Reading the
+current remotes with `git remote -v` is allowed for reporting, but `git remote
+add`, `git remote remove`, and `git remote set-url` require the user's explicit
+consent and the exact target URL. If consent is absent, leave all remotes
+unchanged and report that remote setup remains a user-owned follow-up.
 
 ---
 
@@ -334,10 +330,10 @@ Report:
 - Modules kept/removed/wired
 - Assets downloaded (count)
 - Build status
-- Git remotes: origin (user's repo) + upstream (template); `/sync-upstream`
-  pulls future template updates, keeping their changes on conflict
+- Git remotes: report the current values only; remotes remain unchanged unless
+  the user explicitly authorized a specific change
 - Remaining TODOs for the user:
-  - `git remote set-url origin <url>` if not done yet
+  - Remote changes, if needed, require explicit consent and an exact repository URL
   - API keys to configure (Stripe, Resend, etc.)
   - Content to customize
   - `pnpm dev` to start iterating
@@ -346,7 +342,7 @@ Report:
 
 ## Rules
 
-1. **Mode A/B delegates to `/clone-website`.** Don't try to extract CSS or assets yourself — the clone-website skill has a full pipeline for that. quick-start handles project config (Phase 0), then calls clone-website, then wires up dashboard/modules.
+1. **Mode A/B delegates to `/clone-website` only after explicit reference intent.** A URL supplied only as a content source stays in Quick Start and does not invoke the clone workflow. Don't try to extract CSS or assets yourself — the clone-website skill has a full pipeline for that. quick-start handles project config (Phase 0), then calls clone-website, then wires up dashboard/modules.
 2. **Real content, not placeholders.** Extract actual text and images. Only use placeholders if the user explicitly provides no content.
 3. **Foundation before components.** Fonts and colors in `src/styles/globals.css` FIRST, then build sections.
 4. **Don't skip interaction extraction.** Scroll before clicking. Identify the interaction model before building.

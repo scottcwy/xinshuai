@@ -1,4 +1,5 @@
 ARG NODE_IMAGE=node:22.22.0-alpine3.22
+ARG BUILD_REVISION=local
 FROM ${NODE_IMAGE} AS base
 
 ARG PNPM_VERSION=10.30.0
@@ -55,6 +56,7 @@ CMD ["pnpm", "db:migrate"]
 # FFprobe is required by the web upload path and FFmpeg by the media worker.
 # Keep the OS layer shared while preserving separate final process images.
 FROM base AS media-runtime
+ARG BUILD_REVISION
 WORKDIR /app
 
 RUN apk add --no-cache ffmpeg && \
@@ -64,6 +66,7 @@ RUN apk add --no-cache ffmpeg && \
     chown -R appuser:nodejs /opt/staraigc/tmp/media
 
 ENV MEDIA_TEMP_DIR=/opt/staraigc/tmp/media
+ENV BUILD_REVISION=${BUILD_REVISION}
 
 # Production web image — run the Nitro server output only.
 FROM media-runtime AS runner

@@ -84,10 +84,15 @@ runCompose([
 ]);
 
 const port = readEnvValue('CADDY_HTTP_PORT') || '8080';
+const expectedRevision =
+  process.env.BUILD_REVISION ||
+  readEnvValue('BUILD_REVISION') ||
+  'prodlike-local';
 run('pnpm', ['test:ops'], {
   env: {
     OPS_BASE_URL: process.env.OPS_BASE_URL || `http://127.0.0.1:${port}`,
     OPS_ALLOW_HTTP: 'true',
+    OPS_EXPECTED_REVISION: expectedRevision,
   },
 });
 

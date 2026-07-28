@@ -28,15 +28,25 @@ test('repository exposes a separate deployment-readiness gate', () => {
   const spec = read('tests/ops/deployment-readiness.spec.ts');
   assert.match(spec, /\/health\/live/);
   assert.match(spec, /\/health\/ready/);
+  assert.match(spec, /\/health\/version/);
+  assert.match(spec, /OPS_EXPECTED_REVISION/);
+  assert.match(spec, /toEqual\(\{ revision: expectedRevision \}\)/);
   assert.match(spec, /strict-transport-security/);
   assert.match(spec, /content-security-policy/);
   assert.match(spec, /Cache-Control|cache-control/);
 
   const workflow = read('.github/workflows/production-readiness.yml');
   assert.match(workflow, /workflow_dispatch/);
+  assert.match(workflow, /target_revision/);
+  assert.match(
+    workflow,
+    /OPS_EXPECTED_REVISION: \$\{\{ inputs\.target_revision \}\}/
+  );
+  assert.match(workflow, /OPS_EXPECTED_REVISION/);
   assert.match(workflow, /environment:/);
   assert.match(workflow, /pnpm test:ops/);
   assert.match(workflow, /INTEGRATION_MEDIA_SMOKE: 'true'/);
+  assert.match(workflow, /INTEGRATION_TEACHER_ISOLATION_SMOKE: 'true'/);
   assert.match(workflow, /pnpm integration:smoke/);
 });
 

@@ -1,6 +1,8 @@
 const BASE_URL = required('SMOKE_BASE_URL').replace(/\/$/, '');
 const ORIGIN = new URL(BASE_URL).origin;
 const MEDIA_SMOKE = process.env.INTEGRATION_MEDIA_SMOKE === 'true';
+const TEACHER_ISOLATION_SMOKE =
+  process.env.INTEGRATION_TEACHER_ISOLATION_SMOKE === 'true';
 
 const FIXTURE = {
   freeCourseId:
@@ -31,6 +33,12 @@ const FIXTURE = {
   submissionAttachmentId:
     process.env.INTEGRATION_SUBMISSION_ATTACHMENT_ID || '',
   portfolioCaseId: process.env.INTEGRATION_PORTFOLIO_CASE_ID || '',
+  teacherACourseId: process.env.INTEGRATION_TEACHER_A_COURSE_ID || '',
+  teacherBCourseId: process.env.INTEGRATION_TEACHER_B_COURSE_ID || '',
+  teacherASubmissionId: process.env.INTEGRATION_TEACHER_A_SUBMISSION_ID || '',
+  teacherBSubmissionId: process.env.INTEGRATION_TEACHER_B_SUBMISSION_ID || '',
+  teacherAMediaAssetId: process.env.INTEGRATION_TEACHER_A_MEDIA_ASSET_ID || '',
+  teacherBMediaAssetId: process.env.INTEGRATION_TEACHER_B_MEDIA_ASSET_ID || '',
 };
 
 function required(name) {
@@ -172,6 +180,15 @@ function requireMediaFixture(name, value) {
   return value;
 }
 
+function requireTeacherFixture(name, value) {
+  if (!value) {
+    throw new Error(
+      name + ' is required when INTEGRATION_TEACHER_ISOLATION_SMOKE=true'
+    );
+  }
+  return value;
+}
+
 async function expectPlaybackToken(path, options, label) {
   const result = await expectEnvelope(path, options, 200, label);
   const data = result.json.data;
@@ -271,6 +288,115 @@ async function runMediaSmoke(adminCookie, learnerCookie) {
   return checks;
 }
 
+async function runTeacherIsolationSmoke(teacherACookie, teacherBCookie) {
+  if (!TEACHER_ISOLATION_SMOKE) return [];
+
+  const teacherACourseId = requireTeacherFixture(
+    'INTEGRATION_TEACHER_A_COURSE_ID',
+    FIXTURE.teacherACourseId
+  );
+  const teacherBCourseId = requireTeacherFixture(
+    'INTEGRATION_TEACHER_B_COURSE_ID',
+    FIXTURE.teacherBCourseId
+  );
+  const teacherASubmissionId = requireTeacherFixture(
+    'INTEGRATION_TEACHER_A_SUBMISSION_ID',
+    FIXTURE.teacherASubmissionId
+  );
+  const teacherBSubmissionId = requireTeacherFixture(
+    'INTEGRATION_TEACHER_B_SUBMISSION_ID',
+    FIXTURE.teacherBSubmissionId
+  );
+  const teacherAMediaAssetId = requireTeacherFixture(
+    'INTEGRATION_TEACHER_A_MEDIA_ASSET_ID',
+    FIXTURE.teacherAMediaAssetId
+  );
+  const teacherBMediaAssetId = requireTeacherFixture(
+    'INTEGRATION_TEACHER_B_MEDIA_ASSET_ID',
+    FIXTURE.teacherBMediaAssetId
+  );
+
+  const teacherAOptions = { method: 'GET', cookie: teacherACookie };
+  const teacherBOptions = { method: 'GET', cookie: teacherBCookie };
+
+  await expectEnvelope(
+    '/api/admin/courses/' + teacherACourseId,
+    teacherAOptions,
+    200,
+    'teacher A reads bound course'
+  );
+  await expectEnvelope(
+    '/api/admin/courses/' + teacherBCourseId,
+    teacherBOptions,
+    200,
+    'teacher B reads bound course'
+  );
+  await expectEnvelope(
+    '/api/admin/courses/' + teacherBCourseId,
+    teacherAOptions,
+    403,
+    'teacher A denied unbound course'
+  );
+  await expectEnvelope(
+    '/api/admin/courses/' + teacherACourseId,
+    teacherBOptions,
+    403,
+    'teacher B denied unbound course'
+  );
+
+  await expectPageEnvelope(
+    '/api/admin/submissions/' + teacherASubmissionId + '/reviews',
+    teacherAOptions,
+    'teacher A reads bound submission'
+  );
+  await expectPageEnvelope(
+    '/api/admin/submissions/' + teacherBSubmissionId + '/reviews',
+    teacherBOptions,
+    'teacher B reads bound submission'
+  );
+  await expectEnvelope(
+    '/api/admin/submissions/' + teacherBSubmissionId + '/reviews',
+    teacherAOptions,
+    403,
+    'teacher A denied other teacher submission'
+  );
+  await expectEnvelope(
+    '/api/admin/submissions/' + teacherASubmissionId + '/reviews',
+    teacherBOptions,
+    403,
+    'teacher B denied other teacher submission'
+  );
+
+  await expectPlaybackToken(
+    '/api/admin/media-assets/' + teacherAMediaAssetId + '/playback-token',
+    { method: 'POST', cookie: teacherACookie, headers: { origin: ORIGIN } },
+    'teacher A reads bound private media'
+  );
+  await expectPlaybackToken(
+    '/api/admin/media-assets/' + teacherBMediaAssetId + '/playback-token',
+    { method: 'POST', cookie: teacherBCookie, headers: { origin: ORIGIN } },
+    'teacher B reads bound private media'
+  );
+  await expectEnvelope(
+    '/api/admin/media-assets/' + teacherBMediaAssetId + '/playback-token',
+    { method: 'POST', cookie: teacherACookie, headers: { origin: ORIGIN } },
+    404,
+    'teacher A denied other teacher private media'
+  );
+  await expectEnvelope(
+    '/api/admin/media-assets/' + teacherAMediaAssetId + '/playback-token',
+    { method: 'POST', cookie: teacherBCookie, headers: { origin: ORIGIN } },
+    404,
+    'teacher B denied other teacher private media'
+  );
+
+  return [
+    'teacher-course-isolation',
+    'teacher-submission-isolation',
+    'teacher-private-media-isolation',
+  ];
+}
+
 async function main() {
   const adminCookie = await signIn(
     required('INTEGRATION_ADMIN_EMAIL'),
@@ -282,6 +408,23 @@ async function main() {
     required('INTEGRATION_LEARNER_PASSWORD'),
     'learner'
   );
+  let teacherChecks = [];
+  if (TEACHER_ISOLATION_SMOKE) {
+    const teacherACookie = await signIn(
+      required('INTEGRATION_TEACHER_A_EMAIL'),
+      required('INTEGRATION_TEACHER_A_PASSWORD'),
+      'teacher A'
+    );
+    const teacherBCookie = await signIn(
+      required('INTEGRATION_TEACHER_B_EMAIL'),
+      required('INTEGRATION_TEACHER_B_PASSWORD'),
+      'teacher B'
+    );
+    teacherChecks = await runTeacherIsolationSmoke(
+      teacherACookie,
+      teacherBCookie
+    );
+  }
 
   await expectStatus('/health/live', {}, 200, 'liveness');
   await expectStatus('/health/ready', {}, 200, 'readiness');
@@ -522,8 +665,10 @@ async function main() {
           '409',
           '400',
           ...mediaChecks,
+          ...teacherChecks,
         ],
         mediaSmoke: MEDIA_SMOKE,
+        teacherIsolationSmoke: TEACHER_ISOLATION_SMOKE,
       },
       null,
       2

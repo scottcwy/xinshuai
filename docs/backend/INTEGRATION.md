@@ -39,13 +39,17 @@ Dashboard 必须通过现有 api-client 调用 HTTP API，不直接访问数据�
 
 Smoke Test 还需要：
 
-| 环境变量                     | 用途                                 |
-| ---------------------------- | ------------------------------------ |
-| SMOKE_BASE_URL               | 应用地址，例如 http://localhost:3000 |
-| INTEGRATION_ADMIN_EMAIL      | admin 登录邮箱                       |
-| INTEGRATION_ADMIN_PASSWORD   | admin 当前密码                       |
-| INTEGRATION_LEARNER_EMAIL    | learner 登录邮箱                     |
-| INTEGRATION_LEARNER_PASSWORD | learner 密码                         |
+| 环境变量                       | 用途                                 |
+| ------------------------------ | ------------------------------------ |
+| SMOKE_BASE_URL                 | 应用地址，例如 http://localhost:3000 |
+| INTEGRATION_ADMIN_EMAIL        | admin 登录邮箱                       |
+| INTEGRATION_ADMIN_PASSWORD     | admin 当前密码                       |
+| INTEGRATION_LEARNER_EMAIL      | learner 登录邮箱                     |
+| INTEGRATION_LEARNER_PASSWORD   | learner 密码                         |
+| INTEGRATION_TEACHER_A_EMAIL    | 教师 A 登录邮箱                      |
+| INTEGRATION_TEACHER_A_PASSWORD | 教师 A 当前密码                      |
+| INTEGRATION_TEACHER_B_EMAIL    | 教师 B 登录邮箱                      |
+| INTEGRATION_TEACHER_B_PASSWORD | 教师 B 当前密码                      |
 
 Smoke Test 不会输出密码、Cookie 或完整响应内容。
 
@@ -131,6 +135,21 @@ rtk pnpm integration:smoke
 
 Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保留 credentials: include。不会发送 Authorization Bearer。
 
+production-readiness 还必须设置
+`INTEGRATION_TEACHER_ISOLATION_SMOKE=true`，并注入教师 A/B 的 Cookie 登录凭据和以下
+专用 fixture。教师 A 只绑定课程 A，教师 B 只绑定课程 B；两组提交和私有视频资产也
+必须分别属于对应课程：
+
+| 环境变量                                                                        | 用途                                 |
+| ------------------------------------------------------------------------------- | ------------------------------------ |
+| `INTEGRATION_TEACHER_A_COURSE_ID` / `INTEGRATION_TEACHER_B_COURSE_ID`           | 两门隔离课程                         |
+| `INTEGRATION_TEACHER_A_SUBMISSION_ID` / `INTEGRATION_TEACHER_B_SUBMISSION_ID`   | 两组课程提交                         |
+| `INTEGRATION_TEACHER_A_MEDIA_ASSET_ID` / `INTEGRATION_TEACHER_B_MEDIA_ASSET_ID` | 两组 private-business ready 视频资产 |
+
+该门禁使用现有 `/api/admin/*` 管理接口和 Cookie Session：先验证每名教师可以读取
+自己的课程、提交和私有媒体，再双向验证未绑定课程和他人提交为 `403`，无权私有媒体
+沿用管理媒体授权的 `404`。凭据、Cookie、完整响应和媒体 token 都不会输出。
+
 默认 Smoke 成功路径（Smoke 会校验成功 envelope；带分页的路径还会校验 `data.items`、`data.total`、`data.page`、`data.pageSize`）：
 
 - GET /health/live
@@ -179,6 +198,9 @@ Smoke Test 使用 better-auth 登录返回的 Cookie，并在每次请求中保�
 | 未带 Cookie 读取 admin 权限       | 401  |
 | learner 读取 admin 权限           | 403  |
 | learner 读取不存在课程            | 404  |
+| teacher 读取未绑定课程            | 403  |
+| teacher 读取他人提交              | 403  |
+| teacher 读取无权私有媒体          | 404  |
 | 公开读取不存在课程（无 Cookie）   | 404  |
 | admin 创建空标题课程              | 400  |
 | learner 使用错误 Origin 写进度    | 403  |

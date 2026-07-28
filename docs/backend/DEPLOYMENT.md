@@ -126,6 +126,11 @@ Schema 与生产 PostgreSQL 一致。
   `sha-<40 位 Git SHA>` 与 `main` 标签。
 - `v*` Git Tag：通过同一质量门禁后为三个镜像发布 Git SHA 标签与同名版本标签。
 
+镜像构建必须将目标标识作为 `BUILD_REVISION` build arg 传入；当前 CI 使用完整的
+`github.sha`。运行时的 `GET /health/version` 只读返回该值，不能由应用请求或用户输入
+修改。若部署改用 image tag 或 OCI digest，必须在运行环境将同一个完整值作为
+`BUILD_REVISION` 注入，并在 readiness workflow 的 `target_revision` 中使用同一值。
+
 发布镜像分别为 `ghcr.io/<owner>/<repository>-app`、`-worker` 和 `-tools`。实际部署
 应记录三个构建输出中的 OCI digest，并优先按 digest 固定运行版本。`.dockerignore`
 排除 `.env` 和 `.env.*`
@@ -157,6 +162,10 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - `GET /health/live` 只判断应用进程能否响应，成功返回 HTTP `200` 和 `{ "status": "ok" }`。
 - `GET /health/ready` 检查必要的 `AUTH_SECRET` 和数据库 `select 1`；依赖不可用时返回 HTTP `503` 和不泄露原因的 `{ "status": "not_ready" }`。
 - 两个端点都禁止缓存，不需要登录，不返回数据库错误、连接串或 Secret。
+- `GET /health/version` 只读返回 `{ "revision": "<BUILD_REVISION>" }`，并设置
+  `Cache-Control: no-store`；`BUILD_REVISION` 缺失时返回 `503` 和 `revision: null`。
+  production-readiness 必须将该值与目标 Git SHA、镜像 tag 或 OCI digest 完全比较，
+  缺失或不一致都阻断发布。
 
 ## 备份与恢复
 
@@ -191,11 +200,17 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
 4. PR 的 App/Worker/Tools 三 target 镜像构建，或 main/tag 的三个 GHCR 镜像构建与推送。
 
+`.github/workflows/playwright-quality.yml` 另行在 PR 和 `main` push 上执行
+`pnpm test:e2e`；该 Workflow 的 `playwright-quality / public-pages` 检查应纳入
+`main` 的 required checks。仓库文件只能证明 Workflow 存在、触发条件和失败行为，不能
+证明 GitHub Ruleset/Branch Protection 已实际配置；上线前仍需在仓库设置页核对。
+
 任一关键链路失败必须阻断发布。
 
-当前 CI **没有**执行生产备份、备份恢复演练、真实账号 `integration:smoke`、ClamAV/R2
-媒体 Smoke、CVM 部署或生产健康检查。这些步骤依赖部署环境、测试账号和外部服务，不能
-用源码正则测试代替，也不能在 PR 中注入生产 Secret。
+PR/main 的 backend quality gate **没有**执行生产备份、备份恢复演练、真实账号
+`integration:smoke`、ClamAV/R2 媒体 Smoke、CVM 部署或生产健康检查。后两项由手动
+`production-readiness` Workflow 在选定 Environment 中执行；这些步骤依赖部署环境、
+测试账号和外部服务，不能用源码正则测试代替，也不能在 PR 中注入生产 Secret。
 
 ## GitHub 仓库设置
 
@@ -203,13 +218,18 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 
 1. 为 `main` 创建 Ruleset 或 Branch Protection，要求 Pull Request，禁止 force push
    和删除分支。
-2. 将 `CI / quality` 与三个 `CI / image-build` matrix 检查设为必需状态检查，要求分支
-   为最新，禁止管理员或自定义角色绕过。
+2. 将 `CI / quality`、三个 `CI / image-build` matrix 检查，以及
+   `playwright-quality / public-pages` 设为必需状态检查，要求分支为最新，禁止管理员
+   或自定义角色绕过。
 3. GHCR Package 继承仓库访问权限，并允许本仓库 Actions 使用 `GITHUB_TOKEN` 写入
    Package；当前 Workflow 不需要自定义 Registry Secret。
-4. 创建 `production` Environment，启用 required reviewers、禁止 self-review，并按团队
-   需要设置等待时间。当前仓库没有部署 job，因此该 Environment 暂时不会被 Workflow
-   消费。
+4. 创建 `staging`/`production` Environment，按环境启用 required reviewers、禁止
+   self-review，并按团队需要设置等待时间。`.github/workflows/production-readiness.yml`
+   的手动 `workflow_dispatch` 会消费所选 Environment，但只执行部署黑盒和真实依赖
+   smoke，不自动部署。每个被测 Environment 必须配置 `OPS_BASE_URL`、管理员/学员/教师
+   smoke 凭据和课程/提交/媒体 fixture Variables；运行时输入 `target_revision` 必须与
+   `/health/version` 的 `BUILD_REVISION` 完全一致。完整名称见
+   [`OPERATIONS_ACCEPTANCE.md`](./OPERATIONS_ACCEPTANCE.md)。
 
 当前 CI 只使用 GitHub 自动提供的 `GITHUB_TOKEN`。不得创建或向 PR 暴露数据库密码、
 CVM SSH 私钥或生产应用 Secret。后续实现 CVM 部署前，必须先明确并评审 SSH 用户、主机、
@@ -237,7 +257,11 @@ CI 全部通过只会发布 GHCR 镜像，不会自动部署生产。仓库已�
 ```bash
 curl --fail --silent --show-error https://<production-host>/health/live
 curl --fail --silent --show-error https://<production-host>/health/ready
+curl --fail --silent --show-error https://<production-host>/health/version
 ```
+
+发布验收还必须将第三条返回的 `revision` 与本次输入的完整 Git SHA、镜像 tag 或 OCI
+digest 比较；缺失或不一致时 `production-readiness` 失败。
 
 核心业务 Smoke 使用仓库现有 `pnpm integration:smoke`，由 production Environment 注入
 `SMOKE_BASE_URL`、管理员/学员测试账号与密码；媒体 Smoke 还需显式设置

@@ -13,7 +13,7 @@ Create a new module following the ShipAny module pattern.
 
 From "$ARGUMENTS", determine:
 - **Module name** (lowercase, e.g., `projects`, `notifications`, `webhooks`)
-- **What data it manages** — check if the existing 19 tables in `schema.ts` cover it, or if new tables are needed
+- **What data it manages** — check if the existing dialect schema templates cover it, or if new tables are needed
 - **CRUD operations** needed (create, list, get, update, delete)
 - **Business logic** beyond CRUD (validation, side effects, cross-service calls)
 
@@ -26,7 +26,14 @@ The existing schema has 19 tables. Check if any can be reused:
 - `order` — any purchase/transaction tracking
 - `aiTask` — any async job tracking
 
-If a new table is needed, add it to `src/config/db/schema.ts` under the "Custom tables" section, using the same dialect already in the file. Then run `pnpm db:push`.
+If a new table is needed, update the corresponding tracked dialect schema templates:
+`src/config/db/schema.postgres.ts`, `src/config/db/schema.sqlite.ts`, and
+`src/config/db/schema.mysql.ts` as supported by the feature. `src/config/db/schema.ts`
+is a generated, gitignored working copy. Never edit that generated file directly or
+add a table only there. Follow the existing migration/schema workflow, then run
+`pnpm db:setup` for the selected `DATABASE_PROVIDER` and the appropriate migration
+or `pnpm db:push` command. A fresh checkout, CI, and `db:setup` must derive the
+same Schema from the committed templates.
 
 ## Step 3: Create Service
 
@@ -110,53 +117,70 @@ export async function remove(params: { userId: string; id: string }) {
 5. **Soft delete** via `deletedAt` field — don't hard-delete user data
 6. **Transactions** for multi-table operations: `await db().transaction(async (tx) => { ... })`
 
-## Step 4: Create API Server Route
+## Step 4: Choose the API scope and create the API server route
 
-Create `src/routes/api/<name>.ts`. Handlers are named functions registered under `server.handlers`, each receiving `{ request }` (a standard `Request`):
+Choose exactly one route boundary before writing handlers:
+
+- Dashboard management: `src/routes/api/admin/<name>.ts` -> `/api/admin/<name>`.
+- Current-user data: `src/routes/api/me/<name>.ts` -> `/api/me/<name>`.
+
+Never create an unscoped API path. Handlers are named functions registered under
+`server.handlers`, each receiving `{ request }` (a standard `Request`).
 
 ```typescript
 import { createFileRoute } from '@tanstack/react-router';
-import { respData, respOk, respErr } from '@/lib/resp';
-import { getAuth } from '@/core/auth';
+import {
+  requireCoursePermission,
+  requirePermission,
+} from '@/core/auth/session';
+import { respData, respOk } from '@/lib/resp';
 import * as service from '@/modules/<name>/service';
 
 async function GET({ request }: { request: Request }) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) return respErr('Unauthorized');
+  // Global management resource: this checks active session, admin/teacher role,
+  // and the concrete read permission on every request.
+  const current = await requirePermission(request, '<name>.read');
 
-  const data = await service.list(session.user.id);
+  const data = await service.list(current.user.id);
   return respData(data);
 }
 
 async function POST({ request }: { request: Request }) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) return respErr('Unauthorized');
+  const current = await requirePermission(request, '<name>.write');
 
   const body = await request.json();
   // validate body...
-  const result = await service.create({ userId: session.user.id, ...body });
+  // For a course-scoped object, resolve courseId and call this instead:
+  // await requireCoursePermission(request, courseId, '<name>.write');
+  const result = await service.create({ userId: current.user.id, ...body });
   return respData(result);
 }
 
 async function DELETE({ request }: { request: Request }) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) return respErr('Unauthorized');
+  const current = await requirePermission(request, '<name>.write');
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
-  if (!id) return respErr('ID is required');
+  if (!id) return respData(null);
 
-  await service.remove({ userId: session.user.id, id });
+  // Resolve the object and enforce its owner/course_teacher scope before delete.
+  await service.remove({ userId: current.user.id, id });
   return respOk();
 }
 
-export const Route = createFileRoute('/api/<name>')({
+export const Route = createFileRoute('/api/admin/<name>')({
   server: { handlers: { GET, POST, DELETE } },
 });
 ```
+
+`requirePermission` delegates to `requireManagementRole`, which checks the
+`admin`/`teacher` system-role boundary, and then checks the
+concrete permission code. For course-scoped resources, use
+`requireCoursePermission(request, courseId, permissionCode)` after resolving the
+object; it checks the same role/code boundary plus the `course_teacher` binding.
+For a `/api/me/<name>` route, use `requireActiveSessionUser` only as the identity
+guard, then enforce `current.user.id` ownership and any course access on every
+request. A login Session by itself is never sufficient.
 
 For dynamic params, use `$param.ts` (read via `params.param` in the handler context); for catch-all, use `$.ts`.
 
@@ -169,7 +193,8 @@ For dynamic params, use `$param.ts` (read via `params.param` in the handler cont
 
 Tell the user:
 - Module location: `src/modules/<name>/service.ts`
-- API server route: `src/routes/api/<name>.ts` → `/api/<name>` (methods available)
+- API server route: `src/routes/api/admin/<name>.ts` → `/api/admin/<name>` or
+  `src/routes/api/me/<name>.ts` → `/api/me/<name>` (methods available)
 - Schema: which table(s) used or if new table needed
 - Next steps: "Run `/new-page <description>` to add a dashboard view with i18n"
 
@@ -179,5 +204,5 @@ If the module needs to interact with existing modules:
 
 **Need credits?** Call `consume`/`grant` from `@/modules/credits/service`
 **Need payment?** Don't — let the payment module call your module. Add a hook in `payment/service.ts` handleCheckoutSuccess.
-**Need auth check?** Done at the API route level, not in the service.
-**Need permission check?** Call `hasPermission` from `@/modules/rbac/service` in the API route.
+**Need auth check?** Use the scoped session helper at the API route level, not in the service.
+**Need permission check?** Use `requirePermission` or `requireCoursePermission` in the API route; do not call only `getSession` or a raw permission lookup.
