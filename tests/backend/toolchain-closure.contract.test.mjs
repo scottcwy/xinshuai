@@ -58,11 +58,16 @@ function productionValues() {
     TURNSTILE_SECRET: 'turnstile-secret',
     TURNSTILE_EXPECTED_HOSTNAME: 'app.staraigc.cn',
     CADDY_SITE_ADDRESS: 'app.staraigc.cn',
+    CADDY_BIND_IP: '0.0.0.0',
+    CADDY_HTTP_PORT: '80',
+    CADDY_HTTPS_PORT: '443',
     MEDIA_TEMP_HOST_PATH: '/opt/staraigc/tmp/media',
     GHCR_IMAGE_PREFIX: 'ghcr.io/example/staraigc',
+    GHCR_USERNAME: 'deploy-bot',
     CVM_HEALTHCHECK_URL: 'https://app.staraigc.cn',
     R2_PUBLIC_BUCKET: 'public-assets',
     R2_PUBLIC_ENDPOINT: 'https://r2.example/public',
+    R2_PUBLIC_DOMAIN: 'https://cdn.example',
     R2_PUBLIC_ACCESS_KEY: 'public-key',
     R2_PUBLIC_SECRET_KEY: 'public-secret',
     R2_PRIVATE_BUCKET: 'private-business',
@@ -127,6 +132,20 @@ test('production env validation requires amd64 and digest-pinned images', () => 
       ),
     /GHCR_IMAGE_PREFIX/
   );
+  for (const [name, value] of [
+    ['AUTH_SECRET', 'replace-with-a-real-secret'],
+    ['GHCR_IMAGE_PREFIX', 'ghcr.io/OWNER/REPOSITORY'],
+    ['R2_PUBLIC_ENDPOINT', 'https://ACCOUNT_ID.r2.cloudflarestorage.com'],
+  ]) {
+    assert.throws(
+      () =>
+        validateProductionEnvironment(
+          { ...values, [name]: value },
+          { skipHostArch: true }
+        ),
+      /placeholder/
+    );
+  }
   assert.equal(parseEnvText('A="value with spaces"\nB=plain').B, 'plain');
 });
 
@@ -148,6 +167,82 @@ test('production readiness uses the pinned CI Node toolchain', async () => {
   assert.match(workflow, /pnpm\/action-setup@/);
   assert.match(workflow, /actions\/setup-node@/);
   assert.doesNotMatch(workflow, /corepack prepare/);
+});
+
+test('GHCR publishing verifies all four immutable image digests', async () => {
+  const workflow = await readFile(
+    '.github/workflows/backend-quality.yml',
+    'utf8'
+  );
+  assert.match(workflow, /release-verify:/);
+  assert.match(workflow, /packages: read/);
+  assert.match(workflow, /docker pull --platform linux\/amd64/);
+  assert.match(workflow, /docker image inspect --format/);
+  assert.match(workflow, /test [^\n]* = 4/);
+});
+
+test('CVM Secret examples cover the merged production contract', async () => {
+  const [runtime, ops] = await Promise.all([
+    readFile('deploy/cvm/runtime-secret.env.example', 'utf8'),
+    readFile('deploy/cvm/ops-secret.env.example', 'utf8'),
+  ]);
+  const runtimeValues = parseEnvText(runtime);
+  const opsValues = parseEnvText(ops);
+
+  for (const name of [
+    'TARGET_PLATFORM',
+    'COMPOSE_PROJECT_NAME',
+    'COMPOSE_PULL_POLICY',
+    'DATABASE_URL',
+    'POSTGRES_DB',
+    'POSTGRES_USER',
+    'POSTGRES_PASSWORD',
+    'AUTH_URL',
+    'AUTH_SECRET',
+    'VITE_APP_URL',
+    'CONFIG_ENCRYPTION_KEY',
+    'MEDIA_PLAYBACK_SECRET',
+    'CADDY_SITE_ADDRESS',
+    'CADDY_BIND_IP',
+    'CADDY_HTTP_PORT',
+    'CADDY_HTTPS_PORT',
+    'MEDIA_TEMP_HOST_PATH',
+    'GHCR_IMAGE_PREFIX',
+    'CVM_HEALTHCHECK_URL',
+    'R2_PUBLIC_BUCKET',
+    'R2_PRIVATE_BUCKET',
+  ]) {
+    assert.ok(
+      runtimeValues[name],
+      `${name} missing from runtime Secret example`
+    );
+  }
+  for (const name of [
+    'GHCR_USERNAME',
+    'GHCR_TOKEN',
+    'R2_BACKUP_BUCKET',
+    'R2_BACKUP_ENDPOINT',
+    'R2_BACKUP_ACCESS_KEY',
+    'R2_BACKUP_SECRET_KEY',
+    'BACKUP_BUCKET',
+    'BACKUP_R2_ENDPOINT',
+    'BACKUP_R2_ACCESS_KEY_ID',
+    'BACKUP_R2_SECRET_ACCESS_KEY',
+  ]) {
+    assert.ok(opsValues[name], `${name} missing from ops Secret example`);
+  }
+  for (const name of [
+    'APP_IMAGE',
+    'WORKER_IMAGE',
+    'TOOLS_IMAGE',
+    'OPS_IMAGE',
+  ]) {
+    assert.equal(runtimeValues[name], undefined);
+    assert.equal(opsValues[name], undefined);
+  }
+  assert.equal(runtimeValues.CADDY_BIND_IP, '0.0.0.0');
+  assert.equal(runtimeValues.CADDY_HTTP_PORT, '80');
+  assert.equal(runtimeValues.CADDY_HTTPS_PORT, '443');
 });
 
 test('release manifest records four immutable image references', async () => {
@@ -272,7 +367,7 @@ test('CVM node runner delegates to the installed Node binary', async () => {
   const fakeNode = path.join(directory, 'fake-node');
   await executable(
     fakeNode,
-    '#!/bin/sh\nprintf \'%s\\n\' "$*" > "$NODE_ARGS_FILE"\n'
+    '#!/bin/sh\nif [ "$1" = "-p" ]; then printf \'22.22.0\\n\'; exit 0; fi\nprintf \'%s\\n\' "$*" > "$NODE_ARGS_FILE"\n'
   );
 
   const result = await run(
@@ -287,6 +382,38 @@ test('CVM node runner delegates to the installed Node binary', async () => {
 
   assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
   assert.equal(await readFile(nodeArgs, 'utf8'), '-e process.exit(0)\n');
+});
+
+test('CVM node runner fails closed when the installed Node path is missing', async () => {
+  const directory = await mkdtemp(
+    path.join(os.tmpdir(), 'staraigc-node-missing-')
+  );
+  const result = await run(
+    path.join(root, 'deploy/cvm/node-run.sh'),
+    ['-e', 'process.exit(0)'],
+    { ...process.env, STARAIGC_ROOT: directory, NODE_BIN: '' }
+  );
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /missing installed Node path/);
+});
+
+test('CVM node runner rejects Node versions below the project engine floor', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'staraigc-node-old-'));
+  const oldNode = path.join(directory, 'old-node');
+  await executable(
+    oldNode,
+    '#!/bin/sh\nif [ "$1" = "-p" ]; then printf \'22.11.0\\n\'; exit 0; fi\n'
+  );
+
+  const result = await run(
+    path.join(root, 'deploy/cvm/node-run.sh'),
+    ['-e', 'process.exit(0)'],
+    { ...process.env, NODE_BIN: oldNode }
+  );
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /22\.12\.0/);
 });
 
 test('config refresh returns failure when the changed config cannot restart the service', async () => {
@@ -335,6 +462,7 @@ test('production toolchain keeps deployment wiring and freshness gates explicit'
     install,
     restore,
     rollback,
+    start,
     nodeRunner,
     configUnit,
   ] = await Promise.all([
@@ -344,6 +472,7 @@ test('production toolchain keeps deployment wiring and freshness gates explicit'
     readFile('deploy/cvm/install.sh', 'utf8'),
     readFile('scripts/restore-check.mjs', 'utf8'),
     readFile('deploy/cvm/rollback.sh', 'utf8'),
+    readFile('deploy/cvm/start.sh', 'utf8'),
     readFile('deploy/cvm/node-run.sh', 'utf8'),
     readFile('deploy/systemd/staraigc-config.service', 'utf8'),
   ]);
@@ -358,11 +487,19 @@ test('production toolchain keeps deployment wiring and freshness gates explicit'
   assert.match(smoke, /OPS_LOCAL_OPS_SMOKE/);
   assert.match(deploy, /validate-release-manifest\.mjs/);
   assert.doesNotMatch(deploy, /:sha-\$release_sha/);
+  for (const script of [deploy, start, rollback]) {
+    for (const profile of ['tools', 'backup', 'capacity', 'restore-check']) {
+      assert.match(script, new RegExp(`--profile ${profile}`));
+    }
+  }
   assert.match(install, /tmp\/media/);
   assert.match(install, /node\.path/);
   assert.match(install, /process\.versions\.node/);
+  assert.match(install, /node_minor/);
+  assert.match(install, /22\.12\.0/);
   assert.match(nodeRunner, /node\.path/);
   assert.match(configUnit, /node-run\.sh/);
+  assert.match(configUnit, /RemainAfterExit=yes/);
   assert.match(rollback, /RELEASE_SHA/);
   assert.match(restore, /--clean/);
   assert.match(restore, /ANALYZE/);

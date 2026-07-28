@@ -44,6 +44,7 @@ jobs:
 
   deployment-blackbox:
     name: Deployment black-box gate
+    needs: supply-chain
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.environment }}
@@ -84,6 +85,7 @@ jobs:
 
   real-media-smoke:
     name: Auth and real R2 playback gate
+    needs: [supply-chain, deployment-blackbox]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: ${{ inputs.environment }}

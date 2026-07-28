@@ -21,11 +21,16 @@ const REQUIRED_NAMES = [
   'TURNSTILE_SECRET',
   'TURNSTILE_EXPECTED_HOSTNAME',
   'CADDY_SITE_ADDRESS',
+  'CADDY_BIND_IP',
+  'CADDY_HTTP_PORT',
+  'CADDY_HTTPS_PORT',
   'MEDIA_TEMP_HOST_PATH',
   'GHCR_IMAGE_PREFIX',
+  'GHCR_USERNAME',
   'CVM_HEALTHCHECK_URL',
   'R2_PUBLIC_BUCKET',
   'R2_PUBLIC_ENDPOINT',
+  'R2_PUBLIC_DOMAIN',
   'R2_PUBLIC_ACCESS_KEY',
   'R2_PUBLIC_SECRET_KEY',
   'R2_PRIVATE_BUCKET',
@@ -43,7 +48,7 @@ const REQUIRED_NAMES = [
 ];
 
 const PLACEHOLDER_PATTERN =
-  /(?:change[-_ ]before[-_ ]deploy|local[-_ ]prodlike|replace[-_ ]me|example\.com)/i;
+  /(?:change[-_ ]before[-_ ]deploy|local[-_ ]prodlike|replace[-_ ](?:me|with)|example\.com|owner\/repository|account_id)/i;
 const DIGEST_PATTERN = /^[\w./-]+@sha256:[0-9a-f]{64}$/;
 
 function unquote(value) {
@@ -83,8 +88,12 @@ function required(values, name) {
   return value;
 }
 
+export function isPlaceholder(value) {
+  return PLACEHOLDER_PATTERN.test(value || '');
+}
+
 function assertNoPlaceholder(values, name) {
-  if (PLACEHOLDER_PATTERN.test(values[name] || '')) {
+  if (isPlaceholder(values[name])) {
     throw new Error(`${name} still contains a placeholder value`);
   }
 }
@@ -132,6 +141,18 @@ export function validateProductionEnvironment(values, options = {}) {
   }
   if (values.CADDY_SITE_ADDRESS.startsWith(':')) {
     throw new Error('CADDY_SITE_ADDRESS must name the production host');
+  }
+  if (required(values, 'CADDY_BIND_IP') !== '0.0.0.0') {
+    throw new Error('CADDY_BIND_IP must be 0.0.0.0 in production');
+  }
+  if (required(values, 'CADDY_HTTP_PORT') !== '80') {
+    throw new Error('CADDY_HTTP_PORT must be 80 in production');
+  }
+  if (required(values, 'CADDY_HTTPS_PORT') !== '443') {
+    throw new Error('CADDY_HTTPS_PORT must be 443 in production');
+  }
+  if (!/^https:\/\//i.test(required(values, 'R2_PUBLIC_DOMAIN'))) {
+    throw new Error('R2_PUBLIC_DOMAIN must use HTTPS');
   }
   if (values.POSTGRES_HOST_AUTH_METHOD?.toLowerCase() === 'trust') {
     throw new Error(

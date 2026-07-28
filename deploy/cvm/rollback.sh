@@ -41,7 +41,12 @@ done < "$candidate"
 
 export STARAIGC_RELEASE_ENV="$candidate"
 "$NODE_RUNNER" "$ROOT_DIR/bin/validate-production-env.mjs" "${STARAIGC_ENV_FILE:-$ROOT_DIR/.env.production}" "$candidate"
-"$COMPOSE" config --quiet
+"$COMPOSE" \
+  --profile tools \
+  --profile backup \
+  --profile capacity \
+  --profile restore-check \
+  config --quiet
 "$COMPOSE" up -d --wait --wait-timeout 300 app media-worker caddy
 "$ROOT_DIR/bin/health.sh"
 cp "$candidate" "$CURRENT_RELEASE"

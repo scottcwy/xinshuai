@@ -118,10 +118,19 @@ Secrets Manager SecretId 和输出路径，CVM 通过绑定的 CAM 实例角色�
 替换权限 `600` 的 `.env.production`；校验失败保留旧文件，配置变化由 refresh service 决定是否
 重启 Compose；如果配置已变化但重启失败，refresh service 返回非零并触发 `OnFailure`，不把失败
 吞掉。Secret 内容支持 JSON 键值对象或 `.env` 文本；脚本不会输出 Secret。GHCR token
-单独写入权限 `600` 的 `.ghcr-token`，若 Secret 撤销 token，旧 token 文件会被删除。`release.env`
+单独写入权限 `600` 的 `.ghcr-token`，并要求 ops Secret 提供 `GHCR_USERNAME`；若 Secret 撤销 token，旧 token 文件会被删除。`release.env`
 只保存四个镜像的 digest 引用，不保存应用凭据。SSR 读取 `VITE_APP_URL` 时优先使用运行时
 `.env.production`，浏览器端仍使用构建期公开值；因此 CI 可以构建一次镜像，生产域名由 CVM
 配置拉取注入，不会把 `localhost` 固定进生产 SSR 链路。
+完整的无密钥 Secret 键模板见 [`runtime-secret.env.example`](../../deploy/cvm/runtime-secret.env.example)
+和 [`ops-secret.env.example`](../../deploy/cvm/ops-secret.env.example)。模板只用于复制键名和
+结构；真实 SecretString 只能写入 Tencent Secrets Manager，不能提交到 Git 或放入 GitHub
+Environment。`DATABASE_URL` 中的密码必须先做 URL 编码，R2 backup 容量读取凭据与 PostgreSQL
+备份写入凭据必须保持独立。
+runtime/ops Secret 不得定义 `APP_IMAGE`、`WORKER_IMAGE`、`TOOLS_IMAGE` 或 `OPS_IMAGE`；
+这四个值只能来自已校验的 release manifest/release.env。
+生产 Secret 还必须显式设置 `CADDY_BIND_IP=0.0.0.0`、`CADDY_HTTP_PORT=80`、
+`CADDY_HTTPS_PORT=443` 和 HTTPS 的 `R2_PUBLIC_DOMAIN`；这些值不能依赖本地演练默认值。
 
 - 应用凭证可按最小权限访问公开和私有业务 Bucket，不能访问备份 Bucket。
 - Worker 凭证只访问私有业务 Bucket。
@@ -226,7 +235,8 @@ FreshClam 完成首轮下载、`daily.*` 在 freshness 窗口内、容器进入 
 3. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
 4. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
 5. PR 的 App/Worker/Tools/Ops 四 target 镜像构建，或 main/tag 的四个 GHCR 镜像构建与推送；
-   推送后聚合 digest 为 release manifest artifact。
+   推送后聚合 digest 为 release manifest artifact，并从 GHCR 重新拉取四个
+   `linux/amd64` digest 做发布后验证。
 
 任一关键链路失败必须阻断发布。
 
@@ -245,8 +255,8 @@ FreshClam 完成首轮下载、`daily.*` 在 freshness 窗口内、容器进入 
 3. GHCR Package 继承仓库访问权限，并允许本仓库 Actions 使用 `GITHUB_TOKEN` 写入
    Package；当前 Workflow 不需要自定义 Registry Secret。
 4. 创建 `production` Environment，启用 required reviewers、禁止 self-review，并按团队
-   需要设置等待时间。当前仓库没有部署 job，因此该 Environment 暂时不会被 Workflow
-   消费。
+   需要设置等待时间。当前仓库没有 CVM 部署 job；该 Environment 只被
+   `production-readiness` 的外部 Smoke job 消费，不承担 CVM 配置下发。
 
 当前 CI 只使用 GitHub 自动提供的 `GITHUB_TOKEN`。不得创建或向 PR 暴露数据库密码、
 CVM SSH 私钥或生产应用 Secret。CVM 的 GHCR 只读 token 独立保存在权限 `600` 的 token

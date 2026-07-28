@@ -22,10 +22,11 @@ test -x "$node_path" || {
   exit 1
 }
 node_major=$("$node_path" -p "process.versions.node.split('.')[0]")
-[ "$node_major" = "22" ] || {
-  echo "Node 22 is required for config pull, got ${node_major:-unknown}" >&2
+node_minor=$("$node_path" -p "process.versions.node.split('.')[1]")
+if [ "$node_major" != "22" ] || [ "$node_minor" -lt 12 ]; then
+  echo "Node >=22.12.0 and <23 is required for config pull, got ${node_major:-unknown}.${node_minor:-unknown}" >&2
   exit 1
-}
+fi
 
 install -d -m 0750 "$INSTALL_ROOT/bin" "$INSTALL_ROOT/releases" "$INSTALL_ROOT/deploy"
 install -d -m 0750 -o 1001 -g 1001 "$INSTALL_ROOT/tmp/media"

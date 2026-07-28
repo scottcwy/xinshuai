@@ -113,7 +113,7 @@ Playwright 通过不代表下列项目已通过：
 
 - `compose.prodlike.yml` 已提供 Caddy、Web、独立 Media Worker、PostgreSQL、
   ClamAV 和一次性 migration 服务，并按 4 核 8 GB 设置资源上限。
-- Dockerfile 已提供相互独立的 Web、Worker 和 Tools target；Web/Worker 镜像均包含
+- Dockerfile 已提供相互独立的 Web、Worker、Tools 和 Ops target；Web/Worker 镜像均包含
   FFmpeg/FFprobe，Worker 不再伪装为 Web 进程。
 - Caddy 是唯一发布宿主机端口的服务；本地默认只绑定 loopback，生产只应开放
   TCP 80/443。Playback manifest 路径不写入 Caddy access log。

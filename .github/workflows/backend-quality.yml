@@ -190,3 +190,32 @@ jobs:
           path: release-manifest.json
           if-no-files-found: error
           retention-days: 365
+
+  release-verify:
+    if: github.event_name == 'push'
+    needs: release-manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: read
+    steps:
+      - name: Download release manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-manifest-${{ github.sha }}
+      - name: Log in to GHCR
+        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1 # v3.5.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull every published digest
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jq -er '.images | to_entries[] | .value.ref' release-manifest.json > image-refs.txt
+          test "$(wc -l < image-refs.txt | tr -d ' ')" = 4
+          while IFS= read -r image_ref; do
+            docker pull --platform linux/amd64 "$image_ref"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image_ref")" = linux/amd64
+          done < image-refs.txt

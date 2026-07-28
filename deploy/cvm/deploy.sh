@@ -64,7 +64,12 @@ done < "$candidate"
 # Keep the previous current release available while the candidate is tested.
 export STARAIGC_RELEASE_ENV="$candidate"
 "$NODE_RUNNER" "$ROOT_DIR/bin/validate-production-env.mjs" "$env_file" "$candidate"
-"$COMPOSE" config --quiet
+"$COMPOSE" \
+  --profile tools \
+  --profile backup \
+  --profile capacity \
+  --profile restore-check \
+  config --quiet
 "$COMPOSE" up -d --wait --wait-timeout 900 postgres clamav
 "$COMPOSE" --profile backup run --rm backup
 "$COMPOSE" --profile tools run --rm migrate

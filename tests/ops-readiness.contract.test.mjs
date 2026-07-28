@@ -33,11 +33,21 @@ test('repository exposes a separate deployment-readiness gate', () => {
   assert.match(spec, /Cache-Control|cache-control/);
 
   const workflow = read('.github/workflows/production-readiness.yml');
+  const deployment = read('docs/backend/DEPLOYMENT.md');
   assert.match(workflow, /workflow_dispatch/);
   assert.match(workflow, /environment:/);
+  assert.match(workflow, /deployment-blackbox:[\s\S]*needs: supply-chain/);
+  assert.match(
+    workflow,
+    /real-media-smoke:[\s\S]*needs: \[supply-chain, deployment-blackbox\]/
+  );
   assert.match(workflow, /pnpm test:ops/);
   assert.match(workflow, /INTEGRATION_MEDIA_SMOKE: 'true'/);
   assert.match(workflow, /pnpm integration:smoke/);
+  assert.match(
+    deployment,
+    /Environment[\s\S]*production-readiness[\s\S]*外部 Smoke[\s\S]*不承担 CVM 配置下发/
+  );
 });
 
 test('repository provides a production-like 4C8G compose rehearsal', () => {

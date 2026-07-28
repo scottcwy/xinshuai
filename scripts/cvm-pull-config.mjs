@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 
 import {
   IMAGE_NAMES,
+  isPlaceholder,
   parseEnvText,
   validateProductionEnvironment,
 } from './validate-production-env.mjs';
@@ -19,10 +20,6 @@ const METADATA_ROLE_URL =
   'http://metadata.tencentyun.com/latest/meta-data/cvm-role';
 const DEFAULT_SSM_ENDPOINT = 'ssm.tencentcloudapi.com';
 const DEPLOYMENT_KEYS = [
-  'APP_IMAGE',
-  'WORKER_IMAGE',
-  'TOOLS_IMAGE',
-  'OPS_IMAGE',
   'COMPOSE_PROJECT_NAME',
   'COMPOSE_PULL_POLICY',
   'GHCR_IMAGE_PREFIX',
@@ -245,6 +242,15 @@ function mergeValues(runtime, ops, preserved) {
   return merged;
 }
 
+function assertSecretsDoNotDefineReleaseImages(values, label) {
+  const names = IMAGE_NAMES.filter((name) => name in values);
+  if (names.length) {
+    throw new Error(
+      `${label} must not define release-managed image keys: ${names.join(', ')}`
+    );
+  }
+}
+
 function encodeEnvValue(value) {
   if (/^[A-Za-z0-9_./:@%+,=-]+$/.test(value)) return value;
   return JSON.stringify(value);
@@ -295,18 +301,41 @@ export async function pullProductionConfig(env = process.env, options = {}) {
   const release = await readExisting(join(dirname(outputPath), 'release.env'));
   const runtimeValues = parseSecret(runtimeSecret, 'runtime secret');
   const opsValues = parseSecret(opsSecret, 'ops secret');
+  assertSecretsDoNotDefineReleaseImages(runtimeValues, 'runtime secret');
+  assertSecretsDoNotDefineReleaseImages(opsValues, 'ops secret');
   const ghcrToken =
     opsValues.GHCR_TOKEN || runtimeValues.GHCR_TOKEN || undefined;
+  if (ghcrToken && isPlaceholder(ghcrToken)) {
+    throw new Error('GHCR_TOKEN contains a placeholder value');
+  }
   for (const name of HOST_ONLY_SECRET_KEYS) {
     delete runtimeValues[name];
     delete opsValues[name];
+  }
+  const releaseImageNames = IMAGE_NAMES.filter((name) => release[name]);
+  const hasReleaseImages = releaseImageNames.length === IMAGE_NAMES.length;
+  if (releaseImageNames.length > 0 && !hasReleaseImages) {
+    throw new Error('release.env must contain all four release-managed images');
+  }
+  const existingImageNames = IMAGE_NAMES.filter((name) => existing[name]);
+  if (
+    env.NODE_ENV === 'production' &&
+    existingImageNames.length > 0 &&
+    !hasReleaseImages
+  ) {
+    throw new Error(
+      'release.env is required before production image references can be preserved'
+    );
   }
   const values = mergeValues(runtimeValues, opsValues, {
     ...existing,
     ...release,
   });
+  for (const name of IMAGE_NAMES) {
+    delete values[name];
+    if (release[name]) values[name] = release[name];
+  }
   if (env.NODE_ENV === 'production') {
-    const hasReleaseImages = IMAGE_NAMES.every((name) => values[name]);
     validateProductionEnvironment(values, {
       skipImageRefs: !hasReleaseImages,
       skipHostArch: options.skipHostArch === true,

@@ -12,7 +12,12 @@ test -r "$RELEASE_FILE" || { echo "missing current release" >&2; exit 1; }
 
 "$ROOT_DIR/bin/require-x86_64.sh"
 "$NODE_RUNNER" "$ROOT_DIR/bin/validate-production-env.mjs" "$ENV_FILE" "$RELEASE_FILE"
-"$COMPOSE" config --quiet
+"$COMPOSE" \
+  --profile tools \
+  --profile backup \
+  --profile capacity \
+  --profile restore-check \
+  config --quiet
 "$COMPOSE" up -d --wait --wait-timeout 900 postgres clamav
 "$COMPOSE" --profile tools run --rm migrate
 "$COMPOSE" up -d --wait --wait-timeout 300 app media-worker caddy
