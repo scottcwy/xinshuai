@@ -34,7 +34,7 @@
     "audit:dependencies": "pnpm audit --audit-level=high",
     "check": "pnpm format:check && pnpm typecheck && pnpm test",
     "db:verify": "pnpm db:setup && pnpm db:migrate && pnpm exec drizzle-kit check --config=drizzle.config.ts",
-    "verify": "pnpm check && pnpm db:verify && pnpm audit:dependencies && pnpm build",
+    "verify": "pnpm build && pnpm check && pnpm db:verify && pnpm audit:dependencies",
     "integration:seed": "tsx scripts/with-env.ts tsx scripts/seed-integration.ts",
     "integration:smoke": "node scripts/integration-smoke.mjs",
     "test:e2e": "playwright test",
