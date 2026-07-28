@@ -7,20 +7,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FileText,
-  MessageSquare,
-  Plus,
-  Undo2,
-} from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { toast } from 'sonner';
-import { z } from 'zod';
 
 import {
-  ApiError,
   apiGet,
   apiPost,
   fetchAllPages,
@@ -29,31 +19,17 @@ import {
 } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
-  AdminConflictState,
-  AdminEmptyState,
-  AdminErrorState,
-  AdminForbiddenState,
   AdminPageHeader,
   AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
 import {
-  AssignmentDocEditor,
   assignmentDocHasText,
   emptyAssignmentDoc,
 } from '@/components/assignment-doc-editor';
 import { DataTable, type Column } from '@/components/data-table';
-import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -62,8 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
 
 import {
   normalizeAdminCourse,
@@ -74,103 +48,21 @@ import {
   type AdminSubmissionAttachment,
   type AdminSubmissionReview,
 } from './-course-types';
-import { formatMediaBytes } from './-media-types';
-
-const PAGE_SIZE = 20;
-const ASSIGNMENT_PAGE_SIZE = 100;
-
-// Grading queue filters mirror the derived-status contract of
-// GET /api/admin/assignments/:assignmentId/submissions?status=…
-const STATUS_FILTERS = [
-  { value: 'all', label: '全部提交' },
-  { value: 'pending', label: '待批改' },
-  { value: 'reviewed', label: '已批改' },
-  { value: 'superseded', label: '已过期尝试' },
-  { value: 'late', label: '迟交' },
-] as const;
-
-type StatusFilter = (typeof STATUS_FILTERS)[number]['value'];
-
-const reviewSchema = z.object({
-  grade: z
-    .string()
-    .trim()
-    .regex(/^\d+$/, '评分必须是 0 到 100 的整数')
-    .refine((value) => Number(value) >= 0 && Number(value) <= 100, {
-      message: '评分必须是 0 到 100 的整数',
-    }),
-});
-
-type ReviewFormValues = z.infer<typeof reviewSchema>;
-
-const EMPTY_REVIEW_FORM: ReviewFormValues = {
-  grade: '',
-};
-
-// ── Helpers ──────────────────────────────────────────────────────
-
-function formatDate(value: string | null | undefined) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf())
-    ? value
-    : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
-}
-
-function gradeLabel(grade: number | null) {
-  if (grade == null) return '未评分';
-  return `${grade} 分`;
-}
-
-function gradeVariant(grade: number | null) {
-  if (grade == null) return 'outline' as const;
-  if (grade >= 80) return 'default' as const;
-  if (grade >= 60) return 'secondary' as const;
-  return 'destructive' as const;
-}
-
-function statusBadge(status: AdminSubmission['status']) {
-  if (status === 'pending') return <Badge variant="secondary">待批改</Badge>;
-  if (status === 'reviewed') return <Badge>已批改</Badge>;
-  if (status === 'superseded')
-    return <Badge variant="outline">已过期尝试</Badge>;
-  return null;
-}
-
-// ── Mutation feedback ────────────────────────────────────────────
-
-function MutationFeedback({
-  error,
-  onRetry,
-  onReload,
-  retrying,
-}: {
-  error: unknown;
-  onRetry: () => void;
-  onReload: () => void;
-  retrying: boolean;
-}) {
-  if (!error) return null;
-  if (error instanceof ApiError && error.isConflict) {
-    return (
-      <AdminConflictState
-        message={error.message}
-        onReload={onReload}
-        retrying={retrying}
-        compact
-      />
-    );
-  }
-  return (
-    <AdminErrorState
-      error={error}
-      onRetry={onRetry}
-      retrying={retrying}
-      title="操作失败"
-      compact
-    />
-  );
-}
+import { GradingAssignmentSelector } from './-grading-assignment-selector';
+import {
+  GradingInvalidateDialog,
+  GradingReviewDialog,
+} from './-grading-review-dialog';
+import {
+  ASSIGNMENT_PAGE_SIZE,
+  EMPTY_REVIEW_FORM,
+  formatDate,
+  PAGE_SIZE,
+  reviewSchema,
+  STATUS_FILTERS,
+  statusBadge,
+  type StatusFilter,
+} from './-grading-shared';
 
 // ── Page ─────────────────────────────────────────────────────────
 
@@ -510,155 +402,6 @@ function GradingPage() {
     },
   ];
 
-  // ── Reviews list render ──────────────────────────────────────
-
-  function renderReviews() {
-    if (!activeSubmission) return null;
-
-    if (reviewsQuery.isPending) {
-      return (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <div
-              key={i}
-              className="flex items-start gap-3 rounded-md border p-3"
-            >
-              <Skeleton className="size-8 rounded-full" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-3 w-20" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-3 w-32" />
-              </div>
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    if (reviewsQuery.isError) {
-      return (
-        <AdminErrorState
-          error={reviewsQuery.error}
-          onRetry={() => reviewsQuery.refetch()}
-          retrying={reviewsQuery.isFetching}
-          title="加载批改历史失败"
-          compact
-        />
-      );
-    }
-
-    const reviews = reviewsQuery.data?.items ?? [];
-    const reviewTotal = reviewsQuery.data?.total ?? 0;
-    const reviewTotalPages = Math.max(1, Math.ceil(reviewTotal / PAGE_SIZE));
-
-    if (reviews.length === 0) {
-      return (
-        <AdminEmptyState
-          title="暂无批改记录"
-          description="该提交尚未被批改，请在下方填写评分和反馈。"
-        />
-      );
-    }
-
-    return (
-      <div className="space-y-3">
-        {reviews.map((review) => {
-          const invalidated = Boolean(review.invalidatedAt);
-          return (
-            <div
-              key={review.id}
-              className={
-                invalidated
-                  ? 'flex items-start gap-3 rounded-md border p-3 opacity-70'
-                  : 'flex items-start gap-3 rounded-md border p-3'
-              }
-            >
-              <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
-                <MessageSquare className="text-muted-foreground size-4" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">
-                    {review.reviewerName || review.reviewerId || '未命名教师'}
-                  </span>
-                  <Badge variant={gradeVariant(review.grade)}>
-                    {gradeLabel(review.grade)}
-                  </Badge>
-                  {invalidated && <Badge variant="destructive">已撤回</Badge>}
-                  <span className="text-muted-foreground text-xs">
-                    {formatDate(review.createdAt)}
-                  </span>
-                  {canReview && !invalidated && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="ml-auto h-7 px-2 text-xs"
-                      onClick={() => openInvalidateDialog(review)}
-                      disabled={invalidateMutation.isPending}
-                    >
-                      <Undo2 className="size-3.5" />
-                      撤回
-                    </Button>
-                  )}
-                </div>
-                <p
-                  className={
-                    invalidated
-                      ? 'text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap line-through'
-                      : 'text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap'
-                  }
-                >
-                  {review.feedback}
-                </p>
-                {invalidated && (
-                  <p className="text-destructive text-xs">
-                    已于 {formatDate(review.invalidatedAt)} 撤回 · 原因：
-                    {review.invalidationReason || '—'}
-                  </p>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
-          <span className="text-muted-foreground">
-            批改历史第 {reviewsPage} / {reviewTotalPages} 页，共 {reviewTotal}{' '}
-            条
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setReviewsPage((page) => Math.max(1, page - 1))}
-              disabled={reviewsPage <= 1 || reviewsQuery.isFetching}
-              aria-label="上一页批改历史"
-            >
-              <ChevronLeft />
-              上一页
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setReviewsPage((page) => Math.min(reviewTotalPages, page + 1))
-              }
-              disabled={
-                reviewsPage >= reviewTotalPages || reviewsQuery.isFetching
-              }
-              aria-label="下一页批改历史"
-            >
-              下一页
-              <ChevronRight />
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   // ── Render ────────────────────────────────────────────────────
 
   const courses = coursesQuery.data?.items ?? [];
@@ -681,157 +424,23 @@ function GradingPage() {
       )}
 
       {/* Course & assignment selector */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">选择课程与作业</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {permissionsQuery.isPending && (
-            <Skeleton className="h-9 w-full max-w-sm" />
-          )}
-          {permissionsQuery.isError && (
-            <AdminErrorState
-              error={permissionsQuery.error}
-              onRetry={() => permissionsQuery.refetch()}
-              retrying={permissionsQuery.isFetching}
-              title="加载批改权限失败"
-              compact
-            />
-          )}
-          {!permissionsQuery.isPending &&
-            !permissionsQuery.isError &&
-            !canReadSubmissions && (
-              <AdminForbiddenState
-                compact
-                title="无提交读取权限"
-                description="当前账号没有读取提交和批改历史的权限。"
-              />
-            )}
-          {canReadSubmissions &&
-            permissionsQuery.isSuccess &&
-            !canReadCourses && (
-              <AdminForbiddenState
-                compact
-                title="无课程读取权限"
-                description="批改选择器需要读取当前账号可管理的课程范围。"
-              />
-            )}
-          {canReadSubmissions &&
-            permissionsQuery.isSuccess &&
-            canReadCourses &&
-            !canReadAssignments && (
-              <AdminForbiddenState
-                compact
-                title="无作业读取权限"
-                description="当前账号无法读取课程作业列表，不能进入批改选择器。"
-              />
-            )}
-          {canUseSelectors && (
-            <>
-              {coursesQuery.isPending && (
-                <Skeleton className="h-9 w-full max-w-sm" />
-              )}
-              {coursesQuery.isError && (
-                <AdminErrorState
-                  error={coursesQuery.error}
-                  onRetry={() => coursesQuery.refetch()}
-                  retrying={coursesQuery.isFetching}
-                  title="加载课程列表失败"
-                  compact
-                />
-              )}
-              {coursesQuery.isSuccess && courses.length === 0 && (
-                <AdminEmptyState
-                  title="暂无可批改的课程"
-                  description="当前账号名下没有可管理的课程。"
-                />
-              )}
-              {coursesQuery.isSuccess && courses.length > 0 && (
-                <div className="mb-4 space-y-2">
-                  <Label htmlFor="grading-course-select">课程</Label>
-                  <Select
-                    value={selectedCourseId ?? 'none'}
-                    onValueChange={(value) => {
-                      setSelectedCourseId(value === 'none' ? null : value);
-                      setSelectedAssignmentId(null);
-                      setStatusFilter('all');
-                      setSubmissionsPage(1);
-                    }}
-                  >
-                    <SelectTrigger
-                      id="grading-course-select"
-                      className="w-full max-w-sm"
-                    >
-                      <SelectValue placeholder="请选择课程" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">请选择课程…</SelectItem>
-                      {courses.map((course) => (
-                        <SelectItem key={course.id} value={course.id}>
-                          {course.title || course.id}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              {selectedCourseId && assignmentsQuery.isPending && (
-                <Skeleton className="h-9 w-full max-w-sm" />
-              )}
-              {selectedCourseId && assignmentsQuery.isError && (
-                <AdminErrorState
-                  error={assignmentsQuery.error}
-                  onRetry={() => assignmentsQuery.refetch()}
-                  retrying={assignmentsQuery.isFetching}
-                  title="加载课程作业失败"
-                  compact
-                />
-              )}
-              {selectedCourseId &&
-                assignmentsQuery.isSuccess &&
-                courseAssignments.length === 0 && (
-                  <AdminEmptyState
-                    title="该课程暂无可批改作业"
-                    description="当前课程还没有创建作业，请先在作业管理页创建。"
-                  />
-                )}
-              {selectedCourseId &&
-                assignmentsQuery.isSuccess &&
-                courseAssignments.length > 0 && (
-                  <div className="space-y-2">
-                    <Label htmlFor="grading-assignment-select">课程作业</Label>
-                    <Select
-                      value={selectedAssignmentId ?? 'none'}
-                      onValueChange={(value) => {
-                        setSelectedAssignmentId(
-                          value === 'none' ? null : value
-                        );
-                        setStatusFilter('all');
-                        setSubmissionsPage(1);
-                      }}
-                    >
-                      <SelectTrigger
-                        id="grading-assignment-select"
-                        className="w-full max-w-sm"
-                      >
-                        <SelectValue placeholder="请选择要批改的作业" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">请选择作业…</SelectItem>
-                        {courseAssignments.map((assignment) => (
-                          <SelectItem key={assignment.id} value={assignment.id}>
-                            {assignment.name || '未命名作业'} ·{' '}
-                            {assignment.isPublished ? '已发布' : '未发布'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-            </>
-          )}
-        </CardContent>
-      </Card>
+      <GradingAssignmentSelector
+        permissionsQuery={permissionsQuery}
+        canReadSubmissions={canReadSubmissions}
+        canReadCourses={canReadCourses}
+        canReadAssignments={canReadAssignments}
+        canUseSelectors={canUseSelectors}
+        coursesQuery={coursesQuery}
+        assignmentsQuery={assignmentsQuery}
+        selectedCourseId={selectedCourseId}
+        setSelectedCourseId={setSelectedCourseId}
+        selectedAssignmentId={selectedAssignmentId}
+        setSelectedAssignmentId={setSelectedAssignmentId}
+        setStatusFilter={setStatusFilter}
+        setSubmissionsPage={setSubmissionsPage}
+        courses={courses}
+        courseAssignments={courseAssignments}
+      />
 
       {/* Submissions table */}
       {selectedAssignmentId && (
@@ -898,245 +507,48 @@ function GradingPage() {
         )}
 
       {/* Review dialog */}
-      <Dialog
-        open={Boolean(activeSubmission)}
+      <GradingReviewDialog
+        activeSubmission={activeSubmission}
         onOpenChange={(open) => {
           if (!open) closeSubmissionDialog();
           else if (activeSubmission) setActiveSubmission(activeSubmission);
         }}
-      >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>提交详情与批改</DialogTitle>
-            <DialogDescription>
-              查看该提交的批改历史，并新增一条批改记录。
-            </DialogDescription>
-          </DialogHeader>
-
-          {activeSubmission && (
-            <>
-              {/* Submission details */}
-              <div className="bg-muted/30 space-y-2 rounded-md border p-3">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">学员提交</span>
-                  <Badge variant="outline">
-                    第 {activeSubmission.attemptNo} 次
-                  </Badge>
-                  {statusBadge(activeSubmission.status)}
-                  {activeSubmission.isLate && (
-                    <Badge variant="destructive">迟交</Badge>
-                  )}
-                  <span className="text-muted-foreground text-xs">
-                    {formatDate(activeSubmission.submittedAt)}
-                  </span>
-                </div>
-                <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">
-                  {activeSubmission.contentHtml || '无文本内容'}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium">提交附件</h3>
-                {attachmentDownloadMutation.error && (
-                  <AdminErrorState
-                    error={attachmentDownloadMutation.error}
-                    onRetry={retryAttachmentDownload}
-                    retrying={attachmentDownloadMutation.isPending}
-                    title="附件下载授权失败"
-                    compact
-                  />
-                )}
-                {activeSubmission.attachments.length === 0 ? (
-                  <p className="text-muted-foreground rounded-md border p-3 text-sm">
-                    本次提交没有附件。
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {activeSubmission.attachments.map((attachment) => (
-                      <div
-                        key={attachment.id}
-                        className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md border p-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {attachment.originalName || attachment.assetId}
-                          </p>
-                          <p className="text-muted-foreground mt-1 text-xs">
-                            {formatMediaBytes(attachment.sizeBytes)}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            attachmentDownloadMutation.mutate(attachment)
-                          }
-                          disabled={attachmentDownloadMutation.isPending}
-                        >
-                          <Download className="size-4" />
-                          {attachmentDownloadMutation.isPending &&
-                          attachmentDownloadMutation.variables?.id ===
-                            attachment.id
-                            ? '授权中'
-                            : '下载附件'}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Review history */}
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium">批改历史</h3>
-                {renderReviews()}
-              </div>
-
-              {/* New review form */}
-              {reviewMutation.error && (
-                <MutationFeedback
-                  error={reviewMutation.error}
-                  onRetry={() => {
-                    if (reviewMutation.variables) {
-                      reviewMutation.mutate(reviewMutation.variables);
-                    }
-                  }}
-                  onReload={() => reloadAfterConflict(reviewMutation)}
-                  retrying={reviewMutation.isPending}
-                />
-              )}
-              <form
-                className="space-y-4 border-t pt-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  void reviewForm.handleSubmit();
-                }}
-              >
-                <h3 className="text-sm font-medium">新增批改</h3>
-
-                {canReview ? (
-                  <reviewForm.Field name="grade">
-                    {(field) => (
-                      <div className="space-y-2">
-                        <TextField
-                          field={field}
-                          label="评分（0-100 的整数）"
-                          type="number"
-                          placeholder="例如 85"
-                          disabled={reviewMutation.isPending}
-                        />
-                      </div>
-                    )}
-                  </reviewForm.Field>
-                ) : (
-                  <AdminForbiddenState
-                    compact
-                    title="无批改权限"
-                    description="当前账号只能查看提交和批改历史。"
-                  />
-                )}
-
-                <div className="space-y-2">
-                  <Label>批改反馈</Label>
-                  <AssignmentDocEditor
-                    value={feedbackDoc}
-                    onChange={setFeedbackDoc}
-                    placeholder="请输入对本次提交的批改反馈和建议"
-                    disabled={reviewMutation.isPending || !canReview}
-                    allowStrike={false}
-                  />
-                </div>
-
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={closeSubmissionDialog}
-                    disabled={reviewMutation.isPending}
-                  >
-                    取消
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !canReview ||
-                      reviewMutation.isPending ||
-                      !assignmentDocHasText(feedbackDoc) ||
-                      !reviewForm.state.values.grade.trim()
-                    }
-                  >
-                    <Plus className="size-4" />
-                    {reviewMutation.isPending ? '提交中' : '提交批改'}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+        onClose={closeSubmissionDialog}
+        canReview={canReview}
+        reviewForm={reviewForm}
+        reviewMutation={reviewMutation}
+        onRetryReview={() => {
+          if (reviewMutation.variables) {
+            reviewMutation.mutate(reviewMutation.variables);
+          }
+        }}
+        onReloadReviewConflict={() => reloadAfterConflict(reviewMutation)}
+        attachmentDownloadMutation={attachmentDownloadMutation}
+        onRetryAttachmentDownload={retryAttachmentDownload}
+        reviewsQuery={reviewsQuery}
+        reviewsPage={reviewsPage}
+        setReviewsPage={setReviewsPage}
+        feedbackDoc={feedbackDoc}
+        setFeedbackDoc={setFeedbackDoc}
+        invalidatePending={invalidateMutation.isPending}
+        onOpenInvalidateDialog={openInvalidateDialog}
+      />
 
       {/* Invalidate review dialog */}
-      <Dialog
-        open={Boolean(invalidateTarget)}
-        onOpenChange={(open) => {
-          if (!open) closeInvalidateDialog();
+      <GradingInvalidateDialog
+        invalidateTarget={invalidateTarget}
+        onClose={closeInvalidateDialog}
+        invalidationReason={invalidationReason}
+        setInvalidationReason={setInvalidationReason}
+        onSubmit={submitInvalidate}
+        mutation={invalidateMutation}
+        onRetry={() => {
+          if (invalidateMutation.variables) {
+            invalidateMutation.mutate(invalidateMutation.variables);
+          }
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>撤回批改</DialogTitle>
-            <DialogDescription>
-              撤回后该批改记录保留在历史中并标记为已撤回，需填写撤回原因。
-            </DialogDescription>
-          </DialogHeader>
-          {invalidateMutation.error && (
-            <MutationFeedback
-              error={invalidateMutation.error}
-              onRetry={() => {
-                if (invalidateMutation.variables) {
-                  invalidateMutation.mutate(invalidateMutation.variables);
-                }
-              }}
-              onReload={() => reloadAfterConflict(invalidateMutation)}
-              retrying={invalidateMutation.isPending}
-            />
-          )}
-          <div className="space-y-2">
-            <Label htmlFor="invalidation-reason">撤回原因</Label>
-            <Textarea
-              id="invalidation-reason"
-              value={invalidationReason}
-              onChange={(event) => setInvalidationReason(event.target.value)}
-              placeholder="请说明撤回该批改的原因"
-              rows={3}
-              disabled={invalidateMutation.isPending}
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={closeInvalidateDialog}
-              disabled={invalidateMutation.isPending}
-            >
-              取消
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={submitInvalidate}
-              disabled={
-                invalidateMutation.isPending || !invalidationReason.trim()
-              }
-            >
-              <Undo2 className="size-4" />
-              {invalidateMutation.isPending ? '撤回中' : '确认撤回'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onReload={() => reloadAfterConflict(invalidateMutation)}
+      />
     </div>
   );
 }

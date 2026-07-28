@@ -53,8 +53,8 @@ function ForgotPasswordPage() {
           setSentEmail(value.email);
           setSent(true);
         }
-      } catch (err: any) {
-        setError(err.message || 'Request failed');
+      } catch (err) {
+        setError((err instanceof Error && err.message) || 'Request failed');
       }
     },
   });

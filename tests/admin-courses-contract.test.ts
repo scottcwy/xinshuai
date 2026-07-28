@@ -41,19 +41,23 @@ test('course types normalize the documented and implemented field spellings', as
 
 test('course detail consumes frozen fields and real structure endpoints', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const courseInfo = await read(
+    'src/routes/admin/courses/-course-info-section.tsx'
+  );
 
   assert.match(detail, /createFileRoute\('\/admin\/courses\/\$courseId'\)/);
   assert.match(detail, /apiGet<AdminCourse>/);
   assert.match(detail, /queryKey: \['admin-course', courseId\]/);
+  for (const field of ['isPublished', 'sortOrder']) {
+    assert.match(detail, new RegExp(field));
+  }
   for (const field of [
     'contentHtml',
     'coverAssetId',
     'accessPolicy',
     'accessDays',
-    'isPublished',
-    'sortOrder',
   ]) {
-    assert.match(detail, new RegExp(field));
+    assert.match(courseInfo, new RegExp(field));
   }
   assert.match(
     detail,

@@ -196,6 +196,7 @@ test('storage capacity page consumes the frozen read-only contract', async () =>
 test('course lesson video selection uses the frozen ready media filter', async () => {
   const picker = await read('src/routes/admin/-media-asset-picker.tsx');
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const lessons = await read('src/routes/admin/courses/-lessons-section.tsx');
 
   assert.match(picker, /\/api\/admin\/media-assets/);
   assert.match(picker, /params\.set\('kind', kind\)/);
@@ -206,12 +207,14 @@ test('course lesson video selection uses the frozen ready media filter', async (
   assert.match(picker, /AdminErrorState/);
   assert.match(picker, /AdminEmptyState/);
   assert.match(picker, /aria-label=\{`清除已选\$\{assetLabel\}资产`\}/);
-  assert.match(detail, /MediaAssetPicker/);
+  assert.match(lessons, /MediaAssetPicker/);
+  assert.doesNotMatch(lessons, /媒体上传尚未接入/);
   assert.doesNotMatch(detail, /媒体上传尚未接入/);
 });
 
 test('media pages consume frozen management APIs including paginated job history', async () => {
   const media = await read('src/routes/admin/media.tsx');
+  const shared = await read('src/routes/admin/-media-shared.tsx');
   const tasks = await read('src/routes/admin/media-tasks.tsx');
 
   assert.match(media, /\/api\/admin\/media-assets/);
@@ -220,7 +223,7 @@ test('media pages consume frozen management APIs including paginated job history
   assert.match(media, /playback-token/);
   assert.match(media, /AdminConflictState/);
   assert.match(media, /AdminErrorState/);
-  assert.match(media, /isConflict/);
+  assert.match(shared, /isConflict/);
   assert.match(media, /reloadAfterConflict/);
   assert.match(media, /idempotencyKey/);
   assert.match(media, /media\.write/);
@@ -252,6 +255,7 @@ test('media assets expose the frozen createdBy server-side filter', async () => 
 
 test('media assets expose a detail view backed by the frozen single-asset endpoint', async () => {
   const media = await read('src/routes/admin/media.tsx');
+  const detailDialog = await read('src/routes/admin/-media-detail-dialog.tsx');
 
   assert.match(media, /selectedAsset/);
   assert.match(
@@ -261,8 +265,8 @@ test('media assets expose a detail view backed by the frozen single-asset endpoi
   assert.match(media, /queryKey: \['admin-media-asset', selectedAsset\?\.id\]/);
   assert.match(media, /详情/);
   assert.match(media, /AdminErrorState/);
-  assert.match(media, /detailQuery\.refetch\(\)/);
-  assert.match(media, /errorCode/);
+  assert.match(detailDialog, /detailQuery\.refetch\(\)/);
+  assert.match(detailDialog, /errorCode/);
   assert.match(media, /durationSeconds/);
 });
 
@@ -296,6 +300,9 @@ test('unfrozen contract pages do not invent stable error codes', async () => {
     'src/routes/admin/route.tsx',
     'src/routes/admin/brand.tsx',
     'src/routes/admin/courses/index.tsx',
+    'src/routes/admin/-grading-assignment-selector.tsx',
+    'src/routes/admin/-grading-review-dialog.tsx',
+    'src/routes/admin/-grading-shared.tsx',
     'src/routes/admin/grading.tsx',
     'src/routes/admin/media-tasks.tsx',
     'src/routes/admin/media.tsx',

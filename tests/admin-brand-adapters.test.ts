@@ -15,12 +15,11 @@ test('brand list filtering stays server-side', async () => {
 
 test('brand writes invalidate the list query after every mutation', async () => {
   const source = await read('src/routes/admin/brand.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /invalidateAfterMutation/);
-  assert.match(
-    source,
-    /invalidateQueries\(\{ queryKey: \['admin-brands'\] \}\)/
-  );
+  assert.match(source, /invalidateKeys: \[\['admin-brands'\]\]/);
+  assert.match(hook, /invalidateQueries\(\{ queryKey \}\)/);
   const invalidateCalls =
     source.match(/invalidateAfterMutation\(\)/g)?.length ?? 0;
   assert.ok(
@@ -44,13 +43,18 @@ test('brand form validates https URLs and server-compatible bounds', async () =>
 
 test('brand conflicts expose reload while other failures retain retry variables', async () => {
   const source = await read('src/routes/admin/brand.tsx');
+  const hook = await read('src/hooks/use-admin-write-feedback.ts');
 
   assert.match(source, /reloadAfterWriteConflict/);
-  assert.match(source, /refetchQueries\(\{ queryKey: \['admin-brands'\] \}\)/);
+  assert.match(source, /reloadKeys: \[\['admin-brands'\]\]/);
+  assert.match(hook, /refetchQueries\(\{ queryKey \}\)/);
   assert.match(source, /retryLastWrite/);
-  assert.match(source, /createMutation\.variables/);
-  assert.match(source, /editMutation\.variables/);
-  assert.match(source, /deleteMutation\.variables/);
+  assert.match(
+    source,
+    /retryWrite\(\[\s*createMutation,\s*editMutation,\s*toggleActiveMutation,\s*deleteMutation,\s*\]\)/
+  );
+  assert.match(hook, /mutation\.error === lastError && mutation\.variables/);
+  assert.match(hook, /mutation\.mutate\(mutation\.variables\)/);
 });
 
 test('brand page fail-closes unauthorized writes through shared error handling', async () => {

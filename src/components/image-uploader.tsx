@@ -257,10 +257,10 @@ export function ImageUploader({
             })
           );
         })
-        .catch((error: any) => {
+        .catch((error: unknown) => {
           console.error('Upload failed:', error);
           toast.error(
-            error?.message
+            error instanceof Error && error.message
               ? `${uploadLabels.uploadFailed}: ${uploadLabels.errorMessage?.(error) ?? error.message}`
               : uploadLabels.uploadFailed
           );
@@ -382,10 +382,10 @@ export function ImageUploader({
               };
             })
           );
-        } catch (error: any) {
+        } catch (error) {
           console.error('Upload failed:', error);
           toast.error(
-            error?.message
+            error instanceof Error && error.message
               ? `${uploadLabels.uploadFailed}: ${uploadLabels.errorMessage?.(error) ?? error.message}`
               : uploadLabels.uploadFailed
           );

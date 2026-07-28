@@ -37,7 +37,7 @@ function RedeemInvitePage() {
       .then((res) => {
         if (cancelled) return;
         if (res.code === 0 && !res.data?.needsInvite) {
-          router.push('/settings');
+          router.push('/learn');
         } else {
           setChecking(false);
         }
@@ -81,9 +81,12 @@ function RedeemInvitePage() {
       }
 
       // Hard navigation so the new plan/membership is reflected everywhere.
-      window.location.assign(localizeHref('/settings'));
-    } catch (err: any) {
-      setError(err?.message || m['common.sign.invite_code_invalid']());
+      window.location.assign(localizeHref('/learn'));
+    } catch (err) {
+      setError(
+        (err instanceof Error && err.message) ||
+          m['common.sign.invite_code_invalid']()
+      );
       setLoading(false);
     }
   }

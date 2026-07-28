@@ -1,33 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import {
-  AlertTriangle,
-  ExternalLink,
-  Filter,
-  Info,
-  Pencil,
-  Play,
-  Plus,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+import { Filter, Info, Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
 import {
   apiDelete,
-  ApiError,
   apiGet,
   apiPatch,
   apiPost,
   type PageResult,
 } from '@/lib/api-client';
+import { useAdminWriteFeedback } from '@/hooks/use-admin-write-feedback';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
@@ -39,16 +24,6 @@ import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -57,14 +32,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 
+import { MediaDetailDialog } from './-media-detail-dialog';
+import { MediaDeleteDialog, MediaEditDialog } from './-media-edit-dialogs';
+import { MediaPlaybackDialog } from './-media-playback-dialog';
 import {
   formatMediaBytes,
   formatMediaDate,
   normalizeAdminMediaAsset,
   type AdminMediaAsset,
 } from './-media-types';
+import { MediaUploadDialog } from './-media-upload-dialog';
 
 const PAGE_SIZE = 10;
 type KindFilter = 'all' | 'image' | 'video';
@@ -79,114 +57,7 @@ function parseMediaTitle(value: string) {
   return result.data;
 }
 
-function MediaWriteFeedback({
-  error,
-  title,
-  onRetry,
-  onReload,
-  retrying,
-}: {
-  error: unknown;
-  title: string;
-  onRetry: () => void;
-  onReload: () => void;
-  retrying: boolean;
-}) {
-  if (error instanceof ApiError && error.isConflict) {
-    return (
-      <AdminConflictState
-        compact
-        message={error.message}
-        onReload={onReload}
-        retrying={retrying}
-      />
-    );
-  }
-
-  return (
-    <AdminErrorState
-      compact
-      error={error}
-      onRetry={onRetry}
-      retrying={retrying}
-      title={title}
-    />
-  );
-}
-
-function AdminHlsPlayer({ src, title }: { src: string; title: string }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    let disposed = false;
-    let hls: { destroy: () => void } | null = null;
-    const handleNativeError = () =>
-      setError('视频加载失败，请重新获取临时播放地址。');
-
-    setError(null);
-    video.addEventListener('error', handleNativeError);
-
-    video.dataset.playbackEngine = 'hlsjs-loading';
-    void import('hls.js')
-      .then(({ default: Hls }) => {
-        if (disposed) return;
-        if (Hls.isSupported()) {
-          video.dataset.playbackEngine = 'hlsjs';
-          const player = new Hls();
-          hls = player;
-          player.on(Hls.Events.ERROR, (_event, data) => {
-            if (data.fatal) handleNativeError();
-          });
-          player.loadSource(src);
-          player.attachMedia(video);
-          return;
-        }
-
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.dataset.playbackEngine = 'native';
-          video.src = src;
-          return;
-        }
-
-        video.dataset.playbackEngine = 'unsupported';
-        setError('当前浏览器不支持 HLS 视频播放。');
-      })
-      .catch(() => {
-        video.dataset.playbackEngine = 'hlsjs-import-error';
-        handleNativeError();
-      });
-
-    return () => {
-      disposed = true;
-      video.removeEventListener('error', handleNativeError);
-      hls?.destroy();
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
-    };
-  }, [src]);
-
-  return (
-    <div className="space-y-2">
-      <video
-        ref={videoRef}
-        className="aspect-video w-full rounded-md bg-black"
-        controls
-        playsInline
-        preload="metadata"
-        aria-label={`播放 ${title}`}
-      />
-      {error && <p className="text-destructive text-sm">{error}</p>}
-    </div>
-  );
-}
-
 function MediaPage() {
-  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite = permissionsQuery.data?.hasPermission('media.write') ?? false;
   const [page, setPage] = useState(1);
@@ -212,8 +83,24 @@ function MediaPage() {
   const [uploadTitle, setUploadTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
-  const [writeError, setWriteError] = useState<Error | null>(null);
+  const {
+    writeConflict,
+    writeError,
+    handleWriteError,
+    clearWriteFeedback: clearFeedback,
+    reloadAfterWriteConflict: reloadAfterConflict,
+    invalidateAfterMutation: invalidate,
+    retryWrite,
+  } = useAdminWriteFeedback({
+    reloadKeys: [['admin-media-assets']],
+    invalidateKeys: [['admin-media-assets']],
+    onReloadAfterConflict: () => {
+      uploadMutation.reset();
+      editMutation.reset();
+      deleteMutation.reset();
+      playbackMutation.reset();
+    },
+  });
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -249,31 +136,6 @@ function MediaPage() {
     enabled: Boolean(selectedAsset),
     retry: false,
   });
-
-  function clearFeedback() {
-    setWriteConflict(null);
-    setWriteError(null);
-  }
-
-  function handleWriteError(error: Error) {
-    if (error instanceof ApiError && error.isConflict) {
-      setWriteConflict(error);
-      setWriteError(null);
-    } else setWriteError(error);
-  }
-
-  function invalidate() {
-    queryClient.invalidateQueries({ queryKey: ['admin-media-assets'] });
-  }
-
-  function reloadAfterConflict() {
-    setWriteConflict(null);
-    uploadMutation.reset();
-    editMutation.reset();
-    deleteMutation.reset();
-    playbackMutation.reset();
-    void queryClient.refetchQueries({ queryKey: ['admin-media-assets'] });
-  }
 
   const uploadMutation = useMutation({
     mutationFn: async (input: {
@@ -348,15 +210,12 @@ function MediaPage() {
   });
 
   function retryLastWrite() {
-    const error = writeError;
-    if (uploadMutation.error === error && uploadMutation.variables)
-      uploadMutation.mutate(uploadMutation.variables);
-    else if (editMutation.error === error && editMutation.variables)
-      editMutation.mutate(editMutation.variables);
-    else if (deleteMutation.error === error && deleteMutation.variables)
-      deleteMutation.mutate(deleteMutation.variables);
-    else if (playbackMutation.error === error && playbackMutation.variables)
-      playbackMutation.mutate(playbackMutation.variables);
+    retryWrite([
+      uploadMutation,
+      editMutation,
+      deleteMutation,
+      playbackMutation,
+    ]);
   }
 
   const columns: Column<AdminMediaAsset>[] = [
@@ -511,7 +370,7 @@ function MediaPage() {
         description="上传、筛选和维护图片与视频素材；私有素材只提供临时访问。"
         action={
           canWrite ? (
-            <Dialog
+            <MediaUploadDialog
               open={createOpen}
               onOpenChange={(open) => {
                 if (open) clearFeedback();
@@ -523,101 +382,18 @@ function MediaPage() {
                 }
                 setCreateOpen(open);
               }}
-            >
-              <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium">
-                <Plus className="size-4" />
-                上传媒体
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>上传媒体</DialogTitle>
-                  <DialogDescription>
-                    请选择文件、素材类型和标题；视频处理完成前不能播放或用于发布。
-                  </DialogDescription>
-                </DialogHeader>
-                {uploadMutation.error && (
-                  <MediaWriteFeedback
-                    error={uploadMutation.error}
-                    title="上传失败"
-                    onRetry={retryLastWrite}
-                    onReload={reloadAfterConflict}
-                    retrying={uploadMutation.isPending}
-                  />
-                )}
-                <div className="space-y-4">
-                  <Field>
-                    <FieldLabel htmlFor="media-upload-kind">类型</FieldLabel>
-                    <Select
-                      value={uploadKind}
-                      onValueChange={(value) => {
-                        setUploadKind(value as 'image' | 'video');
-                        setSelectedFile(null);
-                        if (fileInputRef.current)
-                          fileInputRef.current.value = '';
-                      }}
-                    >
-                      <SelectTrigger id="media-upload-kind" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="image">图片</SelectItem>
-                        <SelectItem value="video">视频</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="media-upload-title">标题</FieldLabel>
-                    <Input
-                      id="media-upload-title"
-                      value={uploadTitle}
-                      onChange={(event) => setUploadTitle(event.target.value)}
-                      disabled={uploadMutation.isPending}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="media-upload-file">文件</FieldLabel>
-                    <Input
-                      ref={fileInputRef}
-                      id="media-upload-file"
-                      type="file"
-                      accept={uploadKind === 'image' ? 'image/*' : 'video/*'}
-                      onChange={(event) =>
-                        setSelectedFile(event.target.files?.[0] ?? null)
-                      }
-                      disabled={uploadMutation.isPending}
-                    />
-                  </Field>
-                </div>
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setCreateOpen(false)}
-                  >
-                    取消
-                  </Button>
-                  <Button
-                    disabled={
-                      !selectedFile ||
-                      !uploadTitle.trim() ||
-                      uploadMutation.isPending
-                    }
-                    onClick={() => {
-                      if (selectedFile)
-                        uploadMutation.mutate({
-                          file: selectedFile,
-                          kind: uploadKind,
-                          title: uploadTitle.trim(),
-                          idempotencyKey: crypto.randomUUID(),
-                        });
-                    }}
-                  >
-                    <Upload className="size-4" />
-                    {uploadMutation.isPending ? '上传中' : '开始上传'}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+              mutation={uploadMutation}
+              onRetry={retryLastWrite}
+              onReload={reloadAfterConflict}
+              uploadKind={uploadKind}
+              setUploadKind={setUploadKind}
+              uploadTitle={uploadTitle}
+              setUploadTitle={setUploadTitle}
+              selectedFile={selectedFile}
+              setSelectedFile={setSelectedFile}
+              fileInputRef={fileInputRef}
+              onClose={() => setCreateOpen(false)}
+            />
           ) : undefined
         }
       />
@@ -709,159 +485,23 @@ function MediaPage() {
           />
         </CardContent>
       </Card>
-      <Dialog
+      <MediaDetailDialog
         open={Boolean(selectedAsset)}
         onOpenChange={(open) => {
           if (!open) setSelectedAsset(null);
         }}
-      >
-        <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>媒体素材详情</DialogTitle>
-            <DialogDescription>
-              查看素材处理状态、文件信息和使用情况。
-            </DialogDescription>
-          </DialogHeader>
-          {detailQuery.isPending && (
-            <div
-              className="space-y-3"
-              role="status"
-              aria-busy="true"
-              aria-label="正在加载媒体资产详情"
-            >
-              <Skeleton className="h-6 w-40" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-16 w-full" />
-            </div>
-          )}
-          {detailQuery.isError && (
-            <AdminErrorState
-              error={detailQuery.error}
-              onRetry={() => detailQuery.refetch()}
-              retrying={detailQuery.isFetching}
-              title="媒体素材详情暂时无法打开"
-              compact
-            />
-          )}
-          {detailQuery.isSuccess && detailQuery.data && (
-            <div className="space-y-4">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <p className="min-w-0 flex-1 text-base font-medium break-words">
-                  {detailQuery.data.title || '未命名资产'}
-                </p>
-                <Badge
-                  variant={
-                    detailQuery.data.status === 'ready'
-                      ? 'default'
-                      : detailQuery.data.status === 'failed'
-                        ? 'destructive'
-                        : 'secondary'
-                  }
-                >
-                  {detailQuery.data.status === 'processing'
-                    ? '处理中'
-                    : detailQuery.data.status === 'ready'
-                      ? '就绪'
-                      : '失败'}
-                </Badge>
-              </div>
-              <dl className="bg-muted/20 grid min-w-0 gap-3 rounded-lg border p-4 text-sm sm:grid-cols-[112px_1fr]">
-                <dt className="text-muted-foreground">素材标识</dt>
-                <dd className="text-muted-foreground min-w-0 font-mono text-xs break-all">
-                  {detailQuery.data.id || '—'}
-                </dd>
-                <dt className="text-muted-foreground">文件</dt>
-                <dd className="min-w-0 break-words">
-                  {detailQuery.data.originalName || '—'}
-                </dd>
-                <dt className="text-muted-foreground">类型</dt>
-                <dd>{detailQuery.data.kind === 'video' ? '视频' : '图片'}</dd>
-                <dt className="text-muted-foreground">大小</dt>
-                <dd>{formatMediaBytes(detailQuery.data.sizeBytes)}</dd>
-                <dt className="text-muted-foreground">时长</dt>
-                <dd>
-                  {detailQuery.data.durationSeconds === null
-                    ? '—'
-                    : `${detailQuery.data.durationSeconds} 秒`}
-                </dd>
-                <dt className="text-muted-foreground">创建人标识</dt>
-                <dd className="text-muted-foreground min-w-0 font-mono text-xs break-all">
-                  {detailQuery.data.createdBy || '—'}
-                </dd>
-                <dt className="text-muted-foreground">创建时间</dt>
-                <dd>{formatMediaDate(detailQuery.data.createdAt)}</dd>
-                <dt className="text-muted-foreground">更新时间</dt>
-                <dd>{formatMediaDate(detailQuery.data.updatedAt)}</dd>
-              </dl>
-              {detailQuery.data.errorCode && (
-                <div className="border-destructive/30 bg-destructive/5 rounded-lg border p-3 text-sm">
-                  <p className="text-destructive font-medium">处理未完成</p>
-                  <p className="text-muted-foreground mt-1 break-words">
-                    请重新上传素材，或稍后再试。
-                  </p>
-                </div>
-              )}
-              {detailQuery.data.publicUrl && (
-                <a
-                  className="text-primary inline-flex min-w-0 items-center gap-2 text-sm underline"
-                  href={detailQuery.data.publicUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <ExternalLink className="size-4 shrink-0" />
-                  <span className="min-w-0 break-all">打开公开资源地址</span>
-                </a>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={!!editingAsset}
-        onOpenChange={(open) => !open && setEditingAsset(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>编辑媒体标题</DialogTitle>
-          </DialogHeader>
-          {editMutation.error && (
-            <MediaWriteFeedback
-              error={editMutation.error}
-              title="保存失败"
-              onRetry={retryLastWrite}
-              onReload={reloadAfterConflict}
-              retrying={editMutation.isPending}
-            />
-          )}
-          <Field>
-            <FieldLabel htmlFor="media-edit-title">标题</FieldLabel>
-            <Input
-              id="media-edit-title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              disabled={editMutation.isPending}
-            />
-          </Field>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditingAsset(null)}>
-              取消
-            </Button>
-            <Button
-              disabled={!title.trim() || editMutation.isPending}
-              onClick={() =>
-                editingAsset &&
-                editMutation.mutate({
-                  id: editingAsset.id,
-                  title: title.trim(),
-                })
-              }
-            >
-              保存
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <DeleteDialog
+        detailQuery={detailQuery}
+      />
+      <MediaEditDialog
+        editingAsset={editingAsset}
+        onClose={() => setEditingAsset(null)}
+        title={title}
+        setTitle={setTitle}
+        mutation={editMutation}
+        onRetry={retryLastWrite}
+        onReload={reloadAfterConflict}
+      />
+      <MediaDeleteDialog
         asset={deletingAsset}
         confirmText={deleteConfirmText}
         onConfirmTextChange={setDeleteConfirmText}
@@ -877,141 +517,19 @@ function MediaPage() {
         onRetry={retryLastWrite}
         onReload={reloadAfterConflict}
       />
-      <Dialog
-        open={!!playingAsset}
+      <MediaPlaybackDialog
+        playingAsset={playingAsset}
+        playbackUrl={playbackUrl}
         onOpenChange={(open) => {
           if (!open) {
             setPlayingAsset(null);
             setPlaybackUrl(null);
           }
         }}
-      >
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>播放视频</DialogTitle>
-            <DialogDescription>
-              播放链接仅临时有效，不会长期保存。
-            </DialogDescription>
-          </DialogHeader>
-          {playbackMutation.error && (
-            <MediaWriteFeedback
-              error={playbackMutation.error}
-              title="视频暂时无法播放"
-              onRetry={() =>
-                playingAsset && playbackMutation.mutate(playingAsset.id)
-              }
-              onReload={reloadAfterConflict}
-              retrying={playbackMutation.isPending}
-            />
-          )}
-          {!playbackUrl && !playbackMutation.error && (
-            <Button
-              onClick={() =>
-                playingAsset && playbackMutation.mutate(playingAsset.id)
-              }
-              disabled={playbackMutation.isPending}
-            >
-              <Play className="size-4" />
-              {playbackMutation.isPending ? '准备中' : '获取播放链接'}
-            </Button>
-          )}
-          {playbackUrl && (
-            <div className="space-y-3">
-              <AdminHlsPlayer
-                src={playbackUrl}
-                title={playingAsset?.title || '视频'}
-              />
-              <a
-                className="text-muted-foreground flex items-center gap-2 text-xs break-all underline"
-                href={playbackUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink className="size-4 shrink-0" />
-                在新窗口打开视频
-              </a>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+        mutation={playbackMutation}
+        onReload={reloadAfterConflict}
+      />
     </div>
-  );
-}
-
-function DeleteDialog({
-  asset,
-  confirmText,
-  onConfirmTextChange,
-  pending,
-  onConfirm,
-  onCancel,
-  error,
-  onRetry,
-  onReload,
-}: {
-  asset: AdminMediaAsset | null;
-  confirmText: string;
-  onConfirmTextChange: (value: string) => void;
-  pending: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-  error: Error | null;
-  onRetry: () => void;
-  onReload: () => void;
-}) {
-  if (!asset) return null;
-  const canConfirm = confirmText === asset.title && !pending;
-  return (
-    <Dialog open={!!asset} onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>删除媒体资产</DialogTitle>
-          <DialogDescription>
-            删除会隐藏该素材；如果仍被课程、案例、站点内容或其他业务使用，或仍在处理中，请先解除使用关系或等待处理完成。
-          </DialogDescription>
-        </DialogHeader>
-        {error && (
-          <MediaWriteFeedback
-            error={error}
-            title="删除失败"
-            onRetry={onRetry}
-            onReload={onReload}
-            retrying={pending}
-          />
-        )}
-        <div className="bg-destructive/5 border-destructive/30 flex gap-3 rounded-md border p-3 text-sm">
-          <AlertTriangle className="text-destructive size-4 shrink-0" />
-          <p className="break-words">
-            目标素材：{asset.title}
-            <br />
-            后果：素材不再出现在媒体列表中；正在使用的素材不会被删除。
-          </p>
-        </div>
-        <Field>
-          <FieldLabel htmlFor="media-delete-confirm">
-            请输入资产标题确认
-          </FieldLabel>
-          <Input
-            id="media-delete-confirm"
-            value={confirmText}
-            onChange={(event) => onConfirmTextChange(event.target.value)}
-            placeholder={asset.title}
-          />
-        </Field>
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            取消
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={!canConfirm}
-            onClick={onConfirm}
-          >
-            确认删除
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

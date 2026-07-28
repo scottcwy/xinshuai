@@ -2,8 +2,20 @@
  * Crisp live chat widget.
  * @see https://docs.crisp.chat/
  */
+
+// Interpolated into an inline script — only accept the UUID shape Crisp
+// issues, so a malformed config value can't inject script content.
+const WEBSITE_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function Crisp({ websiteId }: { websiteId: string }) {
   if (!websiteId) return null;
+  if (!WEBSITE_ID_PATTERN.test(websiteId)) {
+    console.warn(
+      `Crisp: ignoring invalid websiteId ${JSON.stringify(websiteId)}`
+    );
+    return null;
+  }
   return (
     <script
       id="crisp-widget"
