@@ -573,7 +573,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 }
 ```
 
-`completed` 为可选 boolean；`positionSeconds` 为可选非负整数秒。提交位置时，服务端从关联媒体资产读取 `durationSeconds`；已知时必须满足 `positionSeconds <= durationSeconds`，未知时只接受 `0`。`completed=true` 后不得被普通进度上报回退为 `false`。进度写入只允许当前用户自己的已发布课程，并在一个事务中更新相关进度记录。
+`completed` 为可选 boolean；`positionSeconds` 为可选非负整数秒。提交位置时，服务端从关联媒体资产读取 `durationSeconds`；已知时必须满足 `positionSeconds <= durationSeconds`，未知时只接受 `0`。`completed=true` 后不得被普通进度上报回退为 `false`。进度写入只允许当前用户自己的已发布课程，并在一个事务中更新相关进度记录；同一用户/小节的并发请求使用唯一键原子 upsert，不产生重复记录，视频位置按最后完成的请求写入，允许用户拖动回退。
 
 成功返回：
 
