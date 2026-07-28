@@ -290,11 +290,4 @@ export async function getPublicPortfolioPlaybackManifest(token: string) {
   });
 }
 
-export function playbackErrorResponse(error: unknown) {
-  const typed = error as { code?: unknown; message?: unknown } | null;
-  return {
-    code: typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR',
-    message:
-      typeof typed?.message === 'string' ? typed.message : '服务器内部错误',
-  };
-}
+export { playbackErrorResponse } from './playback-http';

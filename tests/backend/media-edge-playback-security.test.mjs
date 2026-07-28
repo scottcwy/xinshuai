@@ -13,6 +13,7 @@ import {
   mediaSegmentObjectKey,
 } from '../../src/modules/media/keys.ts';
 import { rewriteHlsManifest } from '../../src/modules/media/manifest.ts';
+import { playbackErrorResponse } from '../../src/modules/media/playback-http.ts';
 import {
   createPlaybackTokenService,
   PLAYBACK_TOKEN_TTL_MS,
@@ -185,45 +186,38 @@ describe('playback token: scope isolation', () => {
 
 // ─── Log sanitization ───────────────────────────────────────────────────────
 
-// playbackErrorResponse is a pure function in playback-service.ts.
-// We inline its contract here to avoid pulling in @/config and DB deps.
-function playbackErrorResponse(error) {
-  const typed = error;
-  return {
-    code: typeof typed?.code === 'string' ? typed.code : 'INTERNAL_ERROR',
-    message:
-      typeof typed?.message === 'string' ? typed.message : '服务器内部错误',
-  };
-}
-
 describe('playback error responses: no sensitive data leakage', () => {
-  test('playbackErrorResponse does not expose token or keys', () => {
+  test('known playback errors use a fixed public message', () => {
     const error = Object.assign(new Error('token xyz.secret invalid'), {
       code: 'PLAYBACK_TOKEN_INVALID',
     });
     const response = playbackErrorResponse(error);
     assert.equal(response.code, 'PLAYBACK_TOKEN_INVALID');
-    // Message passes through from error — verify the contract
-    assert.ok(typeof response.message === 'string');
-    // BUG EVIDENCE: current implementation passes error.message verbatim.
-    // If the message contained a token, it WOULD leak. This is a documented risk.
-    assert.ok(
-      response.message.includes('xyz.secret'),
-      'EVIDENCE: message passes through unsanitized'
-    );
+    assert.equal(response.message, '播放授权无效');
+    assert.ok(!response.message.includes('xyz.secret'));
   });
 
-  test('generic error exposes message verbatim (documented risk)', () => {
+  test('unknown errors collapse to a generic response', () => {
     const error = new Error(
       'R2_SECRET_KEY=abc123 connection failed at /internal/path'
     );
     const response = playbackErrorResponse(error);
     assert.equal(response.code, 'INTERNAL_ERROR');
-    // BUG EVIDENCE: message is NOT sanitized — secrets in error messages would leak
-    assert.ok(
-      response.message.includes('R2_SECRET_KEY'),
-      'EVIDENCE: unsanitized error message leaks secrets'
+    assert.equal(response.message, '服务器内部错误');
+    assert.ok(!response.message.includes('R2_SECRET_KEY'));
+    assert.ok(!response.message.includes('/internal/path'));
+  });
+
+  test('unlisted error codes collapse to a generic response', () => {
+    const error = Object.assign(
+      new Error('manifest token xyz.secret failed at /internal/path'),
+      { code: 'MEDIA_MANIFEST_INVALID' }
     );
+    const response = playbackErrorResponse(error);
+    assert.equal(response.code, 'INTERNAL_ERROR');
+    assert.equal(response.message, '服务器内部错误');
+    assert.ok(!response.message.includes('xyz.secret'));
+    assert.ok(!response.message.includes('/internal/path'));
   });
 });
 
