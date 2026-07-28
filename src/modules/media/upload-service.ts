@@ -1,5 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createReadStream } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { and, count, eq, sql } from 'drizzle-orm';
@@ -140,11 +142,15 @@ export function createPreflightUploadRequestHash(input: {
     .digest('hex');
 }
 
-function defaultClamAvScanner(): ClamAvScanner {
+export function createClamAvScanner(config?: {
+  host: string;
+  port: number;
+}): ClamAvScanner {
   return {
     async scan(filePath) {
-      const host = envConfigs.media_clamav_host.trim();
-      const port = Number.parseInt(envConfigs.media_clamav_port, 10);
+      const host = config?.host ?? envConfigs.media_clamav_host.trim();
+      const port =
+        config?.port ?? Number.parseInt(envConfigs.media_clamav_port, 10);
       if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
         return { status: 'unavailable' };
       }
@@ -168,7 +174,7 @@ function defaultClamAvScanner(): ClamAvScanner {
         );
 
         try {
-          const response = await new Promise<string>((resolve, reject) => {
+          const response = new Promise<string>((resolve, reject) => {
             let value = '';
             socket.on('data', (chunk: Buffer) => {
               value += chunk.toString('utf8');
@@ -178,14 +184,25 @@ function defaultClamAvScanner(): ClamAvScanner {
             socket.once('timeout', () =>
               reject(new Error('ClamAV scan timeout'))
             );
-            socket.write(`SCAN ${filePath}\n`);
           });
-          const normalized = response.trim();
+
+          socket.write(Buffer.from('zINSTREAM\0'));
+          for await (const chunk of createReadStream(filePath)) {
+            const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            const header = Buffer.allocUnsafe(4);
+            header.writeUInt32BE(data.length);
+            if (!socket.write(header)) await once(socket, 'drain');
+            if (!socket.write(data)) await once(socket, 'drain');
+          }
+          socket.write(Buffer.alloc(4));
+
+          const normalized = (await response).replace(/\0+$/, '').trim();
           if (normalized.endsWith('OK')) return { status: 'clean' };
           if (normalized.includes('FOUND')) {
+            const signature = normalized.match(/:\s*(.+)\s+FOUND$/)?.[1];
             return {
               status: 'infected' as const,
-              signature: normalized.split(' ').at(-1),
+              signature,
             };
           }
           return { status: 'error' };
@@ -413,7 +430,7 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
     await readHeader(tempPath),
     declaredMime
   );
-  const scanner = input.clamav || defaultClamAvScanner();
+  const scanner = input.clamav || createClamAvScanner();
   assertClamAvClean(await scanner.scan(tempPath));
 
   let durationSeconds: number | null = null;

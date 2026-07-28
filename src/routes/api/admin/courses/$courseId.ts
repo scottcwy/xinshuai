@@ -62,7 +62,8 @@ async function PATCH({
         body.accessDays !== null &&
         (!Number.isInteger(body.accessDays) ||
           (body.accessDays as number) <= 0)) ||
-      (body.sortOrder !== undefined && !Number.isInteger(body.sortOrder))
+      (body.sortOrder !== undefined && !Number.isInteger(body.sortOrder)) ||
+      !Number.isInteger(body.expectedDraftVersion)
     ) {
       return respErr('VALIDATION_ERROR', '课程字段类型无效');
     }
@@ -79,8 +80,11 @@ async function PATCH({
           accessDays: body.accessDays as number | null | undefined,
           sortOrder: body.sortOrder as number | undefined,
         },
-        current.user.id,
-        requestAuditContext(request)
+        {
+          expectedDraftVersion: body.expectedDraftVersion,
+          actorId: current.user.id,
+          auditContext: requestAuditContext(request),
+        }
       )
     );
   } catch (error) {
@@ -102,12 +106,17 @@ async function DELETE({
       'courses.write'
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
+    const body = await request.json().catch(() => null);
+    if (!isRecord(body) || !Number.isInteger(body.expectedDraftVersion)) {
+      return respErr('VALIDATION_ERROR', 'expectedDraftVersion 必须是整数');
+    }
     return respData(
-      await softDeleteCourse(
-        params.courseId,
-        current.user.id,
-        requestAuditContext(request)
-      )
+      await softDeleteCourse({
+        courseId: params.courseId,
+        expectedDraftVersion: body.expectedDraftVersion,
+        actorId: current.user.id,
+        auditContext: requestAuditContext(request),
+      })
     );
   } catch (error) {
     return courseErrorResponse(error);

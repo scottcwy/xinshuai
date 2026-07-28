@@ -8,7 +8,10 @@ import {
   getAuthConfigs,
   isEmailVerificationEnabled,
 } from '@/modules/config/service';
-import { getChapterCourseId } from '@/modules/courses/content-service';
+import {
+  getChapterCourseId,
+  getLessonCourseId,
+} from '@/modules/courses/content-service';
 import { hasManagedCoursePermission } from '@/modules/courses/service';
 import {
   getUserRoles,
@@ -108,6 +111,25 @@ export async function requireChapterPermission(
 ) {
   const current = await requireActiveSessionUser(request);
   const courseId = await getChapterCourseId(chapterId);
+  if (
+    !(await hasManagedCoursePermission(
+      current.user.id,
+      courseId,
+      permissionCode
+    ))
+  ) {
+    throw authError('FORBIDDEN', '无权访问该课程');
+  }
+  return { ...current, courseId };
+}
+
+export async function requireLessonPermission(
+  request: Request,
+  lessonId: string,
+  permissionCode: string
+) {
+  const current = await requireActiveSessionUser(request);
+  const courseId = await getLessonCourseId(lessonId);
   if (
     !(await hasManagedCoursePermission(
       current.user.id,

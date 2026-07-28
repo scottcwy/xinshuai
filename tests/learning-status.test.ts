@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { getSettingGroups, getSettings } from '../src/modules/config/settings';
 
-test('learning status settings use numeric fields with stable defaults', () => {
+test('learning status display values are not registered as service settings', () => {
   const group = getSettingGroups().find(
     (candidate) => candidate.name === 'learning_status'
   );
@@ -11,26 +11,8 @@ test('learning status settings use numeric fields with stable defaults', () => {
     (setting) => setting.group === 'learning_status'
   );
 
-  assert.equal(group?.tab, 'general');
-  assert.deepEqual(
-    settings.map(({ name, type, defaultValue }) => ({
-      name,
-      type,
-      defaultValue,
-    })),
-    [
-      {
-        name: 'learning_active_count',
-        type: 'number',
-        defaultValue: '1284',
-      },
-      {
-        name: 'learning_online_count',
-        type: 'number',
-        defaultValue: '3672',
-      },
-    ]
-  );
+  assert.equal(group, undefined);
+  assert.deepEqual(settings, []);
 });
 
 test('editable learning counts are normalized to non-negative integers', async () => {

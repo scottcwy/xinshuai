@@ -527,6 +527,11 @@ export const course = table(
       .default('free'),
     accessDays: int('access_days'),
     isPublished: boolean('is_published').default(false).notNull(),
+    draftVersion: int('draft_version').default(0).notNull(),
+    publishedVersionId: varchar191('published_version_id').references(
+      (): AnyMySqlColumn => courseVersion.id
+    ),
+    publishedAt: timestamp('published_at'),
     sortOrder: int('sort_order').default(0).notNull(),
     createdBy: varchar191('created_by').references(() => user.id),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -550,15 +555,26 @@ export const courseVersion = table(
       .notNull()
       .references(() => course.id, { onDelete: 'cascade' }),
     versionNo: int('version_no').notNull(),
+    draftVersion: int('draft_version').notNull(),
+    title: text('title').notNull(),
+    category: varchar191('category').notNull(),
+    excerpt: text('excerpt').notNull(),
+    contentHtml: longtext('content_html').notNull(),
+    coverAssetId: varchar191('cover_asset_id'),
+    accessPolicy: varchar191('access_policy').notNull(),
+    accessDays: int('access_days'),
+    sortOrder: int('sort_order').notNull(),
     snapshotJson: json('snapshot_json').notNull(),
-    createdBy: varchar191('created_by')
-      .notNull()
-      .references(() => user.id),
+    createdBy: varchar191('created_by').references(() => user.id),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex('uq_course_version_no').on(table.courseId, table.versionNo),
-    index('idx_course_version_created').on(table.courseId, table.createdAt),
+    index('idx_course_version_created').on(
+      table.courseId,
+      table.createdAt,
+      table.id
+    ),
   ]
 );
 

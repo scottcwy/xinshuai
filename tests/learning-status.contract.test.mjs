@@ -54,7 +54,9 @@ test('learning status playground mounts the reusable component', async () => {
 
   assert.match(route, /createFileRoute\('\/dev\/learning-status'\)/);
   assert.match(route, /LearningStatusCard/);
-  assert.match(route, /usePublicConfig/);
+  assert.doesNotMatch(route, /usePublicConfig|\/api\/config\/public/);
+  assert.match(route, /activeInput/);
+  assert.match(route, /onlineInput/);
 });
 
 test('learning status component renders an accessible realtime dashboard', async () => {

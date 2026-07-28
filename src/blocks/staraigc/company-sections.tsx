@@ -6,10 +6,13 @@ import {
 } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import {
+  usePublicPortfolio,
+  type PublicHomeContent,
+} from '@/lib/staraigc-public-content';
 import { MediaFrame } from '@/components/staraigc/media-frame';
-import { portfolioCases } from '@/content/staraigc/portfolio';
 
-import { companyContent, coreBusinesses, strengthMetrics } from './content';
+import { strengthMetrics } from './content';
 
 const featuredCasePresentation = {
   商业影像: { icon: Clapperboard, tone: 'blue' },
@@ -17,7 +20,11 @@ const featuredCasePresentation = {
   'AIGC 培训': { icon: GraduationCap, tone: 'green' },
 } as const;
 
-export function CompanyPositioning() {
+export function CompanyPositioning({
+  content,
+}: {
+  content: PublicHomeContent['company'];
+}) {
   return (
     <section
       className="staraigc-section bg-transparent"
@@ -26,21 +33,21 @@ export function CompanyPositioning() {
       <div className="staraigc-container grid gap-14 lg:grid-cols-[1.15fr_.85fr] lg:gap-24">
         <div>
           <p className="text-sm font-semibold text-[#a7a9ff]">
-            {companyContent.label}
+            {content.label}
           </p>
           <h2
             id="company-positioning-title"
             className="mt-6 max-w-4xl text-4xl leading-[1.14] font-semibold tracking-[-0.035em] text-balance text-white sm:text-5xl lg:text-[64px]"
           >
-            {companyContent.title}
+            {content.title}
           </h2>
           <p className="mt-8 max-w-[68ch] text-base leading-8 text-[#c6c6d8] sm:text-lg">
-            {companyContent.description}
+            {content.description}
           </p>
         </div>
 
         <ul className="grid gap-4">
-          {companyContent.principles.map((principle) => (
+          {content.principles.map((principle) => (
             <li
               key={principle.title}
               className="staraigc-glass grid gap-2 p-5 sm:grid-cols-[8rem_1fr] sm:p-6"
@@ -59,7 +66,18 @@ export function CompanyPositioning() {
   );
 }
 
-export function CoreBusinessSection() {
+const businessPresentation = [
+  { icon: Workflow, tone: 'indigo' },
+  { icon: Clapperboard, tone: 'amber' },
+  { icon: GraduationCap, tone: 'cyan' },
+  { icon: Workflow, tone: 'emerald' },
+] as const;
+
+export function CoreBusinessSection({
+  businesses,
+}: {
+  businesses: PublicHomeContent['businesses'];
+}) {
   return (
     <section className="staraigc-section" aria-labelledby="core-business-title">
       <div className="staraigc-container">
@@ -77,13 +95,15 @@ export function CoreBusinessSection() {
         </div>
 
         <div className="mt-14 grid gap-5 lg:grid-cols-12">
-          {coreBusinesses.map((business, index) => {
-            const Icon = business.icon;
+          {businesses.map((business, index) => {
+            const presentation =
+              businessPresentation[index % businessPresentation.length];
+            const Icon = presentation.icon;
             const wide = index === 0 || index === 3;
             return (
               <article
                 key={business.title}
-                data-business-tone={business.tone}
+                data-business-tone={presentation.tone}
                 className={`staraigc-glass staraigc-business-card group flex min-h-[360px] flex-col p-7 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_28px_80px_rgba(0,0,0,0.28)] sm:p-9 ${
                   wide ? 'lg:col-span-7' : 'lg:col-span-5'
                 }`}
@@ -109,7 +129,7 @@ export function CoreBusinessSection() {
                     href={business.href}
                     className="mt-5 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-semibold text-white transition-colors hover:text-[#a7a9ff]"
                   >
-                    {business.action}
+                    {business.actionLabel}
                     <ArrowUpRight aria-hidden="true" className="size-4" />
                   </Link>
                 </div>
@@ -146,7 +166,8 @@ export function StrengthSection() {
 }
 
 export function FeaturedCasesSection() {
-  const featuredCases = portfolioCases.slice(0, 3);
+  const portfolio = usePublicPortfolio();
+  const featuredCases = portfolio.data?.slice(0, 3) || [];
 
   return (
     <section
@@ -173,43 +194,66 @@ export function FeaturedCasesSection() {
           </Link>
         </div>
 
-        <div className="staraigc-featured-cases-grid mt-8">
-          {featuredCases.map((item) => {
-            const presentation = featuredCasePresentation[item.category];
-            const Icon = presentation.icon;
+        {portfolio.isPending ? (
+          <div className="staraigc-empty mt-8" role="status">
+            <p>正在加载精选案例</p>
+          </div>
+        ) : portfolio.isError ? (
+          <div className="staraigc-empty mt-8" role="alert">
+            <h3>精选案例暂时无法加载</h3>
+          </div>
+        ) : featuredCases.length === 0 ? (
+          <div className="staraigc-empty mt-8">
+            <h3>案例正在整理中</h3>
+          </div>
+        ) : (
+          <div className="staraigc-featured-cases-grid mt-8">
+            {featuredCases.map((item) => {
+              const presentation =
+                featuredCasePresentation[
+                  item.category as keyof typeof featuredCasePresentation
+                ] || featuredCasePresentation['AI 工作流'];
+              const Icon = presentation.icon;
 
-            return (
-              <Link
-                key={item.id}
-                href={`/portfolio/${item.id}`}
-                aria-label={`查看案例：${item.title}`}
-                data-case-tone={presentation.tone}
-                className="staraigc-featured-case staraigc-glass"
-              >
-                <MediaFrame
-                  media={item.cover}
-                  className="staraigc-featured-case__media"
-                />
-                <div className="staraigc-featured-case__content">
-                  <span
-                    aria-hidden="true"
-                    className="staraigc-featured-case__icon"
-                  >
-                    <Icon strokeWidth={1.7} />
-                  </span>
-                  <h3>{item.title}</h3>
-                  <p className="staraigc-featured-case__meta">
-                    为{item.client}完成的{item.classification}项目，交付于
-                    {item.completedAt}。
-                  </p>
-                  <span className="staraigc-featured-case__badge">
-                    {item.category}
-                  </span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+              return (
+                <Link
+                  key={item.id}
+                  href={`/portfolio/${item.id}`}
+                  aria-label={`查看案例：${item.title}`}
+                  data-case-tone={presentation.tone}
+                  className="staraigc-featured-case staraigc-glass"
+                >
+                  <MediaFrame
+                    media={{
+                      src: item.coverImage?.url,
+                      alt: `${item.title}项目封面`,
+                      kind: item.coverImage ? 'image' : 'placeholder',
+                      width: 1600,
+                      height: 1000,
+                    }}
+                    className="staraigc-featured-case__media"
+                  />
+                  <div className="staraigc-featured-case__content">
+                    <span
+                      aria-hidden="true"
+                      className="staraigc-featured-case__icon"
+                    >
+                      <Icon strokeWidth={1.7} />
+                    </span>
+                    <h3>{item.title}</h3>
+                    <p className="staraigc-featured-case__meta">
+                      为{item.client}完成的{item.classification}项目，交付于
+                      {item.completedMonth}。
+                    </p>
+                    <span className="staraigc-featured-case__badge">
+                      {item.category}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

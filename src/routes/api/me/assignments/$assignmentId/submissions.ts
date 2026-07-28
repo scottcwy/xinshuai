@@ -52,8 +52,15 @@ async function POST({
     const current = await requireActiveSessionUser(request);
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
-    if (!isRecord(body) || typeof body.contentHtml !== 'string') {
-      return respErr('VALIDATION_ERROR', 'contentHtml 必须是字符串');
+    if (
+      !isRecord(body) ||
+      typeof body.contentHtml !== 'string' ||
+      typeof body.expectedAssignmentVersionId !== 'string'
+    ) {
+      return respErr(
+        'VALIDATION_ERROR',
+        'contentHtml 和 expectedAssignmentVersionId 必须是字符串'
+      );
     }
     if (
       body.attachmentAssetIds !== undefined &&
@@ -69,6 +76,7 @@ async function POST({
         userId: current.user.id,
         contentHtml: body.contentHtml,
         attachmentAssetIds: body.attachmentAssetIds,
+        expectedAssignmentVersionId: body.expectedAssignmentVersionId,
         auditContext: submissionAuditContext(request),
       }),
       { status: 201 }

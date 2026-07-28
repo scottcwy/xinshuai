@@ -2,7 +2,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 
 import { Link } from '@/core/i18n/navigation';
-import type { PortfolioCase } from '@/content/staraigc/types';
+import type { PublicPortfolioCase } from '@/lib/staraigc-public-content';
 
 import { MediaFrame } from './media-frame';
 
@@ -13,7 +13,7 @@ export function PortfolioList({
   transitionKey,
   onPageChange,
 }: {
-  items: readonly PortfolioCase[];
+  items: readonly PublicPortfolioCase[];
   page: number;
   pageCount: number;
   transitionKey: string;
@@ -42,7 +42,15 @@ export function PortfolioList({
         {items.map((item, index) => (
           <li key={item.id} className={index === 0 ? 'is-wide' : ''}>
             <Link href={`/portfolio/${item.id}`}>
-              <MediaFrame media={item.cover} />
+              <MediaFrame
+                media={{
+                  src: item.coverImage?.url,
+                  alt: `${item.title}项目封面`,
+                  kind: item.coverImage ? 'image' : 'placeholder',
+                  width: 1600,
+                  height: 1000,
+                }}
+              />
               <span>{item.category}</span>
               <h2>{item.title}</h2>
               <ArrowUpRight aria-hidden="true" />

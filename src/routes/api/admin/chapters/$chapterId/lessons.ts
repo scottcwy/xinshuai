@@ -59,7 +59,8 @@ async function POST({
         body.assignmentId !== null &&
         typeof body.assignmentId !== 'string') ||
       (body.isRequired !== undefined && typeof body.isRequired !== 'boolean') ||
-      !validOptionalInteger(body.sortOrder)
+      !validOptionalInteger(body.sortOrder) ||
+      !Number.isInteger(body.expectedDraftVersion)
     ) {
       return respErr('VALIDATION_ERROR', '小节字段类型无效');
     }
@@ -72,6 +73,7 @@ async function POST({
         assignmentId: body.assignmentId as string | null | undefined,
         isRequired: body.isRequired as boolean | undefined,
         sortOrder: body.sortOrder as number | undefined,
+        expectedDraftVersion: body.expectedDraftVersion,
         actorId: current.user.id,
         auditContext: requestAuditContext(request),
       }),

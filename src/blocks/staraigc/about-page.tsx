@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import { Link } from '@/core/i18n/navigation';
+import { usePublicTeam } from '@/lib/staraigc-public-content';
 import { Reveal, usePointerGlow } from '@/components/motion/reveal';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import { capabilities } from '@/content/staraigc/site';
-import { teamMembers } from '@/content/staraigc/team';
 
 import { ContactCTA, StarAIGCFooter } from './conversion';
 import { StarEcosystemMarquee } from './ecosystem-marquee';
@@ -96,16 +96,11 @@ const awards = [
   },
 ] as const;
 
-const teamImages = [
-  '/meeai-index2/team/img-1.jpg',
-  '/meeai-index2/team/img-2.jpg',
-  '/meeai-index2/team/img-3.jpg',
-] as const;
-
 export function AboutPageBlock() {
   const [activeAward, setActiveAward] = useState(0);
   const shouldReduceMotion = useReducedMotion();
   const award = awards[activeAward];
+  const team = usePublicTeam();
 
   return (
     <div className="staraigc-page mee-about isolate min-h-screen">
@@ -233,15 +228,23 @@ export function AboutPageBlock() {
               copy="来自营销、影像、内容与教育现场的专业成员，共同把技术能力转化为清晰、有质感的交付。"
             />
             <Reveal className="mee-about-team-grid">
-              {teamMembers.slice(0, 3).map((member, index) => (
+              {(team.data || []).slice(0, 3).map((member) => (
                 <Link key={member.id} href={`/team/${member.id}`}>
                   <div className="mee-about-team-image">
-                    <img
-                      src={teamImages[index]}
-                      alt={member.name}
-                      loading="lazy"
-                      decoding="async"
-                    />
+                    {member.portraitImage ? (
+                      <img
+                        src={member.portraitImage.url}
+                        alt={member.name}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <div
+                        className="staraigc-media-fallback"
+                        role="img"
+                        aria-label={member.name}
+                      />
+                    )}
                     <span>VIEW PROFILE</span>
                   </div>
                   <small>{member.role}</small>

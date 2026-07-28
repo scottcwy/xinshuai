@@ -2,9 +2,15 @@ import type { SVGProps } from 'react';
 import { ArrowUpRight, CircleCheck, Mail, MenuSquare } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import {
+  usePublicHomeContent,
+  usePublicSiteConfig,
+  usePublicSocialAccounts,
+  type PublicHomeContent,
+} from '@/lib/staraigc-public-content';
 import { BackToTop } from '@/components/staraigc/back-to-top';
 
-import { ctaContent, footerColumns } from './content';
+import { footerColumns } from './content';
 
 function ChannelsIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -38,22 +44,22 @@ function XIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-const footerSocials = [
-  {
-    label: '视频号',
-    href: 'https://channels.weixin.qq.com/',
-    icon: ChannelsIcon,
-  },
-  {
-    label: '小红书',
-    href: 'https://www.xiaohongshu.com/',
-    icon: XiaohongshuIcon,
-  },
-  { label: '抖音', href: 'https://www.douyin.com/', icon: DouyinIcon },
-  { label: 'X', href: 'https://x.com/', icon: XIcon },
-] as const;
+const socialIcons = {
+  视频号: ChannelsIcon,
+  小红书: XiaohongshuIcon,
+  抖音: DouyinIcon,
+  X: XIcon,
+} as const;
 
-export function ContactCTA() {
+export function ContactCTA({
+  content: suppliedContent,
+}: {
+  content?: PublicHomeContent['cta'];
+}) {
+  const home = usePublicHomeContent();
+  const content = suppliedContent || home.data?.cta;
+  if (!content) return null;
+
   return (
     <section
       className="staraigc-section pt-10"
@@ -63,28 +69,28 @@ export function ContactCTA() {
         <div className="staraigc-glass staraigc-cta-card">
           <div className="staraigc-cta-inner relative z-10 px-5 py-20 text-center md:px-12 md:py-24 lg:py-28">
             <p className="text-sm font-semibold text-[#a7a9ff]">
-              {ctaContent.label}
+              {content.label}
             </p>
             <h2
               id="contact-cta-title"
               className="mx-auto mt-6 max-w-4xl text-4xl leading-[1.08] font-semibold tracking-[-0.04em] text-balance text-white md:text-6xl lg:text-7xl"
             >
-              {ctaContent.title}
+              {content.title}
             </h2>
             <p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-[#c6c6d8] sm:text-lg">
-              {ctaContent.description}
+              {content.description}
             </p>
             <Link
-              href={ctaContent.action.href}
+              href={content.action.href}
               className="staraigc-gradient-button mt-10"
             >
-              {ctaContent.action.label}
+              {content.action.label}
               <span className="grid size-9 place-items-center rounded-full bg-[#09060e]">
                 <ArrowUpRight aria-hidden="true" className="size-4" />
               </span>
             </Link>
             <div className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm text-[#b9b9cc]">
-              {ctaContent.notes.map((note) => (
+              {content.notes.map((note) => (
                 <span key={note} className="inline-flex items-center gap-2">
                   <CircleCheck
                     aria-hidden="true"
@@ -102,6 +108,9 @@ export function ContactCTA() {
 }
 
 export function StarAIGCFooter() {
+  const siteConfig = usePublicSiteConfig();
+  const socialAccounts = usePublicSocialAccounts();
+
   return (
     <>
       <BackToTop label="回到页面顶部" />
@@ -109,22 +118,29 @@ export function StarAIGCFooter() {
         <div className="staraigc-container">
           <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.8fr_1fr]">
             <div>
-              <img
-                src="/logo.png"
-                alt="浮光AIGC"
-                className="-ml-[38px] h-auto w-64 max-w-none object-contain"
-              />
+              {siteConfig.data?.logoImage ? (
+                <img
+                  src={siteConfig.data.logoImage.url}
+                  alt={siteConfig.data.brandName}
+                  className="h-20 w-64 object-contain object-left"
+                />
+              ) : siteConfig.data ? (
+                <strong className="text-xl text-white">
+                  {siteConfig.data.brandName}
+                </strong>
+              ) : null}
               <p className="mt-6 max-w-sm leading-7 text-[#b9b9cc]">
-                立足南京，专注 AI 应用落地，帮助企业客户与内容团队将 AI
-                转化为可执行、可见效的解决方案。
+                {siteConfig.data?.footerText}
               </p>
-              <a
-                href="mailto:hello@staraigc.cn"
-                className="mt-4 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-semibold text-white transition hover:text-[#a7a9ff]"
-              >
-                <Mail aria-hidden="true" className="size-4" />
-                hello@staraigc.cn
-              </a>
+              {siteConfig.data ? (
+                <a
+                  href={`mailto:${siteConfig.data.contactEmail}`}
+                  className="mt-4 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-semibold text-white transition hover:text-[#a7a9ff]"
+                >
+                  <Mail aria-hidden="true" className="size-4" />
+                  {siteConfig.data.contactEmail}
+                </a>
+              ) : null}
             </div>
 
             {footerColumns.map((column) => (
@@ -150,9 +166,7 @@ export function StarAIGCFooter() {
             <div>
               <h3 className="mb-5 font-semibold text-white">联系我们</h3>
               <p className="text-sm leading-6 text-[#b9b9cc]">
-                南京 · 远程服务全国客户
-                <br />
-                工作流、影像、培训与知识学院业务均可咨询
+                {siteConfig.data?.address || siteConfig.data?.contactPhone}
               </p>
               <Link
                 href="/contact"
@@ -166,18 +180,20 @@ export function StarAIGCFooter() {
 
           <div className="mt-14 flex flex-col items-center justify-between gap-5 pt-7 text-center md:flex-row md:text-left">
             <p className="text-sm text-[#b9b9cc]">
-              © 2026 浮光AIGC，版权所有。
+              {siteConfig.data?.footerText}
             </p>
             <nav aria-label="社交媒体" className="flex items-center gap-2">
-              {footerSocials.map((social) => {
-                const Icon = social.icon;
+              {(socialAccounts.data || []).map((social) => {
+                const Icon =
+                  socialIcons[social.name as keyof typeof socialIcons] ||
+                  MenuSquare;
 
                 return (
                   <a
-                    key={social.label}
-                    href={social.href}
-                    aria-label={social.label}
-                    title={social.label}
+                    key={social.id}
+                    href={social.url || undefined}
+                    aria-label={social.name}
+                    title={social.name}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="grid size-11 place-items-center rounded-full border border-white/10 text-[#b9b9cc] transition hover:border-[#a7a9ff]/45 hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a7a9ff]"

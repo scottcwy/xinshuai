@@ -31,6 +31,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { toPublicSiteContent } from '../../src/modules/site-content/public-policy.ts';
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -359,6 +361,17 @@ test('site-config logoImage and home-content hero.image project as { id, url } |
   const api = await readIfPresent('docs/backend/API.md');
   assert.match(api, /logoImage: \{ id, url \} \| null/);
   assert.match(api, /hero\.imageAssetId.*image: \{ id, url \} \| null/s);
+});
+
+test('home-content imageAssetId is projected to image even when empty', async () => {
+  const projected = await toPublicSiteContent(
+    {},
+    {
+      hero: { imageAssetId: null },
+    }
+  );
+
+  assert.deepEqual(projected, { hero: { image: null } });
 });
 
 // ---------------------------------------------------------------------------

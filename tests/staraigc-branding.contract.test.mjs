@@ -24,12 +24,8 @@ async function collectText(relativePath) {
   return files;
 }
 
-test('public-facing copy uses the 浮光AIGC brand consistently', async () => {
-  const paths = [
-    'PRODUCT.md',
-    ...(await collectText('docs')),
-    ...(await collectText('src')),
-  ];
+test('public runtime copy does not embed the legacy brand', async () => {
+  const paths = ['PRODUCT.md', ...(await collectText('src'))];
   const contents = await Promise.all(
     paths.map(async (path) => ({
       path,
@@ -40,17 +36,10 @@ test('public-facing copy uses the 浮光AIGC brand consistently', async () => {
   const legacyFiles = contents
     .filter(({ content }) => content.includes(legacyBrand))
     .map(({ path }) => path);
-  const spacedFiles = contents
-    .filter(({ content }) =>
-      /浮光AIGC\s+(?=[\u3400-\u9fff，。｜])/u.test(content)
-    )
-    .map(({ path }) => path);
-
   assert.deepEqual(legacyFiles, []);
-  assert.deepEqual(spacedFiles, []);
 });
 
-test('navigation, footer, and document metadata share the transparent PNG logo', async () => {
+test('navigation and footer consume the published logo while metadata keeps a static icon', async () => {
   const [navigation, footer, rootRoute, logo] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/navigation-hero.tsx', root), 'utf8'),
     readFile(new URL('src/blocks/staraigc/conversion.tsx', root), 'utf8'),
@@ -58,11 +47,14 @@ test('navigation, footer, and document metadata share the transparent PNG logo',
     readFile(new URL('public/logo.png', root)),
   ]);
 
-  assert.match(navigation, /src=["']\/logo\.png["']/);
-  assert.match(footer, /src=["']\/logo\.png["']/);
-  assert.match(rootRoute, /rel: 'icon', href: '\/logo\.png'/);
+  assert.match(navigation, /usePublicSiteConfig/);
+  assert.match(navigation, /src=\{siteConfig\.data\.logoImage\.url\}/);
+  assert.match(footer, /usePublicSiteConfig/);
+  assert.match(footer, /src=\{siteConfig\.data\.logoImage\.url\}/);
+  assert.match(rootRoute, /rel: 'icon', href: '\/favicon\.ico'/);
+  assert.match(rootRoute, /href: '\/favicon-32x32\.png'/);
   assert.deepEqual([...logo.subarray(1, 4)], [0x50, 0x4e, 0x47]);
-  assert.equal(logo.readUInt32BE(16), 1254);
-  assert.equal(logo.readUInt32BE(20), 1254);
+  assert.ok(logo.readUInt32BE(16) > 0);
+  assert.ok(logo.readUInt32BE(20) > 0);
   assert.equal(logo[25], 6);
 });

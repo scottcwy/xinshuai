@@ -42,7 +42,7 @@ test('admin navigation uses canonical registered codes for implemented resources
   );
 });
 
-test('unfrozen resource pages use a contract blocker instead of guessed permissions', async () => {
+test('implemented resource pages use registered permissions and real contracts', async () => {
   const route = await read('src/routes/admin/route.tsx');
   const layout = await read('src/components/app-layout.tsx');
   const storage = await read('src/routes/admin/storage.tsx');
@@ -60,13 +60,17 @@ test('unfrozen resource pages use a contract blocker instead of guessed permissi
     route,
     /\{ href: '\/admin\/storage', permissions: \['media\.read'\] \}/
   );
-  assert.match(route, /\{ href: '\/admin\/settings' \}/);
+  assert.match(
+    route,
+    /\{ href: '\/admin\/settings', permissions: \['settings\.read'\] \}/
+  );
   assert.doesNotMatch(route, /contract:/);
   assert.doesNotMatch(layout, /pageContract/);
   assert.doesNotMatch(storage, /AdminContractRoutePage/);
   assert.match(storage, /\/api\/admin\/storage\/capacity/);
-  assert.match(settings, /AdminContractRoutePage/);
-  assert.match(settings, /workflow=/);
+  assert.doesNotMatch(settings, /AdminContractRoutePage/);
+  assert.match(settings, /\/api\/admin\/config/);
+  assert.match(settings, /settings\.write/);
 });
 
 test('admin shell gates entry with the explicit Dashboard permission', async () => {

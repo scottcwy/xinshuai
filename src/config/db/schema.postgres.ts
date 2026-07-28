@@ -562,6 +562,11 @@ export const course = table(
     accessPolicy: text('access_policy').notNull().default('free'),
     accessDays: integer('access_days'),
     isPublished: boolean('is_published').default(false).notNull(),
+    draftVersion: integer('draft_version').default(0).notNull(),
+    publishedVersionId: text('published_version_id').references(
+      (): AnyPgColumn => courseVersion.id
+    ),
+    publishedAt: timestamp('published_at'),
     sortOrder: integer('sort_order').default(0).notNull(),
     createdBy: text('created_by').references(() => user.id),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -588,15 +593,26 @@ export const courseVersion = table(
       .notNull()
       .references(() => course.id, { onDelete: 'cascade' }),
     versionNo: integer('version_no').notNull(),
+    draftVersion: integer('draft_version').notNull(),
+    title: text('title').notNull(),
+    category: text('category').notNull(),
+    excerpt: text('excerpt').notNull(),
+    contentHtml: text('content_html').notNull(),
+    coverAssetId: text('cover_asset_id'),
+    accessPolicy: text('access_policy').notNull(),
+    accessDays: integer('access_days'),
+    sortOrder: integer('sort_order').notNull(),
     snapshotJson: jsonb('snapshot_json').notNull(),
-    createdBy: text('created_by')
-      .notNull()
-      .references(() => user.id),
+    createdBy: text('created_by').references(() => user.id),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex('uq_course_version_no').on(table.courseId, table.versionNo),
-    index('idx_course_version_created').on(table.courseId, table.createdAt),
+    index('idx_course_version_created').on(
+      table.courseId,
+      table.createdAt,
+      table.id
+    ),
   ]
 );
 

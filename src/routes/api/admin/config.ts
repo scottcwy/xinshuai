@@ -2,7 +2,12 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireAdminPermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
-import { getAdminConfigs, saveConfigs } from '@/modules/config/service';
+import { requestAuditContext } from '@/modules/audit/service';
+import {
+  getAdminConfigSchema,
+  saveConfigs,
+  type ConfigMap,
+} from '@/modules/config/service';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr, respErrorFromUnknown, respOk } from '@/lib/resp';
 
@@ -16,9 +21,7 @@ async function GET({ request }: { request: Request }) {
   try {
     await requireAdminPermission(request, 'settings.read');
 
-    // Masked + protected-keys-stripped view — never send raw configs to a client.
-    const configs = await getAdminConfigs();
-    return respData(configs, noStore);
+    return respData(await getAdminConfigSchema(), noStore);
   } catch (error) {
     console.error('get admin config failed', error);
     return respErrorFromUnknown(error);
@@ -27,7 +30,7 @@ async function GET({ request }: { request: Request }) {
 
 async function POST({ request }: { request: Request }) {
   try {
-    await requireAdminPermission(request, 'settings.write');
+    const current = await requireAdminPermission(request, 'settings.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
     const body = await request.json().catch(() => null);
@@ -35,7 +38,10 @@ async function POST({ request }: { request: Request }) {
       return respErr('VALIDATION_ERROR', '请求数据格式无效');
     }
 
-    await saveConfigs(body);
+    await saveConfigs(body as ConfigMap, {
+      actorId: current.user.id,
+      auditContext: requestAuditContext(request),
+    });
     return respOk(noStore);
   } catch (error) {
     console.error('save admin config failed', error);

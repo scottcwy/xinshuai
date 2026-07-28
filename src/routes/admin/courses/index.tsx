@@ -7,18 +7,12 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Plus } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
 import { Link } from '@/core/i18n/navigation';
-import {
-  ApiError,
-  apiGet,
-  apiPost,
-  pageQuery,
-  type PageResult,
-} from '@/lib/api-client';
+import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
@@ -159,14 +153,25 @@ function CoursesPage() {
     permissionsQuery.data?.hasPermission('courses.write') ?? false;
   const canCreate = isAdmin && canWrite;
   const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [accessPolicy, setAccessPolicy] = useState('');
+  const [isPublished, setIsPublished] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
 
   const listQuery = useQuery({
-    queryKey: ['admin-courses', page],
+    queryKey: ['admin-courses', page, search, accessPolicy, isPublished],
     queryFn: async () => {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (search) params.set('search', search);
+      if (accessPolicy) params.set('accessPolicy', accessPolicy);
+      if (isPublished) params.set('isPublished', isPublished);
       const result = await apiGet<PageResult<unknown>>(
-        pageQuery('/api/admin/courses', { page, pageSize: PAGE_SIZE })
+        `/api/admin/courses?${params}`
       );
       return normalizeAdminCourseList(result);
     },
@@ -303,6 +308,61 @@ function CoursesPage() {
           retrying={createMutation.isPending}
         />
       )}
+
+      <form
+        className="grid gap-3 md:grid-cols-[minmax(240px,1fr)_200px_200px_auto]"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSearch(searchInput.trim());
+          setPage(1);
+        }}
+      >
+        <Input
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+          placeholder="搜索课程标题或分类"
+          aria-label="搜索课程标题或分类"
+          maxLength={100}
+        />
+        <Select
+          value={accessPolicy || 'all'}
+          onValueChange={(value) => {
+            const next = value ?? 'all';
+            setAccessPolicy(next === 'all' ? '' : next);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger aria-label="访问策略筛选">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部访问策略</SelectItem>
+            <SelectItem value="free">免费</SelectItem>
+            <SelectItem value="restricted">受限</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={isPublished || 'all'}
+          onValueChange={(value) => {
+            const next = value ?? 'all';
+            setIsPublished(next === 'all' ? '' : next);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger aria-label="发布状态筛选">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部发布状态</SelectItem>
+            <SelectItem value="true">已发布</SelectItem>
+            <SelectItem value="false">草稿</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button type="submit" variant="outline">
+          <Search data-icon="inline-start" />
+          搜索
+        </Button>
+      </form>
 
       <Card>
         <CardContent>

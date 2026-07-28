@@ -98,6 +98,23 @@ export function normalizeAdminMediaJob(input: unknown): AdminMediaJob {
   };
 }
 
+export function normalizeAdminMediaJobList(input: unknown): {
+  items: AdminMediaJob[];
+  total: number;
+  page: number;
+  pageSize: number;
+} {
+  const value = record(input);
+  return {
+    items: Array.isArray(value.items)
+      ? value.items.map(normalizeAdminMediaJob)
+      : [],
+    total: numberValue(value.total),
+    page: numberValue(value.page, 1),
+    pageSize: numberValue(value.pageSize ?? value.page_size, 20),
+  };
+}
+
 export function formatMediaBytes(value: number) {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;

@@ -1,37 +1,86 @@
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import {
+  usePublicTeam,
+  type PublicTeamMember,
+} from '@/lib/staraigc-public-content';
 import { MediaFrame } from '@/components/staraigc/media-frame';
-import { teamMembers, type getTeamMember } from '@/content/staraigc/team';
 
 import { StarPublicShell } from './public-shell';
 
 export function TeamPageBlock() {
+  const team = usePublicTeam();
+
   return (
     <StarPublicShell
       eyebrow="共同创造"
       title="我们的团队"
       intro="我们是您的合作伙伴，共同打造卓越的数字体验。"
     >
-      <div className="staraigc-team-grid">
-        {teamMembers.map((member, index) => (
-          <Link
-            key={member.id}
-            href={`/team/${member.id}`}
-            className={`staraigc-person ${index % 3 === 1 ? 'is-offset' : ''}`}
-          >
-            <MediaFrame media={member.portrait} />
-            <span>{member.role}</span>
-            <h2>{member.name}</h2>
-            <ArrowUpRight />
-          </Link>
-        ))}
-      </div>
+      {team.isPending ? (
+        <div className="staraigc-empty" role="status">
+          <h2>正在加载团队成员</h2>
+        </div>
+      ) : team.isError ? (
+        <div className="staraigc-empty" role="alert">
+          <h2>团队信息暂时无法加载</h2>
+        </div>
+      ) : team.data.length === 0 ? (
+        <div className="staraigc-empty">
+          <h2>团队信息正在整理中</h2>
+        </div>
+      ) : (
+        <div className="staraigc-team-grid">
+          {team.data.map((member, index) => (
+            <Link
+              key={member.id}
+              href={`/team/${member.id}`}
+              className={`staraigc-person ${index % 3 === 1 ? 'is-offset' : ''}`}
+            >
+              <MediaFrame
+                media={{
+                  src: member.portraitImage?.url,
+                  alt: `${member.name}，团队成员`,
+                  kind: member.portraitImage ? 'image' : 'placeholder',
+                  width: 900,
+                  height: 1120,
+                }}
+              />
+              <span>{member.role}</span>
+              <h2>{member.name}</h2>
+              <ArrowUpRight />
+            </Link>
+          ))}
+        </div>
+      )}
     </StarPublicShell>
   );
 }
-type Member = NonNullable<ReturnType<typeof getTeamMember>>;
-export function TeamDetailBlock({ member }: { member: Member }) {
+
+export function PublicTeamDetailPage({ memberId }: { memberId: string }) {
+  const team = usePublicTeam();
+  const member = team.data?.find((item) => item.id === memberId);
+
+  if (team.isPending) return <TeamDetailState title="正在加载团队成员" />;
+  if (team.isError || !member) {
+    return <TeamDetailState title="团队成员不存在或暂时无法加载" />;
+  }
+  return <TeamDetailBlock member={member} />;
+}
+
+function TeamDetailState({ title }: { title: string }) {
+  return (
+    <StarPublicShell eyebrow="TEAM" title={title} intro="">
+      <Link href="/team" className="staraigc-back">
+        <ArrowLeft />
+        返回团队
+      </Link>
+    </StarPublicShell>
+  );
+}
+
+function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
   const details = [
     ['所在地', member.location],
     ['职位', member.role],
@@ -55,7 +104,15 @@ export function TeamDetailBlock({ member }: { member: Member }) {
         返回团队
       </Link>
       <div className="staraigc-detail-lead">
-        <MediaFrame media={member.portrait} />
+        <MediaFrame
+          media={{
+            src: member.portraitImage?.url,
+            alt: `${member.name}，团队成员`,
+            kind: member.portraitImage ? 'image' : 'placeholder',
+            width: 900,
+            height: 1120,
+          }}
+        />
         <div>
           <p className="staraigc-lead-copy">{member.bio}</p>
           <dl>
@@ -70,27 +127,28 @@ export function TeamDetailBlock({ member }: { member: Member }) {
       </div>
       <section className="staraigc-subsection staraigc-prose">
         <h2>工作经历</h2>
-        {member.experienceText.map((text) => (
+        {member.experienceItems.map((text) => (
           <p key={text}>{text}</p>
         ))}
       </section>
-      {member.works?.length ? (
+      {member.portfolioCases.length ? (
         <section className="staraigc-subsection">
           <h2>作品集</h2>
           <div className="staraigc-work-grid">
-            {member.works.map((work) => (
-              <article key={work.title}>
+            {member.portfolioCases.map((work) => (
+              <article key={work.id}>
                 <MediaFrame
-                  media={
-                    work.media ?? {
-                      alt: work.title,
-                      kind: work.kind,
-                      width: 16,
-                      height: 10,
-                    }
-                  }
+                  media={{
+                    src: work.coverImage?.url,
+                    alt: work.title,
+                    kind: work.coverImage ? 'image' : 'placeholder',
+                    width: 16,
+                    height: 10,
+                  }}
                 />
-                <h3>{work.title}</h3>
+                <h3>
+                  <Link href={`/portfolio/${work.id}`}>{work.title}</Link>
+                </h3>
               </article>
             ))}
           </div>

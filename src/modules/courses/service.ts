@@ -9,14 +9,13 @@ import {
   user,
   userRole,
 } from '@/config/db/schema';
-import {
-  writeAuditLogInTransaction,
-  type AuditContext,
-} from '@/modules/audit/service';
 import { getUserPermissionCodes, getUserRoles } from '@/modules/rbac/service';
 import { getUuid } from '@/lib/hash';
 
-import { assertCourseEditable } from './content-policy';
+import {
+  advanceCourseDraft,
+  type CourseLifecycleAuditContext,
+} from './lifecycle-service';
 import { canAccessManagedCourse } from './policy';
 
 type CourseAccessError = Error & { code: string };
@@ -75,27 +74,27 @@ export async function hasManagedCoursePermission(
   });
 }
 
-export async function replaceCourseTeachers(
-  courseId: string,
-  teacherUserIds: string[],
-  assignedBy: string,
-  auditContext?: AuditContext
-) {
-  const ids = [...new Set(teacherUserIds.filter(Boolean))];
+export async function replaceCourseTeachers(input: {
+  courseId: string;
+  teacherUserIds: string[];
+  expectedDraftVersion: unknown;
+  assignedBy: string;
+  auditContext?: CourseLifecycleAuditContext;
+}) {
+  const ids = [...new Set(input.teacherUserIds.filter(Boolean))];
 
   return db().transaction(async (tx: any) => {
     const [targetCourse] = await tx
-      .select({ id: course.id, isPublished: course.isPublished })
+      .select({ id: course.id })
       .from(course)
-      .where(and(eq(course.id, courseId), isNull(course.deletedAt)))
+      .where(and(eq(course.id, input.courseId), isNull(course.deletedAt)))
       .limit(1);
     if (!targetCourse) throw courseError('NOT_FOUND', '课程不存在');
-    assertCourseEditable(targetCourse.isPublished);
 
-    const before = await tx
+    const existing = await tx
       .select({ teacherUserId: courseTeacher.teacherUserId })
       .from(courseTeacher)
-      .where(eq(courseTeacher.courseId, courseId))
+      .where(eq(courseTeacher.courseId, input.courseId))
       .orderBy(asc(courseTeacher.teacherUserId));
 
     const validTeachers = ids.length
@@ -121,27 +120,28 @@ export async function replaceCourseTeachers(
       );
     }
 
-    await tx.delete(courseTeacher).where(eq(courseTeacher.courseId, courseId));
+    await advanceCourseDraft(tx, {
+      courseId: input.courseId,
+      expectedDraftVersion: input.expectedDraftVersion,
+      actorId: input.assignedBy,
+      action: 'course.teachers.replace',
+      before: existing.map((item: any) => item.teacherUserId),
+      after: ids,
+      auditContext: input.auditContext,
+    });
+    await tx
+      .delete(courseTeacher)
+      .where(eq(courseTeacher.courseId, input.courseId));
     if (ids.length > 0) {
       await tx.insert(courseTeacher).values(
         ids.map((teacherUserId) => ({
           id: getUuid(),
-          courseId,
+          courseId: input.courseId,
           teacherUserId,
-          assignedBy,
+          assignedBy: input.assignedBy,
         }))
       );
     }
-
-    await writeAuditLogInTransaction(tx, {
-      actorId: assignedBy,
-      action: 'course.teachers.replace',
-      resourceType: 'course',
-      resourceId: courseId,
-      before: { teacherUserIds: before.map((item: any) => item.teacherUserId) },
-      after: { teacherUserIds: ids },
-      auditContext,
-    });
 
     return ids;
   });

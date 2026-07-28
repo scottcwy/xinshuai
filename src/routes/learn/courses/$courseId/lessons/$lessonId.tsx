@@ -350,20 +350,20 @@ function LearnerLessonPage() {
           ) : null}
         </article>
 
-        {lesson.assignment ? (
-          <div className="border-t border-white/10 py-7">
+        {lesson.assignments.map((assignment) => (
+          <div key={assignment.id} className="border-t border-white/10 py-7">
             <AssignmentWorkspace
-              assignmentId={lesson.assignment.id}
-              assignment={lesson.assignment}
+              assignmentId={assignment.id}
+              assignment={assignment}
             />
             <Link
-              href={`/learn/assignments/${lesson.assignment.id}`}
+              href={`/learn/assignments/${assignment.id}`}
               className="mt-4 inline-flex text-sm font-semibold text-[#a7a9ff]"
             >
               在独立页打开作业
             </Link>
           </div>
-        ) : null}
+        ))}
 
         <nav
           aria-label="小节导航"

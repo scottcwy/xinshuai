@@ -153,6 +153,37 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - 响应必须设置 `Cache-Control: no-store`。该接口仅供 Dashboard 决定展示哪些导航和操作入口，不是安全边界；每个 `/api/admin/*` 仍必须重新执行管理角色门禁、权限码和必要的对象级鉴权。
 - 该投影不写入或扩展 better-auth Session，身份认证与业务授权保持分离。不得在 admin 命名空间新增第二个当前用户权限接口。
 
+### Dashboard 概览
+
+`GET /api/admin/dashboard/overview` 状态：`FROZEN / IMPLEMENTED`。接口要求 `admin.access`；每个投影还要求各自读权限，权限不足的字段返回 `null`，不得用 `0` 伪装无权限。响应设置 `Cache-Control: no-store`。
+
+成功 data 固定为 `{ pendingReviews, unreadInquiries, failedMediaJobs, unresolvedAlerts, courses, learners, orders }`：
+
+- `pendingReviews: number | null`：当前每个作业与学员的最新提交中，没有有效批改记录的数量，要求 `submissions.read`。
+- `unreadInquiries: number | null`：未软删除且未读的商务留言数，要求 `inquiries.read`。
+- `failedMediaJobs: number | null`：当前状态为 `failed` 的媒体任务数，要求 `media.read`。
+- `unresolvedAlerts: number | null`：当前状态为 `open` 的系统告警数，要求 `alerts.read`。
+- `courses: { total, published, unpublished } | null`：未删除课程汇总，要求 `courses.read`。
+- `learners: { total, activeLast30Days } | null`：在资格、学习进度、视频进度或提交事实中出现过的去重学员数，以及近 30 天产生学习、视频或提交活动的去重学员数，要求 `progress.read`。
+- `orders: { total, pending } | null`：线下课程订单总数和待确认数，只对具有 `course-orders.read` 的管理员返回。
+
+管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量不属于此响应，继续由 `GET /api/admin/storage/capacity` 独立提供。
+
+### 管理端学员进度
+
+`GET /api/admin/learner-progress` 状态：`FROZEN / IMPLEMENTED`。要求 `progress.read`，并复用课程对象权限：管理员可读全部课程，教师只能读取自己的 `course_teacher` 绑定课程。
+
+查询参数为 `courseId, page, pageSize, search?, status?`。`courseId` 必填；`search` trim 后最大 100 字符，只匹配学员姓名或邮箱；`status` 只允许 `not_started, learning, completed, review_pending`。排序固定为最近活动非空优先、`lastActivityAt DESC, userId ASC`，响应使用标准分页 envelope。
+
+每项固定返回 `userId, learnerName, learnerEmail, courseId, courseTitle, status, accessState, requiredLessons, completedRequiredLessons, pendingAssignments, lastActivityAt`。必修小节和作业集合来自课程的已发布快照，不读取未发布草稿结构：
+
+- `review_pending`：学员至少一份当前最新作业提交没有有效批改；优先级高于其他状态。
+- `not_started`：有课程资格历史，但没有小节、视频或提交活动。
+- `completed`：已完成已发布快照中的全部必修小节，且没有待批改作业；没有必修小节的课程不会自动判为完成。
+- `learning`：其余已有活动的情况。
+
+`accessState` 为 `available | historical`。状态只由 `course_access_grant, lesson_progress, video_progress, submission, submission_review` 与已发布快照推导，不新增可写状态列；撤回的批改不计为有效批改。
+
 ## 公开内容与留言
 
 当前剩余内容字段契约已经冻结；实现不得增加兼容字段、通用媒体查询接口或第二套发布模型。
@@ -425,23 +456,27 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 当前子切片状态：课程结构、教师对象范围、发布生命周期和课程变更审计为 `IMPLEMENTED`。发布态课程不可修改；管理员必须显式下架后才能编辑，再次发布会生成新的不可变版本快照。
 
-- `/api/admin/courses`：课程列表与创建。
+- `/api/admin/courses`：课程列表与创建；GET 支持 `page, pageSize, search, accessPolicy, isPublished`。
 - `/api/admin/courses/:courseId`：课程详情、修改和软删除。
 - `POST /api/admin/courses/:courseId/publish`
 - `POST /api/admin/courses/:courseId/unpublish`
 - `GET /api/admin/courses/:courseId/versions`
 - `/api/admin/courses/:courseId/chapters`
+- `PATCH/DELETE /api/admin/chapters/:chapterId`
 - `/api/admin/chapters/:chapterId/lessons`
+- `PATCH/DELETE /api/admin/lessons/:lessonId`
 - `/api/admin/courses/:courseId/assignments`（课程作用域作业，见「作业、提交与批改」）
 - `GET/PUT /api/admin/courses/:courseId/teachers`（教师绑定 slice 已实现）
 
 课程字段包含 `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order`，`access_policy` 只允许 `free/restricted`。教师对所有课程子资源的访问都必须验证 `course_teacher`。
 
-无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节目前仍没有 PATCH、DELETE 或 reorder 契约。
+课程列表的 `search` trim 后最长 100 字符，匹配标题或分类；`accessPolicy` 只允许 `free/restricted`，`isPublished` 只允许 `true/false`。筛选在数据库分页前执行，按 `createdAt DESC, id ASC` 稳定排序；教师查询先受 `course_teacher` 对象范围限制。非法筛选返回 `400 VALIDATION_ERROR`。
 
-发布态课程的 PATCH、软删除、章节/小节新增和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
+无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节的 `PATCH` 通过 `sortOrder` 维护顺序，`DELETE` 为软删除；删除章节会在同一事务中软删除其有效小节。四个写请求都必须携带 `expectedDraftVersion`，冲突返回 `409 VERSION_CONFLICT`。
 
-发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
+发布态课程的 PATCH、软删除、章节/小节新增、修改、删除和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
+
+发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
 
 ## 学习与进度
 
@@ -732,6 +767,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
+- `GET /api/admin/media-jobs`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
 
@@ -801,6 +837,8 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `GET /api/admin/media-assets/:assetId` 使用相同对象级权限。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。无引用时先软删除并写 `media.asset_deleted` 审计，再由可重试清理任务删除 R2 对象。
 
+`GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
+
 `GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing 并创建新的 pending job，不覆盖旧 job。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计。
 
 `POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查。
@@ -834,6 +872,16 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
+
+## 服务配置
+
+服务配置接口均禁止缓存。读取需要 `settings.read`，写入需要 `settings.write` 和同源 Origin。
+
+`GET /api/admin/config` 返回后端注册表定义的固定 Schema：`{ tabs, groups, settings, values }`。`tabs/groups/settings` 描述页签、分组和字段，`values` 只包含注册表中的可管理键及默认值，不枚举任意环境变量或数据库键。`POST /api/admin/config` 请求体为固定键的字符串键值对；未注册键、基础设施保护键或非字符串值返回 `400 VALIDATION_ERROR`。
+
+`GET /api/admin/config/custom` 返回 `[{ key, value }]`。`POST /api/admin/config/custom` 请求体固定为 `{ configs: [{ key, value }] }`，用该集合原子替换全部自定义配置；缺少 `configs` 数组不得视为清空。自定义键只允许字母、数字及 `_ . : -`，不得重复或覆盖固定键、环境变量键和保护键。
+
+固定配置变更与 `config.fixed_updated` 审计、自定义配置整体替换与 `config.custom_replaced` 审计均在同一个数据库事务中提交。审计只记录 `changedKeys, existingKeys, removedKeys, secretKeys` 等键名元数据。密码、Token、API Key、Private Key 等敏感值写入时加密，读取时脱敏；敏感值明文不进入响应或审计记录。
 
 ## 审计、告警与导出
 

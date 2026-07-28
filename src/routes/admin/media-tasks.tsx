@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { AlertTriangle, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { ApiError, apiGet, apiPost } from '@/lib/api-client';
+import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
@@ -12,6 +17,7 @@ import {
   AdminPageHeader,
   AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
+import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +29,13 @@ import {
 } from '@/components/ui/card';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 
 import {
@@ -30,9 +43,12 @@ import {
   formatMediaDate,
   normalizeAdminMediaAsset,
   normalizeAdminMediaJob,
+  normalizeAdminMediaJobList,
   type AdminMediaAsset,
   type AdminMediaJob,
 } from './-media-types';
+
+const PAGE_SIZE = 20;
 
 function jobStatusLabel(status: string) {
   if (status === 'pending') return '等待处理';
@@ -53,10 +69,33 @@ function MediaTasksPage() {
   const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite = permissionsQuery.data?.hasPermission('media.write') ?? false;
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
+  const [kind, setKind] = useState('');
+  const [assetIdInput, setAssetIdInput] = useState('');
+  const [assetId, setAssetId] = useState('');
   const [draftJobId, setDraftJobId] = useState('');
   const [jobId, setJobId] = useState('');
   const [writeError, setWriteError] = useState<Error | null>(null);
   const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
+
+  const historyQuery = useQuery({
+    queryKey: ['admin-media-jobs', page, status, kind, assetId],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (status) params.set('status', status);
+      if (kind) params.set('kind', kind);
+      if (assetId) params.set('assetId', assetId);
+      return normalizeAdminMediaJobList(
+        await apiGet<PageResult<unknown>>(`/api/admin/media-jobs?${params}`)
+      );
+    },
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
 
   const jobQuery = useQuery({
     queryKey: ['admin-media-job', jobId],
@@ -93,6 +132,7 @@ function MediaTasksPage() {
       void queryClient.invalidateQueries({
         queryKey: ['admin-media-job', jobId],
       });
+      void queryClient.invalidateQueries({ queryKey: ['admin-media-jobs'] });
       void queryClient.invalidateQueries({
         queryKey: ['admin-media-asset', job?.assetId],
       });
@@ -122,6 +162,59 @@ function MediaTasksPage() {
   const canRetry =
     canWrite && job?.status === 'failed' && !retryMutation.isPending;
 
+  const historyColumns: Column<AdminMediaJob>[] = [
+    {
+      id: 'job',
+      header: '任务标识',
+      cell: (item) => <span className="text-xs break-all">{item.id}</span>,
+    },
+    {
+      id: 'asset',
+      header: '素材标识',
+      cell: (item) => <span className="text-xs break-all">{item.assetId}</span>,
+    },
+    {
+      id: 'kind',
+      header: '类型',
+      cell: (item) => (item.kind === 'transcode' ? '转码' : item.kind),
+    },
+    {
+      id: 'status',
+      header: '状态',
+      cell: (item) => (
+        <Badge variant={jobStatusVariant(item.status)}>
+          {jobStatusLabel(item.status)}
+        </Badge>
+      ),
+    },
+    {
+      id: 'attempts',
+      header: '尝试次数',
+      cell: (item) => item.attempts,
+    },
+    {
+      id: 'createdAt',
+      header: '创建时间',
+      cell: (item) => formatMediaDate(item.createdAt),
+    },
+    {
+      id: 'actions',
+      header: '操作',
+      cell: (item) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setDraftJobId(item.id);
+            setJobId(item.id);
+          }}
+        >
+          查看
+        </Button>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
@@ -133,6 +226,85 @@ function MediaTasksPage() {
       {!canWrite && permissionsQuery.isSuccess && (
         <AdminReadOnlyNotice resource="媒体任务" />
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">任务历史</CardTitle>
+          <CardDescription>按处理状态和关联素材筛选历史任务。</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form
+            className="grid gap-3 md:grid-cols-[180px_180px_minmax(220px,1fr)_auto]"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setAssetId(assetIdInput.trim());
+              setPage(1);
+            }}
+          >
+            <Select
+              value={status || 'all'}
+              onValueChange={(value) => {
+                const next = value ?? 'all';
+                setStatus(next === 'all' ? '' : next);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="任务状态筛选">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部任务状态</SelectItem>
+                <SelectItem value="pending">等待处理</SelectItem>
+                <SelectItem value="running">处理中</SelectItem>
+                <SelectItem value="succeeded">已完成</SelectItem>
+                <SelectItem value="failed">失败</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              value={kind || 'all'}
+              onValueChange={(value) => {
+                const next = value ?? 'all';
+                setKind(next === 'all' ? '' : next);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="任务类型筛选">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部任务类型</SelectItem>
+                <SelectItem value="transcode">转码</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              value={assetIdInput}
+              onChange={(event) => setAssetIdInput(event.target.value)}
+              placeholder="素材标识"
+              aria-label="素材标识"
+              maxLength={191}
+            />
+            <Button type="submit" variant="outline">
+              <Search data-icon="inline-start" />
+              筛选
+            </Button>
+          </form>
+          <DataTable
+            columns={historyColumns}
+            data={historyQuery.data?.items ?? []}
+            total={historyQuery.data?.total ?? 0}
+            page={page}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+            rowKey={(item) => item.id}
+            columnPreferenceKey="media-jobs"
+            tableLabel="媒体任务历史"
+            emptyText="当前没有符合条件的媒体任务。"
+            onRefresh={() => historyQuery.refetch()}
+            loading={historyQuery.isFetching}
+            error={historyQuery.error}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -216,8 +388,8 @@ function MediaTasksPage() {
                 </Badge>
               </CardTitle>
               <CardDescription className="mt-2 break-all">
-                任务标识：{job.id} · 素材类型：
-                {job.kind === 'video' ? '视频' : '图片'}
+                任务标识：{job.id} · 任务类型：
+                {job.kind === 'transcode' ? '转码' : job.kind}
               </CardDescription>
             </div>
             {canWrite && (

@@ -5,13 +5,17 @@ import { ArrowUpRight, Menu, X } from 'lucide-react';
 
 import { Link, usePathname } from '@/core/i18n/navigation';
 import {
+  usePublicSiteConfig,
+  type PublicHomeContent,
+} from '@/lib/staraigc-public-content';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { headerMenuItems, heroContent, navItems } from './content';
+import { headerMenuItems, navItems } from './content';
 
 const heroGlows = [
   {
@@ -49,6 +53,7 @@ const heroGlows = [
 export function StarNavigation() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
+  const siteConfig = usePublicSiteConfig();
 
   const linkClassName = (active: boolean) =>
     `text-sm font-medium transition-colors duration-300 ${
@@ -80,15 +85,21 @@ export function StarNavigation() {
       <div className="staraigc-container flex h-[72px] items-center justify-between gap-3">
         <Link
           href="/"
-          aria-label={navItems[0].label}
+          aria-label={siteConfig.data?.brandName || '返回首页'}
           className="flex h-14 w-36 shrink-0 items-center justify-start min-[1200px]:h-16 min-[1200px]:w-44"
           onClick={closeMenus}
         >
-          <img
-            src="/logo.png"
-            alt=""
-            className="size-full object-contain object-left"
-          />
+          {siteConfig.data?.logoImage ? (
+            <img
+              src={siteConfig.data.logoImage.url}
+              alt=""
+              className="size-full object-contain object-left"
+            />
+          ) : siteConfig.data ? (
+            <span className="text-base font-semibold text-white">
+              {siteConfig.data.brandName}
+            </span>
+          ) : null}
         </Link>
 
         <nav
@@ -184,7 +195,7 @@ export function StarNavigation() {
   );
 }
 
-export function StarHero() {
+export function StarHero({ content }: { content: PublicHomeContent['hero'] }) {
   return (
     <section className="relative flex min-h-screen w-full items-center overflow-hidden px-4 pt-[150px] pb-[72px] min-[1200px]:pt-[180px] min-[1200px]:pb-[100px] sm:px-6">
       <div
@@ -206,45 +217,43 @@ export function StarHero() {
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#f59e0b] opacity-70" />
             <span className="relative inline-flex size-2 rounded-full bg-[#f59e0b]" />
           </span>
-          {heroContent.eyebrow}
+          {content.eyebrow}
         </div>
 
         <h1
-          aria-label={`${heroContent.positioning}，${heroContent.outline}`}
+          aria-label={`${content.positioning}，${content.outline}`}
           className="mee-about-hero-title-reveal staraigc-hero-title mt-7 max-w-5xl leading-[1.04] font-bold tracking-normal text-white"
         >
-          <span className="block">{heroContent.title}</span>
-          <span className="staraigc-hero-gradient block">
-            {heroContent.accent}
-          </span>
+          <span className="block">{content.title}</span>
+          <span className="staraigc-hero-gradient block">{content.accent}</span>
           <span className="staraigc-hero-gradient mt-1 block font-medium italic">
-            {heroContent.outline}
+            {content.outline}
           </span>
         </h1>
 
         <div className="mee-about-hero-support-reveal flex w-full flex-col items-center">
           <p className="staraigc-muted mt-7 max-w-2xl text-base leading-8 sm:text-lg">
-            {heroContent.description}
+            {content.description}
           </p>
 
           <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
             <Link
-              href={heroContent.primaryAction.href}
+              href={content.primaryAction.href}
               className="staraigc-gradient-button"
             >
-              {heroContent.primaryAction.label}
+              {content.primaryAction.label}
               <ArrowUpRight aria-hidden="true" className="size-5" />
             </Link>
             <Link
-              href={heroContent.secondaryAction.href}
+              href={content.secondaryAction.href}
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/18 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/8"
             >
-              {heroContent.secondaryAction.label}
+              {content.secondaryAction.label}
             </Link>
           </div>
 
           <p className="mt-4 text-xs leading-6 text-white/40 sm:text-sm">
-            {heroContent.note}
+            {content.note}
           </p>
         </div>
       </div>

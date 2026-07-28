@@ -3,9 +3,12 @@ import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/core/db';
 import {
   assignment,
+  assignmentVersion,
+  assignmentVersionAttachment,
   auditLog,
   chapter,
   course,
+  courseVersion,
   lesson,
   mediaAsset,
   submission,
@@ -15,9 +18,11 @@ import {
 } from '@/config/db/schema';
 import {
   assertFeedbackDoc,
+  serializeDocToHtml,
   serializeDocToText,
 } from '@/modules/assignments/policy';
 import { hasActiveCourseAccess } from '@/modules/course-access/service';
+import { loadPublishedCourseSnapshot } from '@/modules/courses/lifecycle-service';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -51,6 +56,13 @@ type AssignmentContext = {
   assignmentName: string;
   assignmentContentHtml: string;
   assignmentContentText: string;
+  assignmentContentDoc: unknown;
+  assignmentAttachments: Array<{
+    id: string;
+    type: string;
+    title: string | null;
+    sortOrder: number;
+  }>;
   lessonId: string;
   lessonTitle: string;
   courseId: string;
@@ -62,48 +74,122 @@ type AssignmentContext = {
   maxAttempts: number | null;
 };
 
-async function getAssignmentContext(query: any, assignmentId: string) {
-  const contexts = await query
+async function loadAssignmentVersionAttachments(
+  query: any,
+  versionIds: string[]
+) {
+  const result = new Map<
+    string,
+    Array<{
+      id: string;
+      type: string;
+      title: string | null;
+      sortOrder: number;
+    }>
+  >();
+  if (versionIds.length === 0) return result;
+  const rows = await query
     .select({
-      assignmentId: assignment.id,
-      assignmentName: assignment.name,
-      assignmentContentHtml: assignment.contentHtml,
-      assignmentContentText: assignment.contentText,
-      lessonId: lesson.id,
-      lessonTitle: lesson.title,
-      courseId: course.id,
-      accessPolicy: course.accessPolicy,
-      isPublished: course.isPublished,
-      publishedVersionId: assignment.publishedVersionId,
-      availableFrom: assignment.availableFrom,
-      dueAt: assignment.dueAt,
-      maxAttempts: assignment.maxAttempts,
+      id: assignmentVersionAttachment.id,
+      assignmentVersionId: assignmentVersionAttachment.assignmentVersionId,
+      type: assignmentVersionAttachment.type,
+      title: assignmentVersionAttachment.title,
+      sortOrder: assignmentVersionAttachment.sortOrder,
     })
-    .from(assignment)
-    .innerJoin(lesson, eq(lesson.assignmentId, assignment.id))
-    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
-    .innerJoin(course, eq(course.id, chapter.courseId))
-    .where(
+    .from(assignmentVersionAttachment)
+    .innerJoin(
+      mediaAsset,
       and(
-        eq(assignment.id, assignmentId),
-        isNull(assignment.deletedAt),
-        isNull(lesson.deletedAt),
-        isNull(chapter.deletedAt),
-        isNull(course.deletedAt)
+        eq(mediaAsset.id, assignmentVersionAttachment.assetId),
+        eq(mediaAsset.status, 'ready'),
+        isNull(mediaAsset.deletedAt)
       )
     )
-    .limit(2);
+    .where(inArray(assignmentVersionAttachment.assignmentVersionId, versionIds))
+    .orderBy(
+      asc(assignmentVersionAttachment.sortOrder),
+      asc(assignmentVersionAttachment.id)
+    );
+  for (const row of rows) {
+    const current = result.get(row.assignmentVersionId) || [];
+    current.push({
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      sortOrder: row.sortOrder,
+    });
+    result.set(row.assignmentVersionId, current);
+  }
+  return result;
+}
 
-  if (contexts.length === 0) {
+async function getAssignmentContext(query: any, assignmentId: string) {
+  const [owner] = await query
+    .select({ courseId: assignment.courseId })
+    .from(assignment)
+    .where(eq(assignment.id, assignmentId))
+    .limit(1);
+  if (!owner?.courseId) {
     throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
   }
-  if (contexts.length > 1) {
+  const published = await loadPublishedCourseSnapshot(query, owner.courseId);
+  if (published.snapshot.id !== owner.courseId) {
     throw submissionError(
       'ASSIGNMENT_COURSE_CONFLICT',
-      '作业存在多个课程归属，无法安全授权'
+      '作业与发布快照课程归属不一致'
     );
   }
-  return contexts[0] as AssignmentContext;
+  const matches = published.snapshot.chapters.flatMap((publishedChapter) =>
+    publishedChapter.lessons.flatMap((publishedLesson) =>
+      publishedLesson.assignments
+        .filter((binding) => binding.assignmentId === assignmentId)
+        .map((binding) => ({
+          binding,
+          lessonId: publishedLesson.id,
+          lessonTitle: publishedLesson.title,
+        }))
+    )
+  );
+  if (matches.length === 0) {
+    throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+  }
+  const match = matches[0];
+  const [version] = await query
+    .select()
+    .from(assignmentVersion)
+    .where(
+      and(
+        eq(assignmentVersion.id, match.binding.assignmentVersionId),
+        eq(assignmentVersion.assignmentId, assignmentId)
+      )
+    )
+    .limit(1);
+  if (!version) {
+    throw submissionError('ASSIGNMENT_NOT_FOUND', '作业发布版本不存在');
+  }
+  const attachments = await loadAssignmentVersionAttachments(query, [
+    match.binding.assignmentVersionId,
+  ]);
+  return {
+    assignmentId,
+    assignmentName: version.name,
+    assignmentContentHtml: serializeDocToHtml(version.contentDoc),
+    assignmentContentText: serializeDocToText(version.contentDoc),
+    assignmentContentDoc: version.contentDoc,
+    assignmentAttachments:
+      attachments.get(match.binding.assignmentVersionId) || [],
+    lessonId: match.lessonId,
+    lessonTitle: match.lessonTitle,
+    courseId: owner.courseId,
+    accessPolicy: published.snapshot.accessPolicy,
+    isPublished: true,
+    publishedVersionId: match.binding.assignmentVersionId,
+    availableFrom: match.binding.availableFrom
+      ? new Date(match.binding.availableFrom)
+      : null,
+    dueAt: match.binding.dueAt ? new Date(match.binding.dueAt) : null,
+    maxAttempts: match.binding.maxAttempts,
+  } satisfies AssignmentContext;
 }
 
 function assertPublishedAssignmentCourse(context: AssignmentContext) {
@@ -132,6 +218,9 @@ function learnerAssignmentSummary(
       name: context.assignmentName,
       contentHtml: context.assignmentContentHtml,
       contentText: context.assignmentContentText,
+      contentDoc: context.assignmentContentDoc,
+      versionId: context.publishedVersionId,
+      attachments: context.assignmentAttachments,
     },
   };
 }
@@ -181,21 +270,8 @@ export async function listLearnerCourseAssignments(input: {
   userId: string;
 }) {
   return db().transaction(async (tx: any) => {
-    const [targetCourse] = await tx
-      .select({
-        id: course.id,
-        accessPolicy: course.accessPolicy,
-        isPublished: course.isPublished,
-      })
-      .from(course)
-      .where(and(eq(course.id, input.courseId), isNull(course.deletedAt)))
-      .limit(1);
-    if (!targetCourse) {
-      throw submissionError('NOT_FOUND', '课程不存在');
-    }
-    if (!targetCourse.isPublished) {
-      throw submissionError('COURSE_NOT_PUBLISHED', '课程尚未发布');
-    }
+    const published = await loadPublishedCourseSnapshot(tx, input.courseId);
+    const targetCourse = published.snapshot;
     if (
       targetCourse.accessPolicy !== 'free' &&
       targetCourse.accessPolicy !== 'restricted'
@@ -211,36 +287,55 @@ export async function listLearnerCourseAssignments(input: {
         new Date(),
         tx
       ));
-    const rows = (await tx
-      .select({
-        assignmentId: assignment.id,
-        assignmentName: assignment.name,
-        assignmentContentHtml: assignment.contentHtml,
-        assignmentContentText: assignment.contentText,
-        lessonId: lesson.id,
-        lessonTitle: lesson.title,
-        courseId: course.id,
-        accessPolicy: course.accessPolicy,
-        isPublished: course.isPublished,
-      })
-      .from(assignment)
-      .innerJoin(lesson, eq(lesson.assignmentId, assignment.id))
-      .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
-      .innerJoin(course, eq(course.id, chapter.courseId))
-      .where(
-        and(
-          eq(course.id, input.courseId),
-          isNull(assignment.deletedAt),
-          isNull(lesson.deletedAt),
-          isNull(chapter.deletedAt),
-          isNull(course.deletedAt)
+    const publishedBindings = targetCourse.chapters.flatMap(
+      (publishedChapter) =>
+        publishedChapter.lessons.flatMap((publishedLesson) =>
+          publishedLesson.assignments.map((binding) => ({
+            binding,
+            lessonId: publishedLesson.id,
+            lessonTitle: publishedLesson.title,
+          }))
         )
-      )
-      .orderBy(
-        asc(chapter.sortOrder),
-        asc(lesson.sortOrder),
-        asc(lesson.id)
-      )) as AssignmentContext[];
+    );
+    const versionIds = publishedBindings.map(
+      (item) => item.binding.assignmentVersionId
+    );
+    const versions = versionIds.length
+      ? await tx
+          .select()
+          .from(assignmentVersion)
+          .where(inArray(assignmentVersion.id, versionIds))
+      : [];
+    const versionById = new Map<string, (typeof versions)[number]>(
+      versions.map((item: any) => [item.id, item])
+    );
+    const attachments = await loadAssignmentVersionAttachments(tx, versionIds);
+    const rows = publishedBindings.map((item) => {
+      const version = versionById.get(item.binding.assignmentVersionId);
+      if (!version) {
+        throw submissionError('ASSIGNMENT_NOT_FOUND', '作业发布版本不存在');
+      }
+      return {
+        assignmentId: item.binding.assignmentId,
+        assignmentName: version.name,
+        assignmentContentHtml: serializeDocToHtml(version.contentDoc),
+        assignmentContentText: serializeDocToText(version.contentDoc),
+        assignmentContentDoc: version.contentDoc,
+        assignmentAttachments:
+          attachments.get(item.binding.assignmentVersionId) || [],
+        lessonId: item.lessonId,
+        lessonTitle: item.lessonTitle,
+        courseId: input.courseId,
+        accessPolicy: targetCourse.accessPolicy,
+        isPublished: true,
+        publishedVersionId: item.binding.assignmentVersionId,
+        availableFrom: item.binding.availableFrom
+          ? new Date(item.binding.availableFrom)
+          : null,
+        dueAt: item.binding.dueAt ? new Date(item.binding.dueAt) : null,
+        maxAttempts: item.binding.maxAttempts,
+      } satisfies AssignmentContext;
+    });
 
     let visibleRows = rows;
     if (!hasActiveAccess) {
@@ -274,53 +369,49 @@ export async function listLearnerCourseAssignments(input: {
   });
 }
 
-type SubmissionContext = AssignmentContext & {
+type SubmissionContext = {
   submissionId: string;
   userId: string;
+  assignmentId: string;
+  courseId: string;
+  accessPolicy: string;
+  isPublished: boolean;
 };
 
 async function getSubmissionContext(query: any, submissionId: string) {
-  const contexts = await query
+  const [context] = await query
     .select({
       submissionId: submission.id,
       userId: submission.userId,
       assignmentId: assignment.id,
       courseId: course.id,
-      accessPolicy: course.accessPolicy,
+      accessPolicy: courseVersion.accessPolicy,
       isPublished: course.isPublished,
     })
     .from(submission)
     .innerJoin(assignment, eq(assignment.id, submission.assignmentId))
-    .innerJoin(lesson, eq(lesson.assignmentId, assignment.id))
-    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
-    .innerJoin(course, eq(course.id, chapter.courseId))
-    .where(
-      and(
-        eq(submission.id, submissionId),
-        isNull(assignment.deletedAt),
-        isNull(lesson.deletedAt),
-        isNull(chapter.deletedAt),
-        isNull(course.deletedAt)
-      )
-    )
-    .limit(2);
+    .innerJoin(course, eq(course.id, assignment.courseId))
+    .innerJoin(courseVersion, eq(courseVersion.id, course.publishedVersionId))
+    .where(and(eq(submission.id, submissionId), isNull(course.deletedAt)))
+    .limit(1);
 
-  if (contexts.length === 0) {
+  if (!context) {
     throw submissionError('SUBMISSION_NOT_FOUND', '提交不存在');
   }
-  if (contexts.length > 1) {
-    throw submissionError(
-      'ASSIGNMENT_COURSE_CONFLICT',
-      '提交关联作业存在多个课程归属'
-    );
-  }
-  return contexts[0] as SubmissionContext;
+  return context as SubmissionContext;
 }
 
 export async function getAssignmentCourseId(assignmentId: string) {
   return db().transaction(async (tx: any) => {
-    const context = await getAssignmentContext(tx, assignmentId);
-    return context.courseId;
+    const [target] = await tx
+      .select({ courseId: assignment.courseId })
+      .from(assignment)
+      .where(and(eq(assignment.id, assignmentId), isNull(assignment.deletedAt)))
+      .limit(1);
+    if (!target?.courseId) {
+      throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+    }
+    return target.courseId;
   });
 }
 
@@ -404,7 +495,7 @@ export async function createSubmission(input: {
   userId: string;
   contentHtml: unknown;
   attachmentAssetIds?: unknown;
-  expectedAssignmentVersionId?: unknown;
+  expectedAssignmentVersionId: unknown;
   auditContext?: SubmissionAuditContext;
 }) {
   const contentHtml = assertSubmissionContent(input.contentHtml);
@@ -440,14 +531,11 @@ export async function createSubmission(input: {
         );
       }
 
-      // Expand-and-contract: every assignment carries a published version
-      // after the teacher-workflow migration; clients that have not
-      // adopted versions yet simply omit expectedAssignmentVersionId.
       if (!context.publishedVersionId) {
         throw submissionError('ASSIGNMENT_NOT_AVAILABLE', '作业当前不可提交');
       }
       if (
-        input.expectedAssignmentVersionId !== undefined &&
+        typeof input.expectedAssignmentVersionId !== 'string' ||
         input.expectedAssignmentVersionId !== context.publishedVersionId
       ) {
         throw submissionError(
@@ -766,6 +854,7 @@ export async function listSubmissionReviewsForLearner(input: {
         reviewerName: user.name,
         grade: submissionReview.grade,
         feedback: submissionReview.feedback,
+        feedbackDoc: submissionReview.feedbackDoc,
         createdAt: submissionReview.createdAt,
         invalidatedAt: submissionReview.invalidatedAt,
       })

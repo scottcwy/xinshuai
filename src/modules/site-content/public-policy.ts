@@ -4,6 +4,9 @@ type PublicSiteImage = { id: string; url: string };
 
 type JsonObject = Record<string, unknown>;
 
+const isImageAssetKey = (key: string) =>
+  key === 'imageAssetId' || key.endsWith('ImageAssetId');
+
 function clone(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value));
 }
@@ -15,7 +18,7 @@ function collectImageIds(value: unknown, target: string[]) {
   }
   if (!value || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
-    if (key.endsWith('ImageAssetId') && typeof child === 'string') {
+    if (isImageAssetKey(key) && typeof child === 'string') {
       target.push(child);
     }
     collectImageIds(child, target);
@@ -39,7 +42,7 @@ function projectImages(
       result.logoImage = logoImage;
       continue;
     }
-    if (key.endsWith('ImageAssetId')) {
+    if (isImageAssetKey(key)) {
       const outputKey = key.replace(/AssetId$/, '');
       result[outputKey] =
         typeof child === 'string' ? images.get(child) || null : null;

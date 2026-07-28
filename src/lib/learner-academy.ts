@@ -15,7 +15,7 @@ export interface CourseLesson {
   id: string;
   title: string;
   description?: string;
-  assignmentId?: string | null;
+  assignmentIds: string[];
   isRequired: boolean;
   sortOrder: number;
 }
@@ -67,12 +67,7 @@ export interface LearnerLessonDetail {
   chapterId: string;
   title: string;
   description: string;
-  assignment: {
-    id: string;
-    name: string;
-    contentHtml: string;
-    contentText: string;
-  } | null;
+  assignments: LearnerAssignment[];
   videoAssetId: string | null;
   isRequired: boolean;
   sortOrder: number;
@@ -107,10 +102,28 @@ export interface SubmissionReview {
   submissionId: string;
   reviewerId: string;
   reviewerName: string;
-  grade: number;
+  grade: number | null;
   feedback: string;
+  feedbackDoc: unknown | null;
   createdAt: string;
   invalidatedAt: string | null;
+}
+
+export interface LearnerAssignmentAttachment {
+  id: string;
+  type: 'image' | 'video';
+  title: string | null;
+  sortOrder: number;
+}
+
+export interface LearnerAssignment {
+  id: string;
+  versionId: string;
+  name: string;
+  contentDoc: unknown;
+  contentHtml: string;
+  contentText: string;
+  attachments: LearnerAssignmentAttachment[];
 }
 
 export interface AssignmentSubmission {
@@ -129,12 +142,7 @@ export interface LearnerAssignmentSummary {
   lessonId: string;
   lessonTitle: string;
   accessState: CourseAccessState;
-  assignment: {
-    id: string;
-    name: string;
-    contentHtml: string;
-    contentText: string;
-  };
+  assignment: LearnerAssignment;
 }
 
 export interface LearnerCourseAssignments {

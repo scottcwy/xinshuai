@@ -1,16 +1,25 @@
 import { ArrowUpRight, Mail, MapPin, Radio } from 'lucide-react';
 
+import {
+  usePublicSiteConfig,
+  usePublicSocialAccounts,
+} from '@/lib/staraigc-public-content';
 import { ContactForm } from '@/components/staraigc/contact-form';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import {
   emptyContactValues,
   validateContact,
 } from '@/content/staraigc/contact';
-import { siteContent } from '@/content/staraigc/site';
 
 import { StarPublicShell } from './public-shell';
 
 export function ContactPageBlock() {
+  const siteConfig = usePublicSiteConfig();
+  const socialAccounts = usePublicSocialAccounts();
+  const xiaohongshu = socialAccounts.data?.find(
+    (account) => account.name === '小红书'
+  );
+
   return (
     <StarPublicShell
       background={<OrbBackground position="fixed" />}
@@ -42,64 +51,81 @@ export function ContactPageBlock() {
                 <span className="staraigc-contact-card__glow" />
                 <p>与我们合作</p>
                 <h2>让 AI 进入你的业务现场</h2>
-                <a href={`mailto:${siteContent.email}`}>
-                  {siteContent.email}
-                  <ArrowUpRight />
-                </a>
+                {siteConfig.data ? (
+                  <a href={`mailto:${siteConfig.data.contactEmail}`}>
+                    {siteConfig.data.contactEmail}
+                    <ArrowUpRight />
+                  </a>
+                ) : null}
                 <p className="staraigc-contact-info-card__location">
-                  南京总部 · 远程服务全国客户
+                  {siteConfig.data?.address}
                 </p>
               </article>
             </div>
 
-            <ContactForm
-              initialValues={emptyContactValues}
-              validate={validateContact}
-            />
+            {siteConfig.isPending ? (
+              <div className="staraigc-empty" role="status">
+                <h2>正在加载咨询服务</h2>
+              </div>
+            ) : siteConfig.isError ? (
+              <div className="staraigc-empty" role="alert">
+                <h2>咨询服务暂时不可用</h2>
+                <p>站点联系配置尚未发布，请稍后刷新页面。</p>
+              </div>
+            ) : (
+              <ContactForm
+                initialValues={emptyContactValues}
+                validate={validateContact}
+              />
+            )}
           </div>
 
-          <div className="staraigc-contact-channels">
-            <a
-              className="staraigc-contact-channel staraigc-contact-channel--amber"
-              href={`mailto:${siteContent.email}`}
-            >
-              <span className="staraigc-contact-card__glow" />
-              <span className="staraigc-contact-channel__icon">
-                <Mail />
-              </span>
-              <span>
-                <strong>邮件咨询</strong>
-                <small>{siteContent.email}</small>
-              </span>
-              <ArrowUpRight className="staraigc-contact-channel__arrow" />
-            </a>
-            <article className="staraigc-contact-channel staraigc-contact-channel--indigo">
-              <span className="staraigc-contact-card__glow" />
-              <span className="staraigc-contact-channel__icon">
-                <MapPin />
-              </span>
-              <span>
-                <strong>南京总部</strong>
-                <small>远程服务全国客户</small>
-              </span>
-            </article>
-            <a
-              className="staraigc-contact-channel staraigc-contact-channel--green"
-              href={siteContent.xiaohongshu}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className="staraigc-contact-card__glow" />
-              <span className="staraigc-contact-channel__icon">
-                <Radio />
-              </span>
-              <span>
-                <strong>即时联系</strong>
-                <small>关注我们 · 小红书</small>
-              </span>
-              <ArrowUpRight className="staraigc-contact-channel__arrow" />
-            </a>
-          </div>
+          {siteConfig.data ? (
+            <div className="staraigc-contact-channels">
+              <a
+                className="staraigc-contact-channel staraigc-contact-channel--amber"
+                href={`mailto:${siteConfig.data.contactEmail}`}
+              >
+                <span className="staraigc-contact-card__glow" />
+                <span className="staraigc-contact-channel__icon">
+                  <Mail />
+                </span>
+                <span>
+                  <strong>邮件咨询</strong>
+                  <small>{siteConfig.data.contactEmail}</small>
+                </span>
+                <ArrowUpRight className="staraigc-contact-channel__arrow" />
+              </a>
+              <article className="staraigc-contact-channel staraigc-contact-channel--indigo">
+                <span className="staraigc-contact-card__glow" />
+                <span className="staraigc-contact-channel__icon">
+                  <MapPin />
+                </span>
+                <span>
+                  <strong>南京总部</strong>
+                  <small>{siteConfig.data?.address}</small>
+                </span>
+              </article>
+              {xiaohongshu?.url ? (
+                <a
+                  className="staraigc-contact-channel staraigc-contact-channel--green"
+                  href={xiaohongshu.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span className="staraigc-contact-card__glow" />
+                  <span className="staraigc-contact-channel__icon">
+                    <Radio />
+                  </span>
+                  <span>
+                    <strong>即时联系</strong>
+                    <small>关注我们 · 小红书</small>
+                  </span>
+                  <ArrowUpRight className="staraigc-contact-channel__arrow" />
+                </a>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </section>
     </StarPublicShell>

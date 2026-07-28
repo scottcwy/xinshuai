@@ -5,6 +5,7 @@ import {
   HardDrive,
   Home,
   LayoutDashboard,
+  Settings,
   Shield,
   ShoppingCart,
   Users,
@@ -48,7 +49,7 @@ const adminPagePermissions: AdminRoutePermissionRule[] = [
   { href: '/admin/audit-log', permissions: ['audit.read'] },
   { href: '/admin/roles', permissions: ['roles.read'] },
   { href: '/admin/permissions', permissions: ['roles.read'] },
-  { href: '/admin/settings' },
+  { href: '/admin/settings', permissions: ['settings.read'] },
 ];
 
 export const Route = createFileRoute('/admin')({
@@ -136,7 +137,7 @@ function AdminLayout() {
         },
         {
           href: '/admin/learner-progress',
-          label: pending(m['admin.nav.learner_progress']()),
+          label: m['admin.nav.learner_progress'](),
           requirePermission: 'progress.read',
         },
       ],
@@ -230,6 +231,13 @@ function AdminLayout() {
           requirePermission: 'roles.read',
         },
       ],
+    },
+    {
+      href: '/admin/settings',
+      label: m['admin.nav.settings'](),
+      icon: Settings,
+      group: groupSystem,
+      requirePermission: 'settings.read',
     },
   ];
 

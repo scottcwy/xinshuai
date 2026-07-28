@@ -2,15 +2,26 @@ import { and, asc, count, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import {
-  assignment,
+  assignmentVersion,
+  assignmentVersionAttachment,
   chapter,
   course,
+  courseVersion,
   lesson,
   lessonProgress,
   mediaAsset,
   videoProgress,
 } from '@/config/db/schema';
+import {
+  serializeDocToHtml,
+  serializeDocToText,
+} from '@/modules/assignments/policy';
 import { hasActiveCourseAccess } from '@/modules/course-access/service';
+import {
+  findPublishedLesson,
+  loadPublishedCourseSnapshot,
+  type PublishedChapter,
+} from '@/modules/courses/lifecycle-service';
 
 import {
   assertPositionWithinDuration,
@@ -35,6 +46,7 @@ type CourseRecord = {
   accessPolicy: string;
   isPublished: boolean;
   deletedAt: Date | null;
+  chapters: PublishedChapter[];
 };
 
 type CourseAccessTarget = Pick<CourseRecord, 'id' | 'accessPolicy'>;
@@ -46,27 +58,12 @@ function assertKnownAccessPolicy(accessPolicy: string) {
 }
 
 async function getCourseOrThrow(query: any, courseId: string) {
-  const [targetCourse] = await query
-    .select({
-      id: course.id,
-      title: course.title,
-      category: course.category,
-      excerpt: course.excerpt,
-      coverAssetId: course.coverAssetId,
-      accessPolicy: course.accessPolicy,
-      isPublished: course.isPublished,
-      deletedAt: course.deletedAt,
-    })
-    .from(course)
-    .where(eq(course.id, courseId))
-    .limit(1);
-
-  if (!targetCourse || targetCourse.deletedAt) {
-    throw learningError('NOT_FOUND', '课程不存在');
-  }
-  if (!targetCourse.isPublished) {
-    throw learningError('COURSE_NOT_PUBLISHED', '课程尚未发布');
-  }
+  const published = await loadPublishedCourseSnapshot(query, courseId);
+  const targetCourse = {
+    ...published.snapshot,
+    isPublished: true,
+    deletedAt: null,
+  };
   assertKnownAccessPolicy(targetCourse.accessPolicy);
   return targetCourse as CourseRecord;
 }
@@ -167,18 +164,19 @@ export async function listLearnerCourses(
   return db().transaction(async (tx: any) => {
     const courses = await tx
       .select({
-        id: course.id,
-        title: course.title,
-        category: course.category,
-        excerpt: course.excerpt,
-        coverAssetId: course.coverAssetId,
-        accessPolicy: course.accessPolicy,
+        id: courseVersion.courseId,
+        title: courseVersion.title,
+        category: courseVersion.category,
+        excerpt: courseVersion.excerpt,
+        coverAssetId: courseVersion.coverAssetId,
+        accessPolicy: courseVersion.accessPolicy,
         isPublished: course.isPublished,
         deletedAt: course.deletedAt,
       })
       .from(course)
+      .innerJoin(courseVersion, eq(courseVersion.id, course.publishedVersionId))
       .where(and(eq(course.isPublished, true), isNull(course.deletedAt)))
-      .orderBy(asc(course.sortOrder), asc(course.id));
+      .orderBy(asc(courseVersion.sortOrder), asc(courseVersion.courseId));
 
     const visible = [] as Array<ReturnType<typeof courseListItem>>;
     for (const targetCourse of courses as CourseRecord[]) {
@@ -215,54 +213,6 @@ export async function getLearnerCourse(
     const targetCourse = await getCourseOrThrow(tx, courseId);
     await assertCourseContentAccess(tx, userId, targetCourse, now);
 
-    const chapters = await tx
-      .select({
-        id: chapter.id,
-        title: chapter.title,
-        sortOrder: chapter.sortOrder,
-      })
-      .from(chapter)
-      .where(and(eq(chapter.courseId, courseId), isNull(chapter.deletedAt)))
-      .orderBy(asc(chapter.sortOrder), asc(chapter.id));
-
-    const lessons = chapters.length
-      ? await tx
-          .select({
-            id: lesson.id,
-            chapterId: lesson.chapterId,
-            title: lesson.title,
-            description: lesson.description,
-            assignmentId: lesson.assignmentId,
-            isRequired: lesson.isRequired,
-            sortOrder: lesson.sortOrder,
-          })
-          .from(lesson)
-          .where(
-            and(
-              inArray(
-                lesson.chapterId,
-                chapters.map((item: { id: string }) => item.id)
-              ),
-              isNull(lesson.deletedAt)
-            )
-          )
-          .orderBy(asc(lesson.sortOrder), asc(lesson.id))
-      : [];
-
-    const lessonsByChapter = new Map<string, any[]>();
-    for (const item of lessons) {
-      const items = lessonsByChapter.get(item.chapterId) || [];
-      items.push({
-        id: item.id,
-        title: item.title,
-        description: item.description,
-        assignmentId: item.assignmentId,
-        isRequired: item.isRequired,
-        sortOrder: item.sortOrder,
-      });
-      lessonsByChapter.set(item.chapterId, items);
-    }
-
     return {
       id: targetCourse.id,
       title: targetCourse.title,
@@ -270,11 +220,20 @@ export async function getLearnerCourse(
       excerpt: targetCourse.excerpt,
       coverAssetId: targetCourse.coverAssetId,
       accessPolicy: targetCourse.accessPolicy,
-      chapters: chapters.map((item: any) => ({
+      chapters: targetCourse.chapters.map((item: any) => ({
         id: item.id,
         title: item.title,
         sortOrder: item.sortOrder,
-        lessons: lessonsByChapter.get(item.id) || [],
+        lessons: item.lessons.map((publishedLesson: any) => ({
+          id: publishedLesson.id,
+          title: publishedLesson.title,
+          description: publishedLesson.description,
+          assignmentIds: publishedLesson.assignments.map(
+            (binding: any) => binding.assignmentId
+          ),
+          isRequired: publishedLesson.isRequired,
+          sortOrder: publishedLesson.sortOrder,
+        })),
       })),
     };
   });
@@ -296,54 +255,136 @@ type LearnerLessonContext = {
   courseId: string;
   accessPolicy: string;
   isPublished: boolean;
+  assignments: Array<{
+    id: string;
+    versionId: string;
+    name: string;
+    contentDoc: unknown;
+    contentHtml: string;
+    contentText: string;
+    attachments: Array<{
+      id: string;
+      type: string;
+      title: string | null;
+      sortOrder: number;
+    }>;
+  }>;
 };
 
 async function getLearnerLessonContext(query: any, lessonId: string) {
-  const [context] = await query
-    .select({
-      lessonId: lesson.id,
-      chapterId: lesson.chapterId,
-      title: lesson.title,
-      description: lesson.description,
-      assignmentId: assignment.id,
-      assignmentName: assignment.name,
-      assignmentContentHtml: assignment.contentHtml,
-      assignmentContentText: assignment.contentText,
-      videoAssetId: lesson.videoAssetId,
-      durationSeconds: mediaAsset.durationSeconds,
-      isRequired: lesson.isRequired,
-      sortOrder: lesson.sortOrder,
-      courseId: course.id,
-      accessPolicy: course.accessPolicy,
-      isPublished: course.isPublished,
-    })
-    .from(lesson)
-    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
-    .innerJoin(course, eq(course.id, chapter.courseId))
-    .leftJoin(
-      assignment,
-      and(eq(assignment.id, lesson.assignmentId), isNull(assignment.deletedAt))
-    )
-    .leftJoin(
-      mediaAsset,
-      and(eq(mediaAsset.id, lesson.videoAssetId), isNull(mediaAsset.deletedAt))
-    )
-    .where(
-      and(
-        eq(lesson.id, lessonId),
-        isNull(lesson.deletedAt),
-        isNull(chapter.deletedAt),
-        isNull(course.deletedAt)
-      )
-    )
-    .limit(1);
-
-  if (!context) throw learningError('NOT_FOUND', '小节不存在');
-  if (!context.isPublished) {
-    throw learningError('COURSE_NOT_PUBLISHED', '课程尚未发布');
+  const publishedLesson = await findPublishedLesson(query, lessonId);
+  const [asset] = publishedLesson.videoAssetId
+    ? await query
+        .select({ durationSeconds: mediaAsset.durationSeconds })
+        .from(mediaAsset)
+        .where(
+          and(
+            eq(mediaAsset.id, publishedLesson.videoAssetId),
+            isNull(mediaAsset.deletedAt)
+          )
+        )
+        .limit(1)
+    : [null];
+  const versionIds = publishedLesson.assignments.map(
+    (binding) => binding.assignmentVersionId
+  );
+  const versions = versionIds.length
+    ? await query
+        .select({
+          id: assignmentVersion.id,
+          name: assignmentVersion.name,
+          contentDoc: assignmentVersion.contentDoc,
+          documentSchemaVersion: assignmentVersion.documentSchemaVersion,
+        })
+        .from(assignmentVersion)
+        .where(inArray(assignmentVersion.id, versionIds))
+    : [];
+  const versionById = new Map<string, (typeof versions)[number]>(
+    versions.map((item: any) => [item.id, item])
+  );
+  const attachmentRows = versionIds.length
+    ? await query
+        .select({
+          id: assignmentVersionAttachment.id,
+          assignmentVersionId: assignmentVersionAttachment.assignmentVersionId,
+          type: assignmentVersionAttachment.type,
+          title: assignmentVersionAttachment.title,
+          sortOrder: assignmentVersionAttachment.sortOrder,
+        })
+        .from(assignmentVersionAttachment)
+        .innerJoin(
+          mediaAsset,
+          and(
+            eq(mediaAsset.id, assignmentVersionAttachment.assetId),
+            eq(mediaAsset.status, 'ready'),
+            isNull(mediaAsset.deletedAt)
+          )
+        )
+        .where(
+          inArray(assignmentVersionAttachment.assignmentVersionId, versionIds)
+        )
+        .orderBy(
+          asc(assignmentVersionAttachment.sortOrder),
+          asc(assignmentVersionAttachment.id)
+        )
+    : [];
+  const attachmentsByVersion = new Map<string, typeof attachmentRows>();
+  for (const attachment of attachmentRows) {
+    const current =
+      attachmentsByVersion.get(attachment.assignmentVersionId) || [];
+    current.push(attachment);
+    attachmentsByVersion.set(attachment.assignmentVersionId, current);
   }
-  assertKnownAccessPolicy(context.accessPolicy);
-  return context as LearnerLessonContext;
+  const assignments = publishedLesson.assignments.map(
+    (binding: { assignmentId: string; assignmentVersionId: string }) => {
+      const version = versionById.get(binding.assignmentVersionId);
+      if (!version) {
+        throw learningError('ASSIGNMENT_NOT_FOUND', '作业发布版本不存在');
+      }
+      return {
+        id: binding.assignmentId,
+        versionId: binding.assignmentVersionId,
+        name: version.name,
+        contentDoc: version.contentDoc,
+        contentHtml: serializeDocToHtml(version.contentDoc),
+        contentText: serializeDocToText(version.contentDoc),
+        attachments:
+          attachmentsByVersion
+            .get(binding.assignmentVersionId)
+            ?.map(
+              (item: {
+                id: string;
+                type: string;
+                title: string | null;
+                sortOrder: number;
+              }) => ({
+                id: item.id,
+                type: item.type,
+                title: item.title,
+                sortOrder: item.sortOrder,
+              })
+            ) || [],
+      };
+    }
+  );
+  return {
+    lessonId: publishedLesson.id,
+    chapterId: publishedLesson.chapterId,
+    title: publishedLesson.title,
+    description: publishedLesson.description,
+    assignmentId: assignments[0]?.id ?? null,
+    assignmentName: assignments[0]?.name ?? null,
+    assignmentContentHtml: assignments[0]?.contentHtml ?? null,
+    assignmentContentText: assignments[0]?.contentText ?? null,
+    videoAssetId: publishedLesson.videoAssetId,
+    durationSeconds: asset?.durationSeconds ?? null,
+    isRequired: publishedLesson.isRequired,
+    sortOrder: publishedLesson.sortOrder,
+    courseId: publishedLesson.courseId,
+    accessPolicy: publishedLesson.accessPolicy,
+    isPublished: true,
+    assignments,
+  } as LearnerLessonContext;
 }
 
 export async function getLearnerLesson(
@@ -365,14 +406,7 @@ export async function getLearnerLesson(
       chapterId: context.chapterId,
       title: context.title,
       description: context.description,
-      assignment: context.assignmentId
-        ? {
-            id: context.assignmentId,
-            name: context.assignmentName,
-            contentHtml: context.assignmentContentHtml,
-            contentText: context.assignmentContentText,
-          }
-        : null,
+      assignments: context.assignments,
       videoAssetId: context.videoAssetId,
       isRequired: context.isRequired,
       sortOrder: context.sortOrder,
@@ -519,8 +553,10 @@ export async function updateLessonProgress(
 async function getCourseProgressCount(
   query: any,
   userId: string,
-  courseId: string
+  courseId: string,
+  publishedLessonIds: string[]
 ) {
+  if (publishedLessonIds.length === 0) return 0;
   const [result] = await query
     .select({ count: count() })
     .from(lesson)
@@ -542,6 +578,7 @@ async function getCourseProgressCount(
     .where(
       and(
         eq(chapter.courseId, courseId),
+        inArray(lesson.id, publishedLessonIds),
         isNull(chapter.deletedAt),
         isNull(lesson.deletedAt),
         or(eq(lessonProgress.userId, userId), eq(videoProgress.userId, userId))
@@ -562,11 +599,16 @@ export async function listCourseProgress(input: {
     const targetCourse = await getCourseOrThrow(tx, input.courseId);
     await assertCourseProgressAccess(tx, input.userId, targetCourse, now);
 
+    const publishedLessonIds = targetCourse.chapters.flatMap((item: any) =>
+      item.lessons.map((publishedLesson: any) => publishedLesson.id)
+    );
     const total = await getCourseProgressCount(
       tx,
       input.userId,
-      input.courseId
+      input.courseId,
+      publishedLessonIds
     );
+    if (publishedLessonIds.length === 0) return { items: [], total: 0 };
     const rows = await tx
       .select({
         lessonId: lesson.id,
@@ -603,6 +645,7 @@ export async function listCourseProgress(input: {
       .where(
         and(
           eq(chapter.courseId, input.courseId),
+          inArray(lesson.id, publishedLessonIds),
           isNull(chapter.deletedAt),
           isNull(lesson.deletedAt),
           or(

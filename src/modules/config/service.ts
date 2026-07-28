@@ -3,9 +3,16 @@ import { eq, inArray } from 'drizzle-orm';
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
 import { config } from '@/config/db/schema';
+import {
+  requestAuditContext,
+  writeAuditLogInTransaction,
+  type AuditContext,
+} from '@/modules/audit/service';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/crypto';
 
-import { getSettings } from './settings';
+import { getSettingGroups, getSettings, getSettingTabs } from './settings';
+
+export { requestAuditContext };
 
 export type ConfigMap = Record<string, string>;
 
@@ -153,6 +160,14 @@ const PROTECTED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'db_max_connections',
 ]);
 
+function fixedConfigKeys(): Set<string> {
+  return new Set(
+    getSettings()
+      .map((setting) => setting.name)
+      .filter((name) => !PROTECTED_CONFIG_KEYS.has(name))
+  );
+}
+
 /**
  * Keys whose values are secrets: encrypted at rest in the config table and
  * masked when returned to the admin UI.
@@ -196,43 +211,73 @@ export function isMaskedConfigValue(value: string): boolean {
  * admin UI are skipped (the user didn't change them). Secret keys are
  * encrypted at rest — see SECRET_SETTING_NAMES / SECRET_KEY_PATTERN.
  */
-export async function saveConfigs(configs: ConfigMap) {
-  const entries = await Promise.all(
-    Object.entries(configs)
-      .filter(
-        ([name, value]) =>
-          !PROTECTED_CONFIG_KEYS.has(name) && !isMaskedConfigValue(value)
-      )
-      .map(
-        async ([name, value]): Promise<[string, string]> =>
-          isSecretConfigKey(name)
-            ? [name, await encryptSecret(value)]
-            : [name, value]
-      )
-  );
-  if (entries.length === 0) {
-    return;
+type ConfigAudit = {
+  actorId: string;
+  auditContext?: AuditContext;
+};
+
+export async function saveConfigs(configs: ConfigMap, audit: ConfigAudit) {
+  const allowedKeys = fixedConfigKeys();
+  const clean: Array<[string, string]> = [];
+  for (const [name, value] of Object.entries(configs)) {
+    if (PROTECTED_CONFIG_KEYS.has(name) || !allowedKeys.has(name)) {
+      throw configValidationError(`Unknown fixed config key: ${name}`);
+    }
+    if (typeof value !== 'string') {
+      throw configValidationError(`固定配置键 ${name} 的值必须是字符串`);
+    }
+    if (!isMaskedConfigValue(value)) clean.push([name, value]);
   }
+  if (clean.length === 0) return { changedKeys: [] as string[] };
 
-  await db().transaction(async (tx: any) => {
-    for (const [name, value] of entries) {
-      const [existing] = await tx
-        .select()
-        .from(config)
-        .where(eq(config.name, name))
-        .limit(1);
+  const changedKeys = await db().transaction(async (tx: any) => {
+    const names = clean.map(([name]) => name);
+    const existingRows = await tx
+      .select({ name: config.name, value: config.value })
+      .from(config)
+      .where(inArray(config.name, names));
+    const existingPlain = await materializeConfigRows(existingRows);
+    const existingNames = new Set(existingRows.map((row: any) => row.name));
+    const changed = clean.filter(
+      ([name, value]) => existingPlain[name] !== value
+    );
+    if (changed.length === 0) return [];
 
-      if (existing) {
+    for (const [name, plainValue] of changed) {
+      const value = isSecretConfigKey(name)
+        ? await encryptSecret(plainValue)
+        : plainValue;
+      if (existingNames.has(name)) {
         await tx.update(config).set({ value }).where(eq(config.name, name));
       } else {
         await tx.insert(config).values({ name, value });
       }
     }
+
+    const keys = changed.map(([name]) => name).sort();
+    await writeAuditLogInTransaction(tx, {
+      actorId: audit.actorId,
+      action: 'config.fixed_updated',
+      resourceType: 'system_config',
+      resourceId: 'fixed',
+      before: {
+        changedKeys: keys,
+        existingKeys: keys.filter((name) => existingNames.has(name)),
+      },
+      after: {
+        changedKeys: keys,
+        secretKeys: keys.filter(isSecretConfigKey),
+      },
+      auditContext: audit.auditContext,
+    });
+    return keys;
   });
 
-  // Invalidate cache
-  cachedConfigs = null;
-  cacheTime = 0;
+  if (changedKeys.length > 0) {
+    cachedConfigs = null;
+    cacheTime = 0;
+  }
+  return { changedKeys };
 }
 
 /**
@@ -251,12 +296,26 @@ export async function getConfig(name: string): Promise<string | undefined> {
 export async function getAdminConfigs(): Promise<ConfigMap> {
   const configs = await getAllConfigs();
   const result: ConfigMap = {};
-  for (const [name, value] of Object.entries(configs)) {
+  for (const setting of getSettings()) {
+    const name = setting.name;
     if (PROTECTED_CONFIG_KEYS.has(name)) continue;
+    const value = configs[name] ?? setting.defaultValue ?? '';
     result[name] =
       isSecretConfigKey(name) && value ? maskConfigValue(value) : value;
   }
   return result;
+}
+
+export async function getAdminConfigSchema() {
+  const settings = getSettings().filter(
+    (setting) => !PROTECTED_CONFIG_KEYS.has(setting.name)
+  );
+  return {
+    tabs: getSettingTabs(),
+    groups: getSettingGroups(),
+    settings,
+    values: await getAdminConfigs(),
+  };
 }
 
 // --- Custom configs -------------------------------------------------------
@@ -312,8 +371,9 @@ export async function getCustomConfigs(): Promise<CustomConfig[]> {
  * keys are rejected so the custom tab can't shadow a predefined setting.
  */
 export async function replaceCustomConfigs(
-  pairs: CustomConfig[]
-): Promise<void> {
+  pairs: CustomConfig[],
+  audit: ConfigAudit
+): Promise<{ changedKeys: string[] }> {
   const reserved = reservedConfigKeys();
   const seen = new Set<string>();
   const clean: Array<[string, string]> = [];
@@ -330,47 +390,72 @@ export async function replaceCustomConfigs(
     if (seen.has(key)) {
       throw configValidationError(`Duplicate key: ${key}`);
     }
+    if (typeof pair.value !== 'string') {
+      throw configValidationError(
+        `Custom config value must be a string: ${key}`
+      );
+    }
     seen.add(key);
-    clean.push([key, pair.value ?? '']);
+    clean.push([key, pair.value]);
   }
 
-  const dbConfigs = await getDbConfigs();
-  const existingCustom = Object.keys(dbConfigs).filter((n) => !reserved.has(n));
-  const keep = new Set(clean.map(([k]) => k));
-  const toDelete = existingCustom.filter((k) => !keep.has(k));
+  const changedKeys = await db().transaction(async (tx: any) => {
+    const existingRows = await tx
+      .select({ name: config.name, value: config.value })
+      .from(config);
+    const existingPlain = await materializeConfigRows(existingRows);
+    const existingCustom = Object.keys(existingPlain).filter(
+      (name) => !reserved.has(name)
+    );
+    const keep = new Set(clean.map(([name]) => name));
+    const toDelete = existingCustom.filter((name) => !keep.has(name));
+    const entries = clean.filter(
+      ([name, value]) =>
+        !isMaskedConfigValue(value) && existingPlain[name] !== value
+    );
+    const changed = [
+      ...new Set([...toDelete, ...entries.map(([name]) => name)]),
+    ].sort();
+    if (changed.length === 0) return [];
 
-  const entries = await Promise.all(
-    clean
-      .filter(([, value]) => !isMaskedConfigValue(value))
-      .map(
-        async ([name, value]): Promise<[string, string]> =>
-          isSecretConfigKey(name)
-            ? [name, await encryptSecret(value)]
-            : [name, value]
-      )
-  );
-
-  await db().transaction(async (tx: any) => {
     for (const name of toDelete) {
       await tx.delete(config).where(eq(config.name, name));
     }
-    for (const [name, value] of entries) {
-      const [existing] = await tx
-        .select()
-        .from(config)
-        .where(eq(config.name, name))
-        .limit(1);
-      if (existing) {
+    for (const [name, plainValue] of entries) {
+      const value = isSecretConfigKey(name)
+        ? await encryptSecret(plainValue)
+        : plainValue;
+      if (name in existingPlain) {
         await tx.update(config).set({ value }).where(eq(config.name, name));
       } else {
         await tx.insert(config).values({ name, value });
       }
     }
+
+    await writeAuditLogInTransaction(tx, {
+      actorId: audit.actorId,
+      action: 'config.custom_replaced',
+      resourceType: 'system_config',
+      resourceId: 'custom',
+      before: {
+        changedKeys: changed,
+        existingKeys: changed.filter((name) => name in existingPlain),
+        removedKeys: toDelete.sort(),
+      },
+      after: {
+        changedKeys: changed,
+        secretKeys: changed.filter(isSecretConfigKey),
+      },
+      auditContext: audit.auditContext,
+    });
+    return changed;
   });
 
-  // Invalidate cache
-  cachedConfigs = null;
-  cacheTime = 0;
+  if (changedKeys.length > 0) {
+    cachedConfigs = null;
+    cacheTime = 0;
+  }
+  return { changedKeys };
 }
 
 /**

@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, LoaderCircle, RotateCcw } from 'lucide-react';
 
-import { apiGet, apiPost } from '@/lib/api-client';
+import { apiPost } from '@/lib/api-client';
+import { usePublicSiteConfig } from '@/lib/staraigc-public-content';
 import { usePublicConfig } from '@/hooks/use-public-config';
 import type {
   ContactErrors,
   ContactFormValues,
 } from '@/content/staraigc/contact';
 
-type InquiryService = { id: string; label: string; sortOrder: number };
-type PublicSiteConfig = {
-  content: { inquiryServices: InquiryService[] };
-};
 type Status = 'idle' | 'validating' | 'submitting' | 'success' | 'error';
 type Props = {
   initialValues: ContactFormValues;
@@ -44,16 +40,10 @@ export function ContactForm({ initialValues, validate }: Props) {
   const challengeRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | undefined>(undefined);
   const configQuery = usePublicConfig();
-  const siteConfigQuery = useQuery({
-    queryKey: ['public-site-config'],
-    queryFn: () =>
-      apiGet<PublicSiteConfig>('/api/public/site-config', {
-        cache: 'no-store',
-      }),
-  });
+  const siteConfigQuery = usePublicSiteConfig();
   const turnstileSiteKey = configQuery.data?.turnstile_site_key || '';
   const inquiryServices = [
-    ...(siteConfigQuery.data?.content.inquiryServices || []),
+    ...(siteConfigQuery.data?.inquiryServices || []),
   ].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 
   useEffect(() => {

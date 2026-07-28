@@ -2,31 +2,35 @@ import { useState } from 'react';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import {
+  usePublicPortfolio,
+  usePublicPortfolioDetail,
+} from '@/lib/staraigc-public-content';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { PortfolioFilter } from '@/components/staraigc/portfolio-filter';
 import { PortfolioList } from '@/components/staraigc/portfolio-list';
 import { OrbBackground } from '@/components/visuals/orb-background';
-import {
-  filterPortfolio,
-  paginatePortfolio,
-  portfolioCategories,
-  type getPortfolioCase,
-} from '@/content/staraigc/portfolio';
-import type { PortfolioCategory } from '@/content/staraigc/types';
 
 import { StarPublicShell } from './public-shell';
 
 export function PortfolioPageBlock() {
-  const [category, setCategory] = useState<PortfolioCategory>('全部');
+  const portfolio = usePublicPortfolio();
+  const [category, setCategory] = useState('全部');
   const [requestedPage, setRequestedPage] = useState(1);
-  const filteredItems = filterPortfolio(category);
-  const { items, page, pageCount } = paginatePortfolio(
-    filteredItems,
-    requestedPage
-  );
+  const categories = [
+    '全部',
+    ...new Set((portfolio.data || []).map((item) => item.category)),
+  ];
+  const filteredItems =
+    category === '全部'
+      ? portfolio.data || []
+      : (portfolio.data || []).filter((item) => item.category === category);
+  const pageCount = Math.ceil(filteredItems.length / 6);
+  const page = pageCount ? Math.min(requestedPage, pageCount) : 1;
+  const items = filteredItems.slice((page - 1) * 6, page * 6);
 
-  const changeCategory = (nextCategory: PortfolioCategory) => {
+  const changeCategory = (nextCategory: string) => {
     setCategory(nextCategory);
     setRequestedPage(1);
   };
@@ -58,11 +62,20 @@ export function PortfolioPageBlock() {
       intro="从概念到成片，看见 AI 影像如何进入真实的品牌与商业现场。"
     >
       <PortfolioFilter
-        categories={portfolioCategories}
+        categories={categories}
         value={category}
         onChange={changeCategory}
       />
-      {items.length ? (
+      {portfolio.isPending ? (
+        <div className="staraigc-empty" role="status">
+          <h2>正在加载公开案例</h2>
+        </div>
+      ) : portfolio.isError ? (
+        <div className="staraigc-empty" role="alert">
+          <h2>案例暂时无法加载</h2>
+          <p>请稍后刷新页面重试。</p>
+        </div>
+      ) : items.length ? (
         <PortfolioList
           items={items}
           page={page}
@@ -80,8 +93,47 @@ export function PortfolioPageBlock() {
     </StarPublicShell>
   );
 }
-type Case = NonNullable<ReturnType<typeof getPortfolioCase>>;
-export function PortfolioDetailBlock({ item }: { item: Case }) {
+
+export function PublicPortfolioDetailPage({ caseId }: { caseId: string }) {
+  const portfolio = usePublicPortfolioDetail(caseId);
+
+  if (portfolio.isPending) {
+    return <PortfolioDetailState title="正在加载案例" />;
+  }
+  if (portfolio.isError) {
+    return (
+      <PortfolioDetailState
+        title="案例不存在或暂时无法加载"
+        detail="请返回案例列表重新选择。"
+      />
+    );
+  }
+
+  return <PortfolioDetailBlock item={portfolio.data} />;
+}
+
+function PortfolioDetailState({
+  title,
+  detail,
+}: {
+  title: string;
+  detail?: string;
+}) {
+  return (
+    <StarPublicShell eyebrow="SELECTED WORK" title={title} intro={detail || ''}>
+      <Link href="/portfolio" className="staraigc-back">
+        <ArrowLeft />
+        返回案例列表
+      </Link>
+    </StarPublicShell>
+  );
+}
+
+function PortfolioDetailBlock({
+  item,
+}: {
+  item: NonNullable<ReturnType<typeof usePublicPortfolioDetail>['data']>;
+}) {
   return (
     <StarPublicShell
       eyebrow={item.classification}
@@ -92,12 +144,21 @@ export function PortfolioDetailBlock({ item }: { item: Case }) {
         <ArrowLeft />
         返回案例列表
       </Link>
-      <MediaFrame media={item.cover} className="staraigc-detail-cover" />
+      <MediaFrame
+        media={{
+          src: item.coverImage?.url,
+          alt: `${item.title}项目封面`,
+          kind: item.coverImage ? 'image' : 'placeholder',
+          width: 1600,
+          height: 1000,
+        }}
+        className="staraigc-detail-cover"
+      />
       <dl className="staraigc-meta">
         {[
           ['客户', item.client],
           ['服务类型', item.category],
-          ['完成时间', item.completedAt],
+          ['完成时间', item.completedMonth],
           ['负责人', item.lead],
         ].map(([key, value]) => (
           <div key={key}>

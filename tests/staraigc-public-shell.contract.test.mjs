@@ -44,8 +44,10 @@ test('public shell contract defines direct navigation and official footer bounda
   assert.doesNotMatch(footer, /BuiltWithShipAny/);
   assert.match(footer, /业务咨询/);
   for (const platform of ['视频号', '小红书', '抖音', 'X']) {
-    assert.match(footer, new RegExp(`label: '${platform}'`));
+    assert.match(footer, new RegExp(`${platform}:`));
   }
+  assert.match(footer, /usePublicSocialAccounts/);
+  assert.match(footer, /socialAccounts\.data/);
   assert.match(footer, /M19\.194 3\.181c1\.162-\.47/);
   assert.doesNotMatch(footer, /BilibiliIcon|label: 'B站'/);
   assert.doesNotMatch(footer, /Facebook|Instagram|LinkedIn/);

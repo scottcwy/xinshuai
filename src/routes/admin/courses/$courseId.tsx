@@ -84,6 +84,7 @@ import {
   type AdminCourse,
   type AdminCourseAssignment,
   type AdminCourseTeacher,
+  type AdminLesson,
 } from '../-course-types';
 import {
   normalizeAdminRole,
@@ -220,6 +221,26 @@ function coursePayload(value: CourseFormValues) {
   };
 }
 
+function chapterFormValues(chapter: AdminChapter): ChapterFormValues {
+  return { title: chapter.title, sortOrder: String(chapter.sortOrder) };
+}
+
+function lessonFormValues(lesson: AdminLesson): LessonFormValues {
+  return {
+    title: lesson.title,
+    description: lesson.description ?? '',
+    videoAssetId: lesson.videoAssetId ?? '',
+    assignmentId: lesson.assignmentId ?? '',
+    isRequired: lesson.isRequired,
+    sortOrder: String(lesson.sortOrder),
+  };
+}
+
+type StructureDeleteTarget =
+  | { kind: 'chapter'; item: AdminChapter }
+  | { kind: 'lesson'; item: AdminLesson }
+  | null;
+
 function mutationError(
   error: unknown,
   title: string,
@@ -278,6 +299,12 @@ function CourseDetailPage() {
 
   const [editing, setEditing] = useState(false);
   const [lessonChapter, setLessonChapter] = useState<AdminChapter | null>(null);
+  const [editingChapter, setEditingChapter] = useState<AdminChapter | null>(
+    null
+  );
+  const [editingLesson, setEditingLesson] = useState<AdminLesson | null>(null);
+  const [structureDeleteTarget, setStructureDeleteTarget] =
+    useState<StructureDeleteTarget>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [publishError, setPublishError] = useState<unknown>(null);
@@ -476,12 +503,42 @@ function CourseDetailPage() {
     },
   });
 
+  const chapterEditForm = useForm({
+    defaultValues: emptyChapterForm,
+    validators: { onSubmit: chapterSchema },
+    onSubmit: async ({ value }) => {
+      if (!editingChapter) return;
+      await updateChapterMutation.mutateAsync({
+        chapterId: editingChapter.id,
+        title: value.title.trim(),
+        sortOrder: Number(value.sortOrder),
+      });
+    },
+  });
+
+  const lessonEditForm = useForm({
+    defaultValues: emptyLessonForm,
+    validators: { onSubmit: lessonSchema },
+    onSubmit: async ({ value }) => {
+      if (!editingLesson) return;
+      await updateLessonMutation.mutateAsync({
+        lessonId: editingLesson.id,
+        title: value.title.trim(),
+        description: value.description.trim(),
+        videoAssetId: value.videoAssetId.trim() || null,
+        assignmentId: value.assignmentId || null,
+        isRequired: value.isRequired,
+        sortOrder: Number(value.sortOrder),
+      });
+    },
+  });
+
   const updateMutation = useMutation({
     mutationFn: (value: ReturnType<typeof coursePayload>) =>
-      apiPatch<unknown>(
-        `/api/admin/courses/${encodeURIComponent(courseId)}`,
-        value
-      ),
+      apiPatch<unknown>(`/api/admin/courses/${encodeURIComponent(courseId)}`, {
+        ...value,
+        expectedDraftVersion: courseQuery.data?.draftVersion,
+      }),
     onSuccess: () => {
       toast.success('课程已更新');
       setEditing(false);
@@ -493,7 +550,9 @@ function CourseDetailPage() {
 
   const deleteMutation = useMutation({
     mutationFn: () =>
-      apiDelete<unknown>(`/api/admin/courses/${encodeURIComponent(courseId)}`),
+      apiDelete<unknown>(`/api/admin/courses/${encodeURIComponent(courseId)}`, {
+        expectedDraftVersion: courseQuery.data?.draftVersion,
+      }),
     onSuccess: () => {
       toast.success('课程已删除');
       setDeleteOpen(false);
@@ -506,7 +565,7 @@ function CourseDetailPage() {
     mutationFn: (value: { title: string; sortOrder: number }) =>
       apiPost<unknown>(
         `/api/admin/courses/${encodeURIComponent(courseId)}/chapters`,
-        value
+        { ...value, expectedDraftVersion: courseQuery.data?.draftVersion }
       ),
     onSuccess: () => {
       toast.success('章节已创建');
@@ -523,7 +582,7 @@ function CourseDetailPage() {
       const { chapterId, ...payload } = value;
       return apiPost<unknown>(
         `/api/admin/chapters/${encodeURIComponent(chapterId)}/lessons`,
-        payload
+        { ...payload, expectedDraftVersion: courseQuery.data?.draftVersion }
       );
     },
     onSuccess: () => {
@@ -537,11 +596,91 @@ function CourseDetailPage() {
     },
   });
 
+  function invalidateStructure(chapterId?: string) {
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-course', courseId],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-course-chapters', courseId],
+    });
+    if (chapterId) {
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-chapter-lessons', chapterId],
+      });
+    }
+  }
+
+  const updateChapterMutation = useMutation({
+    mutationFn: (value: {
+      chapterId: string;
+      title: string;
+      sortOrder: number;
+    }) =>
+      apiPatch<unknown>(
+        `/api/admin/chapters/${encodeURIComponent(value.chapterId)}`,
+        {
+          title: value.title,
+          sortOrder: value.sortOrder,
+          expectedDraftVersion: courseQuery.data?.draftVersion,
+        }
+      ),
+    onSuccess: (_, value) => {
+      toast.success('章节已更新');
+      setEditingChapter(null);
+      invalidateStructure(value.chapterId);
+    },
+  });
+
+  const deleteChapterMutation = useMutation({
+    mutationFn: (chapterId: string) =>
+      apiDelete<unknown>(
+        `/api/admin/chapters/${encodeURIComponent(chapterId)}`,
+        { expectedDraftVersion: courseQuery.data?.draftVersion }
+      ),
+    onSuccess: (_, chapterId) => {
+      toast.success('章节及其小节已删除');
+      setStructureDeleteTarget(null);
+      invalidateStructure(chapterId);
+    },
+  });
+
+  const updateLessonMutation = useMutation({
+    mutationFn: (
+      value: Omit<LessonPayload, 'chapterId'> & { lessonId: string }
+    ) => {
+      const { lessonId, ...payload } = value;
+      return apiPatch<unknown>(
+        `/api/admin/lessons/${encodeURIComponent(lessonId)}`,
+        { ...payload, expectedDraftVersion: courseQuery.data?.draftVersion }
+      );
+    },
+    onSuccess: () => {
+      if (!editingLesson) return;
+      toast.success('小节已更新');
+      const chapterId = editingLesson.chapterId;
+      setEditingLesson(null);
+      invalidateStructure(chapterId);
+    },
+  });
+
+  const deleteLessonMutation = useMutation({
+    mutationFn: (target: { lessonId: string; chapterId: string }) =>
+      apiDelete<unknown>(
+        `/api/admin/lessons/${encodeURIComponent(target.lessonId)}`,
+        { expectedDraftVersion: courseQuery.data?.draftVersion }
+      ),
+    onSuccess: (_, target) => {
+      toast.success('小节已删除');
+      setStructureDeleteTarget(null);
+      invalidateStructure(target.chapterId);
+    },
+  });
+
   const teacherMutation = useMutation({
     mutationFn: (value: { teacherUserIds: string[] }) =>
       apiPut<unknown[]>(
         `/api/admin/courses/${encodeURIComponent(courseId)}/teachers`,
-        value
+        { ...value, expectedDraftVersion: courseQuery.data?.draftVersion }
       ),
     onSuccess: (result) => {
       toast.success('教师绑定已更新');
@@ -558,7 +697,8 @@ function CourseDetailPage() {
   const publishMutation = useMutation({
     mutationFn: () =>
       apiPost<unknown>(
-        `/api/admin/courses/${encodeURIComponent(courseId)}/publish`
+        `/api/admin/courses/${encodeURIComponent(courseId)}/publish`,
+        { expectedDraftVersion: courseQuery.data?.draftVersion }
       ),
     onSuccess: () => {
       toast.success('课程已发布');
@@ -572,7 +712,8 @@ function CourseDetailPage() {
   const unpublishMutation = useMutation({
     mutationFn: () =>
       apiPost<unknown>(
-        `/api/admin/courses/${encodeURIComponent(courseId)}/unpublish`
+        `/api/admin/courses/${encodeURIComponent(courseId)}/unpublish`,
+        { expectedDraftVersion: courseQuery.data?.draftVersion }
       ),
     onSuccess: () => {
       toast.success('课程已下架，可继续编辑草稿');
@@ -594,6 +735,18 @@ function CourseDetailPage() {
     lessonMutation.reset();
     lessonForm.reset(emptyLessonForm);
     setLessonChapter(chapter);
+  }
+
+  function openChapterEdit(chapter: AdminChapter) {
+    updateChapterMutation.reset();
+    chapterEditForm.reset(chapterFormValues(chapter));
+    setEditingChapter(chapter);
+  }
+
+  function openLessonEdit(lesson: AdminLesson) {
+    updateLessonMutation.reset();
+    lessonEditForm.reset(lessonFormValues(lesson));
+    setEditingLesson(lesson);
   }
 
   function openTeachers() {
@@ -627,8 +780,8 @@ function CourseDetailPage() {
   }
 
   const course = courseQuery.data;
-  const canEditDraft = canWrite && course?.isPublished === false;
-  const canBindDraftTeachers = canBindTeachers && course?.isPublished === false;
+  const canEditDraft = canWrite;
+  const canBindDraftTeachers = canBindTeachers;
   const rawChapters = chaptersQuery.data ?? [];
   const chapters = rawChapters.map((chapter, index) => ({
     ...chapter,
@@ -713,15 +866,20 @@ function CourseDetailPage() {
                 编辑课程
               </Button>
             )}
-            {canPublish && !course.isPublished && (
-              <Button
-                onClick={() => publishMutation.mutate()}
-                disabled={publishMutation.isPending}
-              >
-                <Send data-icon="inline-start" />
-                {publishMutation.isPending ? '发布中' : '发布课程'}
-              </Button>
-            )}
+            {canPublish &&
+              (!course.isPublished || course.hasUnpublishedChanges) && (
+                <Button
+                  onClick={() => publishMutation.mutate()}
+                  disabled={publishMutation.isPending}
+                >
+                  <Send data-icon="inline-start" />
+                  {publishMutation.isPending
+                    ? '发布中'
+                    : course.isPublished
+                      ? '发布草稿更新'
+                      : '发布课程'}
+                </Button>
+              )}
             {canPublish && course.isPublished && (
               <Button
                 variant="outline"
@@ -833,7 +991,8 @@ function CourseDetailPage() {
           <div>
             <CardTitle className="text-base">章节与小节</CardTitle>
             <CardDescription>
-              章节和小节当前支持新增；视频只记录已有 assetId，不在此页面上传。
+              支持新增、编辑、软删除和通过排序值调整顺序；视频只记录已有
+              assetId。
             </CardDescription>
           </div>
           {canEditDraft && (
@@ -871,16 +1030,44 @@ function CourseDetailPage() {
                     {chapter.id}
                   </p>
                 </div>
-                {canEditDraft && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openLesson(chapter)}
-                  >
-                    <Plus data-icon="inline-start" />
-                    新增小节
-                  </Button>
-                )}
+                <div className="flex items-center gap-1">
+                  <Badge variant="outline">排序 {chapter.sortOrder}</Badge>
+                  {canEditDraft && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="编辑章节"
+                        title="编辑章节"
+                        onClick={() => openChapterEdit(chapter)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="删除章节"
+                        title="删除章节"
+                        onClick={() =>
+                          setStructureDeleteTarget({
+                            kind: 'chapter',
+                            item: chapter,
+                          })
+                        }
+                      >
+                        <Trash2 />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openLesson(chapter)}
+                      >
+                        <Plus data-icon="inline-start" />
+                        新增小节
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
               {chapter.lessonQuery?.isPending && (
                 <div className="mt-4 space-y-2" role="status" aria-busy="true">
@@ -920,32 +1107,67 @@ function CourseDetailPage() {
                           {lesson.description || '暂无描述'}
                         </p>
                       </div>
-                      <dl className="grid min-w-0 shrink-0 gap-1 text-xs sm:text-right">
-                        <div>
-                          <dt className="text-muted-foreground inline">
-                            视频：{' '}
-                          </dt>
-                          <dd className="inline font-mono break-all">
-                            {lesson.videoAssetId || '无'}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted-foreground inline">
-                            作业：{' '}
-                          </dt>
-                          <dd className="inline font-mono break-all">
-                            {lesson.assignmentId || '无'}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted-foreground inline">
-                            必修：{' '}
-                          </dt>
-                          <dd className="inline">
-                            {lesson.isRequired ? '是' : '否'}
-                          </dd>
-                        </div>
-                      </dl>
+                      <div className="flex min-w-0 shrink-0 items-start gap-2">
+                        <dl className="grid min-w-0 gap-1 text-xs sm:text-right">
+                          <div>
+                            <dt className="text-muted-foreground inline">
+                              视频：{' '}
+                            </dt>
+                            <dd className="inline font-mono break-all">
+                              {lesson.videoAssetId || '无'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground inline">
+                              作业：{' '}
+                            </dt>
+                            <dd className="inline font-mono break-all">
+                              {lesson.assignmentId || '无'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground inline">
+                              必修：{' '}
+                            </dt>
+                            <dd className="inline">
+                              {lesson.isRequired ? '是' : '否'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted-foreground inline">
+                              排序：{' '}
+                            </dt>
+                            <dd className="inline">{lesson.sortOrder}</dd>
+                          </div>
+                        </dl>
+                        {canEditDraft && (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label="编辑小节"
+                              title="编辑小节"
+                              onClick={() => openLessonEdit(lesson)}
+                            >
+                              <Pencil />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label="删除小节"
+                              title="删除小节"
+                              onClick={() =>
+                                setStructureDeleteTarget({
+                                  kind: 'lesson',
+                                  item: lesson,
+                                })
+                              }
+                            >
+                              <Trash2 />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1153,7 +1375,7 @@ function CourseDetailPage() {
               删除课程
             </CardTitle>
             <CardDescription>
-              草稿课程可以软删除；已发布课程必须先下架。
+              删除是软删除，并会立即停止公开展示和学员访问。
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -1248,6 +1470,195 @@ function CourseDetailPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editingChapter)}
+        onOpenChange={(open) => {
+          if (!updateChapterMutation.isPending && !open) {
+            setEditingChapter(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>编辑章节</DialogTitle>
+            <DialogDescription>
+              修改标题或排序值会产生新的课程草稿版本。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              void chapterEditForm.handleSubmit();
+            }}
+          >
+            <ChapterFormFields
+              form={chapterEditForm}
+              disabled={updateChapterMutation.isPending}
+            />
+            {updateChapterMutation.error &&
+              mutationError(
+                updateChapterMutation.error,
+                '章节更新失败',
+                () => void chapterEditForm.handleSubmit(),
+                reloadAll,
+                updateChapterMutation.isPending
+              )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingChapter(null)}
+              >
+                取消
+              </Button>
+              <Button type="submit" disabled={updateChapterMutation.isPending}>
+                {updateChapterMutation.isPending ? '保存中' : '保存章节'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editingLesson)}
+        onOpenChange={(open) => {
+          if (!updateLessonMutation.isPending && !open) {
+            setEditingLesson(null);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>编辑小节</DialogTitle>
+            <DialogDescription>
+              更新小节内容、关联资源或排序值。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              void lessonEditForm.handleSubmit();
+            }}
+          >
+            <LessonFormFields
+              form={lessonEditForm}
+              assignments={assignments}
+              disabled={updateLessonMutation.isPending}
+            />
+            {updateLessonMutation.error &&
+              mutationError(
+                updateLessonMutation.error,
+                '小节更新失败',
+                () => void lessonEditForm.handleSubmit(),
+                reloadAll,
+                updateLessonMutation.isPending
+              )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingLesson(null)}
+              >
+                取消
+              </Button>
+              <Button type="submit" disabled={updateLessonMutation.isPending}>
+                {updateLessonMutation.isPending ? '保存中' : '保存小节'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(structureDeleteTarget)}
+        onOpenChange={(open) => {
+          if (
+            !deleteChapterMutation.isPending &&
+            !deleteLessonMutation.isPending &&
+            !open
+          ) {
+            setStructureDeleteTarget(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {structureDeleteTarget?.kind === 'chapter'
+                ? '删除章节'
+                : '删除小节'}
+            </DialogTitle>
+            <DialogDescription>
+              {structureDeleteTarget?.kind === 'chapter'
+                ? `将软删除“${structureDeleteTarget.item.title}”及其所有小节；已发布快照不受影响。`
+                : `将软删除“${structureDeleteTarget?.item.title || ''}”；已发布快照不受影响。`}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteChapterMutation.error &&
+            mutationError(
+              deleteChapterMutation.error,
+              '删除章节失败',
+              () => {
+                if (structureDeleteTarget?.kind === 'chapter') {
+                  deleteChapterMutation.mutate(structureDeleteTarget.item.id);
+                }
+              },
+              reloadAll,
+              deleteChapterMutation.isPending
+            )}
+          {deleteLessonMutation.error &&
+            mutationError(
+              deleteLessonMutation.error,
+              '删除小节失败',
+              () => {
+                if (structureDeleteTarget?.kind === 'lesson') {
+                  deleteLessonMutation.mutate({
+                    lessonId: structureDeleteTarget.item.id,
+                    chapterId: structureDeleteTarget.item.chapterId,
+                  });
+                }
+              },
+              reloadAll,
+              deleteLessonMutation.isPending
+            )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setStructureDeleteTarget(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={
+                deleteChapterMutation.isPending ||
+                deleteLessonMutation.isPending
+              }
+              onClick={() => {
+                if (structureDeleteTarget?.kind === 'chapter') {
+                  deleteChapterMutation.mutate(structureDeleteTarget.item.id);
+                } else if (structureDeleteTarget?.kind === 'lesson') {
+                  deleteLessonMutation.mutate({
+                    lessonId: structureDeleteTarget.item.id,
+                    chapterId: structureDeleteTarget.item.chapterId,
+                  });
+                }
+              }}
+            >
+              {deleteChapterMutation.isPending || deleteLessonMutation.isPending
+                ? '删除中'
+                : '确认删除'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -1634,6 +2045,39 @@ function CourseFormFields({
   );
 }
 
+function ChapterFormFields({
+  form,
+  disabled,
+}: {
+  form: DashboardForm<ChapterFormValues>;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      <form.Field name="title">
+        {(field) => (
+          <TextField
+            field={field}
+            label="章节标题"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="sortOrder">
+        {(field) => (
+          <TextField
+            field={field}
+            label="排序"
+            type="number"
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+    </>
+  );
+}
+
 function ChapterCreateForm({
   form,
   mutation,
@@ -1667,7 +2111,7 @@ function ChapterCreateForm({
         <DialogHeader>
           <DialogTitle>新增章节</DialogTitle>
           <DialogDescription>
-            章节创建后只能继续新增小节，当前后端没有编辑和删除接口。
+            创建后可继续新增小节，并通过排序值调整章节顺序。
           </DialogDescription>
         </DialogHeader>
         {mutation.error &&
@@ -1689,26 +2133,7 @@ function ChapterCreateForm({
             void form.handleSubmit();
           }}
         >
-          <form.Field name="title">
-            {(field) => (
-              <TextField
-                field={field}
-                label="章节标题"
-                required
-                disabled={mutation.isPending}
-              />
-            )}
-          </form.Field>
-          <form.Field name="sortOrder">
-            {(field) => (
-              <TextField
-                field={field}
-                label="排序"
-                type="number"
-                disabled={mutation.isPending}
-              />
-            )}
-          </form.Field>
+          <ChapterFormFields form={form} disabled={mutation.isPending} />
           <DialogFooter>
             <Button
               type="button"

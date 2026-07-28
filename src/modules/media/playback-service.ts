@@ -2,14 +2,9 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
-import {
-  chapter,
-  course,
-  lesson,
-  mediaAsset,
-  portfolioCase,
-} from '@/config/db/schema';
+import { mediaAsset, portfolioCase } from '@/config/db/schema';
 import { hasActiveCourseAccess } from '@/modules/course-access/service';
+import { findPublishedLesson } from '@/modules/courses/lifecycle-service';
 import { assertKeyBucketClass } from '@/modules/media/keys';
 import { canReadMediaAsset } from '@/modules/media/management-service';
 import { getSignedHlsManifest } from '@/modules/media/manifest';
@@ -61,34 +56,29 @@ function assertPlayableAsset(asset: any) {
 }
 
 async function getLearnerContext(tx: any, lessonId: string) {
-  const [context] = await tx
+  const publishedLesson = await findPublishedLesson(tx, lessonId);
+  if (!publishedLesson.videoAssetId) {
+    throw playbackError('MEDIA_NOT_READY', '媒体尚未准备完成');
+  }
+  const [asset] = await tx
     .select({
-      lessonId: lesson.id,
-      courseId: course.id,
-      accessPolicy: course.accessPolicy,
-      isPublished: course.isPublished,
-      videoAssetId: lesson.videoAssetId,
+      videoAssetId: mediaAsset.id,
       manifestKey: mediaAsset.manifestKey,
       assetKind: mediaAsset.kind,
       assetBucketClass: mediaAsset.bucketClass,
       assetStatus: mediaAsset.status,
       assetDeletedAt: mediaAsset.deletedAt,
     })
-    .from(lesson)
-    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
-    .innerJoin(course, eq(course.id, chapter.courseId))
-    .leftJoin(mediaAsset, eq(mediaAsset.id, lesson.videoAssetId))
-    .where(
-      and(
-        eq(lesson.id, lessonId),
-        isNull(lesson.deletedAt),
-        isNull(chapter.deletedAt),
-        isNull(course.deletedAt)
-      )
-    )
+    .from(mediaAsset)
+    .where(eq(mediaAsset.id, publishedLesson.videoAssetId))
     .limit(1);
-  if (!context) throw playbackError('NOT_FOUND', '小节不存在');
-  return context;
+  return {
+    ...asset,
+    lessonId: publishedLesson.id,
+    courseId: publishedLesson.courseId,
+    accessPolicy: publishedLesson.accessPolicy,
+    isPublished: true,
+  };
 }
 
 function contextAsset(context: any) {
