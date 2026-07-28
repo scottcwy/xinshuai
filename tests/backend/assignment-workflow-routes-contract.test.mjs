@@ -81,7 +81,7 @@ test('lesson binding route replaces bindings within the owning course', () => {
   const source = read(join(routesRoot, 'lessons/$lessonId/assignments.ts'));
   assert.match(
     source,
-    /createFileRoute\('\/api\/admin\/lessons\/\$lessonId\/assignments'\)/
+    /createFileRoute\(\s*'\/api\/admin\/lessons\/\$lessonId\/assignments'/
   );
   assert.match(source, /getLessonCourseId\(params\.lessonId\)/);
   assert.match(source, /'assignments\.write'/);
