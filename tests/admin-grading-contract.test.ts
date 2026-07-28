@@ -9,9 +9,13 @@ const read = () =>
 test('grading page uses only the frozen admin endpoints', async () => {
   const source = await read();
 
-  // GET /api/admin/assignments (assignment selector)
+  // GET /api/admin/courses + course-scoped assignments (selector)
   assert.match(source, /fetchAllPages/);
-  assert.match(source, /pageQuery\('\/api\/admin\/assignments'/);
+  assert.match(source, /pageQuery\('\/api\/admin\/courses'/);
+  assert.match(
+    source,
+    /\/api\/admin\/courses\/\$\{encodeURIComponent\(selectedCourseId!\)\}\/assignments/
+  );
 
   // GET /api/admin/assignments/:assignmentId/submissions
   assert.match(
@@ -31,19 +35,48 @@ test('grading page uses only the frozen admin endpoints', async () => {
     /\/api\/admin\/submissions\/\$\{encodeURIComponent\(input\.submissionId\)\}\/reviews/
   );
 
+  // POST /api/admin/submission-reviews/:reviewId/invalidate
+  assert.match(
+    source,
+    /\/api\/admin\/submission-reviews\/\$\{encodeURIComponent\(input\.reviewId\)\}\/invalidate/
+  );
+
   // No mocks or fixtures
   assert.doesNotMatch(source, /mock|fixture|fake/i);
   // Not using old contract-only page
   assert.doesNotMatch(source, /AdminContractRoutePage/);
 });
 
-test('grading page fetches submissions with server pagination', async () => {
+test('grading page fetches submissions with server pagination and status filter', async () => {
   const source = await read();
 
-  assert.match(source, /selectedAssignmentId,\s*submissionsPage/);
+  assert.match(
+    source,
+    /'admin-submissions',\s*selectedAssignmentId,\s*statusFilter,\s*submissionsPage/
+  );
   assert.match(source, /page: submissionsPage/);
   assert.match(source, /pageSize: PAGE_SIZE/);
   assert.match(source, /placeholderData: keepPreviousData/);
+  // Derived grading queue opt-in via ?status=…
+  assert.match(source, /status=\$\{statusFilter\}/);
+  assert.match(source, /statusFilter === 'all'/);
+  assert.match(source, /STATUS_FILTERS/);
+  assert.match(source, /'pending'/);
+  assert.match(source, /'reviewed'/);
+  assert.match(source, /'superseded'/);
+  assert.match(source, /'late'/);
+  assert.match(source, /setSubmissionsPage\(1\)/);
+});
+
+test('grading queue surfaces derived status and late badges', async () => {
+  const source = await read();
+
+  assert.match(source, /statusBadge/);
+  assert.match(source, /待批改/);
+  assert.match(source, /已批改/);
+  assert.match(source, /已过期尝试/);
+  assert.match(source, /迟交/);
+  assert.match(source, /item\.isLate/);
 });
 
 test('grading page exposes all required states: loading, empty, error, 401, 403, 404', async () => {
@@ -53,15 +86,16 @@ test('grading page exposes all required states: loading, empty, error, 401, 403,
   assert.match(source, /Skeleton/);
   // Empty states
   assert.match(source, /emptyText="该作业暂无学员提交。"/);
-  assert.match(source, /暂无可批改的作业/);
+  assert.match(source, /该课程暂无可批改作业/);
+  assert.match(source, /暂无可批改的课程/);
   // Error states
   assert.match(source, /AdminErrorState/);
   // 404/401/403 via AdminErrorState (handled internally)
   assert.match(source, /ApiError/);
   assert.match(source, /!canReadSubmissions/);
   assert.match(source, /title="无作业读取权限"/);
-  assert.match(source, /isTeacherScopeBlocked/);
   assert.match(source, /title="无提交读取权限"/);
+  assert.match(source, /title="无课程读取权限"/);
   assert.match(source, /status === 404|AdminErrorState/);
 });
 
@@ -113,17 +147,38 @@ test('grading page paginates review history instead of truncating at one page', 
   assert.match(source, /批改历史第/);
 });
 
-test('grading review form uses frozen review body shape', async () => {
+test('grading review form uses frozen review body shape with rich-text feedback', async () => {
   const source = await read();
 
   assert.match(source, /reviewSchema/);
   assert.match(source, /grade: input\.grade/);
-  assert.match(source, /feedback: input\.feedback/);
   assert.match(source, /grade: z/);
   assert.match(source, /Number\(value\.grade\)/);
   assert.match(source, /0 到 100/);
-  assert.match(source, /min\(1/);
-  assert.match(source, /20_000/);
+  // Feedback is a restricted Tiptap doc; server mirrors plain text
+  assert.match(source, /feedbackDoc: input\.feedbackDoc/);
+  assert.match(source, /AssignmentDocEditor/);
+  assert.match(source, /allowStrike=\{false\}/);
+  assert.match(source, /assignmentDocHasText\(feedbackDoc\)/);
+  assert.match(source, /emptyAssignmentDoc\(\)/);
+  // Legacy plain-text body must be gone
+  assert.doesNotMatch(source, /feedback: input\.feedback/);
+  assert.doesNotMatch(source, /20_000/);
+});
+
+test('grading page supports review invalidation with a required reason', async () => {
+  const source = await read();
+
+  assert.match(source, /invalidateMutation/);
+  assert.match(source, /invalidationReason/);
+  assert.match(source, /reason: input\.reason/);
+  assert.match(source, /!invalidationReason\.trim\(\)/);
+  assert.match(source, /已撤回/);
+  assert.match(source, /批改已撤回/);
+  assert.match(source, /review\.invalidatedAt/);
+  assert.match(source, /review\.invalidationReason/);
+  // Withdraw button only for reviewers on active reviews
+  assert.match(source, /canReview && !invalidated/);
 });
 
 test('grading page is wired as a real Route (not contract placeholder)', async () => {
@@ -138,26 +193,23 @@ test('grading page is wired as a real Route (not contract placeholder)', async (
   assert.doesNotMatch(source, /AdminContractPage/);
 });
 
-test('teacher grading does not consume an unscoped global assignment list', async () => {
+test('grading never consumes an unscoped global assignment list', async () => {
   const source = await read();
 
   assert.match(source, /canReadSubmissions =/);
   assert.match(source, /canReadCourses =/);
-  assert.match(source, /isTeacherScopeBlocked/);
-  assert.match(source, /已绑定课程作业/);
-  assert.match(source, /shouldLoadCourseContext/);
-  assert.match(source, /!canReadCourses/);
-  assert.match(
-    source,
-    /enabled: canReadSubmissions && canReadAssignments && isAdmin/
-  );
-  assert.doesNotMatch(
-    source,
-    /enabled: canReadAssignments && isTeacherScopeBlocked/
-  );
+  assert.match(source, /canReadAssignments =/);
+  // Teachers and admins share the same course-scoped path
+  assert.doesNotMatch(source, /pageQuery\('\/api\/admin\/assignments'/);
+  assert.doesNotMatch(source, /'\/api\/admin\/assignments'/);
+  assert.doesNotMatch(source, /isTeacherScopeBlocked/);
+  assert.doesNotMatch(source, /courseStructureQueries/);
+  assert.doesNotMatch(source, /filterAdminAssignmentOptionsByCourse/);
+  assert.doesNotMatch(source, /mergeAdminAssignmentOptions/);
+  assert.doesNotMatch(source, /hasManagementRole/);
 });
 
-test('grading selectors consume every page from the frozen course and assignment lists', async () => {
+test('grading selectors consume every page from the frozen course-scoped lists', async () => {
   const source = await read();
 
   assert.match(
@@ -166,18 +218,11 @@ test('grading selectors consume every page from the frozen course and assignment
   );
   assert.match(source, /fetchAllPages\(/g);
   assert.match(source, /pageQuery\('\/api\/admin\/courses'/);
-  assert.match(source, /pageQuery\('\/api\/admin\/assignments'/);
+  assert.match(source, /normalizeAdminCourseAssignment/);
   assert.match(source, /coursesQuery\.data\?\.items/);
-});
-
-test('grading page filters assignment choices by loaded course structures', async () => {
-  const source = await read();
-
-  assert.match(source, /filterAdminAssignmentOptionsByCourse/);
-  assert.match(source, /selectedCourseId/);
   assert.match(source, /id="grading-course-select"/);
-  assert.match(source, /courseStructureQueries\.isSuccess/);
-  assert.match(source, /该课程暂无可批改作业/);
+  assert.match(source, /id="grading-assignment-select"/);
+  assert.match(source, /selectedCourseId/);
 });
 
 test('grading page exposes submission attachments and administrator downloads', async () => {

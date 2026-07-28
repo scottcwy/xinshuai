@@ -418,19 +418,19 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 ## 课程、结构与教师
 
-当前子切片状态：基础课程结构和首次发布为 `IMPLEMENTED`。以下安全与生命周期规则为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：教师作业接口必须执行 `course_teacher` 对象范围；已发布课程不得由 PATCH、结构新增或教师替换直接改变线上版本；课程更新、软删除、结构调整和教师绑定必须写审计。
+当前子切片状态：基础课程结构和首次发布为 `IMPLEMENTED`。教师作业接口已执行 `course_teacher` 对象范围（契约见「作业、提交与批改」）。以下安全与生命周期规则为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：已发布课程不得由 PATCH、结构新增或教师替换直接改变线上版本；课程更新、软删除、结构调整和教师绑定必须写审计。
 
 - `/api/admin/courses`：课程列表与创建。
 - `/api/admin/courses/:courseId`：课程详情、修改和软删除。
 - `POST /api/admin/courses/:courseId/publish`
 - `/api/admin/courses/:courseId/chapters`
 - `/api/admin/chapters/:chapterId/lessons`
-- `/api/admin/assignments`
+- `/api/admin/courses/:courseId/assignments`（课程作用域作业，见「作业、提交与批改」）
 - `GET/PUT /api/admin/courses/:courseId/teachers`（教师绑定 slice 已实现）
 
 课程字段包含 `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order`，`access_policy` 只允许 `free/restricted`。教师对所有课程子资源的访问都必须验证 `course_teacher`。
 
-`GET/POST /api/admin/assignments` 当前只检查全局权限，尚未执行上述对象范围。章节、小节和作业目前也没有 PATCH、DELETE 或 reorder 契约。已发布课程的 draft/version/unpublish/republish 模型尚未实现；调用方不得把当前直接写线上记录的行为描述为完整发布生命周期。
+无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节目前仍没有 PATCH、DELETE 或 reorder 契约。已发布课程的 draft/version/unpublish/republish 模型尚未实现；调用方不得把当前直接写线上记录的行为描述为完整发布生命周期。
 
 发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。
 
@@ -595,7 +595,7 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 
 ## 作业、提交与批改
 
-当前纵向切片状态：提交、附件、管理端批改和学员本人批改历史为 `IMPLEMENTED`。新建提交已在同一事务内拒绝重复附件、限制最多 5 个和总计 200 MB，并在绑定后清除资产 `pendingExpiresAt`。
+当前纵向切片状态：提交、附件、管理端批改、批改撤回、学员本人批改历史和教师作业版本化管理为 `IMPLEMENTED`。新建提交已在同一事务内拒绝重复附件、限制最多 5 个和总计 200 MB，并在绑定后清除资产 `pendingExpiresAt`。
 
 - `POST /api/me/assignments/:assignmentId/submissions`
 - `GET /api/me/assignments/:assignmentId/submissions`
@@ -605,6 +605,29 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 - `GET /api/admin/assignments/:assignmentId/submissions`
 - `GET /api/admin/submissions/:submissionId/reviews`
 - `POST /api/admin/submissions/:submissionId/reviews`
+- `POST /api/admin/submission-reviews/:reviewId/invalidate`
+- `GET/POST /api/admin/courses/:courseId/assignments`
+- `GET/PATCH/DELETE /api/admin/assignments/:assignmentId`
+- `GET /api/admin/assignments/:assignmentId/versions`
+- `POST /api/admin/assignments/:assignmentId/publish`
+- `POST /api/admin/assignments/:assignmentId/versions/:versionId/restore`
+- `GET/PUT /api/admin/lessons/:lessonId/assignments`
+
+### 教师作业管理（课程作用域，版本化）
+
+Assignment 归属单一 Course。所有管理端作业端点通过 `requireCoursePermission` 同时校验全局权限（`assignments.read` / `assignments.write`）和课程对象范围：教师必须在 `course_teacher` 中绑定该课程，管理员覆盖全部课程。不存在无课程范围的全局作业列表。
+
+- 正文为受限 Tiptap JSON（`contentDoc`）：节点白名单 `doc/paragraph/heading/text/bulletList/orderedList/listItem/blockquote/codeBlock/hardBreak`，标记白名单 `bold/italic/strike/code/link`（link 仅 https）；序列化后最长 100000 字符、嵌套至多 20 层；作业名最长 200 字符。非法文档返回 `400 ASSIGNMENT_DOC_INVALID`。
+- 版本不可变：`POST` 创建作业和版本 1；`PATCH` 不改历史版本，而是复制出新草稿版本，必须携带 `expectedCurrentVersionId` 乐观锁，不匹配返回 `409 ASSIGNMENT_VERSION_CONFLICT`。
+- `POST …/publish` 将 `published_version_id` 指向当前版本（可带 `expectedCurrentVersionId`）；`POST …/versions/:versionId/restore` 把历史版本复制为新的当前草稿版本，不回写旧行。
+- 附件挂在版本上：`attachments` 为 image/video 媒体资产引用数组（只存 `asset_id`，可选 `title` ≤200 字符），每版本至多 20 个；资产必须可用，发布时必须全部 `ready`。
+- 调度字段 `availableFrom / dueAt / maxAttempts` 存于 assignment 行；`availableFrom` 不得晚于 `dueAt`。
+- 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds }`，`PUT` 以整体替换语义写入，只接受同课程作业。
+- 创建、修改、发布、恢复、删除和绑定变更均写审计。
+
+### 批改队列
+
+`GET /api/admin/assignments/:assignmentId/submissions` 支持可选 `?status=pending|reviewed|superseded|late`。携带 `status` 时返回事实推导队列：每位学员最新提交在无有效批改时为 `pending`，存在有效批改为 `reviewed`，更早且未批改的提交为 `superseded`（不新增状态表）；排序为未批改优先、`submittedAt` 升序。队列行包含 `status, isLate, contentHtml, attachments`。不携带 `status` 保持原有提交列表行为。非法 `status` 返回 `400 VALIDATION_ERROR`。
 
 学员批改历史端点状态：`IMPLEMENTED`。`GET /api/me/submissions/:submissionId/reviews` 只允许提交所有者读取，并保留资格失效后的本人历史读取语义。
 
@@ -644,19 +667,20 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 
 `GET /api/me/courses/:courseId/assignments` 返回 `{ accessState, items }`，`items` 元素与上述作业摘要相同。有效访问返回课程全部未删除作业；historical 访问只返回当前用户已有提交的作业，用于资格失效后发现历史提交和批改。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
 
-`GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；不返回教师邮箱、内部角色、权限或其他管理字段。
+`GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；已撤回的批改不会出现在学员端列表（响应形状保留 `invalidatedAt` 字段，恒为 `null`）。不返回教师邮箱、内部角色、权限或其他管理字段。
 
 批改请求体：
 
 ```json
 {
   "grade": 0,
-  "feedback": "反馈内容"
+  "feedbackDoc": { "type": "doc", "content": [] }
 }
 ```
 
-- `grade` 为必填 `0..100` 整数，`feedback` 为必填非空纯文本，最大 20000 字符。
-- 每次批改生成新 `submission_review`，不更新或覆盖历史记录；当前结果取最新 `invalidated_at IS NULL` 记录。
+- `grade` 为必填 `0..100` 整数。`feedbackDoc` 为受限 Tiptap JSON（节点白名单同作业正文，标记白名单为 `bold/italic/code/link`，不含 strike）；提供 `feedbackDoc` 时服务端将其序列化镜像到纯文本 `feedback` 列。也可只提供非空纯文本 `feedback`（最大 20000 字符）；两者至少其一。
+- 每次批改生成新 `submission_review`，不更新或覆盖历史记录；当前结果取最新 `invalidated_at IS NULL` 记录。管理端批改历史响应包含 `feedbackDoc, invalidatedAt, invalidatedBy, invalidationReason`；学员端批改历史不包含已撤回记录，契约见上文。
+- `POST /api/admin/submission-reviews/:reviewId/invalidate` 撤回批改：请求体 `{ reason }`，原因必填且最长 2000 字符。撤回只写 `invalidated_at/by/reason`，不硬删除；只有原批改教师或管理员可撤回（教师还必须仍绑定该课程），否则返回 `403`；重复撤回返回 `409 REVIEW_ALREADY_INVALIDATED`。撤回写审计。
 - 批改者必须拥有 `submissions.review`，并通过课程对象级 `course_teacher` 校验；管理员可管理全部课程。
 - `free` 课程禁止人工批改，返回 `FREE_COURSE_REVIEW_FORBIDDEN`；`restricted` 课程的新提交必须有有效课程访问资格，否则返回 `403 COURSE_ACCESS_REQUIRED`。资格流水由独立的 `course_access_grant` 生命周期维护，不能用通用订单或标签替代。
 - 未认证返回 `401`，无对象权限返回 `403`，资源不存在返回 `404`，不可接受的课程状态返回 `409`。

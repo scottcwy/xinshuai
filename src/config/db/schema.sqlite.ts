@@ -7,11 +7,14 @@
 
 import { sql } from 'drizzle-orm';
 import {
+  check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
+  type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
 const table = sqliteTable;
@@ -749,9 +752,22 @@ export const assignment = table(
   'assignment',
   {
     id: text('id').primaryKey(),
+    // Expand-and-contract: nullable until backfill completes; new rows must set it.
+    courseId: text('course_id').references(() => course.id),
     name: text('name').notNull(),
+    // Legacy mirror columns; the published assignment version is the source of truth.
     contentHtml: text('content_html').notNull().default(''),
     contentText: text('content_text').notNull().default(''),
+    currentVersionId: text('current_version_id').references(
+      (): AnySQLiteColumn => assignmentVersion.id
+    ),
+    publishedVersionId: text('published_version_id').references(
+      (): AnySQLiteColumn => assignmentVersion.id
+    ),
+    availableFrom: integer('available_from', { mode: 'timestamp_ms' }),
+    dueAt: integer('due_at', { mode: 'timestamp_ms' }),
+    maxAttempts: integer('max_attempts'),
+    createdBy: text('created_by').references(() => user.id),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -766,6 +782,102 @@ export const assignment = table(
       table.deletedAt,
       table.createdAt
     ),
+    index('idx_assignment_course_created').on(
+      table.courseId,
+      table.deletedAt,
+      table.createdAt,
+      table.id
+    ),
+  ]
+);
+
+export const assignmentVersion = table(
+  'assignment_version',
+  {
+    id: text('id').primaryKey(),
+    assignmentId: text('assignment_id')
+      .notNull()
+      .references(() => assignment.id),
+    versionNo: integer('version_no').notNull(),
+    name: text('name').notNull(),
+    contentDoc: text('content_doc', { mode: 'json' }).notNull(),
+    documentSchemaVersion: integer('document_schema_version')
+      .notNull()
+      .default(1),
+    changeNote: text('change_note'),
+    // Nullable only for backfilled historical versions; services require it.
+    createdBy: text('created_by').references(() => user.id),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_assignment_version_no').on(
+      table.assignmentId,
+      table.versionNo
+    ),
+  ]
+);
+
+export const assignmentVersionAttachment = table(
+  'assignment_version_attachment',
+  {
+    id: text('id').primaryKey(),
+    assignmentVersionId: text('assignment_version_id')
+      .notNull()
+      .references(() => assignmentVersion.id),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => mediaAsset.id),
+    type: text('type').notNull(),
+    title: text('title'),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_assignment_version_attachment_asset').on(
+      table.assignmentVersionId,
+      table.assetId
+    ),
+    index('idx_assignment_version_attachment_sort').on(
+      table.assignmentVersionId,
+      table.sortOrder,
+      table.id
+    ),
+    index('idx_assignment_version_attachment_asset').on(table.assetId),
+    check(
+      'ck_assignment_version_attachment_type',
+      sql`${table.type} IN ('image', 'video')`
+    ),
+  ]
+);
+
+export const lessonAssignment = table(
+  'lesson_assignment',
+  {
+    lessonId: text('lesson_id')
+      .notNull()
+      .references(() => lesson.id),
+    assignmentId: text('assignment_id')
+      .notNull()
+      .references(() => assignment.id),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    // Nullable only for backfilled historical links; services require it.
+    createdBy: text('created_by').references(() => user.id),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.lessonId, table.assignmentId] }),
+    index('idx_lesson_assignment_sort').on(
+      table.lessonId,
+      table.sortOrder,
+      table.assignmentId
+    ),
+    index('idx_lesson_assignment_assignment').on(table.assignmentId),
   ]
 );
 
@@ -1047,6 +1159,11 @@ export const submission = table(
       .references(() => user.id),
     attemptNo: integer('attempt_no').notNull(),
     contentHtml: text('content_html').notNull(),
+    // Expand-and-contract: nullable until backfill completes; new rows must set it.
+    assignmentVersionId: text('assignment_version_id').references(
+      () => assignmentVersion.id
+    ),
+    isLate: integer('is_late', { mode: 'boolean' }).default(false).notNull(),
     submittedAt: integer('submitted_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
@@ -1107,10 +1224,14 @@ export const submissionReview = table(
       .references(() => user.id),
     grade: integer('grade').notNull(),
     feedback: text('feedback').notNull(),
+    // Rich feedback source of truth; legacy plain-text feedback is mirrored.
+    feedbackDoc: text('feedback_doc', { mode: 'json' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),
     invalidatedAt: integer('invalidated_at', { mode: 'timestamp_ms' }),
+    invalidatedBy: text('invalidated_by').references(() => user.id),
+    invalidationReason: text('invalidation_reason'),
   },
   (table) => [
     index('idx_submission_review_submission_created').on(
@@ -1493,6 +1614,14 @@ export type CourseOrder = typeof courseOrder.$inferSelect;
 export type NewCourseOrder = typeof courseOrder.$inferInsert;
 export type Assignment = typeof assignment.$inferSelect;
 export type NewAssignment = typeof assignment.$inferInsert;
+export type AssignmentVersion = typeof assignmentVersion.$inferSelect;
+export type NewAssignmentVersion = typeof assignmentVersion.$inferInsert;
+export type AssignmentVersionAttachment =
+  typeof assignmentVersionAttachment.$inferSelect;
+export type NewAssignmentVersionAttachment =
+  typeof assignmentVersionAttachment.$inferInsert;
+export type LessonAssignment = typeof lessonAssignment.$inferSelect;
+export type NewLessonAssignment = typeof lessonAssignment.$inferInsert;
 export type Chapter = typeof chapter.$inferSelect;
 export type NewChapter = typeof chapter.$inferInsert;
 export type Lesson = typeof lesson.$inferSelect;

@@ -13,6 +13,10 @@ import {
   submissionReview,
   user,
 } from '@/config/db/schema';
+import {
+  assertFeedbackDoc,
+  serializeDocToText,
+} from '@/modules/assignments/policy';
 import { hasActiveCourseAccess } from '@/modules/course-access/service';
 import { getUuid } from '@/lib/hash';
 
@@ -52,6 +56,10 @@ type AssignmentContext = {
   courseId: string;
   accessPolicy: string;
   isPublished: boolean;
+  publishedVersionId: string | null;
+  availableFrom: Date | null;
+  dueAt: Date | null;
+  maxAttempts: number | null;
 };
 
 async function getAssignmentContext(query: any, assignmentId: string) {
@@ -66,6 +74,10 @@ async function getAssignmentContext(query: any, assignmentId: string) {
       courseId: course.id,
       accessPolicy: course.accessPolicy,
       isPublished: course.isPublished,
+      publishedVersionId: assignment.publishedVersionId,
+      availableFrom: assignment.availableFrom,
+      dueAt: assignment.dueAt,
+      maxAttempts: assignment.maxAttempts,
     })
     .from(assignment)
     .innerJoin(lesson, eq(lesson.assignmentId, assignment.id))
@@ -392,6 +404,7 @@ export async function createSubmission(input: {
   userId: string;
   contentHtml: unknown;
   attachmentAssetIds?: unknown;
+  expectedAssignmentVersionId?: unknown;
   auditContext?: SubmissionAuditContext;
 }) {
   const contentHtml = assertSubmissionContent(input.contentHtml);
@@ -427,6 +440,25 @@ export async function createSubmission(input: {
         );
       }
 
+      // Expand-and-contract: every assignment carries a published version
+      // after the teacher-workflow migration; clients that have not
+      // adopted versions yet simply omit expectedAssignmentVersionId.
+      if (!context.publishedVersionId) {
+        throw submissionError('ASSIGNMENT_NOT_AVAILABLE', '作业当前不可提交');
+      }
+      if (
+        input.expectedAssignmentVersionId !== undefined &&
+        input.expectedAssignmentVersionId !== context.publishedVersionId
+      ) {
+        throw submissionError(
+          'ASSIGNMENT_VERSION_CHANGED',
+          '作业版本已更新，请刷新后重新提交'
+        );
+      }
+      if (context.availableFrom && new Date() < context.availableFrom) {
+        throw submissionError('ASSIGNMENT_NOT_AVAILABLE', '作业尚未开放提交');
+      }
+
       const previous = await tx
         .select({ attemptNo: submission.attemptNo })
         .from(submission)
@@ -440,6 +472,13 @@ export async function createSubmission(input: {
       const attemptNo = nextAttemptNumber(
         previous.map((row: { attemptNo: number }) => row.attemptNo)
       );
+      // Spec §6: attempts are only consumed by successful creations.
+      if (context.maxAttempts !== null && attemptNo > context.maxAttempts) {
+        throw submissionError(
+          'SUBMISSION_ATTEMPT_LIMIT',
+          '已达到该作业的最大提交次数'
+        );
+      }
 
       const submittedAt = new Date();
       const uniqueAttachmentAssetIds = [...new Set(attachmentAssetIds)];
@@ -485,6 +524,9 @@ export async function createSubmission(input: {
         userId: input.userId,
         attemptNo,
         contentHtml,
+        assignmentVersionId: context.publishedVersionId,
+        // Spec §6: late submissions are allowed and flagged immutably.
+        isLate: Boolean(context.dueAt && submittedAt > context.dueAt),
         submittedAt,
       });
 
@@ -654,8 +696,11 @@ export async function listSubmissionReviews(input: {
         reviewerName: user.name,
         grade: submissionReview.grade,
         feedback: submissionReview.feedback,
+        feedbackDoc: submissionReview.feedbackDoc,
         createdAt: submissionReview.createdAt,
         invalidatedAt: submissionReview.invalidatedAt,
+        invalidatedBy: submissionReview.invalidatedBy,
+        invalidationReason: submissionReview.invalidationReason,
       })
       .from(submissionReview)
       .innerJoin(user, eq(user.id, submissionReview.reviewerId))
@@ -704,10 +749,15 @@ export async function listSubmissionReviewsForLearner(input: {
       true
     );
 
+    // Spec §7: invalidated reviews are hidden from learners entirely.
+    const activeReviewFilter = and(
+      eq(submissionReview.submissionId, input.submissionId),
+      isNull(submissionReview.invalidatedAt)
+    );
     const [totalResult] = await tx
       .select({ count: count() })
       .from(submissionReview)
-      .where(eq(submissionReview.submissionId, input.submissionId));
+      .where(activeReviewFilter);
     const items = await tx
       .select({
         id: submissionReview.id,
@@ -721,7 +771,7 @@ export async function listSubmissionReviewsForLearner(input: {
       })
       .from(submissionReview)
       .innerJoin(user, eq(user.id, submissionReview.reviewerId))
-      .where(eq(submissionReview.submissionId, input.submissionId))
+      .where(activeReviewFilter)
       .orderBy(desc(submissionReview.createdAt), desc(submissionReview.id))
       .limit(input.pageSize)
       .offset((input.page - 1) * input.pageSize);
@@ -734,11 +784,18 @@ export async function createSubmissionReview(input: {
   reviewerId: string;
   grade?: unknown;
   feedback?: unknown;
+  feedbackDoc?: unknown;
   auditContext?: SubmissionAuditContext;
 }) {
+  // Rich feedback (Tiptap JSON) is the source of truth when provided;
+  // the legacy plain-text feedback column is mirrored from it.
+  const feedbackDoc =
+    input.feedbackDoc === undefined || input.feedbackDoc === null
+      ? null
+      : assertFeedbackDoc(input.feedbackDoc);
   const payload = assertReviewPayload({
     grade: input.grade,
-    feedback: input.feedback,
+    feedback: feedbackDoc ? serializeDocToText(feedbackDoc) : input.feedback,
   });
 
   return db().transaction(async (tx: any) => {
@@ -753,6 +810,7 @@ export async function createSubmissionReview(input: {
       reviewerId: input.reviewerId,
       grade: payload.grade,
       feedback: payload.feedback,
+      feedbackDoc,
       createdAt,
       invalidatedAt: null,
     });
@@ -768,6 +826,7 @@ export async function createSubmissionReview(input: {
         reviewId,
         grade: payload.grade,
         feedbackLength: payload.feedback.length,
+        hasFeedbackDoc: Boolean(feedbackDoc),
       }),
       ip: input.auditContext?.ip || null,
       userAgent: input.auditContext?.userAgent || null,

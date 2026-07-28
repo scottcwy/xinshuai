@@ -66,7 +66,7 @@ async function POST({
     if (
       !isRecord(body) ||
       !Number.isInteger(body.grade) ||
-      typeof body.feedback !== 'string'
+      (typeof body.feedback !== 'string' && body.feedbackDoc === undefined)
     ) {
       return respErr('VALIDATION_ERROR', 'grade 和 feedback 参数无效');
     }
@@ -77,6 +77,7 @@ async function POST({
         reviewerId: current.user.id,
         grade: body.grade,
         feedback: body.feedback,
+        feedbackDoc: body.feedbackDoc,
         auditContext: submissionAuditContext(request),
       }),
       { status: 201 }

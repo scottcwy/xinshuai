@@ -63,7 +63,10 @@ test('course detail consumes frozen fields and real structure endpoints', async 
     detail,
     /\/api\/admin\/chapters\/\$\{encodeURIComponent\(chapterId\)\}\/lessons/
   );
-  assert.match(detail, /\/api\/admin\/assignments/);
+  assert.match(
+    detail,
+    /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/assignments/
+  );
   assert.match(
     detail,
     /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/teachers/

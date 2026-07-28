@@ -53,22 +53,6 @@ export interface AdminChapter {
   lessons: AdminLesson[];
 }
 
-export interface AdminAssignment {
-  id: string;
-  name: string;
-  contentHtml: string;
-  contentText: string;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-export interface AdminAssignmentOption {
-  id: string;
-  name: string;
-  courseId: string | null;
-  courseTitle: string | null;
-}
-
 export interface AdminSubmissionAttachment {
   id: string;
   assetId: string;
@@ -87,6 +71,8 @@ export interface AdminSubmission {
   submittedAt: string;
   contentHtml: string;
   attachments: AdminSubmissionAttachment[];
+  isLate: boolean;
+  status: 'pending' | 'reviewed' | 'superseded' | null;
 }
 
 export interface AdminSubmissionReview {
@@ -96,8 +82,11 @@ export interface AdminSubmissionReview {
   reviewerName: string | null;
   grade: number | null;
   feedback: string;
+  feedbackDoc: unknown;
   createdAt: string;
   invalidatedAt: string | null;
+  invalidatedBy: string | null;
+  invalidationReason: string | null;
 }
 
 export interface AdminCourseTeacher {
@@ -163,100 +152,6 @@ export function normalizeAdminChapter(input: unknown): AdminChapter {
   };
 }
 
-export function normalizeAdminAssignment(input: unknown): AdminAssignment {
-  const item = record(input);
-  return {
-    id: stringValue(item.id),
-    name: stringValue(item.name),
-    contentHtml: stringValue(valueOf(item, 'contentHtml', 'content_html')),
-    contentText: stringValue(valueOf(item, 'contentText', 'content_text')),
-    createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),
-    updatedAt: nullableString(valueOf(item, 'updatedAt', 'updated_at')),
-  };
-}
-
-export function normalizeAdminAssignmentOption(
-  input: unknown
-): AdminAssignmentOption {
-  const item = record(input);
-  return {
-    id: stringValue(item.id),
-    name: stringValue(item.name),
-    courseId: null,
-    courseTitle: null,
-  };
-}
-
-/**
- * Assignment records are global resources and do not carry course ownership
- * in the frozen admin response. Resolve display context only from loaded
- * course structures; never infer a course from an assignment id or name.
- */
-export function mergeAdminAssignmentOptions(
-  assignments: AdminAssignmentOption[],
-  courses: AdminCourse[]
-): AdminAssignmentOption[] {
-  const contexts = new Map<string, Map<string, string>>();
-
-  for (const course of courses) {
-    if (!course.id) continue;
-    const courseLabel = course.title.trim() || course.id;
-    for (const chapter of course.chapters) {
-      for (const lesson of chapter.lessons) {
-        if (!lesson.assignmentId) continue;
-        const courseContexts = contexts.get(lesson.assignmentId) ?? new Map();
-        courseContexts.set(course.id, courseLabel);
-        contexts.set(lesson.assignmentId, courseContexts);
-      }
-    }
-  }
-
-  return assignments.map((assignment) => {
-    const courseContexts = contexts.get(assignment.id);
-    if (!courseContexts || courseContexts.size === 0) return assignment;
-
-    const entries = [...courseContexts.entries()];
-    if (entries.length === 1) {
-      return {
-        ...assignment,
-        courseId: entries[0][0],
-        courseTitle: entries[0][1],
-      };
-    }
-
-    return {
-      ...assignment,
-      courseId: null,
-      courseTitle: `多个课程（${entries.length}）`,
-    };
-  });
-}
-
-/**
- * Restrict assignment choices to lessons referenced by one loaded course.
- * Course ownership comes from the authorized course structure response, not
- * from optional assignment fields or an assignment ID convention.
- */
-export function filterAdminAssignmentOptionsByCourse(
-  assignments: AdminAssignmentOption[],
-  courses: AdminCourse[],
-  courseId: string | null
-): AdminAssignmentOption[] {
-  if (!courseId) return assignments;
-
-  const assignmentIds = new Set<string>();
-  for (const course of courses) {
-    if (course.id !== courseId) continue;
-    for (const chapter of course.chapters) {
-      for (const lesson of chapter.lessons) {
-        if (lesson.assignmentId) assignmentIds.add(lesson.assignmentId);
-      }
-    }
-  }
-
-  return assignments.filter((assignment) => assignmentIds.has(assignment.id));
-}
-
 export function normalizeAdminSubmission(input: unknown): AdminSubmission {
   const item = record(input);
   const attemptNo = valueOf(item, 'attemptNo', 'attempt_no');
@@ -276,6 +171,13 @@ export function normalizeAdminSubmission(input: unknown): AdminSubmission {
     submittedAt: stringValue(valueOf(item, 'submittedAt', 'submitted_at')),
     contentHtml: stringValue(valueOf(item, 'contentHtml', 'content_html')),
     attachments,
+    isLate: booleanValue(valueOf(item, 'isLate', 'is_late')),
+    status:
+      item.status === 'pending' ||
+      item.status === 'reviewed' ||
+      item.status === 'superseded'
+        ? item.status
+        : null,
   };
 }
 
@@ -309,9 +211,16 @@ export function normalizeAdminSubmissionReview(
     ),
     grade: nullableNumber(item.grade),
     feedback: stringValue(item.feedback),
+    feedbackDoc: valueOf(item, 'feedbackDoc', 'feedback_doc') ?? null,
     createdAt: stringValue(valueOf(item, 'createdAt', 'created_at')),
     invalidatedAt: nullableString(
       valueOf(item, 'invalidatedAt', 'invalidated_at')
+    ),
+    invalidatedBy: nullableString(
+      valueOf(item, 'invalidatedBy', 'invalidated_by')
+    ),
+    invalidationReason: nullableString(
+      valueOf(item, 'invalidationReason', 'invalidation_reason')
     ),
   };
 }
@@ -366,5 +275,203 @@ export function normalizeAdminCourseList(input: {
   return {
     ...input,
     items: input.items.map(normalizeAdminCourse),
+  };
+}
+
+export interface AdminCourseAssignment {
+  id: string;
+  courseId: string;
+  name: string;
+  currentVersionId: string | null;
+  currentVersionNo: number | null;
+  publishedVersionId: string | null;
+  isPublished: boolean;
+  hasUnpublishedChanges: boolean;
+  availableFrom: string | null;
+  dueAt: string | null;
+  maxAttempts: number | null;
+  lessonCount: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AdminAssignmentAttachment {
+  id: string;
+  assetId: string;
+  type: 'image' | 'video';
+  title: string | null;
+  sortOrder: number;
+  assetStatus: string | null;
+}
+
+export interface AdminAssignmentVersionDetail {
+  id: string;
+  versionNo: number;
+  name: string;
+  changeNote: string | null;
+  contentDoc: unknown;
+  createdAt: string | null;
+  attachments: AdminAssignmentAttachment[];
+}
+
+export interface AdminAssignmentLessonRef {
+  lessonId: string;
+  lessonTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  sortOrder: number;
+}
+
+export interface AdminAssignmentDetail extends AdminCourseAssignment {
+  currentVersion: AdminAssignmentVersionDetail | null;
+  publishedVersion: AdminAssignmentVersionDetail | null;
+  lessons: AdminAssignmentLessonRef[];
+}
+
+export interface AdminAssignmentVersion {
+  id: string;
+  versionNo: number;
+  name: string;
+  changeNote: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string | null;
+  attachmentCount: number;
+  isCurrent: boolean;
+  isPublished: boolean;
+}
+
+export function normalizeAdminCourseAssignment(
+  input: unknown
+): AdminCourseAssignment {
+  const item = record(input);
+  const publishedVersionId = nullableString(
+    valueOf(item, 'publishedVersionId', 'published_version_id')
+  );
+  const currentVersionId = nullableString(
+    valueOf(item, 'currentVersionId', 'current_version_id')
+  );
+  return {
+    id: stringValue(item.id),
+    courseId: stringValue(valueOf(item, 'courseId', 'course_id')),
+    name: stringValue(item.name),
+    currentVersionId,
+    currentVersionNo: nullableNumber(
+      valueOf(item, 'currentVersionNo', 'current_version_no')
+    ),
+    publishedVersionId,
+    isPublished: booleanValue(
+      valueOf(item, 'isPublished', 'is_published'),
+      Boolean(publishedVersionId)
+    ),
+    hasUnpublishedChanges: booleanValue(
+      valueOf(item, 'hasUnpublishedChanges', 'has_unpublished_changes'),
+      Boolean(currentVersionId) && currentVersionId !== publishedVersionId
+    ),
+    availableFrom: nullableString(
+      valueOf(item, 'availableFrom', 'available_from')
+    ),
+    dueAt: nullableString(valueOf(item, 'dueAt', 'due_at')),
+    maxAttempts: nullableNumber(valueOf(item, 'maxAttempts', 'max_attempts')),
+    lessonCount: numberValue(valueOf(item, 'lessonCount', 'lesson_count')),
+    createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),
+    updatedAt: nullableString(valueOf(item, 'updatedAt', 'updated_at')),
+  };
+}
+
+export function normalizeAdminAssignmentAttachment(
+  input: unknown
+): AdminAssignmentAttachment {
+  const item = record(input);
+  return {
+    id: stringValue(item.id),
+    assetId: stringValue(valueOf(item, 'assetId', 'asset_id')),
+    type: item.type === 'video' ? 'video' : 'image',
+    title: nullableString(item.title),
+    sortOrder: numberValue(valueOf(item, 'sortOrder', 'sort_order')),
+    assetStatus: nullableString(valueOf(item, 'assetStatus', 'asset_status')),
+  };
+}
+
+export function normalizeAdminAssignmentVersionDetail(
+  input: unknown
+): AdminAssignmentVersionDetail | null {
+  if (!input || typeof input !== 'object') return null;
+  const item = record(input);
+  return {
+    id: stringValue(item.id),
+    versionNo: numberValue(valueOf(item, 'versionNo', 'version_no')),
+    name: stringValue(item.name),
+    changeNote: nullableString(valueOf(item, 'changeNote', 'change_note')),
+    contentDoc: valueOf(item, 'contentDoc', 'content_doc') ?? null,
+    createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),
+    attachments: Array.isArray(item.attachments)
+      ? item.attachments.map(normalizeAdminAssignmentAttachment)
+      : [],
+  };
+}
+
+export function normalizeAdminAssignmentDetail(
+  input: unknown
+): AdminAssignmentDetail {
+  const item = record(input);
+  const currentVersion = normalizeAdminAssignmentVersionDetail(
+    valueOf(item, 'currentVersion', 'current_version')
+  );
+  const publishedVersion = normalizeAdminAssignmentVersionDetail(
+    valueOf(item, 'publishedVersion', 'published_version')
+  );
+  const lessons = Array.isArray(item.lessons)
+    ? item.lessons.map((lessonInput) => {
+        const lessonItem = record(lessonInput);
+        return {
+          lessonId: stringValue(valueOf(lessonItem, 'lessonId', 'lesson_id')),
+          lessonTitle: stringValue(
+            valueOf(lessonItem, 'lessonTitle', 'lesson_title')
+          ),
+          chapterId: stringValue(
+            valueOf(lessonItem, 'chapterId', 'chapter_id')
+          ),
+          chapterTitle: stringValue(
+            valueOf(lessonItem, 'chapterTitle', 'chapter_title')
+          ),
+          sortOrder: numberValue(
+            valueOf(lessonItem, 'sortOrder', 'sort_order')
+          ),
+        };
+      })
+    : [];
+  return {
+    ...normalizeAdminCourseAssignment({
+      ...item,
+      // Detail rows carry the legacy name column; prefer the draft version name.
+      name: currentVersion?.name ?? stringValue(item.name),
+      currentVersionNo: currentVersion?.versionNo ?? null,
+    }),
+    currentVersion,
+    publishedVersion,
+    lessons,
+  };
+}
+
+export function normalizeAdminAssignmentVersion(
+  input: unknown
+): AdminAssignmentVersion {
+  const item = record(input);
+  return {
+    id: stringValue(item.id),
+    versionNo: numberValue(valueOf(item, 'versionNo', 'version_no')),
+    name: stringValue(item.name),
+    changeNote: nullableString(valueOf(item, 'changeNote', 'change_note')),
+    createdBy: nullableString(valueOf(item, 'createdBy', 'created_by')),
+    createdByName: nullableString(
+      valueOf(item, 'createdByName', 'created_by_name')
+    ),
+    createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),
+    attachmentCount: numberValue(
+      valueOf(item, 'attachmentCount', 'attachment_count')
+    ),
+    isCurrent: booleanValue(valueOf(item, 'isCurrent', 'is_current')),
+    isPublished: booleanValue(valueOf(item, 'isPublished', 'is_published')),
   };
 }

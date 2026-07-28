@@ -2,29 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  filterAdminAssignmentOptionsByCourse,
-  mergeAdminAssignmentOptions,
-  normalizeAdminAssignmentOption,
-  normalizeAdminCourse,
+  normalizeAdminCourseAssignment,
   normalizeAdminSubmission,
   normalizeAdminSubmissionReview,
 } from '../src/routes/admin/-course-types';
 
 test('normalizes grading resources from the backend camelCase shape', () => {
-  assert.deepEqual(
-    normalizeAdminAssignmentOption({
-      id: 'assignment-1',
-      name: '第一份作业',
-      courseId: 'course-1',
-    }),
-    {
-      id: 'assignment-1',
-      name: '第一份作业',
-      courseId: null,
-      courseTitle: null,
-    }
-  );
-
   assert.deepEqual(
     normalizeAdminSubmission({
       id: 'submission-1',
@@ -36,6 +19,8 @@ test('normalizes grading resources from the backend camelCase shape', () => {
       submittedAt: '2026-07-19T08:00:00.000Z',
       contentHtml: '<p>答案</p>',
       attachments: [],
+      isLate: true,
+      status: 'pending',
     }),
     {
       id: 'submission-1',
@@ -47,26 +32,13 @@ test('normalizes grading resources from the backend camelCase shape', () => {
       submittedAt: '2026-07-19T08:00:00.000Z',
       contentHtml: '<p>答案</p>',
       attachments: [],
+      isLate: true,
+      status: 'pending',
     }
   );
 });
 
 test('normalizes grading resources from snake_case field aliases', () => {
-  assert.deepEqual(
-    normalizeAdminAssignmentOption({
-      id: 'assignment-2',
-      name: '第二份作业',
-      course_id: 'course-2',
-      course_title: '课程二',
-    }),
-    {
-      id: 'assignment-2',
-      name: '第二份作业',
-      courseId: null,
-      courseTitle: null,
-    }
-  );
-
   assert.deepEqual(
     normalizeAdminSubmission({
       id: 'submission-2',
@@ -77,6 +49,8 @@ test('normalizes grading resources from snake_case field aliases', () => {
       attempt_no: 1,
       submitted_at: '2026-07-19T09:00:00.000Z',
       content_html: '<p>提交</p>',
+      is_late: false,
+      status: 'reviewed',
     }),
     {
       id: 'submission-2',
@@ -88,6 +62,8 @@ test('normalizes grading resources from snake_case field aliases', () => {
       submittedAt: '2026-07-19T09:00:00.000Z',
       contentHtml: '<p>提交</p>',
       attachments: [],
+      isLate: false,
+      status: 'reviewed',
     }
   );
 
@@ -99,8 +75,11 @@ test('normalizes grading resources from snake_case field aliases', () => {
       reviewer_name: '王老师',
       grade: 88,
       feedback: '继续保持',
+      feedback_doc: { type: 'doc', content: [] },
       created_at: '2026-07-19T10:00:00.000Z',
-      invalidated_at: null,
+      invalidated_at: '2026-07-20T10:00:00.000Z',
+      invalidated_by: 'admin-1',
+      invalidation_reason: '评分录入错误',
     }),
     {
       id: 'review-1',
@@ -109,8 +88,11 @@ test('normalizes grading resources from snake_case field aliases', () => {
       reviewerName: '王老师',
       grade: 88,
       feedback: '继续保持',
+      feedbackDoc: { type: 'doc', content: [] },
       createdAt: '2026-07-19T10:00:00.000Z',
-      invalidatedAt: null,
+      invalidatedAt: '2026-07-20T10:00:00.000Z',
+      invalidatedBy: 'admin-1',
+      invalidationReason: '评分录入错误',
     }
   );
 });
@@ -126,7 +108,15 @@ test('normalizers fail closed to stable empty values for malformed optional data
     submittedAt: '',
     contentHtml: '',
     attachments: [],
+    isLate: false,
+    status: null,
   });
+
+  // Unknown derived status values fail closed to null.
+  assert.equal(
+    normalizeAdminSubmission({ id: 's', status: 'weird' }).status,
+    null
+  );
 
   assert.deepEqual(normalizeAdminSubmissionReview({ grade: '88' }), {
     id: '',
@@ -135,115 +125,54 @@ test('normalizers fail closed to stable empty values for malformed optional data
     reviewerName: null,
     grade: null,
     feedback: '',
+    feedbackDoc: null,
     createdAt: '',
     invalidatedAt: null,
+    invalidatedBy: null,
+    invalidationReason: null,
   });
 });
 
-test('assignment options derive course context from loaded course structures', () => {
-  const assignments = [
-    normalizeAdminAssignmentOption({
+test('course-scoped assignment adapter derives publish state defensively', () => {
+  assert.deepEqual(
+    normalizeAdminCourseAssignment({
       id: 'assignment-1',
+      course_id: 'course-1',
       name: '第一份作业',
+      current_version_id: 'version-2',
+      current_version_no: 2,
+      published_version_id: 'version-1',
+      available_from: null,
+      due_at: '2026-08-01T00:00:00.000Z',
+      max_attempts: 3,
+      lesson_count: 2,
+      created_at: '2026-07-01T00:00:00.000Z',
+      updated_at: '2026-07-19T00:00:00.000Z',
     }),
-    normalizeAdminAssignmentOption({
-      id: 'assignment-2',
-      name: '第二份作业',
-      courseId: 'untrusted-course-id',
-      courseTitle: '不应覆盖课程结构',
-    }),
-    normalizeAdminAssignmentOption({
-      id: 'assignment-3',
-      name: '未关联作业',
-    }),
-  ];
-  const courses = [
-    normalizeAdminCourse({
-      id: 'course-1',
-      title: '第一门课程',
-      chapters: [
-        {
-          id: 'chapter-1',
-          lessons: [{ id: 'lesson-1', assignmentId: 'assignment-1' }],
-        },
-      ],
-    }),
-    normalizeAdminCourse({
-      id: 'course-2',
-      title: '第二门课程',
-      chapters: [
-        {
-          id: 'chapter-2',
-          lessons: [{ id: 'lesson-2', assignmentId: 'assignment-2' }],
-        },
-      ],
-    }),
-  ];
-
-  assert.deepEqual(mergeAdminAssignmentOptions(assignments, courses), [
     {
       id: 'assignment-1',
-      name: '第一份作业',
       courseId: 'course-1',
-      courseTitle: '第一门课程',
-    },
-    {
-      id: 'assignment-2',
-      name: '第二份作业',
-      courseId: 'course-2',
-      courseTitle: '第二门课程',
-    },
-    {
-      id: 'assignment-3',
-      name: '未关联作业',
-      courseId: null,
-      courseTitle: null,
-    },
-  ]);
-});
+      name: '第一份作业',
+      currentVersionId: 'version-2',
+      currentVersionNo: 2,
+      publishedVersionId: 'version-1',
+      isPublished: true,
+      hasUnpublishedChanges: true,
+      availableFrom: null,
+      dueAt: '2026-08-01T00:00:00.000Z',
+      maxAttempts: 3,
+      lessonCount: 2,
+      createdAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: '2026-07-19T00:00:00.000Z',
+    }
+  );
 
-test('assignment options can be filtered by authorized course structure', () => {
-  const assignments = [
-    normalizeAdminAssignmentOption({ id: 'assignment-1', name: '作业一' }),
-    normalizeAdminAssignmentOption({ id: 'assignment-2', name: '作业二' }),
-    normalizeAdminAssignmentOption({ id: 'assignment-3', name: '未关联作业' }),
-  ];
-  const courses = [
-    normalizeAdminCourse({
-      id: 'course-1',
-      title: '课程一',
-      chapters: [
-        {
-          id: 'chapter-1',
-          lessons: [
-            { id: 'lesson-1', assignmentId: 'assignment-1' },
-            { id: 'lesson-2', assignmentId: 'assignment-2' },
-          ],
-        },
-      ],
-    }),
-    normalizeAdminCourse({
-      id: 'course-2',
-      title: '课程二',
-      chapters: [
-        {
-          id: 'chapter-2',
-          lessons: [{ id: 'lesson-3', assignmentId: 'assignment-2' }],
-        },
-      ],
-    }),
-  ];
-
-  assert.deepEqual(
-    filterAdminAssignmentOptionsByCourse(assignments, courses, 'course-1'),
-    [assignments[0], assignments[1]]
-  );
-  assert.deepEqual(
-    filterAdminAssignmentOptionsByCourse(assignments, courses, 'course-2'),
-    [assignments[1]]
-  );
-  assert.deepEqual(
-    filterAdminAssignmentOptionsByCourse(assignments, courses, null),
-    assignments
-  );
+  const draft = normalizeAdminCourseAssignment({
+    id: 'assignment-2',
+    courseId: 'course-1',
+    name: '草稿作业',
+    currentVersionId: 'version-1',
+  });
+  assert.equal(draft.isPublished, false);
+  assert.equal(draft.hasUnpublishedChanges, true);
 });

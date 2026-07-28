@@ -4,6 +4,7 @@ import {
   requireActiveSessionUser,
   requireCoursePermission,
 } from '@/core/auth/session';
+import { listAssignmentSubmissionsForGrading } from '@/modules/assignments/service';
 import { submissionErrorResponse } from '@/modules/submissions/http';
 import {
   getAssignmentCourseId,
@@ -22,9 +23,18 @@ async function GET({
     await requireActiveSessionUser(request);
     const courseId = await getAssignmentCourseId(params.assignmentId);
     await requireCoursePermission(request, courseId, 'submissions.read');
-    const { page, pageSize } = parsePageParams(
-      new URL(request.url).searchParams
-    );
+    const searchParams = new URL(request.url).searchParams;
+    const { page, pageSize } = parsePageParams(searchParams);
+    const status = searchParams.get('status');
+    // Spec §7: the grading queue is derived from facts; status filter
+    // opts into the derived view while the legacy list stays intact.
+    if (status !== null) {
+      const result = await listAssignmentSubmissionsForGrading(
+        params.assignmentId,
+        { page, pageSize, status }
+      );
+      return respPage(result.items, result.total, page, pageSize);
+    }
     const result = await listSubmissionsForAdmin({
       assignmentId: params.assignmentId,
       page,

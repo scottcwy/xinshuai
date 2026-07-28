@@ -55,7 +55,7 @@ test('course detail does not fall back to stale structure after nested query err
   assert.match(detail, /timeZone: 'Asia\/Shanghai'/);
 });
 
-test('course detail gates global assignments without disabling course chapters', async () => {
+test('course detail loads course-scoped assignments without an admin-only gate', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
 
   assert.match(
@@ -64,17 +64,19 @@ test('course detail gates global assignments without disabling course chapters',
   );
   assert.match(
     detail,
-    /queryKey: \['admin-assignments', 'course-detail', courseId\][\s\S]*enabled:[\s\S]*Boolean\(courseId\) && canReadAssignments && isAdmin,/
+    /queryKey: \['admin-course-assignments', courseId\][\s\S]*enabled: Boolean\(courseId\) && canReadAssignments,/
   );
 });
 
-test('teacher course detail keeps structure access but blocks unscoped assignment resources', async () => {
+test('teacher course detail relies on course-scoped assignment endpoints only', async () => {
   const detail = await read('src/routes/admin/courses/$courseId.tsx');
 
-  assert.match(detail, /isTeacherScopeBlocked/);
-  assert.match(detail, /canWriteAssignments =/);
-  assert.match(detail, /!isAdmin/);
-  assert.match(detail, /全局作业接口没有课程筛选/);
+  assert.match(
+    detail,
+    /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/assignments/
+  );
+  assert.doesNotMatch(detail, /isTeacherScopeBlocked/);
+  assert.doesNotMatch(detail, /全局作业接口没有课程筛选/);
 });
 
 test('publish feedback exposes backend validation outcomes without inventing a state machine', async () => {

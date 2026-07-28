@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import {
   keepPreviousData,
@@ -14,6 +14,7 @@ import {
   FileText,
   MessageSquare,
   Plus,
+  Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -35,6 +36,11 @@ import {
   AdminPageHeader,
   AdminReadOnlyNotice,
 } from '@/components/admin/admin-state';
+import {
+  AssignmentDocEditor,
+  assignmentDocHasText,
+  emptyAssignmentDoc,
+} from '@/components/assignment-doc-editor';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
@@ -60,14 +66,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 
 import {
-  filterAdminAssignmentOptionsByCourse,
-  mergeAdminAssignmentOptions,
-  normalizeAdminAssignmentOption,
   normalizeAdminCourse,
+  normalizeAdminCourseAssignment,
   normalizeAdminSubmission,
   normalizeAdminSubmissionReview,
-  type AdminAssignmentOption,
-  type AdminCourse,
   type AdminSubmission,
   type AdminSubmissionAttachment,
   type AdminSubmissionReview,
@@ -77,6 +79,18 @@ import { formatMediaBytes } from './-media-types';
 const PAGE_SIZE = 20;
 const ASSIGNMENT_PAGE_SIZE = 100;
 
+// Grading queue filters mirror the derived-status contract of
+// GET /api/admin/assignments/:assignmentId/submissions?status=…
+const STATUS_FILTERS = [
+  { value: 'all', label: '全部提交' },
+  { value: 'pending', label: '待批改' },
+  { value: 'reviewed', label: '已批改' },
+  { value: 'superseded', label: '已过期尝试' },
+  { value: 'late', label: '迟交' },
+] as const;
+
+type StatusFilter = (typeof STATUS_FILTERS)[number]['value'];
+
 const reviewSchema = z.object({
   grade: z
     .string()
@@ -85,18 +99,12 @@ const reviewSchema = z.object({
     .refine((value) => Number(value) >= 0 && Number(value) <= 100, {
       message: '评分必须是 0 到 100 的整数',
     }),
-  feedback: z
-    .string()
-    .trim()
-    .min(1, '请输入批改反馈')
-    .max(20_000, '反馈内容不能超过 20000 个字符'),
 });
 
 type ReviewFormValues = z.infer<typeof reviewSchema>;
 
 const EMPTY_REVIEW_FORM: ReviewFormValues = {
   grade: '',
-  feedback: '',
 };
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -121,29 +129,12 @@ function gradeVariant(grade: number | null) {
   return 'destructive' as const;
 }
 
-function assignmentOptionsFromCourses(
-  courses: AdminCourse[],
-  assignmentOptions: AdminAssignmentOption[] = []
-) {
-  const assignmentById = new Map(
-    assignmentOptions.map((assignment) => [assignment.id, assignment])
-  );
-  const options = new Map<string, AdminAssignmentOption>();
-  for (const course of courses) {
-    for (const chapter of course.chapters) {
-      for (const lesson of chapter.lessons) {
-        if (!lesson.assignmentId || options.has(lesson.assignmentId)) continue;
-        const assignment = assignmentById.get(lesson.assignmentId);
-        options.set(lesson.assignmentId, {
-          id: lesson.assignmentId,
-          name: assignment?.name || `作业 ${lesson.assignmentId}`,
-          courseId: course.id,
-          courseTitle: course.title || null,
-        });
-      }
-    }
-  }
-  return [...options.values()];
+function statusBadge(status: AdminSubmission['status']) {
+  if (status === 'pending') return <Badge variant="secondary">待批改</Badge>;
+  if (status === 'reviewed') return <Badge>已批改</Badge>;
+  if (status === 'superseded')
+    return <Badge variant="outline">已过期尝试</Badge>;
+  return null;
 }
 
 // ── Mutation feedback ────────────────────────────────────────────
@@ -192,22 +183,19 @@ function GradingPage() {
     permissionsQuery.data?.hasPermission('submissions.read') ?? false;
   const canReadCourses =
     permissionsQuery.data?.hasPermission('courses.read') ?? false;
-  const isAdmin = permissionsQuery.data?.hasManagementRole('admin') ?? false;
-  const isTeacherScopeBlocked =
-    !isAdmin && (permissionsQuery.data?.hasManagementRole('teacher') ?? false);
   const canReview =
     permissionsQuery.data?.hasPermission('submissions.review') ?? false;
-  const shouldLoadCourseContext =
-    canReadSubmissions &&
-    (isTeacherScopeBlocked || (isAdmin && canReadCourses));
 
-  // Assignment selector
+  // Course/assignment selector — teachers and admins share the same
+  // course-scoped path; /api/admin/courses already narrows teachers
+  // to their bound courses.
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<
     string | null
   >(null);
 
   // Submissions list
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [submissionsPage, setSubmissionsPage] = useState(1);
 
   // Review history pagination
@@ -216,6 +204,16 @@ function GradingPage() {
   // Selected submission & review dialog
   const [activeSubmission, setActiveSubmission] =
     useState<AdminSubmission | null>(null);
+
+  // Rich-text feedback (restricted Tiptap doc; server mirrors plain text)
+  const [feedbackDoc, setFeedbackDoc] = useState<unknown>(() =>
+    emptyAssignmentDoc()
+  );
+
+  // Review invalidation dialog
+  const [invalidateTarget, setInvalidateTarget] =
+    useState<AdminSubmissionReview | null>(null);
+  const [invalidationReason, setInvalidationReason] = useState('');
 
   const coursesQuery = useQuery({
     queryKey: ['admin-courses-for-grading'],
@@ -234,68 +232,51 @@ function GradingPage() {
           .filter((course) => course.id),
       };
     },
-    enabled: shouldLoadCourseContext,
+    enabled: canReadSubmissions && canReadCourses,
     retry: false,
   });
 
-  const courseStructureQueries = useQuery({
-    queryKey: [
-      'admin-course-structures-for-grading',
-      coursesQuery.data?.items.map((course) => course.id).join(',') ?? '',
-    ],
-    queryFn: async () => {
-      const courses = await Promise.all(
-        (coursesQuery.data?.items ?? []).map(async (course) =>
-          normalizeAdminCourse(
-            await apiGet<unknown>(
-              `/api/admin/courses/${encodeURIComponent(course.id)}`
-            )
-          )
-        )
-      );
-      return courses;
-    },
-    enabled: shouldLoadCourseContext && coursesQuery.isSuccess,
-    retry: false,
-  });
-
-  const teacherAssignments = useMemo(
-    () => assignmentOptionsFromCourses(courseStructureQueries.data ?? []),
-    [courseStructureQueries.data]
-  );
-
-  // Assignments query
+  // Course-scoped assignments — never the unscoped global list.
   const assignmentsQuery = useQuery({
-    queryKey: ['admin-assignments-for-grading'],
+    queryKey: ['admin-course-assignments-for-grading', selectedCourseId],
     queryFn: async () => {
       const result = await fetchAllPages(
         (page, pageSize) =>
           apiGet<PageResult<unknown>>(
-            pageQuery('/api/admin/assignments', { page, pageSize })
+            pageQuery(
+              `/api/admin/courses/${encodeURIComponent(selectedCourseId!)}/assignments`,
+              { page, pageSize }
+            )
           ),
         ASSIGNMENT_PAGE_SIZE
       );
       return {
         ...result,
         items: result.items
-          .map(normalizeAdminAssignmentOption)
+          .map(normalizeAdminCourseAssignment)
           .filter((item) => item.id),
       };
     },
-    enabled: canReadSubmissions && canReadAssignments && isAdmin,
+    enabled:
+      canReadSubmissions && canReadAssignments && Boolean(selectedCourseId),
     retry: false,
   });
 
   // Submissions query — only when an assignment is selected
   const submissionsQuery = useQuery({
-    queryKey: ['admin-submissions', selectedAssignmentId, submissionsPage],
+    queryKey: [
+      'admin-submissions',
+      selectedAssignmentId,
+      statusFilter,
+      submissionsPage,
+    ],
     queryFn: async () => {
-      const result = await apiGet<PageResult<unknown>>(
-        pageQuery(
-          `/api/admin/assignments/${encodeURIComponent(selectedAssignmentId!)}/submissions`,
-          { page: submissionsPage, pageSize: PAGE_SIZE }
-        )
-      );
+      const base = `/api/admin/assignments/${encodeURIComponent(selectedAssignmentId!)}/submissions`;
+      const url =
+        statusFilter === 'all'
+          ? pageQuery(base, { page: submissionsPage, pageSize: PAGE_SIZE })
+          : `${base}?page=${submissionsPage}&pageSize=${PAGE_SIZE}&status=${statusFilter}`;
+      const result = await apiGet<PageResult<unknown>>(url);
       return {
         ...result,
         items: result.items.map(normalizeAdminSubmission),
@@ -331,36 +312,63 @@ function GradingPage() {
     validators: { onSubmit: reviewSchema },
     onSubmit: async ({ value }) => {
       if (!activeSubmission) return;
+      if (!assignmentDocHasText(feedbackDoc)) {
+        toast.error('请输入批改反馈');
+        return;
+      }
       await reviewMutation.mutateAsync({
         submissionId: activeSubmission.id,
         grade: Number(value.grade),
-        feedback: value.feedback.trim(),
+        feedbackDoc,
       });
     },
   });
 
-  // Review mutation
+  // Review mutation — server mirrors feedbackDoc into plain-text feedback
   const reviewMutation = useMutation({
     mutationFn: (input: {
       submissionId: string;
       grade: number;
-      feedback: string;
+      feedbackDoc: unknown;
     }) =>
       apiPost<AdminSubmissionReview>(
         `/api/admin/submissions/${encodeURIComponent(input.submissionId)}/reviews`,
         {
           grade: input.grade,
-          feedback: input.feedback,
+          feedbackDoc: input.feedbackDoc,
         }
       ),
     onSuccess: () => {
       toast.success('批改已提交');
       reviewForm.reset();
+      setFeedbackDoc(emptyAssignmentDoc());
       queryClient.invalidateQueries({
         queryKey: ['admin-reviews', activeSubmission?.id],
       });
       queryClient.invalidateQueries({
-        queryKey: ['admin-submissions', selectedAssignmentId, submissionsPage],
+        queryKey: ['admin-submissions'],
+      });
+    },
+  });
+
+  // Invalidate mutation — reviews are withdrawn with a reason, never deleted
+  const invalidateMutation = useMutation({
+    mutationFn: (input: { reviewId: string; reason: string }) =>
+      apiPost<AdminSubmissionReview>(
+        `/api/admin/submission-reviews/${encodeURIComponent(input.reviewId)}/invalidate`,
+        {
+          reason: input.reason,
+        }
+      ),
+    onSuccess: () => {
+      toast.success('批改已撤回');
+      setInvalidateTarget(null);
+      setInvalidationReason('');
+      queryClient.invalidateQueries({
+        queryKey: ['admin-reviews', activeSubmission?.id],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['admin-submissions'],
       });
     },
   });
@@ -384,6 +392,7 @@ function GradingPage() {
     reviewMutation.reset();
     attachmentDownloadMutation.reset();
     reviewForm.reset();
+    setFeedbackDoc(emptyAssignmentDoc());
     setReviewsPage(1);
     setActiveSubmission(submission);
   }
@@ -394,13 +403,29 @@ function GradingPage() {
     reviewMutation.reset();
     attachmentDownloadMutation.reset();
     reviewForm.reset();
+    setFeedbackDoc(emptyAssignmentDoc());
     setReviewsPage(1);
     setActiveSubmission(null);
   }
 
-  function submitReview() {
-    if (reviewMutation.isPending || !activeSubmission) return;
-    void reviewForm.handleSubmit();
+  function openInvalidateDialog(review: AdminSubmissionReview) {
+    invalidateMutation.reset();
+    setInvalidationReason('');
+    setInvalidateTarget(review);
+  }
+
+  function closeInvalidateDialog() {
+    if (invalidateMutation.isPending) return;
+    invalidateMutation.reset();
+    setInvalidationReason('');
+    setInvalidateTarget(null);
+  }
+
+  function submitInvalidate() {
+    if (!invalidateTarget || invalidateMutation.isPending) return;
+    const reason = invalidationReason.trim();
+    if (!reason) return;
+    invalidateMutation.mutate({ reviewId: invalidateTarget.id, reason });
   }
 
   function retryAttachmentDownload() {
@@ -436,6 +461,19 @@ function GradingPage() {
       id: 'attemptNo',
       header: '尝试次数',
       cell: (item) => <Badge variant="outline">第 {item.attemptNo} 次</Badge>,
+    },
+    {
+      id: 'status',
+      header: '状态',
+      className: 'min-w-[120px]',
+      cell: (item) => (
+        <div className="flex flex-wrap items-center gap-1">
+          {statusBadge(item.status) ?? (
+            <span className="text-muted-foreground text-xs">—</span>
+          )}
+          {item.isLate && <Badge variant="destructive">迟交</Badge>}
+        </div>
+      ),
     },
     {
       id: 'submittedAt',
@@ -524,32 +562,65 @@ function GradingPage() {
 
     return (
       <div className="space-y-3">
-        {reviews.map((review) => (
-          <div
-            key={review.id}
-            className="flex items-start gap-3 rounded-md border p-3"
-          >
-            <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
-              <MessageSquare className="text-muted-foreground size-4" />
-            </div>
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">
-                  {review.reviewerName || review.reviewerId || '未命名教师'}
-                </span>
-                <Badge variant={gradeVariant(review.grade)}>
-                  {gradeLabel(review.grade)}
-                </Badge>
-                <span className="text-muted-foreground text-xs">
-                  {formatDate(review.createdAt)}
-                </span>
+        {reviews.map((review) => {
+          const invalidated = Boolean(review.invalidatedAt);
+          return (
+            <div
+              key={review.id}
+              className={
+                invalidated
+                  ? 'flex items-start gap-3 rounded-md border p-3 opacity-70'
+                  : 'flex items-start gap-3 rounded-md border p-3'
+              }
+            >
+              <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
+                <MessageSquare className="text-muted-foreground size-4" />
               </div>
-              <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">
-                {review.feedback}
-              </p>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-medium">
+                    {review.reviewerName || review.reviewerId || '未命名教师'}
+                  </span>
+                  <Badge variant={gradeVariant(review.grade)}>
+                    {gradeLabel(review.grade)}
+                  </Badge>
+                  {invalidated && <Badge variant="destructive">已撤回</Badge>}
+                  <span className="text-muted-foreground text-xs">
+                    {formatDate(review.createdAt)}
+                  </span>
+                  {canReview && !invalidated && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="ml-auto h-7 px-2 text-xs"
+                      onClick={() => openInvalidateDialog(review)}
+                      disabled={invalidateMutation.isPending}
+                    >
+                      <Undo2 className="size-3.5" />
+                      撤回
+                    </Button>
+                  )}
+                </div>
+                <p
+                  className={
+                    invalidated
+                      ? 'text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap line-through'
+                      : 'text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap'
+                  }
+                >
+                  {review.feedback}
+                </p>
+                {invalidated && (
+                  <p className="text-destructive text-xs">
+                    已于 {formatDate(review.invalidatedAt)} 撤回 · 原因：
+                    {review.invalidationReason || '—'}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
           <span className="text-muted-foreground">
             批改历史第 {reviewsPage} / {reviewTotalPages} 页，共 {reviewTotal}{' '}
@@ -590,43 +661,26 @@ function GradingPage() {
 
   // ── Render ────────────────────────────────────────────────────
 
-  const assignments = isTeacherScopeBlocked
-    ? teacherAssignments
-    : mergeAdminAssignmentOptions(
-        assignmentsQuery.data?.items ?? [],
-        courseStructureQueries.data ?? []
-      );
-  const visibleAssignments = filterAdminAssignmentOptionsByCourse(
-    assignments,
-    courseStructureQueries.data ?? [],
-    selectedCourseId
-  );
-  const courseOptions = courseStructureQueries.data ?? [];
-  const assignmentSourcePending = isTeacherScopeBlocked
-    ? coursesQuery.isPending || courseStructureQueries.isPending
-    : assignmentsQuery.isPending;
-  const assignmentSourceError = isTeacherScopeBlocked
-    ? coursesQuery.error || courseStructureQueries.error
-    : assignmentsQuery.error;
-  const assignmentSourceReady = isTeacherScopeBlocked
-    ? courseStructureQueries.isSuccess
-    : assignmentsQuery.isSuccess;
+  const courses = coursesQuery.data?.items ?? [];
+  const courseAssignments = assignmentsQuery.data?.items ?? [];
   const submissions = submissionsQuery.data?.items ?? [];
   const submissionsTotal = submissionsQuery.data?.total ?? 0;
+  const canUseSelectors =
+    canReadSubmissions && canReadCourses && canReadAssignments;
 
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
         eyebrow="管理后台"
         title="提交与批改"
-        description="按作业查看学员提交，查看每次批改历史，并新增批改。"
+        description="按课程选择作业，筛选批改队列，查看每次批改历史并新增或撤回批改。"
       />
 
       {canReadSubmissions && !canReview && permissionsQuery.isSuccess && (
         <AdminReadOnlyNotice resource="提交与批改" />
       )}
 
-      {/* Assignment selector */}
+      {/* Course & assignment selector */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">选择课程与作业</CardTitle>
@@ -653,132 +707,54 @@ function GradingPage() {
                 description="当前账号没有读取提交和批改历史的权限。"
               />
             )}
-          {canReadSubmissions && isTeacherScopeBlocked && !canReadCourses && (
-            <AdminForbiddenState
-              compact
-              title="无课程读取权限"
-              description="教师批改选择器需要读取当前账号已绑定的课程范围。"
-            />
-          )}
-          {canReadSubmissions && isTeacherScopeBlocked && canReadCourses && (
+          {canReadSubmissions &&
+            permissionsQuery.isSuccess &&
+            !canReadCourses && (
+              <AdminForbiddenState
+                compact
+                title="无课程读取权限"
+                description="批改选择器需要读取当前账号可管理的课程范围。"
+              />
+            )}
+          {canReadSubmissions &&
+            permissionsQuery.isSuccess &&
+            canReadCourses &&
+            !canReadAssignments && (
+              <AdminForbiddenState
+                compact
+                title="无作业读取权限"
+                description="当前账号无法读取课程作业列表，不能进入批改选择器。"
+              />
+            )}
+          {canUseSelectors && (
             <>
-              {assignmentSourcePending && (
+              {coursesQuery.isPending && (
                 <Skeleton className="h-9 w-full max-w-sm" />
               )}
-              {assignmentSourceError && (
+              {coursesQuery.isError && (
                 <AdminErrorState
-                  error={assignmentSourceError}
-                  onRetry={() => {
-                    void coursesQuery.refetch();
-                    void courseStructureQueries.refetch();
-                  }}
-                  retrying={
-                    coursesQuery.isFetching || courseStructureQueries.isFetching
-                  }
-                  title="加载教师课程作业失败"
+                  error={coursesQuery.error}
+                  onRetry={() => coursesQuery.refetch()}
+                  retrying={coursesQuery.isFetching}
+                  title="加载课程列表失败"
                   compact
                 />
               )}
-              {assignmentSourceReady && courseStructureQueries.isSuccess && (
-                <div className="mb-4 space-y-2">
-                  <Label htmlFor="grading-course-select">课程筛选</Label>
-                  <Select
-                    value={selectedCourseId ?? 'all'}
-                    onValueChange={(value) => {
-                      setSelectedCourseId(value === 'all' ? null : value);
-                      setSelectedAssignmentId(null);
-                      setSubmissionsPage(1);
-                    }}
-                  >
-                    <SelectTrigger
-                      id="grading-course-select"
-                      className="w-full max-w-sm"
-                    >
-                      <SelectValue placeholder="全部已绑定课程" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">全部已绑定课程</SelectItem>
-                      {courseOptions.map((course) => (
-                        <SelectItem key={course.id} value={course.id}>
-                          {course.title || course.id}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              {assignmentSourceReady && visibleAssignments.length === 0 && (
+              {coursesQuery.isSuccess && courses.length === 0 && (
                 <AdminEmptyState
-                  title={
-                    selectedCourseId ? '该课程暂无可批改作业' : '暂无可批改作业'
-                  }
-                  description={
-                    selectedCourseId
-                      ? '当前课程结构中暂无引用作业的小节。'
-                      : '已绑定课程的结构中暂无引用作业的小节。'
-                  }
+                  title="暂无可批改的课程"
+                  description="当前账号名下没有可管理的课程。"
                 />
               )}
-              {assignmentSourceReady && visibleAssignments.length > 0 && (
-                <div className="space-y-2">
-                  <Label htmlFor="grading-assignment-select">
-                    已绑定课程作业
-                  </Label>
-                  <Select
-                    value={selectedAssignmentId ?? 'none'}
-                    onValueChange={(value) => {
-                      setSelectedAssignmentId(value === 'none' ? null : value);
-                      setSubmissionsPage(1);
-                    }}
-                  >
-                    <SelectTrigger
-                      id="grading-assignment-select"
-                      className="w-full max-w-sm"
-                    >
-                      <SelectValue placeholder="请选择要批改的作业" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">请选择作业…</SelectItem>
-                      {visibleAssignments.map((assignment) => (
-                        <SelectItem key={assignment.id} value={assignment.id}>
-                          {assignment.name} ·{' '}
-                          {assignment.courseTitle ||
-                            assignment.courseId ||
-                            '未关联课程'}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-            </>
-          )}
-          {canReadSubmissions && isAdmin && courseStructureQueries.isError && (
-            <AdminErrorState
-              error={courseStructureQueries.error}
-              onRetry={() => courseStructureQueries.refetch()}
-              retrying={courseStructureQueries.isFetching}
-              title="加载作业课程归属失败"
-              compact
-            />
-          )}
-          {canReadSubmissions && isAdmin && (
-            <>
-              {!canReadAssignments && (
-                <AdminForbiddenState
-                  compact
-                  title="无作业读取权限"
-                  description="当前账号无法读取全局作业列表，不能进入管理员批改选择器。"
-                />
-              )}
-              {canReadAssignments && courseStructureQueries.isSuccess && (
+              {coursesQuery.isSuccess && courses.length > 0 && (
                 <div className="mb-4 space-y-2">
-                  <Label htmlFor="grading-course-select">课程筛选</Label>
+                  <Label htmlFor="grading-course-select">课程</Label>
                   <Select
-                    value={selectedCourseId ?? 'all'}
+                    value={selectedCourseId ?? 'none'}
                     onValueChange={(value) => {
-                      setSelectedCourseId(value === 'all' ? null : value);
+                      setSelectedCourseId(value === 'none' ? null : value);
                       setSelectedAssignmentId(null);
+                      setStatusFilter('all');
                       setSubmissionsPage(1);
                     }}
                   >
@@ -786,11 +762,11 @@ function GradingPage() {
                       id="grading-course-select"
                       className="w-full max-w-sm"
                     >
-                      <SelectValue placeholder="全部课程" />
+                      <SelectValue placeholder="请选择课程" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">全部课程</SelectItem>
-                      {courseOptions.map((course) => (
+                      <SelectItem value="none">请选择课程…</SelectItem>
+                      {courses.map((course) => (
                         <SelectItem key={course.id} value={course.id}>
                           {course.title || course.id}
                         </SelectItem>
@@ -799,48 +775,39 @@ function GradingPage() {
                   </Select>
                 </div>
               )}
-              {canReadAssignments && assignmentsQuery.isPending && (
+              {selectedCourseId && assignmentsQuery.isPending && (
                 <Skeleton className="h-9 w-full max-w-sm" />
               )}
-              {canReadAssignments && assignmentsQuery.isError && (
+              {selectedCourseId && assignmentsQuery.isError && (
                 <AdminErrorState
                   error={assignmentsQuery.error}
                   onRetry={() => assignmentsQuery.refetch()}
                   retrying={assignmentsQuery.isFetching}
-                  title="加载作业列表失败"
+                  title="加载课程作业失败"
                   compact
                 />
               )}
-              {canReadAssignments &&
+              {selectedCourseId &&
                 assignmentsQuery.isSuccess &&
-                visibleAssignments.length === 0 && (
+                courseAssignments.length === 0 && (
                   <AdminEmptyState
-                    title={
-                      selectedCourseId
-                        ? '该课程暂无可批改作业'
-                        : '暂无可批改的作业'
-                    }
-                    description={
-                      selectedCourseId
-                        ? '当前课程结构中暂无引用作业的小节。'
-                        : '当前没有已创建的作业，请先在课程中创建作业。'
-                    }
+                    title="该课程暂无可批改作业"
+                    description="当前课程还没有创建作业，请先在作业管理页创建。"
                   />
                 )}
-              {canReadAssignments &&
+              {selectedCourseId &&
                 assignmentsQuery.isSuccess &&
-                visibleAssignments.length > 0 && (
+                courseAssignments.length > 0 && (
                   <div className="space-y-2">
-                    <Label htmlFor="grading-assignment-select">作业</Label>
+                    <Label htmlFor="grading-assignment-select">课程作业</Label>
                     <Select
                       value={selectedAssignmentId ?? 'none'}
                       onValueChange={(value) => {
-                        if (value === 'none') {
-                          setSelectedAssignmentId(null);
-                        } else {
-                          setSelectedAssignmentId(value);
-                          setSubmissionsPage(1);
-                        }
+                        setSelectedAssignmentId(
+                          value === 'none' ? null : value
+                        );
+                        setStatusFilter('all');
+                        setSubmissionsPage(1);
                       }}
                     >
                       <SelectTrigger
@@ -851,9 +818,10 @@ function GradingPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">请选择作业…</SelectItem>
-                        {visibleAssignments.map((assignment) => (
+                        {courseAssignments.map((assignment) => (
                           <SelectItem key={assignment.id} value={assignment.id}>
-                            {assignment.name || '未命名作业'} · {assignment.id}
+                            {assignment.name || '未命名作业'} ·{' '}
+                            {assignment.isPublished ? '已发布' : '未发布'}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -868,7 +836,31 @@ function GradingPage() {
       {/* Submissions table */}
       {selectedAssignmentId && (
         <Card>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="grading-status-filter">队列筛选</Label>
+              <Select
+                value={statusFilter}
+                onValueChange={(value) => {
+                  setStatusFilter(value as StatusFilter);
+                  setSubmissionsPage(1);
+                }}
+              >
+                <SelectTrigger
+                  id="grading-status-filter"
+                  className="w-full max-w-[180px]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_FILTERS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <DataTable
               columns={submissionColumns}
               data={submissions}
@@ -890,15 +882,15 @@ function GradingPage() {
 
       {/* No assignment selected placeholder */}
       {!selectedAssignmentId &&
-        assignmentSourceReady &&
-        assignments.length > 0 && (
+        coursesQuery.isSuccess &&
+        courses.length > 0 && (
           <Card>
             <CardContent className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
               <FileText className="text-muted-foreground size-8" />
               <div>
                 <p className="font-medium">选择作业开始批改</p>
                 <p className="text-muted-foreground mt-1 text-sm">
-                  请在上方选择一个作业，查看该作业的学员提交。
+                  请先选择课程，再选择该课程下的作业，查看学员提交。
                 </p>
               </div>
             </CardContent>
@@ -930,6 +922,10 @@ function GradingPage() {
                   <Badge variant="outline">
                     第 {activeSubmission.attemptNo} 次
                   </Badge>
+                  {statusBadge(activeSubmission.status)}
+                  {activeSubmission.isLate && (
+                    <Badge variant="destructive">迟交</Badge>
+                  )}
                   <span className="text-muted-foreground text-xs">
                     {formatDate(activeSubmission.submittedAt)}
                   </span>
@@ -1042,45 +1038,16 @@ function GradingPage() {
                   />
                 )}
 
-                <reviewForm.Field name="feedback">
-                  {(field) => (
-                    <div className="space-y-2">
-                      <Label htmlFor={field.name}>批改反馈</Label>
-                      <Textarea
-                        id={field.name}
-                        name={field.name}
-                        value={(field.state.value as string) ?? ''}
-                        onChange={(event) =>
-                          field.handleChange(event.target.value)
-                        }
-                        onBlur={field.handleBlur}
-                        placeholder="请输入对本次提交的批改反馈和建议"
-                        rows={5}
-                        disabled={reviewMutation.isPending}
-                        aria-invalid={
-                          field.state.meta.isTouched &&
-                          field.state.meta.errors.length > 0
-                            ? true
-                            : undefined
-                        }
-                      />
-                      {field.state.meta.isTouched &&
-                        field.state.meta.errors.length > 0 && (
-                          <p className="text-destructive text-xs">
-                            {String(
-                              (
-                                field.state.meta.errors[0] as
-                                  | { message?: string }
-                                  | undefined
-                              )?.message ??
-                                field.state.meta.errors[0] ??
-                                ''
-                            )}
-                          </p>
-                        )}
-                    </div>
-                  )}
-                </reviewForm.Field>
+                <div className="space-y-2">
+                  <Label>批改反馈</Label>
+                  <AssignmentDocEditor
+                    value={feedbackDoc}
+                    onChange={setFeedbackDoc}
+                    placeholder="请输入对本次提交的批改反馈和建议"
+                    disabled={reviewMutation.isPending || !canReview}
+                    allowStrike={false}
+                  />
+                </div>
 
                 <DialogFooter>
                   <Button
@@ -1096,7 +1063,7 @@ function GradingPage() {
                     disabled={
                       !canReview ||
                       reviewMutation.isPending ||
-                      !reviewForm.state.values.feedback.trim() ||
+                      !assignmentDocHasText(feedbackDoc) ||
                       !reviewForm.state.values.grade.trim()
                     }
                   >
@@ -1107,6 +1074,67 @@ function GradingPage() {
               </form>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Invalidate review dialog */}
+      <Dialog
+        open={Boolean(invalidateTarget)}
+        onOpenChange={(open) => {
+          if (!open) closeInvalidateDialog();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>撤回批改</DialogTitle>
+            <DialogDescription>
+              撤回后该批改记录保留在历史中并标记为已撤回，需填写撤回原因。
+            </DialogDescription>
+          </DialogHeader>
+          {invalidateMutation.error && (
+            <MutationFeedback
+              error={invalidateMutation.error}
+              onRetry={() => {
+                if (invalidateMutation.variables) {
+                  invalidateMutation.mutate(invalidateMutation.variables);
+                }
+              }}
+              onReload={() => reloadAfterConflict(invalidateMutation)}
+              retrying={invalidateMutation.isPending}
+            />
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="invalidation-reason">撤回原因</Label>
+            <Textarea
+              id="invalidation-reason"
+              value={invalidationReason}
+              onChange={(event) => setInvalidationReason(event.target.value)}
+              placeholder="请说明撤回该批改的原因"
+              rows={3}
+              disabled={invalidateMutation.isPending}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeInvalidateDialog}
+              disabled={invalidateMutation.isPending}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={submitInvalidate}
+              disabled={
+                invalidateMutation.isPending || !invalidationReason.trim()
+              }
+            >
+              <Undo2 className="size-4" />
+              {invalidateMutation.isPending ? '撤回中' : '确认撤回'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

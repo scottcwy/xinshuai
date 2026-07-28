@@ -74,14 +74,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 
 import {
-  normalizeAdminAssignment,
   normalizeAdminChapter,
   normalizeAdminCourse,
+  normalizeAdminCourseAssignment,
   normalizeAdminCourseTeacher,
   normalizeAdminLesson,
-  type AdminAssignment,
   type AdminChapter,
   type AdminCourse,
+  type AdminCourseAssignment,
   type AdminCourseTeacher,
 } from '../-course-types';
 import {
@@ -135,16 +135,9 @@ const lessonSchema = z.object({
     .regex(/^-?\d+$/, '排序必须是整数'),
 });
 
-const assignmentSchema = z.object({
-  name: z.string().trim().min(1, '请输入作业名称'),
-  contentHtml: z.string(),
-  contentText: z.string(),
-});
-
 type CourseFormValues = z.infer<typeof courseSchema>;
 type ChapterFormValues = z.infer<typeof chapterSchema>;
 type LessonFormValues = z.infer<typeof lessonSchema>;
-type AssignmentFormValues = z.infer<typeof assignmentSchema>;
 
 type LessonPayload = {
   chapterId: string;
@@ -200,12 +193,6 @@ const emptyLessonForm: LessonFormValues = {
   sortOrder: '0',
 };
 
-const emptyAssignmentForm: AssignmentFormValues = {
-  name: '',
-  contentHtml: '',
-  contentText: '',
-};
-
 function courseFormValues(course: AdminCourse): CourseFormValues {
   return {
     title: course.title,
@@ -230,25 +217,6 @@ function coursePayload(value: CourseFormValues) {
     accessDays: value.accessDays.trim() ? Number(value.accessDays) : null,
     sortOrder: Number(value.sortOrder),
   };
-}
-
-function assignmentOptionsFromChapters(chapters: AdminChapter[]) {
-  const assignments = new Map<string, AdminAssignment>();
-  for (const chapter of chapters) {
-    for (const lesson of chapter.lessons) {
-      if (!lesson.assignmentId || assignments.has(lesson.assignmentId))
-        continue;
-      assignments.set(lesson.assignmentId, {
-        id: lesson.assignmentId,
-        name: `作业 ${lesson.assignmentId}`,
-        contentHtml: '',
-        contentText: '',
-        createdAt: null,
-        updatedAt: null,
-      });
-    }
-  }
-  return [...assignments.values()];
 }
 
 function mutationError(
@@ -304,13 +272,8 @@ function CourseDetailPage() {
     canBindTeachers &&
     (permissionsQuery.data?.hasPermission('roles.read') ?? false) &&
     (permissionsQuery.data?.hasPermission('users.read') ?? false);
-  const canWriteAssignments =
-    isAdmin &&
-    (permissionsQuery.data?.hasPermission('assignments.write') ?? false);
   const canReadAssignments =
     permissionsQuery.data?.hasPermission('assignments.read') ?? false;
-  const isTeacherScopeBlocked =
-    !isAdmin && (permissionsQuery.data?.hasManagementRole('teacher') ?? false);
 
   const [editing, setEditing] = useState(false);
   const [lessonChapter, setLessonChapter] = useState<AdminChapter | null>(null);
@@ -360,21 +323,24 @@ function CourseDetailPage() {
         retry: false,
       },
       {
-        queryKey: ['admin-assignments', 'course-detail', courseId],
+        queryKey: ['admin-course-assignments', courseId],
         queryFn: async () => {
           const result = await fetchAllPages(
             (page, pageSize) =>
               apiGet<PageResult<unknown>>(
-                pageQuery('/api/admin/assignments', { page, pageSize })
+                pageQuery(
+                  `/api/admin/courses/${encodeURIComponent(courseId)}/assignments`,
+                  { page, pageSize }
+                )
               ),
             100
           );
           return {
             ...result,
-            items: result.items.map(normalizeAdminAssignment),
+            items: result.items.map(normalizeAdminCourseAssignment),
           };
         },
-        enabled: Boolean(courseId) && canReadAssignments && isAdmin,
+        enabled: Boolean(courseId) && canReadAssignments,
         retry: false,
       },
       {
@@ -509,18 +475,6 @@ function CourseDetailPage() {
     },
   });
 
-  const assignmentForm = useForm({
-    defaultValues: emptyAssignmentForm,
-    validators: { onSubmit: assignmentSchema },
-    onSubmit: async ({ value }) => {
-      await assignmentMutation.mutateAsync({
-        name: value.name.trim(),
-        contentHtml: value.contentHtml,
-        contentText: value.contentText,
-      });
-    },
-  });
-
   const updateMutation = useMutation({
     mutationFn: (value: ReturnType<typeof coursePayload>) =>
       apiPatch<unknown>(
@@ -579,16 +533,6 @@ function CourseDetailPage() {
       queryClient.invalidateQueries({
         queryKey: ['admin-course-chapters', courseId],
       });
-    },
-  });
-
-  const assignmentMutation = useMutation({
-    mutationFn: (value: AssignmentFormValues) =>
-      apiPost<unknown>('/api/admin/assignments', value),
-    onSuccess: () => {
-      toast.success('作业已创建');
-      assignmentForm.reset();
-      queryClient.invalidateQueries({ queryKey: ['admin-assignments'] });
     },
   });
 
@@ -663,7 +607,7 @@ function CourseDetailPage() {
       void teacherRoleQuery.refetch();
       void teacherCandidatesQuery.refetch();
     }
-    if (isAdmin) void assignmentsQuery.refetch();
+    if (canReadAssignments) void assignmentsQuery.refetch();
     lessonQueries.forEach((query) => void query.refetch());
   }
 
@@ -682,18 +626,10 @@ function CourseDetailPage() {
   const hasUnknownSelectedTeacher = selectedTeacherIds.some(
     (teacherId) => teacherActivityById[teacherId] === undefined
   );
-  const assignments = isTeacherScopeBlocked
-    ? assignmentOptionsFromChapters(chapters)
-    : (assignmentsQuery.data?.items ?? []);
-  const assignmentSourcePending = isTeacherScopeBlocked
-    ? chaptersQuery.isPending || lessonQueries.some((query) => query.isPending)
-    : assignmentsQuery.isPending;
-  const assignmentSourceError = isTeacherScopeBlocked
-    ? (chaptersQuery.error ?? lessonQueries.find((query) => query.error)?.error)
-    : assignmentsQuery.error;
-  const assignmentSourceReady = isTeacherScopeBlocked
-    ? chaptersQuery.isSuccess && lessonQueries.every((query) => query.isSuccess)
-    : assignmentsQuery.isSuccess;
+  const assignments = assignmentsQuery.data?.items ?? [];
+  const assignmentSourcePending = assignmentsQuery.isPending;
+  const assignmentSourceError = assignmentsQuery.error;
+  const assignmentSourceReady = assignmentsQuery.isSuccess;
   const queryError =
     courseQuery.error ??
     chaptersQuery.error ??
@@ -996,19 +932,22 @@ function CourseDetailPage() {
         <Card>
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <CardTitle className="text-base">作业资源</CardTitle>
+              <CardTitle className="text-base">课程作业</CardTitle>
               <CardDescription>
-                {isTeacherScopeBlocked
-                  ? '只展示当前课程结构中已引用的作业；全局作业接口没有课程筛选。'
-                  : '作业是全局资源，创建后可在新增小节时引用。'}
+                作业归属当前课程；创建、发布与版本管理在作业管理页完成。
               </CardDescription>
             </div>
-            {canWriteAssignments && (
-              <AssignmentCreateForm
-                form={assignmentForm}
-                mutation={assignmentMutation}
-                onReload={() => void assignmentsQuery.refetch()}
-              />
+            {canReadAssignments && (
+              <Button
+                variant="outline"
+                size="sm"
+                render={
+                  <Link href={`/admin/courses/${courseId}/assignments`} />
+                }
+              >
+                <Pencil data-icon="inline-start" />
+                管理作业
+              </Button>
             )}
           </CardHeader>
           <CardContent>
@@ -1028,25 +967,14 @@ function CourseDetailPage() {
               <AdminErrorState
                 compact
                 error={assignmentSourceError}
-                onRetry={() => {
-                  if (isTeacherScopeBlocked) {
-                    void chaptersQuery.refetch();
-                    lessonQueries.forEach((query) => void query.refetch());
-                  } else {
-                    void assignmentsQuery.refetch();
-                  }
-                }}
+                onRetry={() => void assignmentsQuery.refetch()}
                 retrying={assignmentSourcePending || queryFetching}
               />
             )}
             {assignmentSourceReady && assignments.length === 0 && (
               <AdminEmptyState
                 title="暂无作业"
-                description={
-                  isTeacherScopeBlocked
-                    ? '当前课程结构中还没有引用作业的小节。'
-                    : '创建作业后，可以在小节表单中引用。'
-                }
+                description="在作业管理页创建作业后，可以在小节表单中引用。"
               />
             )}
             {assignmentSourceReady && assignments.length > 0 && (
@@ -1056,7 +984,16 @@ function CourseDetailPage() {
                     key={assignment.id}
                     className="min-w-0 rounded-md border p-3"
                   >
-                    <p className="font-medium break-words">{assignment.name}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium break-words">
+                        {assignment.name}
+                      </p>
+                      {assignment.isPublished ? (
+                        <Badge>已发布</Badge>
+                      ) : (
+                        <Badge variant="secondary">未发布</Badge>
+                      )}
+                    </div>
                     <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
                       {assignment.id}
                     </p>
@@ -1769,7 +1706,7 @@ function LessonFormFields({
   disabled,
 }: {
   form: DashboardForm<LessonFormValues>;
-  assignments: AdminAssignment[];
+  assignments: AdminCourseAssignment[];
   disabled: boolean;
 }) {
   return (
@@ -1873,119 +1810,6 @@ function LessonFormFields({
         </form.Field>
       </div>
     </>
-  );
-}
-
-function AssignmentCreateForm({
-  form,
-  mutation,
-  onReload,
-}: {
-  form: DashboardForm<AssignmentFormValues>;
-  mutation: DashboardMutation<AssignmentFormValues>;
-  onReload: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!mutation.isPending) setOpen(next);
-      }}
-    >
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          mutation.reset();
-          form.reset();
-          setOpen(true);
-        }}
-      >
-        <Plus data-icon="inline-start" />
-        新增作业
-      </Button>
-      <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>新增作业</DialogTitle>
-          <DialogDescription>
-            作业创建成功后会出现在小节引用选择器中。
-          </DialogDescription>
-        </DialogHeader>
-        {mutation.error &&
-          mutationError(
-            mutation.error,
-            '作业创建失败',
-            () => mutation.variables && mutation.mutate(mutation.variables),
-            () => {
-              mutation.reset();
-              onReload();
-            },
-            mutation.isPending
-          )}
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            void form.handleSubmit();
-          }}
-        >
-          <form.Field name="name">
-            {(field) => (
-              <TextField
-                field={field}
-                label="作业名称"
-                required
-                disabled={mutation.isPending}
-              />
-            )}
-          </form.Field>
-          <form.Field name="contentText">
-            {(field) => (
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={field.name}>作业文字</Label>
-                <Textarea
-                  id={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  disabled={mutation.isPending}
-                  rows={5}
-                />
-              </div>
-            )}
-          </form.Field>
-          <form.Field name="contentHtml">
-            {(field) => (
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={field.name}>作业 HTML</Label>
-                <Textarea
-                  id={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  disabled={mutation.isPending}
-                  rows={5}
-                />
-              </div>
-            )}
-          </form.Field>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
-              取消
-            </Button>
-            <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? '保存中' : '保存作业'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 
