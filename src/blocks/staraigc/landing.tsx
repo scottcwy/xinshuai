@@ -11,6 +11,7 @@ import { ContactCTA, StarAIGCFooter } from './conversion';
 import { CustomerFeedbackSection } from './customer-feedback';
 import { StarEcosystemMarquee } from './ecosystem-marquee';
 import { StarFAQ } from './faq';
+import { LearningStatusSection } from './learning-status';
 import { StarHero, StarNavigation } from './navigation-hero';
 
 export function StarAIGCLanding() {
@@ -33,12 +34,16 @@ export function StarAIGCLanding() {
         ) : (
           <>
             <StarHero content={home.data.hero} />
+            <LearningStatusSection copy={home.data.learning} />
             <StarEcosystemMarquee />
             <CompanyPositioning content={home.data.company} />
-            <CoreBusinessSection businesses={home.data.businesses} />
+            <CoreBusinessSection
+              businesses={home.data.businesses}
+              section={home.data.businessesSection}
+            />
             <StrengthSection />
-            <FeaturedCasesSection />
-            <CustomerFeedbackSection />
+            <FeaturedCasesSection section={home.data.featuredCases} />
+            <CustomerFeedbackSection content={home.data.feedback} />
             <StarFAQ content={home.data.faq} />
             <ContactCTA content={home.data.cta} />
           </>

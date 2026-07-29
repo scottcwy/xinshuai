@@ -75,8 +75,10 @@ const businessPresentation = [
 
 export function CoreBusinessSection({
   businesses,
+  section,
 }: {
   businesses: PublicHomeContent['businesses'];
+  section: PublicHomeContent['businessesSection'];
 }) {
   return (
     <section className="staraigc-section" aria-labelledby="core-business-title">
@@ -86,11 +88,11 @@ export function CoreBusinessSection({
             id="core-business-title"
             className="max-w-3xl text-4xl leading-[1.1] font-semibold tracking-[-0.035em] text-balance text-white sm:text-5xl lg:text-[64px]"
           >
-            四项核心业务，指向同一个结果：
-            <span className="mt-2 block text-[#a7a9ff]">AI 真正进入交付。</span>
+            {section.title}
+            <span className="mt-2 block text-[#a7a9ff]">{section.accent}</span>
           </h2>
           <p className="max-w-md text-base leading-8 text-[#b9b9cc]">
-            从系统、影像到组织能力与知识体系，浮光AIGC以一致的专业标准推进实施。
+            {section.description}
           </p>
         </div>
 
@@ -165,7 +167,11 @@ export function StrengthSection() {
   );
 }
 
-export function FeaturedCasesSection() {
+export function FeaturedCasesSection({
+  section,
+}: {
+  section: PublicHomeContent['featuredCases'];
+}) {
   const portfolio = usePublicPortfolio();
   const featuredCases = portfolio.data?.slice(0, 3) || [];
 
@@ -177,19 +183,21 @@ export function FeaturedCasesSection() {
       <div className="staraigc-container">
         <div className="flex flex-col gap-6 pb-10 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-sm font-semibold text-[#a7a9ff]">真实交付</p>
+            <p className="text-sm font-semibold text-[#a7a9ff]">
+              {section.label}
+            </p>
             <h2
               id="featured-cases-title"
               className="mt-5 text-4xl font-semibold tracking-[-0.035em] text-white sm:text-5xl"
             >
-              用案例证明落地。
+              {section.title}
             </h2>
           </div>
           <Link
             href="/portfolio"
             className="inline-flex items-center gap-2 text-sm font-semibold text-white hover:text-[#a7a9ff]"
           >
-            查看全部案例
+            {section.actionLabel}
             <ArrowUpRight aria-hidden="true" className="size-4" />
           </Link>
         </div>

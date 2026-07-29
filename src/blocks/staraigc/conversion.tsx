@@ -10,7 +10,7 @@ import {
 } from '@/lib/staraigc-public-content';
 import { BackToTop } from '@/components/staraigc/back-to-top';
 
-import { footerColumns } from './content';
+import { footerColumns as fallbackFooterColumns } from './content';
 
 function ChannelsIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -110,6 +110,8 @@ export function ContactCTA({
 export function StarAIGCFooter() {
   const siteConfig = usePublicSiteConfig();
   const socialAccounts = usePublicSocialAccounts();
+  // 配置未加载完成时先用静态内容兜底，避免页脚闪烁。
+  const footerColumns = siteConfig.data?.footerColumns ?? fallbackFooterColumns;
 
   return (
     <>
@@ -203,7 +205,9 @@ export function StarAIGCFooter() {
                 );
               })}
             </nav>
-            <p className="text-sm text-[#b9b9cc]">让 AI 进入真实业务现场</p>
+            <p className="text-sm text-[#b9b9cc]">
+              {siteConfig.data?.footerSlogan}
+            </p>
           </div>
         </div>
       </footer>

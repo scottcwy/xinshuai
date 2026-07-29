@@ -25,13 +25,16 @@ import {
   type HomeContentBusiness,
   type HomeContentDraft,
   type HomeContentFaqItem,
+  type HomeContentFeedbackItem,
   type HomeContentHero,
   type HomeContentPrinciple,
   type SiteConfigDraft,
+  type SiteConfigFooterColumn,
   type SiteConfigInquiryService,
   type SiteContentAction,
   type SiteContentDocument,
   type SiteContentKey,
+  type SiteContentNavLink,
 } from './-site-content-types';
 
 type DraftDocument = Pick<SiteContentDocument, 'draft' | 'version'>;
@@ -316,6 +319,13 @@ export function SiteContentDraftEditor({
                   onChange={(footerText) => update({ footerText })}
                   disabled={!canWrite || saveMutation.isPending}
                 />
+                <TextInput
+                  id="site-config-footer-slogan"
+                  label="页脚 Slogan"
+                  value={content.footerSlogan}
+                  onChange={(footerSlogan) => update({ footerSlogan })}
+                  disabled={!canWrite || saveMutation.isPending}
+                />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextInput
@@ -371,6 +381,31 @@ export function SiteContentDraftEditor({
                   disabled={!canWrite || saveMutation.isPending}
                   placeholder="https://beian.miit.gov.cn/..."
                 />
+              </div>
+              <div className="space-y-2">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <NumberInput
+                    id="site-config-learning-online-count"
+                    label="首页当前在线人数"
+                    value={content.learningOnlineCount}
+                    onChange={(learningOnlineCount) =>
+                      update({ learningOnlineCount })
+                    }
+                    disabled={!canWrite || saveMutation.isPending}
+                  />
+                  <NumberInput
+                    id="site-config-learning-active-count"
+                    label="首页正在学习人数"
+                    value={content.learningActiveCount}
+                    onChange={(learningActiveCount) =>
+                      update({ learningActiveCount })
+                    }
+                    disabled={!canWrite || saveMutation.isPending}
+                  />
+                </div>
+                <p className="text-muted-foreground text-xs">
+                  驱动首页「实时学习动态」区块；在线人数为 0 时隐藏该区块。
+                </p>
               </div>
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -491,6 +526,28 @@ export function SiteContentDraftEditor({
                   ))}
                 </CardContent>
               </Card>
+              <NavLinksCard
+                id="site-config-nav"
+                title="顶部导航"
+                links={content.navItems}
+                onChange={(navItems) => update({ navItems })}
+                disabled={!canWrite || saveMutation.isPending}
+                minCount={1}
+                maxCount={10}
+              />
+              <NavLinksCard
+                id="site-config-header-menu"
+                title="导航下拉菜单"
+                links={content.headerMenuItems}
+                onChange={(headerMenuItems) => update({ headerMenuItems })}
+                disabled={!canWrite || saveMutation.isPending}
+                maxCount={8}
+              />
+              <FooterColumnsEditor
+                columns={content.footerColumns}
+                onChange={(footerColumns) => update({ footerColumns })}
+                disabled={!canWrite || saveMutation.isPending}
+              />
             </div>
           );
         }}
@@ -809,6 +866,30 @@ export function HomeContentDraftEditor({
                 onChange={(businesses) =>
                   field.handleChange({ ...content, businesses })
                 }
+                onSectionChange={(businessesSection) =>
+                  field.handleChange({ ...content, businessesSection })
+                }
+              />
+              <FeaturedCasesEditor
+                content={content}
+                disabled={disabled}
+                onChange={(featuredCases) =>
+                  field.handleChange({ ...content, featuredCases })
+                }
+              />
+              <FeedbackEditor
+                content={content}
+                disabled={disabled}
+                onChange={(feedback) =>
+                  field.handleChange({ ...content, feedback })
+                }
+              />
+              <LearningCopyEditor
+                content={content}
+                disabled={disabled}
+                onChange={(learning) =>
+                  field.handleChange({ ...content, learning })
+                }
               />
               <RepeatableFaqEditor
                 content={content}
@@ -905,11 +986,14 @@ function RepeatableBusinessEditor({
   content,
   disabled,
   onChange,
+  onSectionChange,
 }: {
   content: HomeContentDraft;
   disabled: boolean;
   onChange: (items: HomeContentBusiness[]) => void;
+  onSectionChange: (section: HomeContentDraft['businessesSection']) => void;
 }) {
+  const section = content.businessesSection;
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -941,6 +1025,31 @@ function RepeatableBusinessEditor({
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput
+            id="home-businesses-section-title"
+            label="区块标题"
+            value={section.title}
+            onChange={(title) => onSectionChange({ ...section, title })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-businesses-section-accent"
+            label="强调文案"
+            value={section.accent}
+            onChange={(accent) => onSectionChange({ ...section, accent })}
+            disabled={disabled}
+          />
+        </div>
+        <LongTextInput
+          id="home-businesses-section-description"
+          label="区块说明"
+          value={section.description}
+          onChange={(description) =>
+            onSectionChange({ ...section, description })
+          }
+          disabled={disabled}
+        />
         {content.businesses.map((business, index) => (
           <div
             key={`${business.id}-${index}`}
@@ -1296,6 +1405,495 @@ function CtaEditor({
             </div>
           ))}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NavLinksCard({
+  id,
+  title,
+  links,
+  onChange,
+  disabled,
+  minCount = 0,
+  maxCount,
+}: {
+  id: string;
+  title: string;
+  links: SiteContentNavLink[];
+  onChange: (links: SiteContentNavLink[]) => void;
+  disabled: boolean;
+  minCount?: number;
+  maxCount: number;
+}) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-3">
+        <CardTitle className="text-base">{title}</CardTitle>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange([...links, { label: '链接', href: '/' }])}
+          disabled={disabled || links.length >= maxCount}
+        >
+          <Plus className="size-4" /> 添加链接
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {links.map((link, index) => (
+          <div
+            key={index}
+            className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_1fr_auto]"
+          >
+            <TextInput
+              id={`${id}-${index}-label`}
+              label="名称"
+              value={link.label}
+              onChange={(label) =>
+                onChange(updateAt(links, index, { ...link, label }))
+              }
+              disabled={disabled}
+            />
+            <TextInput
+              id={`${id}-${index}-href`}
+              label="链接"
+              value={link.href}
+              onChange={(href) =>
+                onChange(updateAt(links, index, { ...link, href }))
+              }
+              disabled={disabled}
+              placeholder="/contact 或 https://..."
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 self-end"
+              onClick={() => onChange(removeAt(links, index))}
+              disabled={disabled || links.length <= minCount}
+              aria-label={`删除链接 ${index + 1}`}
+              title="删除链接"
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FooterColumnsEditor({
+  columns,
+  onChange,
+  disabled,
+}: {
+  columns: SiteConfigFooterColumn[];
+  onChange: (columns: SiteConfigFooterColumn[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-3">
+        <CardTitle className="text-base">页脚栏目</CardTitle>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            onChange([
+              ...columns,
+              { title: '栏目', links: [{ label: '链接', href: '/' }] },
+            ])
+          }
+          disabled={disabled || columns.length >= 4}
+        >
+          <Plus className="size-4" /> 添加栏目
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {columns.map((column, index) => (
+          <div key={index} className="space-y-3 rounded-md border p-3">
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <TextInput
+                  id={`site-config-footer-column-${index}-title`}
+                  label="栏目标题"
+                  value={column.title}
+                  onChange={(title) =>
+                    onChange(updateAt(columns, index, { ...column, title }))
+                  }
+                  disabled={disabled}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                onClick={() => onChange(removeAt(columns, index))}
+                disabled={disabled}
+                aria-label={`删除页脚栏目 ${index + 1}`}
+                title="删除栏目"
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </div>
+            {column.links.map((link, linkIndex) => (
+              <div
+                key={linkIndex}
+                className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+              >
+                <TextInput
+                  id={`site-config-footer-column-${index}-link-${linkIndex}-label`}
+                  label="名称"
+                  value={link.label}
+                  onChange={(label) =>
+                    onChange(
+                      updateAt(columns, index, {
+                        ...column,
+                        links: updateAt(column.links, linkIndex, {
+                          ...link,
+                          label,
+                        }),
+                      })
+                    )
+                  }
+                  disabled={disabled}
+                />
+                <TextInput
+                  id={`site-config-footer-column-${index}-link-${linkIndex}-href`}
+                  label="链接"
+                  value={link.href}
+                  onChange={(href) =>
+                    onChange(
+                      updateAt(columns, index, {
+                        ...column,
+                        links: updateAt(column.links, linkIndex, {
+                          ...link,
+                          href,
+                        }),
+                      })
+                    )
+                  }
+                  disabled={disabled}
+                  placeholder="/contact 或 https://..."
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 self-end"
+                  onClick={() =>
+                    onChange(
+                      updateAt(columns, index, {
+                        ...column,
+                        links: removeAt(column.links, linkIndex),
+                      })
+                    )
+                  }
+                  disabled={disabled || column.links.length <= 1}
+                  aria-label={`删除链接 ${linkIndex + 1}`}
+                  title="删除链接"
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                onChange(
+                  updateAt(columns, index, {
+                    ...column,
+                    links: [...column.links, { label: '链接', href: '/' }],
+                  })
+                )
+              }
+              disabled={disabled || column.links.length >= 10}
+            >
+              <Plus className="size-4" /> 添加链接
+            </Button>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FeaturedCasesEditor({
+  content,
+  disabled,
+  onChange,
+}: {
+  content: HomeContentDraft;
+  disabled: boolean;
+  onChange: (section: HomeContentDraft['featuredCases']) => void;
+}) {
+  const section = content.featuredCases;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">精选案例区</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <TextInput
+            id="home-featured-cases-label"
+            label="眉题"
+            value={section.label}
+            onChange={(label) => onChange({ ...section, label })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-featured-cases-title"
+            label="标题"
+            value={section.title}
+            onChange={(title) => onChange({ ...section, title })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-featured-cases-action-label"
+            label="查看全部按钮文案"
+            value={section.actionLabel}
+            onChange={(actionLabel) => onChange({ ...section, actionLabel })}
+            disabled={disabled}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function FeedbackItemEditor({
+  item,
+  index,
+  items,
+  disabled,
+  onChange,
+}: {
+  item: HomeContentFeedbackItem;
+  index: number;
+  items: HomeContentFeedbackItem[];
+  disabled: boolean;
+  onChange: (items: HomeContentFeedbackItem[]) => void;
+}) {
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_100px_auto]">
+        <TextInput
+          id={`home-feedback-${index}-id`}
+          label="条目标识"
+          value={item.id}
+          onChange={(id) => onChange(updateAt(items, index, { ...item, id }))}
+          disabled={disabled}
+        />
+        <TextInput
+          id={`home-feedback-${index}-author`}
+          label="署名"
+          value={item.author}
+          onChange={(author) =>
+            onChange(updateAt(items, index, { ...item, author }))
+          }
+          disabled={disabled}
+        />
+        <TextInput
+          id={`home-feedback-${index}-project`}
+          label="项目"
+          value={item.project}
+          onChange={(project) =>
+            onChange(updateAt(items, index, { ...item, project }))
+          }
+          disabled={disabled}
+        />
+        <NumberInput
+          id={`home-feedback-${index}-sort`}
+          label="排序"
+          value={item.sortOrder}
+          onChange={(sortOrder) =>
+            onChange(updateAt(items, index, { ...item, sortOrder }))
+          }
+          disabled={disabled}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8 self-end"
+          onClick={() => onChange(removeAt(items, index))}
+          disabled={disabled || items.length <= 1}
+          aria-label={`删除评价 ${index + 1}`}
+          title="删除评价"
+        >
+          <Trash2 className="size-3.5" />
+        </Button>
+      </div>
+      <LongTextInput
+        id={`home-feedback-${index}-quote`}
+        label="评价内容"
+        value={item.quote}
+        onChange={(quote) =>
+          onChange(updateAt(items, index, { ...item, quote }))
+        }
+        disabled={disabled}
+        rows={3}
+      />
+    </div>
+  );
+}
+
+function FeedbackEditor({
+  content,
+  disabled,
+  onChange,
+}: {
+  content: HomeContentDraft;
+  disabled: boolean;
+  onChange: (feedback: HomeContentDraft['feedback']) => void;
+}) {
+  const feedback = content.feedback;
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-3">
+        <CardTitle className="text-base">客户评价</CardTitle>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            onChange({
+              ...feedback,
+              items: [
+                ...feedback.items,
+                {
+                  id: nextUniqueId(
+                    'feedback',
+                    feedback.items.map((item) => item.id)
+                  ),
+                  quote: '评价内容',
+                  author: '合作方（匿名）',
+                  project: '合作项目',
+                  sortOrder: feedback.items.length,
+                },
+              ],
+            })
+          }
+          disabled={disabled || feedback.items.length >= 6}
+        >
+          <Plus className="size-4" /> 添加评价
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput
+            id="home-feedback-label"
+            label="眉题"
+            value={feedback.label}
+            onChange={(label) => onChange({ ...feedback, label })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-feedback-title"
+            label="标题"
+            value={feedback.title}
+            onChange={(title) => onChange({ ...feedback, title })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-feedback-accent"
+            label="强调文案"
+            value={feedback.accent}
+            onChange={(accent) => onChange({ ...feedback, accent })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-feedback-badge"
+            label="首条评价徽标"
+            value={feedback.badge}
+            onChange={(badge) => onChange({ ...feedback, badge })}
+            disabled={disabled}
+          />
+          <TextInput
+            id="home-feedback-highlight"
+            label="首条评价高亮词"
+            value={feedback.highlight}
+            onChange={(highlight) => onChange({ ...feedback, highlight })}
+            disabled={disabled}
+          />
+        </div>
+        <LongTextInput
+          id="home-feedback-description"
+          label="区块说明"
+          value={feedback.description}
+          onChange={(description) => onChange({ ...feedback, description })}
+          disabled={disabled}
+        />
+        {feedback.items.map((item, index) => (
+          <FeedbackItemEditor
+            key={index}
+            item={item}
+            index={index}
+            items={feedback.items}
+            disabled={disabled}
+            onChange={(items) => onChange({ ...feedback, items })}
+          />
+        ))}
+        <p className="text-muted-foreground text-xs">
+          第一条评价会作为首页大卡片展示，其余按排序显示在右侧。
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function LearningCopyEditor({
+  content,
+  disabled,
+  onChange,
+}: {
+  content: HomeContentDraft;
+  disabled: boolean;
+  onChange: (learning: HomeContentDraft['learning']) => void;
+}) {
+  const learning = content.learning;
+  const fields: { key: keyof HomeContentDraft['learning']; label: string }[] = [
+    { key: 'title', label: '标题' },
+    { key: 'description', label: '说明' },
+    { key: 'liveLabel', label: '实时徽标' },
+    { key: 'activeLabel', label: '正在学习标签' },
+    { key: 'onlineLabel', label: '当前在线标签' },
+    { key: 'shareLabel', label: '学习占比标签' },
+    { key: 'browsingLabel', label: '在线浏览标签' },
+    { key: 'signalTitle', label: '趋势图标题' },
+    { key: 'signalDescription', label: '趋势图说明' },
+    { key: 'compositionTitle', label: '会话构成标题' },
+    { key: 'compositionDescription', label: '会话构成说明' },
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">学习动态文案</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {fields.map(({ key, label }) => (
+            <TextInput
+              key={key}
+              id={`home-learning-${key}`}
+              label={label}
+              value={learning[key]}
+              onChange={(next) => onChange({ ...learning, [key]: next })}
+              disabled={disabled}
+            />
+          ))}
+        </div>
+        <p className="text-muted-foreground text-xs">
+          在线/学习人数在「站点配置」页维护；此处只管理文案。
+        </p>
       </CardContent>
     </Card>
   );

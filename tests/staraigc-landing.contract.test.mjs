@@ -20,9 +20,11 @@ test('homepage assembles the StarAIGC landing experience', async () => {
   assert.doesNotMatch(route, /<Pricing\s*\/>/);
 });
 
-test('homepage omits the unverified learning status panel', async () => {
+test('homepage learning status panel stays config-driven', async () => {
   const landing = await read('src/blocks/staraigc/landing.tsx');
-  assert.doesNotMatch(landing, /LearningStatusSection/);
+  const block = await read('src/blocks/staraigc/learning-status.tsx');
+  assert.match(landing, /LearningStatusSection/);
+  assert.match(block, /usePublicSiteConfig/);
 });
 
 test('homepage mounts exactly one globally fixed WebGL orb background', async () => {
@@ -213,6 +215,7 @@ test('homepage assembly is company-first and excludes course-landing sections', 
   const landing = await read('src/blocks/staraigc/landing.tsx');
   const orderedSections = [
     '<StarHero',
+    '<LearningStatusSection',
     '<StarEcosystemMarquee',
     '<CompanyPositioning',
     '<CoreBusinessSection',
