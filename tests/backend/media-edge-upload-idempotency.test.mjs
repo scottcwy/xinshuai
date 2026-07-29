@@ -18,11 +18,15 @@ const DATABASE_URL = process.env.DATABASE_URL?.trim();
 const isPostgres =
   process.env.DATABASE_PROVIDER === 'postgres' &&
   DATABASE_URL?.startsWith('postgres');
+const isBackendTestRuntime =
+  isPostgres &&
+  Boolean(process.env.BACKEND_TEST_ACTOR_ID?.trim()) &&
+  Boolean(process.env.MEDIA_TEMP_DIR?.trim());
 
-if (!isPostgres) {
-  test('BLOCKED: upload idempotency concurrency tests require real PostgreSQL', () => {
+if (!isBackendTestRuntime) {
+  test('BLOCKED: upload idempotency concurrency tests require the backend test runner', () => {
     console.log(
-      'BLOCKED: Set DATABASE_PROVIDER=postgres and DATABASE_URL=postgres://... to run.'
+      'BLOCKED: Run through pnpm test:backend so PostgreSQL, the actor fixture, and MEDIA_TEMP_DIR are explicit.'
     );
     assert.ok(true, 'skipped');
   });

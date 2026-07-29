@@ -23,6 +23,8 @@ const DATABASE_URL = process.env.DATABASE_URL?.trim();
 const isPostgres =
   process.env.DATABASE_PROVIDER === 'postgres' &&
   DATABASE_URL?.startsWith('postgres');
+const isBackendTestRuntime =
+  isPostgres && Boolean(process.env.MEDIA_TEMP_DIR?.trim());
 
 // ─── FFprobe/FFmpeg input boundary tests (no DB needed) ─────────────────────
 
@@ -188,10 +190,10 @@ describe('FFprobe input boundary handling', () => {
 
 // ─── Worker crash and lease takeover (requires PostgreSQL) ──────────────────
 
-if (!isPostgres) {
-  test('BLOCKED: worker crash/takeover DB tests require real PostgreSQL', () => {
+if (!isBackendTestRuntime) {
+  test('BLOCKED: worker crash/takeover DB tests require the backend test runner', () => {
     console.log(
-      'BLOCKED: Set DATABASE_PROVIDER=postgres and DATABASE_URL=postgres://... to run.'
+      'BLOCKED: Run through pnpm test:backend so PostgreSQL and MEDIA_TEMP_DIR are explicit.'
     );
     assert.ok(true, 'skipped');
   });
