@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { mediaAsset } from '@/config/db/schema';
-import { getStorage } from '@/modules/storage/service';
+import { getPublicAssetUrl } from '@/modules/media/r2';
 
 export type PublicImage = { id: string; url: string };
 
@@ -86,10 +86,8 @@ export async function publicImageMap(tx: any, assetIds: string[]) {
         isNull(mediaAsset.deletedAt)
       )
     );
-  const storage = await getStorage();
-  if (!storage) return result;
   for (const row of rows) {
-    const url = storage.getPublicUrl({ key: row.sourceKey });
+    const url = getPublicAssetUrl(row.sourceKey);
     if (url) result.set(row.id, { id: row.id, url });
   }
   return result;
