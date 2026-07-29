@@ -861,7 +861,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - 历史版本附件：只有当前用户存在绑定同一 `assignmentVersionId` 的历史提交时可访问，资格失效后仍保留该历史读取语义。
 - 草稿版本、他人提交和不属于当前发布课程的附件统一拒绝；不得返回永久 R2 URL，也不得提供裸 `media_asset` 查询/下载接口。
 
-`POST /api/me/attachments` 要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP 和 PDF，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。成功返回 HTTP `201`：
+`POST /api/me/attachments` 要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP、PDF、MP4 和 WebM，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。视频作为提交附件原文件保存，不进入课程视频转码链路。成功返回 HTTP `201`：
 
 ```json
 {

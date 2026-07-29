@@ -311,7 +311,7 @@ describe('submission attachment feedback', () => {
     );
   });
 
-  it('accepts only the frozen attachment MIME allowlist', () => {
+  it('accepts documents and rejects unsupported attachment types', () => {
     assert.equal(
       validateSubmissionFiles([
         { name: 'script.txt', size: 12, type: 'text/plain' },
@@ -322,6 +322,16 @@ describe('submission attachment feedback', () => {
       validateSubmissionFiles([
         { name: 'board.webp', size: 12, type: 'image/webp' },
         { name: 'brief.pdf', size: 12, type: 'application/pdf' },
+      ]),
+      null
+    );
+  });
+
+  it('accepts MP4 and WebM video submissions', () => {
+    assert.equal(
+      validateSubmissionFiles([
+        { name: 'demo.mp4', size: 12, type: 'video/mp4' },
+        { name: 'demo.webm', size: 12, type: 'video/webm' },
       ]),
       null
     );

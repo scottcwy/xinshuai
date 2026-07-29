@@ -278,6 +278,8 @@ const allowedAttachmentTypes = new Set([
   'image/gif',
   'image/webp',
   'application/pdf',
+  'video/mp4',
+  'video/webm',
 ]);
 
 export type SubmissionFileError = {

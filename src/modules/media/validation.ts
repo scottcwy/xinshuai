@@ -13,12 +13,13 @@ export const ALLOWED_IMAGE_MIMES = [
   'image/webp',
 ] as const;
 
+export const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'] as const;
+
 export const ALLOWED_ATTACHMENT_MIMES = [
   ...ALLOWED_IMAGE_MIMES,
   'application/pdf',
+  ...ALLOWED_VIDEO_MIMES,
 ] as const;
-
-export const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'] as const;
 
 export type MediaUploadKind = keyof typeof MEDIA_UPLOAD_LIMITS;
 

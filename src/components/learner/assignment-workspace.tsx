@@ -289,7 +289,7 @@ export function AssignmentWorkspace({
                 <input
                   type="file"
                   multiple
-                  accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
+                  accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,video/mp4,video/webm"
                   className="sr-only"
                   onChange={(event) => {
                     void addFiles(Array.from(event.target.files ?? []));
@@ -654,5 +654,5 @@ function fileValidationMessage(
     return `${fileName || '文件'} 超过单文件 50 MB 限制。`;
   if (code === 'total-too-large')
     return '本次提交的附件总大小不能超过 200 MB。';
-  return `${fileName || '文件'} 格式不支持，请使用 JPEG、PNG、GIF、WebP 或 PDF。`;
+  return `${fileName || '文件'} 格式不支持，请使用 JPEG、PNG、GIF、WebP、PDF、MP4 或 WebM。`;
 }

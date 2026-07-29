@@ -147,6 +147,12 @@ describe('learner assignment and account contracts', () => {
     assert.doesNotMatch(source, /\/api\/admin\//);
   });
 
+  it('offers MP4 and WebM as learner submission attachments', () => {
+    const source = read('src/components/learner/assignment-workspace.tsx');
+    assert.match(source, /video\/mp4/);
+    assert.match(source, /video\/webm/);
+  });
+
   it('uses the frozen profile and email-change endpoints', () => {
     const page = read('src/routes/settings/profile.tsx');
     const form = read('src/routes/settings/-settings-form.tsx');
