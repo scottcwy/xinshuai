@@ -55,7 +55,10 @@ Smoke Test 不会输出密码、Cookie 或完整响应内容。
 
 ## 本地启动
 
-先启动本地 PostgreSQL，并配置 .env.local：
+应用联调使用 `.env.local` 中的独立应用配置；不要把 `.env.local`、`.env.development`
+或宿主机 `DATABASE_URL` 用作 Docker prodlike 配置。
+
+应用联调（不用于后端 Docker 测试）使用独立的 `.env` 配置：
 
 ```sh
 DATABASE_PROVIDER=postgres
@@ -65,13 +68,24 @@ EMAIL_VERIFICATION_ENABLED=false
 VITE_APP_URL=http://localhost:3000
 ```
 
-执行 Schema 选择、后端测试和数据库初始化：
+执行后端 Docker 测试和数据库 Schema 检查：
 
 ```sh
-DATABASE_PROVIDER=postgres rtk pnpm db:setup
 rtk pnpm test:backend
+DATABASE_PROVIDER=postgres rtk pnpm db:setup
 DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts
 ```
+
+`pnpm test:backend` 固定使用 `desktop-linux` 上 `staraigc-prodlike` Compose 项目的
+`postgres` 服务，并连接持久的 `staraigc_backend_test` 数据库；它不会连接应用的
+`staraigc` 数据库、Fuguang 数据库或宿主机 `127.0.0.1:5432`。测试在固定的 Compose
+`migrate` 工具服务中执行，数据库目标来自 `deploy/backend-test.env.example` 的
+`BACKEND_TEST_DATABASE_URL`，连接凭据来自同一份显式 Compose 环境文件；不读取或继承通用
+`DATABASE_URL`。如果该固定数据库尚未创建，runner 只创建这个明确命名的测试数据库，不删除
+已有数据库或数据卷。
+
+测试目标是本地固定配置，不支持通过环境变量替换。需要变更测试目标时，必须先修改并审查
+`deploy/backend-test.env.example` 和 runner 的固定校验，不能在命令行临时覆盖。
 
 启动应用：
 

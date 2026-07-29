@@ -19,11 +19,10 @@ import {
   runConcurrent,
 } from './-media-edge-helpers.mjs';
 
-const DATABASE_URL = process.env.DATABASE_URL || '';
+const DATABASE_URL = process.env.DATABASE_URL?.trim();
 const isPostgres =
-  (process.env.DATABASE_PROVIDER || 'postgres')
-    .toLowerCase()
-    .startsWith('postgres') && DATABASE_URL.includes('postgres');
+  process.env.DATABASE_PROVIDER === 'postgres' &&
+  DATABASE_URL?.startsWith('postgres');
 
 // ─── FFprobe/FFmpeg input boundary tests (no DB needed) ─────────────────────
 

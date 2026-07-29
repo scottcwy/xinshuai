@@ -2,16 +2,19 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 
 import {
+  assertCanonicalLocalWorktree,
   assertLocalComposeEnvironment,
   DEFAULT_ENV_FILE,
   getCommandEnvironment,
   getComposeCommand,
   getComposeEnvironment,
+  getDockerInfoCommand,
 } from './prodlike-compose-config.mjs';
 
 const envFile = process.env.OPS_COMPOSE_ENV_FILE || DEFAULT_ENV_FILE;
 const composeEnvironment = getComposeEnvironment(envFile, process.env);
 assertLocalComposeEnvironment(composeEnvironment);
+assertCanonicalLocalWorktree(process.cwd());
 const compose = getComposeCommand(envFile, composeEnvironment);
 const commandEnvironment = getCommandEnvironment(composeEnvironment);
 
@@ -39,6 +42,7 @@ function runCompose(args, options = {}) {
 
 mkdirSync(composeEnvironment.MEDIA_TEMP_HOST_PATH, { recursive: true });
 
+run('docker', getDockerInfoCommand(composeEnvironment));
 runCompose(['config', '--quiet']);
 runCompose(['build', 'app', 'media-worker', 'migrate'], {
   timeout: 20 * 60_000,

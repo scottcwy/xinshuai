@@ -25,8 +25,10 @@ process.env.DATABASE_PROVIDER = 'postgres';
 process.env.DB_SCHEMA = TEST_SCHEMA;
 process.env.DB_SINGLETON_ENABLED = 'true';
 process.env.DB_MAX_CONNECTIONS = '10';
-if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = 'postgres://127.0.0.1:5432/staraigc_dev';
+if (!process.env.DATABASE_URL?.trim()) {
+  throw new Error(
+    'DATABASE_URL must be provided explicitly by the backend test runner'
+  );
 }
 process.env.AUTH_SECRET = 'test-secret-for-concurrency';
 process.env.VITE_APP_URL = 'http://localhost:3000';
