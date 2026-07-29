@@ -48,13 +48,19 @@ pnpm ops:local:down
 ```
 
 默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
-`pnpm ops:local:smoke` 和 `pnpm ops:local:down` 会根据当前 worktree 的绝对路径生成稳定的
-Compose project name、Web/Worker/Tools 镜像名和命名卷前缀；多个 worktree 可以并行运行。
-Compose 不再为这些名称提供共享静态默认值，直接执行原始 Compose 命令时必须显式提供
-`COMPOSE_PROJECT_NAME`、`APP_IMAGE`、`WORKER_IMAGE` 和 `TOOLS_IMAGE`。
+本地 Docker 固定使用环境文件中的 `DOCKER_CONTEXT=desktop-linux`、
+`COMPOSE_PROJECT_NAME=staraigc-prodlike`、Web/Worker/Tools 镜像名和
+`COMPOSE_PULL_POLICY=never`；脚本会显式传递 `--context`、`--project-name` 和
+`--env-file`，不根据 worktree 名称生成任何标识，也不支持多个 worktree 共享这套本地栈。
+该 project 的 PostgreSQL 命名卷是固定的，切换 project 或环境文件会得到另一套数据库，
+因此不得把开发环境的 `.env.development`、`.env.local` 或宿主机 `DATABASE_URL` 混入该命令。
+脚本会拒绝宿主机对数据库、Docker context、Compose project、镜像、平台和 R2 变量的隐式覆盖；
+直接执行原始 Compose 命令时也必须从同一份显式环境文件提供这些值。
 本地示例的 `NODE_IMAGE` 使用 DaoCloud 镜像以避免 Docker Hub 在中国网络的超时；
-`PNPM_REGISTRY` 使用可覆盖的国内 npm 镜像，Dockerfile 同时复用 BuildKit pnpm
-下载缓存，避免偶发网络中断导致每次从零下载依赖。
+`PNPM_VERSION`、`PNPM_REGISTRY`、`DATABASE_PROVIDER`、`BUILD_REVISION` 和
+`VITE_APP_URL` 也必须由环境文件或 CI build args 显式提供，Dockerfile 不再提供隐式默认值。
+`PNPM_REGISTRY` 按环境文件固定，Dockerfile 同时复用 BuildKit pnpm 下载缓存，避免偶发网络
+中断导致每次从零下载依赖。
 正式发布必须在 CI 中将已验证的 Node 22 多架构镜像同步到腾讯云 CCR，并将
 `NODE_IMAGE` 替换为带 digest 的 CCR 地址；`PNPM_REGISTRY` 应替换为受控的企业
 代理源或经过审核的镜像源。服务器不现场构建业务镜像。
@@ -276,8 +282,9 @@ docker pull ghcr.io/<owner>/<repository>-worker:sha-<previous-git-sha>
 docker pull ghcr.io/<owner>/<repository>-tools:sha-<previous-git-sha>
 ```
 
-然后由已审核的服务器环境文件通过 `COMPOSE_PROJECT_NAME`、`APP_IMAGE`、`WORKER_IMAGE` 和
-`TOOLS_IMAGE` 把三个服务切回对应 digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
+然后由已审核的服务器环境文件通过 `DOCKER_CONTEXT`、`COMPOSE_PROJECT_NAME`、
+`APP_IMAGE`、`WORKER_IMAGE`、`TOOLS_IMAGE` 和 `COMPOSE_PULL_POLICY` 把三个服务切回对应
+digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
 宿主机目录与备份证明仍必须在目标 CVM 上单独验收。
 若新 migration 与旧镜像不兼容，必须先停止写入，从上线前 custom-format 备份恢复数据库，
 再启动上一镜像；forward-only migration 不能当作数据库回滚。

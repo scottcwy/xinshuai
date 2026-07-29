@@ -81,8 +81,12 @@ jobs:
         with:
           context: .
           build-args: |
+            NODE_IMAGE=node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
+            PNPM_VERSION=${{ env.PNPM_VERSION }}
             DATABASE_PROVIDER=postgres
+            PNPM_REGISTRY=https://registry.npmjs.org
             BUILD_REVISION=${{ github.sha }}
+            VITE_APP_URL=http://localhost:3000
           target: ${{ matrix.target }}
           push: false
 
@@ -129,8 +133,12 @@ jobs:
         with:
           context: .
           build-args: |
+            NODE_IMAGE=node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
+            PNPM_VERSION=${{ env.PNPM_VERSION }}
             DATABASE_PROVIDER=postgres
+            PNPM_REGISTRY=https://registry.npmjs.org
             BUILD_REVISION=${{ github.sha }}
+            VITE_APP_URL=http://localhost:3000
           target: ${{ matrix.target }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}

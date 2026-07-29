@@ -1,9 +1,12 @@
-ARG NODE_IMAGE=node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
-ARG BUILD_REVISION=local
+# syntax=docker/dockerfile:1
+# check=skip=InvalidDefaultArgInFrom
+# NODE_IMAGE is intentionally required from Compose/CI; BuildKit cannot infer
+# a valid FROM reference when a required external build argument is omitted.
+ARG NODE_IMAGE
 FROM ${NODE_IMAGE} AS base
 
-ARG PNPM_VERSION=10.30.0
-RUN npm install --global pnpm@${PNPM_VERSION}
+ARG PNPM_VERSION
+RUN test -n "$PNPM_VERSION" && npm install --global pnpm@${PNPM_VERSION}
 
 # Install dependencies only when needed
 FROM base AS deps
@@ -21,9 +24,11 @@ COPY src/config/db/schema.mysql.ts src/config/db/schema.mysql.ts
 
 # DATABASE_PROVIDER must be set at build time so prebuild / postinstall pick
 # the matching schema template. Production CI passes `DATABASE_PROVIDER=postgres`.
-ARG DATABASE_PROVIDER=postgres
-ARG PNPM_REGISTRY=https://registry.npmjs.org
+ARG DATABASE_PROVIDER
+ARG PNPM_REGISTRY
 ENV DATABASE_PROVIDER=${DATABASE_PROVIDER}
+
+RUN test -n "$DATABASE_PROVIDER" && test -n "$PNPM_REGISTRY"
 
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm config set registry "${PNPM_REGISTRY}" && \
@@ -36,8 +41,11 @@ WORKDIR /app
 
 # Build in production mode without copying runtime configuration or secrets.
 ENV NODE_ENV=production
-ARG VITE_APP_URL=http://localhost:3000
+ARG BUILD_REVISION
+ARG VITE_APP_URL
 ENV VITE_APP_URL=${VITE_APP_URL}
+
+RUN test -n "$BUILD_REVISION" && test -n "$VITE_APP_URL"
 
 COPY . .
 RUN pnpm build
@@ -47,7 +55,10 @@ RUN pnpm build
 FROM deps AS tools
 WORKDIR /app
 
+ARG BUILD_REVISION
 ENV NODE_ENV=production
+RUN test -n "$BUILD_REVISION"
+
 COPY . .
 RUN node scripts/db-setup.mjs
 
@@ -58,6 +69,8 @@ CMD ["pnpm", "db:migrate"]
 FROM base AS media-runtime
 ARG BUILD_REVISION
 WORKDIR /app
+
+RUN test -n "$BUILD_REVISION"
 
 RUN apk add --no-cache ffmpeg && \
     addgroup --system --gid 1001 nodejs && \

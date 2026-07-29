@@ -1,20 +1,82 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
-const NAMED_COMPOSE_VALUES = [
+export const DEFAULT_COMPOSE_FILE = 'compose.prodlike.yml';
+export const DEFAULT_ENV_FILE = 'deploy/compose.env.example';
+
+const REQUIRED_ENV_KEYS = [
+  'STARAIGC_ENV',
+  'DOCKER_CONTEXT',
   'COMPOSE_PROJECT_NAME',
   'APP_IMAGE',
   'WORKER_IMAGE',
   'TOOLS_IMAGE',
   'COMPOSE_PULL_POLICY',
+  'TARGET_PLATFORM',
+  'NODE_IMAGE',
+  'PNPM_VERSION',
+  'PNPM_REGISTRY',
+  'DATABASE_PROVIDER',
+  'POSTGRES_DB',
+  'POSTGRES_USER',
+  'POSTGRES_PASSWORD',
+  'DATABASE_URL',
+  'DB_MAX_CONNECTIONS',
+  'AUTH_URL',
+  'AUTH_SECRET',
+  'BUILD_REVISION',
+  'VITE_APP_URL',
+  'CONFIG_ENCRYPTION_KEY',
+  'MEDIA_PLAYBACK_SECRET',
+  'CADDY_SITE_ADDRESS',
+  'CADDY_BIND_IP',
+  'CADDY_HTTP_PORT',
+  'CADDY_HTTPS_PORT',
+  'MEDIA_TEMP_HOST_PATH',
+  'OPS_BASE_URL',
 ];
 
-function readEnvFile(filePath) {
-  if (!filePath || !existsSync(filePath)) return {};
+const OPTIONAL_ENV_KEYS = [
+  'R2_PUBLIC_BUCKET',
+  'R2_PUBLIC_ENDPOINT',
+  'R2_PUBLIC_DOMAIN',
+  'R2_PUBLIC_ACCESS_KEY',
+  'R2_PUBLIC_SECRET_KEY',
+  'R2_PRIVATE_BUCKET',
+  'R2_PRIVATE_ENDPOINT',
+  'R2_PRIVATE_ACCESS_KEY',
+  'R2_PRIVATE_SECRET_KEY',
+];
+
+const ENV_FILE_KEYS = [...REQUIRED_ENV_KEYS, ...OPTIONAL_ENV_KEYS];
+
+// These values must come from the selected env file. Passing them through from
+// a shell is exactly how a host development database or another Docker daemon
+// silently wins over the intended Compose target.
+const AMBIENT_CONFIG_KEYS = [...ENV_FILE_KEYS, 'DOCKER_HOST'];
+
+const PROCESS_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'NO_COLOR',
+  'PNPM_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_CACHE_HOME',
+];
+
+export function readEnvFile(filePath) {
+  if (!filePath || !existsSync(resolve(filePath))) {
+    throw new Error(
+      `Compose env file does not exist: ${filePath || '<empty>'}`
+    );
+  }
 
   const values = {};
-  for (const line of readFileSync(filePath, 'utf8').split('\n')) {
+  for (const line of readFileSync(resolve(filePath), 'utf8').split('\n')) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
 
@@ -34,48 +96,135 @@ function readEnvFile(filePath) {
   return values;
 }
 
-function worktreeSlug(worktreeRoot) {
-  const directory = basename(worktreeRoot)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
-  return directory || 'worktree';
+function requireEnvValue(environment, key) {
+  if (!environment[key]?.trim()) {
+    throw new Error(`Compose env file requires ${key}`);
+  }
 }
 
-export function getWorktreeIdentity(worktreeRoot = process.cwd()) {
-  const absoluteRoot = resolve(worktreeRoot);
-  const pathHash = createHash('sha256')
-    .update(absoluteRoot)
-    .digest('hex')
-    .slice(0, 10);
-  const projectName = `staraigc-${worktreeSlug(absoluteRoot)}-${pathHash}`;
+function requireEnvKey(environment, key) {
+  if (!Object.prototype.hasOwnProperty.call(environment, key)) {
+    throw new Error(`Compose env file requires an entry for ${key}`);
+  }
+}
 
-  return { projectName };
+export function validateComposeEnvironment(environment) {
+  for (const key of REQUIRED_ENV_KEYS) requireEnvValue(environment, key);
+  for (const key of OPTIONAL_ENV_KEYS) requireEnvKey(environment, key);
+
+  if (!['local-prodlike', 'production'].includes(environment.STARAIGC_ENV)) {
+    throw new Error(
+      `Unsupported STARAIGC_ENV=${environment.STARAIGC_ENV}; expected local-prodlike or production`
+    );
+  }
+
+  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(environment.COMPOSE_PROJECT_NAME)) {
+    throw new Error(
+      `Invalid COMPOSE_PROJECT_NAME=${environment.COMPOSE_PROJECT_NAME}`
+    );
+  }
+
+  if (environment.DATABASE_PROVIDER !== 'postgres') {
+    throw new Error(
+      `Compose deployment requires DATABASE_PROVIDER=postgres, got ${environment.DATABASE_PROVIDER}`
+    );
+  }
+
+  let databaseUrl;
+  try {
+    databaseUrl = new URL(environment.DATABASE_URL);
+  } catch {
+    throw new Error('DATABASE_URL must be a valid PostgreSQL URL');
+  }
+
+  if (
+    !['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
+    databaseUrl.hostname !== 'postgres'
+  ) {
+    throw new Error(
+      `DATABASE_URL must point to the Compose postgres service, got ${databaseUrl.hostname || '<missing>'}`
+    );
+  }
+
+  const databaseName = decodeURIComponent(
+    databaseUrl.pathname.replace(/^\//, '')
+  );
+  if (databaseName !== environment.POSTGRES_DB) {
+    throw new Error(
+      `DATABASE_URL database ${databaseName || '<missing>'} must match POSTGRES_DB ${environment.POSTGRES_DB}`
+    );
+  }
+
+  if (environment.DOCKER_HOST) {
+    throw new Error('DOCKER_HOST must not be supplied in a Compose env file');
+  }
+}
+
+export function assertLocalComposeEnvironment(environment) {
+  if (environment.STARAIGC_ENV !== 'local-prodlike') {
+    throw new Error(
+      `Local Compose commands require STARAIGC_ENV=local-prodlike, got ${environment.STARAIGC_ENV}`
+    );
+  }
+
+  if (environment.COMPOSE_PROJECT_NAME !== 'staraigc-prodlike') {
+    throw new Error(
+      `Local Compose commands require COMPOSE_PROJECT_NAME=staraigc-prodlike, got ${environment.COMPOSE_PROJECT_NAME}`
+    );
+  }
+}
+
+function assertNoAmbientOverrides(environment, ambientEnvironment) {
+  const conflicts = AMBIENT_CONFIG_KEYS.filter((key) =>
+    Object.prototype.hasOwnProperty.call(ambientEnvironment, key)
+  );
+
+  if (conflicts.length > 0) {
+    throw new Error(
+      `Unset ambient environment variable ${conflicts.join(', ')}; Compose values must come only from the explicit env file`
+    );
+  }
 }
 
 export function getComposeEnvironment(
-  worktreeRoot = process.cwd(),
-  baseEnvironment = process.env,
-  envFile
+  envFile = DEFAULT_ENV_FILE,
+  ambientEnvironment = process.env
 ) {
-  const identity = getWorktreeIdentity(worktreeRoot);
-  const envFileValues = readEnvFile(envFile);
-  const environment = { ...baseEnvironment };
-  const configuredValue = (name) =>
-    baseEnvironment[name] || envFileValues[name] || '';
-
-  const defaults = {
-    COMPOSE_PROJECT_NAME: identity.projectName,
-    APP_IMAGE: `${identity.projectName}-app:prodlike`,
-    WORKER_IMAGE: `${identity.projectName}-media-worker:prodlike`,
-    TOOLS_IMAGE: `${identity.projectName}-tools:prodlike`,
-    COMPOSE_PULL_POLICY: 'never',
-  };
-
-  for (const name of NAMED_COMPOSE_VALUES) {
-    if (!configuredValue(name)) environment[name] = defaults[name];
-  }
-
+  const environment = readEnvFile(envFile);
+  validateComposeEnvironment(environment);
+  assertNoAmbientOverrides(environment, ambientEnvironment);
   return environment;
+}
+
+export function getComposeCommand(
+  envFile = DEFAULT_ENV_FILE,
+  environment = getComposeEnvironment(envFile)
+) {
+  return [
+    '--context',
+    environment.DOCKER_CONTEXT,
+    'compose',
+    '--project-name',
+    environment.COMPOSE_PROJECT_NAME,
+    '--env-file',
+    envFile,
+    '-f',
+    DEFAULT_COMPOSE_FILE,
+    '--profile',
+    'tools',
+  ];
+}
+
+export function getCommandEnvironment(
+  explicitEnvironment = {},
+  overrides = {},
+  ambientEnvironment = process.env
+) {
+  const inherited = Object.fromEntries(
+    PROCESS_ENV_KEYS.filter((key) =>
+      Object.prototype.hasOwnProperty.call(ambientEnvironment, key)
+    ).map((key) => [key, ambientEnvironment[key]])
+  );
+
+  return { ...inherited, ...explicitEnvironment, ...overrides };
 }

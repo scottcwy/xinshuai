@@ -44,9 +44,33 @@ test('Docker build context never includes the production environment file', asyn
 
 test('Dockerfile selects the database provider without a production env file', async () => {
   const dockerfile = await fs.readFile(path.join(root, 'Dockerfile'), 'utf8');
+  const workflow = await fs.readFile(
+    path.join(root, '.github/workflows/backend-quality.yml'),
+    'utf8'
+  );
 
-  assert.match(dockerfile, /ARG DATABASE_PROVIDER=postgres/);
+  assert.match(dockerfile, /^ARG NODE_IMAGE$/m);
+  assert.match(dockerfile, /^ARG PNPM_VERSION$/m);
+  assert.match(dockerfile, /^ARG DATABASE_PROVIDER$/m);
+  assert.match(dockerfile, /^ARG PNPM_REGISTRY$/m);
+  assert.match(dockerfile, /^ARG VITE_APP_URL$/m);
+  assert.doesNotMatch(
+    dockerfile,
+    /^ARG (NODE_IMAGE|PNPM_VERSION|DATABASE_PROVIDER|PNPM_REGISTRY|VITE_APP_URL)=/m
+  );
   assert.match(dockerfile, /ENV DATABASE_PROVIDER=\$\{DATABASE_PROVIDER\}/);
+  assert.match(dockerfile, /^ARG BUILD_REVISION$/m);
+  assert.doesNotMatch(dockerfile, /ARG BUILD_REVISION=local/);
+  assert.match(dockerfile, /RUN test -n "\$BUILD_REVISION"/);
+  assert.match(dockerfile, /RUN test -n "\$DATABASE_PROVIDER"/);
+  assert.match(
+    dockerfile,
+    /RUN test -n "\$DATABASE_PROVIDER" && test -n "\$PNPM_REGISTRY"/
+  );
+  assert.match(
+    dockerfile,
+    /RUN test -n "\$BUILD_REVISION" && test -n "\$VITE_APP_URL"/
+  );
   assert.match(dockerfile, /npm install --global pnpm@\$\{PNPM_VERSION\}/);
   assert.doesNotMatch(dockerfile, /corepack prepare/);
   assert.match(dockerfile, /FROM deps AS tools/);
@@ -55,4 +79,17 @@ test('Dockerfile selects the database provider without a production env file', a
   assert.match(dockerfile, /COPY --from=builder[^\n]*\/app\/\.output/);
   assert.match(dockerfile, /COPY --from=tools[^\n]*node_modules/);
   assert.doesNotMatch(dockerfile, /\.env\.production/);
+  for (const buildArg of [
+    'NODE_IMAGE',
+    'PNPM_VERSION',
+    'DATABASE_PROVIDER',
+    'PNPM_REGISTRY',
+    'BUILD_REVISION',
+    'VITE_APP_URL',
+  ]) {
+    assert.match(
+      workflow,
+      new RegExp(`${buildArg}=(?:\\$\\{\\{[^}]+\\}\\}|[^\\n]+)`)
+    );
+  }
 });

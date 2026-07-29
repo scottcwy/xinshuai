@@ -1,28 +1,25 @@
 import { spawnSync } from 'node:child_process';
 
-import { getComposeEnvironment } from './prodlike-compose-config.mjs';
+import {
+  assertLocalComposeEnvironment,
+  DEFAULT_ENV_FILE,
+  getCommandEnvironment,
+  getComposeCommand,
+  getComposeEnvironment,
+} from './prodlike-compose-config.mjs';
 
-const composeFile = 'compose.prodlike.yml';
-const envFile =
-  process.env.OPS_COMPOSE_ENV_FILE || 'deploy/compose.env.example';
-const composeEnvironment = getComposeEnvironment(
-  process.cwd(),
-  process.env,
-  envFile
-);
+const envFile = process.env.OPS_COMPOSE_ENV_FILE || DEFAULT_ENV_FILE;
+const composeEnvironment = getComposeEnvironment(envFile, process.env);
+assertLocalComposeEnvironment(composeEnvironment);
+const compose = getComposeCommand(envFile, composeEnvironment);
 
 const result = spawnSync(
   'docker',
-  [
-    'compose',
-    '--env-file',
-    envFile,
-    '-f',
-    composeFile,
-    'down',
-    ...process.argv.slice(2),
-  ],
-  { env: composeEnvironment, stdio: 'inherit' }
+  [...compose, 'down', ...process.argv.slice(2)],
+  {
+    env: getCommandEnvironment(composeEnvironment),
+    stdio: 'inherit',
+  }
 );
 
 if (result.error) throw result.error;
