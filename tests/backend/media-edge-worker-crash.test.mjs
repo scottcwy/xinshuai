@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { describe } from 'node:test';
+import test, { afterEach, describe } from 'node:test';
 
 import {
   createBarrier,
@@ -261,284 +261,304 @@ if (!isBackendTestRuntime) {
     return { assetId, jobId, now };
   }
 
-  describe('worker claim: crash after claim, before download', () => {
-    test('expired lease allows second worker to take over', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const now = new Date();
-      // First worker claims
-      const claimed = await claimNextMediaJob({
-        workerId: 'worker-crash-1',
-        now,
-      });
-      assert.ok(claimed, 'first worker must claim');
-      assert.equal(claimed.job.leaseOwner, 'worker-crash-1');
-
-      // Simulate crash: lease expires
-      const afterLease = new Date(
-        now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1
-      );
-      // Manually expire the lease in DB
-      await db()
-        .update(mediaJob)
-        .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
-        .where(eq(mediaJob.id, jobId));
-
-      // Second worker claims the same job
-      const claimed2 = await claimNextMediaJob({
-        workerId: 'worker-takeover-2',
-        now: afterLease,
-      });
-      assert.ok(claimed2, 'second worker must claim expired job');
-      assert.equal(claimed2.job.leaseOwner, 'worker-takeover-2');
-      assert.equal(claimed2.job.id, jobId);
+  describe('PostgreSQL media worker edge cases', { concurrency: false }, () => {
+    afterEach(async () => {
+      await db().delete(systemAlert);
+      await db().delete(mediaJob);
+      await db().delete(mediaAsset);
     });
-  });
 
-  describe('worker claim: only one valid lease owner at a time', () => {
-    test('concurrent claims with SKIP LOCKED: only one wins', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const now = new Date();
-      const results = await runConcurrent(5, (i) =>
-        claimNextMediaJob({ workerId: `worker-race-${i}`, now })
-      );
-      const winners = results.filter(
-        (r) => r.status === 'fulfilled' && r.value !== null
-      );
-      assert.equal(winners.length, 1, 'exactly one worker must win the claim');
-    });
-  });
-
-  describe('old worker cannot overwrite new worker state', () => {
-    test('renewMediaJobLease fails for old owner after takeover', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const now = new Date();
-      // Worker 1 claims
-      await claimNextMediaJob({ workerId: 'worker-old', now });
-      // Expire lease and let worker 2 take over
-      await db()
-        .update(mediaJob)
-        .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
-        .where(eq(mediaJob.id, jobId));
-      const afterLease = new Date(
-        now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1
-      );
-      await claimNextMediaJob({ workerId: 'worker-new', now: afterLease });
-
-      // Old worker tries to renew → must fail
-      await assert.rejects(
-        renewMediaJobLease({ jobId, workerId: 'worker-old', now: afterLease }),
-        (err) => err.code === 'MEDIA_LEASE_REQUIRED'
-      );
-    });
-  });
-
-  describe('attempts not double-incremented', () => {
-    test('two sequential claims increment attempts correctly', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const now = new Date();
-      const first = await claimNextMediaJob({ workerId: 'w1', now });
-      assert.equal(Number(first.job.attempts), 1);
-
-      // Expire and re-claim
-      await db()
-        .update(mediaJob)
-        .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
-        .where(eq(mediaJob.id, jobId));
-      const second = await claimNextMediaJob({
-        workerId: 'w2',
-        now: new Date(now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1),
-      });
-      assert.equal(Number(second.job.attempts), 2);
-    });
-  });
-
-  describe('retry exhausted generates exactly one critical alert', () => {
-    test('attempts at max → job marked failed with one alert', async () => {
-      const { assetId, jobId } = await seedVideoJob({
-        attempts: MEDIA_MAX_JOB_ATTEMPTS,
-        jobStatus: 'running',
-        leaseOwner: 'w-old',
-        leaseExpiresAt: new Date(Date.now() - 1000),
-      });
-      const now = new Date();
-      // Claim should detect attempts >= max and mark failed
-      const result = await claimNextMediaJob({ workerId: 'w-final', now });
-      assert.equal(
-        result,
-        null,
-        'no job should be returned when retries exhausted'
-      );
-
-      // Verify job is failed
-      const [job] = await db()
-        .select()
-        .from(mediaJob)
-        .where(eq(mediaJob.id, jobId))
-        .limit(1);
-      assert.equal(job.status, 'failed');
-      assert.equal(job.errorCode, 'MEDIA_RETRY_EXHAUSTED');
-
-      // Verify exactly one critical alert
-      const alerts = await db()
-        .select()
-        .from(systemAlert)
-        .where(
-          and(
-            eq(systemAlert.type, 'media_failure'),
-            eq(systemAlert.severity, 'critical')
-          )
-        );
-      const matchingAlerts = alerts.filter((a) => a.message.includes(jobId));
-      assert.equal(
-        matchingAlerts.length,
-        1,
-        'exactly one critical alert per exhausted job'
-      );
-    });
-  });
-
-  describe('processNextMediaJob: FFmpeg failure cleans up R2 objects', () => {
-    test('failed transcode does not leave orphan R2 objects', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-worker-'));
-      const fakeStore = createFakeR2ObjectStore();
-      const fakeDownload = createFakeDownload();
-      const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'fail' });
-
-      // Override env for temp dir
-      const origTempDir = process.env.MEDIA_TEMP_DIR;
-      process.env.MEDIA_TEMP_DIR = tempDir;
-
-      try {
-        const processed = await processNextMediaJob({
-          workerId: 'worker-fail-test',
-          objectStore: fakeStore,
-          downloadObject: fakeDownload.download,
-          ffmpegRunner: fakeFfmpeg.run,
+    describe('worker claim: crash after claim, before download', () => {
+      test('expired lease allows second worker to take over', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        // First worker claims
+        const claimed = await claimNextMediaJob({
+          workerId: 'worker-crash-1',
+          now,
         });
-        assert.equal(processed, true, 'job was processed');
-        // FFmpeg failed → no objects should remain in store
+        assert.ok(claimed, 'first worker must claim');
+        assert.equal(claimed.job.leaseOwner, 'worker-crash-1');
+
+        // Simulate crash: lease expires
+        const afterLease = new Date(
+          now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1
+        );
+        // Manually expire the lease in DB
+        await db()
+          .update(mediaJob)
+          .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
+          .where(eq(mediaJob.id, jobId));
+
+        // Second worker claims the same job
+        const claimed2 = await claimNextMediaJob({
+          workerId: 'worker-takeover-2',
+          now: afterLease,
+        });
+        assert.ok(claimed2, 'second worker must claim expired job');
+        assert.equal(claimed2.job.leaseOwner, 'worker-takeover-2');
+        assert.equal(claimed2.job.id, jobId);
+      });
+    });
+
+    describe('worker claim: only one valid lease owner at a time', () => {
+      test('concurrent claims with SKIP LOCKED: only one wins', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        const results = await runConcurrent(5, (i) =>
+          claimNextMediaJob({ workerId: `worker-race-${i}`, now })
+        );
+        const winners = results.filter(
+          (r) => r.status === 'fulfilled' && r.value !== null
+        );
         assert.equal(
-          fakeStore.keysForBucket('private-business').length,
-          0,
-          'no orphan R2 objects'
+          winners.length,
+          1,
+          'exactly one worker must win the claim'
         );
-      } finally {
-        if (origTempDir !== undefined) process.env.MEDIA_TEMP_DIR = origTempDir;
-        else delete process.env.MEDIA_TEMP_DIR;
-        await rm(tempDir, { recursive: true, force: true });
-      }
+      });
     });
-  });
 
-  describe('processNextMediaJob: partial HLS upload then crash', () => {
-    test('partial segments are cleaned up on failure', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-partial-'));
-      // Fail on 2nd put (after first segment uploaded)
-      const fakeStore = createFakeR2ObjectStore({ failPutAfter: 1 });
-      const fakeDownload = createFakeDownload();
-      const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+    describe('old worker cannot overwrite new worker state', () => {
+      test('renewMediaJobLease fails for old owner after takeover', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        // Worker 1 claims
+        await claimNextMediaJob({ workerId: 'worker-old', now });
+        // Expire lease and let worker 2 take over
+        await db()
+          .update(mediaJob)
+          .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
+          .where(eq(mediaJob.id, jobId));
+        const afterLease = new Date(
+          now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1
+        );
+        await claimNextMediaJob({ workerId: 'worker-new', now: afterLease });
 
-      const origTempDir = process.env.MEDIA_TEMP_DIR;
-      process.env.MEDIA_TEMP_DIR = tempDir;
+        // Old worker tries to renew → must fail
+        await assert.rejects(
+          renewMediaJobLease({
+            jobId,
+            workerId: 'worker-old',
+            now: afterLease,
+          }),
+          (err) => err.code === 'MEDIA_LEASE_REQUIRED'
+        );
+      });
+    });
 
-      try {
-        const processed = await processNextMediaJob({
-          workerId: 'worker-partial-test',
-          objectStore: fakeStore,
-          downloadObject: fakeDownload.download,
-          ffmpegRunner: fakeFfmpeg.run,
+    describe('attempts not double-incremented', () => {
+      test('two sequential claims increment attempts correctly', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        const first = await claimNextMediaJob({ workerId: 'w1', now });
+        assert.equal(Number(first.job.attempts), 1);
+
+        // Expire and re-claim
+        await db()
+          .update(mediaJob)
+          .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
+          .where(eq(mediaJob.id, jobId));
+        const second = await claimNextMediaJob({
+          workerId: 'w2',
+          now: new Date(now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1),
         });
-        assert.equal(processed, true);
-        // After failure, compensation should have deleted uploaded objects
+        assert.equal(Number(second.job.attempts), 2);
+      });
+    });
+
+    describe('retry exhausted generates exactly one critical alert', () => {
+      test('attempts at max → job marked failed with one alert', async () => {
+        const { assetId, jobId } = await seedVideoJob({
+          attempts: MEDIA_MAX_JOB_ATTEMPTS,
+          jobStatus: 'running',
+          leaseOwner: 'w-old',
+          leaseExpiresAt: new Date(Date.now() - 1000),
+        });
+        const now = new Date();
+        // Claim should detect attempts >= max and mark failed
+        const result = await claimNextMediaJob({ workerId: 'w-final', now });
         assert.equal(
-          fakeStore.keysForBucket('private-business').length,
-          0,
-          'partial uploads cleaned'
+          result,
+          null,
+          'no job should be returned when retries exhausted'
         );
-      } finally {
-        if (origTempDir !== undefined) process.env.MEDIA_TEMP_DIR = origTempDir;
-        else delete process.env.MEDIA_TEMP_DIR;
-        await rm(tempDir, { recursive: true, force: true });
-      }
-    });
-  });
 
-  describe('processNextMediaJob: temp directory cleaned after processing', () => {
-    test('work directory is removed after success or failure', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-cleanup-'));
-      const fakeStore = createFakeR2ObjectStore();
-      const fakeDownload = createFakeDownload();
-      const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
-
-      const origTempDir = process.env.MEDIA_TEMP_DIR;
-      process.env.MEDIA_TEMP_DIR = tempDir;
-
-      try {
-        await processNextMediaJob({
-          workerId: 'worker-cleanup-test',
-          objectStore: fakeStore,
-          downloadObject: fakeDownload.download,
-          ffmpegRunner: fakeFfmpeg.run,
-        });
-        // After processing, no worker-* subdirectories should remain
-        const entries = await readdir(tempDir);
-        const workerDirs = entries.filter((e) => e.startsWith('worker-'));
-        assert.equal(
-          workerDirs.length,
-          0,
-          'temp work directories must be cleaned'
-        );
-      } finally {
-        if (origTempDir !== undefined) process.env.MEDIA_TEMP_DIR = origTempDir;
-        else delete process.env.MEDIA_TEMP_DIR;
-        await rm(tempDir, { recursive: true, force: true });
-      }
-    });
-  });
-
-  describe('asset/job state combinations remain legal', () => {
-    test('after failed job, asset stays processing if attempts remain', async () => {
-      const { assetId, jobId } = await seedVideoJob();
-      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-state-'));
-      const fakeStore = createFakeR2ObjectStore();
-      const fakeDownload = createFakeDownload({ shouldFail: true });
-      const fakeFfmpeg = createFakeFfmpegRunner();
-
-      const origTempDir = process.env.MEDIA_TEMP_DIR;
-      process.env.MEDIA_TEMP_DIR = tempDir;
-
-      try {
-        await processNextMediaJob({
-          workerId: 'worker-state-test',
-          objectStore: fakeStore,
-          downloadObject: fakeDownload.download,
-          ffmpegRunner: fakeFfmpeg.run,
-        });
-        // attempts was 0 → now 1, which is < MAX(3), so job goes back to pending
+        // Verify job is failed
         const [job] = await db()
           .select()
           .from(mediaJob)
           .where(eq(mediaJob.id, jobId))
           .limit(1);
-        assert.equal(
-          job.status,
-          'pending',
-          'job returns to pending when attempts remain'
-        );
-        const [asset] = await db()
+        assert.equal(job.status, 'failed');
+        assert.equal(job.errorCode, 'MEDIA_RETRY_EXHAUSTED');
+
+        // Verify exactly one critical alert
+        const alerts = await db()
           .select()
-          .from(mediaAsset)
-          .where(eq(mediaAsset.id, assetId))
-          .limit(1);
-        assert.equal(asset.status, 'processing', 'asset stays processing');
-      } finally {
-        if (origTempDir !== undefined) process.env.MEDIA_TEMP_DIR = origTempDir;
-        else delete process.env.MEDIA_TEMP_DIR;
-        await rm(tempDir, { recursive: true, force: true });
-      }
+          .from(systemAlert)
+          .where(
+            and(
+              eq(systemAlert.type, 'media_failure'),
+              eq(systemAlert.severity, 'critical')
+            )
+          );
+        const matchingAlerts = alerts.filter((a) => a.message.includes(jobId));
+        assert.equal(
+          matchingAlerts.length,
+          1,
+          'exactly one critical alert per exhausted job'
+        );
+      });
+    });
+
+    describe('processNextMediaJob: FFmpeg failure cleans up R2 objects', () => {
+      test('failed transcode does not leave orphan R2 objects', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-worker-'));
+        const fakeStore = createFakeR2ObjectStore();
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'fail' });
+
+        // Override env for temp dir
+        const origTempDir = process.env.MEDIA_TEMP_DIR;
+        process.env.MEDIA_TEMP_DIR = tempDir;
+
+        try {
+          const processed = await processNextMediaJob({
+            workerId: 'worker-fail-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+          assert.equal(processed, true, 'job was processed');
+          // FFmpeg failed → no objects should remain in store
+          assert.equal(
+            fakeStore.keysForBucket('private-business').length,
+            0,
+            'no orphan R2 objects'
+          );
+        } finally {
+          if (origTempDir !== undefined)
+            process.env.MEDIA_TEMP_DIR = origTempDir;
+          else delete process.env.MEDIA_TEMP_DIR;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+    });
+
+    describe('processNextMediaJob: partial HLS upload then crash', () => {
+      test('partial segments are cleaned up on failure', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-partial-'));
+        // Fail on 2nd put (after first segment uploaded)
+        const fakeStore = createFakeR2ObjectStore({ failPutAfter: 1 });
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+
+        const origTempDir = process.env.MEDIA_TEMP_DIR;
+        process.env.MEDIA_TEMP_DIR = tempDir;
+
+        try {
+          const processed = await processNextMediaJob({
+            workerId: 'worker-partial-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+          assert.equal(processed, true);
+          // After failure, compensation should have deleted uploaded objects
+          assert.equal(
+            fakeStore.keysForBucket('private-business').length,
+            0,
+            'partial uploads cleaned'
+          );
+        } finally {
+          if (origTempDir !== undefined)
+            process.env.MEDIA_TEMP_DIR = origTempDir;
+          else delete process.env.MEDIA_TEMP_DIR;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+    });
+
+    describe('processNextMediaJob: temp directory cleaned after processing', () => {
+      test('work directory is removed after success or failure', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-cleanup-'));
+        const fakeStore = createFakeR2ObjectStore();
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+
+        const origTempDir = process.env.MEDIA_TEMP_DIR;
+        process.env.MEDIA_TEMP_DIR = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-cleanup-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+          // After processing, no worker-* subdirectories should remain
+          const entries = await readdir(tempDir);
+          const workerDirs = entries.filter((e) => e.startsWith('worker-'));
+          assert.equal(
+            workerDirs.length,
+            0,
+            'temp work directories must be cleaned'
+          );
+        } finally {
+          if (origTempDir !== undefined)
+            process.env.MEDIA_TEMP_DIR = origTempDir;
+          else delete process.env.MEDIA_TEMP_DIR;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+    });
+
+    describe('asset/job state combinations remain legal', () => {
+      test('after failed job, asset stays processing if attempts remain', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-state-'));
+        const fakeStore = createFakeR2ObjectStore();
+        const fakeDownload = createFakeDownload({ shouldFail: true });
+        const fakeFfmpeg = createFakeFfmpegRunner();
+
+        const origTempDir = process.env.MEDIA_TEMP_DIR;
+        process.env.MEDIA_TEMP_DIR = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-state-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+          // attempts was 0 → now 1, which is < MAX(3), so job goes back to pending
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(
+            job.status,
+            'pending',
+            'job returns to pending when attempts remain'
+          );
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          assert.equal(asset.status, 'processing', 'asset stays processing');
+        } finally {
+          if (origTempDir !== undefined)
+            process.env.MEDIA_TEMP_DIR = origTempDir;
+          else delete process.env.MEDIA_TEMP_DIR;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
     });
   });
 }
