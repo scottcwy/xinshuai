@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { auditLog, course, courseAccessGrant, user } from '@/config/db/schema';
+import { isValidAccessDays } from '@/lib/access-days';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -40,10 +41,10 @@ function assertReason(value: unknown) {
 }
 
 function assertDays(value: unknown) {
-  if (!Number.isInteger(value) || (value as number) <= 0) {
-    throw grantError('COURSE_ACCESS_GRANT_INVALID', 'days 必须是正整数');
+  if (!isValidAccessDays(value)) {
+    throw grantError('COURSE_ACCESS_GRANT_INVALID', 'days 必须是有效的正整数');
   }
-  return value as number;
+  return value;
 }
 
 async function getRestrictedCourseOrThrow(query: any, courseId: string) {

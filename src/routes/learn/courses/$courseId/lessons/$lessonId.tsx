@@ -110,6 +110,9 @@ function LearnerLessonPage() {
     },
     [lessonId, saveProgress]
   );
+  const handleSyncError = useCallback((error: unknown) => {
+    setSyncError(error instanceof Error ? error.message : '进度未同步');
+  }, []);
 
   if (
     coursesQuery.isPending ||
@@ -272,11 +275,7 @@ function LearnerLessonPage() {
               lessonId={lessonId}
               initialPosition={current.positionSeconds}
               onSavePosition={savePosition}
-              onSyncError={(error) =>
-                setSyncError(
-                  error instanceof Error ? error.message : '进度未同步'
-                )
-              }
+              onSyncError={handleSyncError}
             />
           </div>
         ) : null}

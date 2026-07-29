@@ -71,6 +71,8 @@ export interface DataTableProps<T> {
     refresh?: string;
     retry?: string;
     reload?: string;
+    columns?: string;
+    columnVisibility?: string;
     total?: (count: number) => string;
     previous?: string;
     next?: string;
@@ -244,7 +246,9 @@ export function DataTable<T>({
                   m['common.search.placeholder']()
                 }
                 aria-label={
-                  searchPlaceholder || m['common.search.placeholder']()
+                  searchPlaceholder ||
+                  labels?.searchPlaceholder ||
+                  m['common.search.placeholder']()
                 }
                 className="h-9 pl-8"
               />
@@ -265,8 +269,10 @@ export function DataTable<T>({
                         variant="outline"
                         size="icon-lg"
                         className="size-11 sm:size-9"
-                        aria-label={m['common.table.columns']()}
-                        title={m['common.table.columns']()}
+                        aria-label={
+                          labels?.columns ?? m['common.table.columns']()
+                        }
+                        title={labels?.columns ?? m['common.table.columns']()}
                       />
                     }
                   >
@@ -274,7 +280,8 @@ export function DataTable<T>({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuLabel>
-                      {m['common.table.column_visibility']()}
+                      {labels?.columnVisibility ??
+                        m['common.table.column_visibility']()}
                     </DropdownMenuLabel>
                     {table.getAllLeafColumns().map((column) => (
                       <DropdownMenuCheckboxItem
@@ -302,8 +309,8 @@ export function DataTable<T>({
                   className="size-11 sm:size-9"
                   onClick={handleRefresh}
                   disabled={busy}
-                  aria-label={m['common.table.refresh']()}
-                  title={m['common.table.refresh']()}
+                  aria-label={labels?.refresh ?? m['common.table.refresh']()}
+                  title={labels?.refresh ?? m['common.table.refresh']()}
                 >
                   <RefreshCw
                     className={cn(

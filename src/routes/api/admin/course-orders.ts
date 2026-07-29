@@ -8,6 +8,7 @@ import {
   createCourseOrder,
   listCourseOrders,
 } from '@/modules/course-orders/service';
+import { isValidAccessDays } from '@/lib/access-days';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -51,8 +52,7 @@ async function POST({ request }: { request: Request }) {
       (body.amountCents as number) < 0 ||
       typeof body.paymentMethod !== 'string' ||
       !body.paymentMethod.trim() ||
-      !Number.isInteger(body.accessDays) ||
-      (body.accessDays as number) <= 0 ||
+      !isValidAccessDays(body.accessDays) ||
       (body.externalTradeNo !== undefined &&
         body.externalTradeNo !== null &&
         typeof body.externalTradeNo !== 'string')

@@ -13,6 +13,8 @@ import {
   revokeCourseAccessGrantInTransaction,
   type GrantAuditContext,
 } from '@/modules/course-access/lifecycle-service';
+import { isValidAccessDays } from '@/lib/access-days';
+import { isDatabaseUniqueConflict } from '@/lib/database-errors';
 import { getUuid } from '@/lib/hash';
 
 const MAX_PAYMENT_METHOD_LENGTH = 100;
@@ -35,10 +37,10 @@ function assertAmountCents(value: unknown) {
 }
 
 function assertAccessDays(value: unknown) {
-  if (!Number.isInteger(value) || (value as number) <= 0) {
-    throw orderError('COURSE_ORDER_INVALID', 'accessDays 必须是正整数');
+  if (!isValidAccessDays(value)) {
+    throw orderError('COURSE_ORDER_INVALID', 'accessDays 必须是有效的正整数');
   }
-  return value as number;
+  return value;
 }
 
 function assertPaymentMethod(value: unknown) {
@@ -162,15 +164,6 @@ async function writeOrderAudit(
   });
 }
 
-function isUniqueConflict(error: unknown) {
-  const typed = error as { code?: unknown; message?: unknown } | null;
-  return (
-    typed?.code === '23505' ||
-    (typeof typed?.message === 'string' &&
-      /unique|duplicate/i.test(typed.message))
-  );
-}
-
 export async function createCourseOrder(input: {
   userId: string;
   courseId: string;
@@ -250,7 +243,7 @@ export async function createCourseOrder(input: {
       return created;
     });
   } catch (error) {
-    if (isUniqueConflict(error)) {
+    if (isDatabaseUniqueConflict(error, 'uq_course_order_external_trade')) {
       throw orderError(
         'COURSE_ORDER_EXTERNAL_TRADE_CONFLICT',
         'externalTradeNo 已被使用'

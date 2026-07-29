@@ -425,7 +425,7 @@ function CourseAssignmentsPage() {
 
       <AdminPageHeader
         eyebrow="管理后台 / 学院运营"
-        title={`课程作业 · ${course?.title ?? courseId}`}
+        title={`课程作业 · ${course?.title || '未命名课程'}`}
         description="作业归属当前课程；保存生成不可变版本，学员始终看到已发布版本。"
         action={
           canWrite ? (
@@ -490,9 +490,6 @@ function CourseAssignmentsPage() {
                         <Badge variant="destructive">有未发布修改</Badge>
                       )}
                   </div>
-                  <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
-                    {assignment.id}
-                  </p>
                   <dl className="text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                     <div>
                       <dt className="inline">开放：</dt>

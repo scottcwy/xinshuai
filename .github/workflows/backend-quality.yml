@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.10-alpine
+        image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
         env:
           POSTGRES_USER: staraigc
           POSTGRES_PASSWORD: staraigc-ci
@@ -80,7 +80,13 @@ jobs:
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: .
-          build-args: DATABASE_PROVIDER=postgres
+          build-args: |
+            NODE_IMAGE=node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
+            PNPM_VERSION=${{ env.PNPM_VERSION }}
+            DATABASE_PROVIDER=postgres
+            PNPM_REGISTRY=https://registry.npmjs.org
+            BUILD_REVISION=${{ github.sha }}
+            VITE_APP_URL=http://localhost:3000
           target: ${{ matrix.target }}
           push: false
 
@@ -126,7 +132,13 @@ jobs:
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: .
-          build-args: DATABASE_PROVIDER=postgres
+          build-args: |
+            NODE_IMAGE=node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
+            PNPM_VERSION=${{ env.PNPM_VERSION }}
+            DATABASE_PROVIDER=postgres
+            PNPM_REGISTRY=https://registry.npmjs.org
+            BUILD_REVISION=${{ github.sha }}
+            VITE_APP_URL=http://localhost:3000
           target: ${{ matrix.target }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}

@@ -8,6 +8,7 @@ import {
 } from '@/modules/courses/content-service';
 import { courseErrorResponse } from '@/modules/courses/http';
 import { parseAdminCourseListFilters } from '@/modules/courses/list-policy';
+import { isValidAccessDays } from '@/lib/access-days';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -52,8 +53,7 @@ async function POST({ request }: { request: Request }) {
         typeof body.accessPolicy !== 'string') ||
       (body.accessDays !== undefined &&
         body.accessDays !== null &&
-        (!Number.isInteger(body.accessDays) ||
-          (body.accessDays as number) <= 0)) ||
+        !isValidAccessDays(body.accessDays)) ||
       (body.sortOrder !== undefined && !Number.isInteger(body.sortOrder))
     ) {
       return respErr('VALIDATION_ERROR', '课程字段类型无效');

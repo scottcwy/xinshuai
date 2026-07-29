@@ -56,6 +56,28 @@ describe('learner route surface', () => {
 });
 
 describe('learner playback', () => {
+  it('keeps HLS lifecycle independent from parent progress refreshes', () => {
+    const source = read('src/components/learner/hls-player.tsx');
+    const route = read(
+      'src/routes/learn/courses/$courseId/lessons/$lessonId.tsx'
+    );
+
+    assert.match(source, /onSavePositionRef = useRef/);
+    assert.match(source, /onSyncErrorRef = useRef/);
+    assert.match(source, /createProgressSaveQueue/);
+    assert.match(source, /\}, \[authorization\?\.manifestUrl, lessonId\]\);/);
+    assert.doesNotMatch(
+      source,
+      /\}, \[authorization\?\.manifestUrl, authorize, flushPosition\]\);/
+    );
+    assert.doesNotMatch(
+      source,
+      /\}, \[authorize, initialPosition, lessonId\]\);/
+    );
+    assert.match(route, /const handleSyncError = useCallback\(/);
+    assert.match(route, /onSyncError=\{handleSyncError\}/);
+  });
+
   it('uses hls.js with native HLS fallback and deterministic cleanup', () => {
     const source = read('src/components/learner/hls-player.tsx');
     assert.match(source, /from 'hls\.js'/);
@@ -74,6 +96,28 @@ describe('learner playback', () => {
     assert.match(source, /window\.removeEventListener\('pagehide'/);
     assert.match(source, /keepalive: true/);
     assert.match(source, /removeEventListener\('error', handleNativeError\)/);
+  });
+
+  it('prefers hls.js when both hls.js and native HLS are supported', () => {
+    const source = read('src/components/learner/hls-player.tsx');
+    const hlsBranch = source.indexOf('if (Hls.isSupported())');
+    const nativeBranch = source.indexOf(
+      "else if (video.canPlayType('application/vnd.apple.mpegurl'))"
+    );
+
+    assert.ok(hlsBranch >= 0);
+    assert.ok(nativeBranch > hlsBranch);
+  });
+
+  it('applies a refreshed initial position without rebuilding the media instance', () => {
+    const source = read('src/components/learner/hls-player.tsx');
+
+    assert.match(source, /hasPlaybackStartedRef = useRef\(false\)/);
+    assert.match(
+      source,
+      /useEffect\(\(\) => \{[\s\S]*initialPosition[\s\S]*video\.currentTime[\s\S]*\}, \[initialPosition\]\);/
+    );
+    assert.match(source, /\}, \[authorization\?\.manifestUrl, lessonId\]\);/);
   });
 
   it('declares hls.js as a runtime dependency', () => {
@@ -101,6 +145,12 @@ describe('learner assignment and account contracts', () => {
       /\/api\/me\/submission-attachments\/\$\{(?:attachmentId|attachment\.id)\}\/download-token/
     );
     assert.doesNotMatch(source, /\/api\/admin\//);
+  });
+
+  it('offers MP4 and WebM as learner submission attachments', () => {
+    const source = read('src/components/learner/assignment-workspace.tsx');
+    assert.match(source, /video\/mp4/);
+    assert.match(source, /video\/webm/);
   });
 
   it('uses the frozen profile and email-change endpoints', () => {

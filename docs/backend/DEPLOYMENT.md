@@ -18,10 +18,10 @@
 | `postgres`     | 生产数据库                      | 约 2 GB 上限，独立持久卷 |
 | `clamav`       | 上传病毒扫描                    | 约 2 GB 上限             |
 | `migrate`      | 一次性数据库迁移                | Compose profile，不常驻  |
-| `backup`       | 数据库备份上传                  | 独立备份 Bucket 凭证     |
-| `capacity`     | R2 ListObjects 容量快照         | 每 30 分钟一次，不常驻   |
 
 宿主机至少保留 1 GB 给操作系统、Docker、Caddy 和页缓存，配置 2-4 GB swap 作为故障缓冲； swap 不替代容量规划。
+
+数据库备份、R2 容量采集和媒体清理不是 Compose 长驻服务。`pnpm backup:postgres`、`pnpm storage:capacity` 和清理任务由已审核的外部 scheduler/运维环境按周期调用；仓库当前没有内置调度器。
 
 `media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
 
@@ -48,13 +48,19 @@ pnpm ops:local:down
 ```
 
 默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
-`pnpm ops:local:smoke` 和 `pnpm ops:local:down` 会根据当前 worktree 的绝对路径生成稳定的
-Compose project name、Web/Worker/Tools 镜像名和命名卷前缀；多个 worktree 可以并行运行。
-Compose 不再为这些名称提供共享静态默认值，直接执行原始 Compose 命令时必须显式提供
-`COMPOSE_PROJECT_NAME`、`APP_IMAGE`、`WORKER_IMAGE` 和 `TOOLS_IMAGE`。
+本地 Docker 固定使用环境文件中的 `DOCKER_CONTEXT=desktop-linux`、
+`COMPOSE_PROJECT_NAME=staraigc-prodlike`、Web/Worker/Tools 镜像名和
+`COMPOSE_PULL_POLICY=never`，该策略同时约束 PostgreSQL、ClamAV、Caddy 和应用镜像；脚本会显式传递 `--context`、`--project-name` 和
+`--env-file`，不根据 worktree 名称生成任何标识，也不支持多个 worktree 共享这套本地栈。
+该 project 的 PostgreSQL 命名卷是固定的，切换 project 或环境文件会得到另一套数据库，
+因此不得把开发环境的 `.env.development`、`.env.local` 或宿主机 `DATABASE_URL` 混入该命令。
+脚本会拒绝宿主机对数据库、Docker context、Compose project、镜像、平台和 R2 变量的隐式覆盖；
+直接执行原始 Compose 命令时也必须从同一份显式环境文件提供这些值。
 本地示例的 `NODE_IMAGE` 使用 DaoCloud 镜像以避免 Docker Hub 在中国网络的超时；
-`PNPM_REGISTRY` 使用可覆盖的国内 npm 镜像，Dockerfile 同时复用 BuildKit pnpm
-下载缓存，避免偶发网络中断导致每次从零下载依赖。
+`PNPM_VERSION`、`PNPM_REGISTRY`、`DATABASE_PROVIDER`、`BUILD_REVISION` 和
+`VITE_APP_URL` 也必须由环境文件或 CI build args 显式提供，Dockerfile 不再提供隐式默认值。
+`PNPM_REGISTRY` 按环境文件固定，Dockerfile 同时复用 BuildKit pnpm 下载缓存，避免偶发网络
+中断导致每次从零下载依赖。
 正式发布必须在 CI 中将已验证的 Node 22 多架构镜像同步到腾讯云 CCR，并将
 `NODE_IMAGE` 替换为带 digest 的 CCR 地址；`PNPM_REGISTRY` 应替换为受控的企业
 代理源或经过审核的镜像源。服务器不现场构建业务镜像。
@@ -108,7 +114,7 @@ wal_compression = on
 - 应用凭证可按最小权限访问公开和私有业务 Bucket，不能访问备份 Bucket。
 - Worker 凭证只访问私有业务 Bucket。
 - 备份凭证只向备份 Bucket 写入，不能访问业务 Bucket。
-- 容量采集使用独立只读凭证分页列举三个 Bucket，不能写入或删除对象；该凭证只注入一次性 `capacity` 服务，不注入 Web 或 Worker。
+- 容量采集使用独立只读凭证分页列举三个 Bucket，不能写入或删除对象；该凭证只注入一次性 `storage:capacity` 命令，不注入 Web 或 Worker。
 - 应用运行时凭证不得删除备份。
 
 媒体与留言新增配置必须通过 Compose Secret 或权限 `600` 的环境文件提供，至少包括公开 Bucket 域名、公开/私有 R2 Bucket 与凭证、播放 token 独立签名 Secret、ClamAV 地址、媒体临时目录、Turnstile secret/expected hostname，以及容量采集只读凭证。播放 token Secret 不复用 `AUTH_SECRET`，Turnstile secret 不下发浏览器。
@@ -125,6 +131,11 @@ Schema 与生产 PostgreSQL 一致。
 - `main` Push：通过同一质量门禁后发布 App、Worker、Tools 三个镜像的
   `sha-<40 位 Git SHA>` 与 `main` 标签。
 - `v*` Git Tag：通过同一质量门禁后为三个镜像发布 Git SHA 标签与同名版本标签。
+
+镜像构建必须将目标标识作为 `BUILD_REVISION` build arg 传入；当前 CI 使用完整的
+`github.sha`。运行时的 `GET /health/version` 只读返回该值，不能由应用请求或用户输入
+修改。若部署改用 image tag 或 OCI digest，必须在运行环境将同一个完整值作为
+`BUILD_REVISION` 注入，并在 readiness workflow 的 `target_revision` 中使用同一值。
 
 发布镜像分别为 `ghcr.io/<owner>/<repository>-app`、`-worker` 和 `-tools`。实际部署
 应记录三个构建输出中的 OCI digest，并优先按 digest 固定运行版本。`.dockerignore`
@@ -157,6 +168,10 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - `GET /health/live` 只判断应用进程能否响应，成功返回 HTTP `200` 和 `{ "status": "ok" }`。
 - `GET /health/ready` 检查必要的 `AUTH_SECRET` 和数据库 `select 1`；依赖不可用时返回 HTTP `503` 和不泄露原因的 `{ "status": "not_ready" }`。
 - 两个端点都禁止缓存，不需要登录，不返回数据库错误、连接串或 Secret。
+- `GET /health/version` 只读返回 `{ "revision": "<BUILD_REVISION>" }`，并设置
+  `Cache-Control: no-store`；`BUILD_REVISION` 缺失时返回 `503` 和 `revision: null`。
+  production-readiness 必须将该值与目标 Git SHA、镜像 tag 或 OCI digest 完全比较，
+  缺失或不一致都阻断发布。
 
 ## 备份与恢复
 
@@ -172,7 +187,7 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `BACKUP_R2_*` 凭据上传到 `BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。脚本失败返回非零状态且不打印连接串或 Secret。
 - `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，先列出归档，再执行 `pg_restore --exit-on-error` 和 `psql select 1`。`NODE_ENV=production` 时硬拒绝执行；演练完成后由运维删除临时数据库和凭据。
 
-备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标；生产定时调度和邮件/告警接线由 Compose 运维环境负责。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据。
+备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。仓库当前没有 backup、capacity 或 cleanup 的长驻 Compose 服务；这些脚本是一次性命令，生产每日备份、30 分钟容量采集、清理任务、失败告警和邮件通知必须由已审核的外部 scheduler/运维环境接线。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据；在真实调度和恢复证据形成前，不得宣称备份运维闭环已完成。
 
 ## CI 质量门禁
 
@@ -191,11 +206,17 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
 4. PR 的 App/Worker/Tools 三 target 镜像构建，或 main/tag 的三个 GHCR 镜像构建与推送。
 
+`.github/workflows/playwright-quality.yml` 另行在 PR 和 `main` push 上执行
+`pnpm test:e2e`；该 Workflow 的 `playwright-quality / public-pages` 检查应纳入
+`main` 的 required checks。仓库文件只能证明 Workflow 存在、触发条件和失败行为，不能
+证明 GitHub Ruleset/Branch Protection 已实际配置；上线前仍需在仓库设置页核对。
+
 任一关键链路失败必须阻断发布。
 
-当前 CI **没有**执行生产备份、备份恢复演练、真实账号 `integration:smoke`、ClamAV/R2
-媒体 Smoke、CVM 部署或生产健康检查。这些步骤依赖部署环境、测试账号和外部服务，不能
-用源码正则测试代替，也不能在 PR 中注入生产 Secret。
+PR/main 的 backend quality gate **没有**执行生产备份、备份恢复演练、真实账号
+`integration:smoke`、ClamAV/R2 媒体 Smoke、CVM 部署或生产健康检查。后两项由手动
+`production-readiness` Workflow 在选定 Environment 中执行；这些步骤依赖部署环境、
+测试账号和外部服务，不能用源码正则测试代替，也不能在 PR 中注入生产 Secret。
 
 ## GitHub 仓库设置
 
@@ -203,13 +224,18 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 
 1. 为 `main` 创建 Ruleset 或 Branch Protection，要求 Pull Request，禁止 force push
    和删除分支。
-2. 将 `CI / quality` 与三个 `CI / image-build` matrix 检查设为必需状态检查，要求分支
-   为最新，禁止管理员或自定义角色绕过。
+2. 将 `CI / quality`、三个 `CI / image-build` matrix 检查，以及
+   `playwright-quality / public-pages` 设为必需状态检查，要求分支为最新，禁止管理员
+   或自定义角色绕过。
 3. GHCR Package 继承仓库访问权限，并允许本仓库 Actions 使用 `GITHUB_TOKEN` 写入
    Package；当前 Workflow 不需要自定义 Registry Secret。
-4. 创建 `production` Environment，启用 required reviewers、禁止 self-review，并按团队
-   需要设置等待时间。当前仓库没有部署 job，因此该 Environment 暂时不会被 Workflow
-   消费。
+4. 创建 `staging`/`production` Environment，按环境启用 required reviewers、禁止
+   self-review，并按团队需要设置等待时间。`.github/workflows/production-readiness.yml`
+   的手动 `workflow_dispatch` 会消费所选 Environment，但只执行部署黑盒和真实依赖
+   smoke，不自动部署。每个被测 Environment 必须配置 `OPS_BASE_URL`、管理员/学员/教师
+   smoke 凭据和课程/提交/媒体 fixture Variables；运行时输入 `target_revision` 必须与
+   `/health/version` 的 `BUILD_REVISION` 完全一致。完整名称见
+   [`OPERATIONS_ACCEPTANCE.md`](./OPERATIONS_ACCEPTANCE.md)。
 
 当前 CI 只使用 GitHub 自动提供的 `GITHUB_TOKEN`。不得创建或向 PR 暴露数据库密码、
 CVM SSH 私钥或生产应用 Secret。后续实现 CVM 部署前，必须先明确并评审 SSH 用户、主机、
@@ -237,7 +263,11 @@ CI 全部通过只会发布 GHCR 镜像，不会自动部署生产。仓库已�
 ```bash
 curl --fail --silent --show-error https://<production-host>/health/live
 curl --fail --silent --show-error https://<production-host>/health/ready
+curl --fail --silent --show-error https://<production-host>/health/version
 ```
+
+发布验收还必须将第三条返回的 `revision` 与本次输入的完整 Git SHA、镜像 tag 或 OCI
+digest 比较；缺失或不一致时 `production-readiness` 失败。
 
 核心业务 Smoke 使用仓库现有 `pnpm integration:smoke`，由 production Environment 注入
 `SMOKE_BASE_URL`、管理员/学员测试账号与密码；媒体 Smoke 还需显式设置
@@ -252,8 +282,9 @@ docker pull ghcr.io/<owner>/<repository>-worker:sha-<previous-git-sha>
 docker pull ghcr.io/<owner>/<repository>-tools:sha-<previous-git-sha>
 ```
 
-然后由已审核的服务器环境文件通过 `COMPOSE_PROJECT_NAME`、`APP_IMAGE`、`WORKER_IMAGE` 和
-`TOOLS_IMAGE` 把三个服务切回对应 digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
+然后由已审核的服务器环境文件通过 `DOCKER_CONTEXT`、`COMPOSE_PROJECT_NAME`、
+`APP_IMAGE`、`WORKER_IMAGE`、`TOOLS_IMAGE` 和 `COMPOSE_PULL_POLICY` 把三个服务切回对应
+digest。`compose.prodlike.yml` 已定义镜像变量和启动顺序，但生产凭据、域名、
 宿主机目录与备份证明仍必须在目标 CVM 上单独验收。
 若新 migration 与旧镜像不兼容，必须先停止写入，从上线前 custom-format 备份恢复数据库，
 再启动上一镜像；forward-only migration 不能当作数据库回滚。
@@ -279,5 +310,6 @@ Smoke”的顺序失败即停。当前不自动化这些步骤是有意的安全
 - PostgreSQL volume、宿主机磁盘、连接数和备份恢复记录。
 - 三个 R2 Bucket 分类容量、合计、80%/90% 阈值和备份 20 GB 预留。
 - 容量快照 `collectedAt/stale`、30 分钟调度和采集失败告警；失败不得写入零值。
+- 仓库提供的 `storage:capacity` 只执行一次采集；检查生产 scheduler 是否确实每 30 分钟调用，并确认失败不会覆盖旧快照。
 - Worker 心跳、待处理任务数、失败数和 ClamAV 病毒库更新时间。
 - Caddy 证书续期、HTTPS 响应和腾讯云告警通知。

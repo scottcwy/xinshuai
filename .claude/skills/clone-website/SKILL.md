@@ -1,6 +1,6 @@
 ---
 name: clone-website
-description: Reverse-engineer and clone one or more websites in one shot — extracts assets, CSS, and content section-by-section and proactively dispatches parallel builder agents in worktrees as it goes. Use this whenever the user wants to clone, replicate, rebuild, reverse-engineer, or copy any website. Also triggers on phrases like "make a copy of this site", "rebuild this page", "pixel-perfect clone". Provide one or more target URLs as arguments.
+description: Reverse-engineer and clone one or more websites in one shot — extracts assets, CSS, and content section-by-section and proactively dispatches parallel builder agents in worktrees as it goes. Use only when the user explicitly wants to clone, replicate, rebuild, reverse-engineer, or copy the target website. Also triggers on phrases like "make a copy of this site", "rebuild this page", "pixel-perfect clone". A URL used only as a content source does not trigger this skill. Provide one or more target URLs as arguments.
 argument-hint: "<url> [content instructions or product brief]"
 user-invocable: true
 ---
@@ -18,6 +18,11 @@ This is not a two-phase process (inspect then build). You are a **foreman walkin
 Parse `$ARGUMENTS` to separate:
 - **Target URL(s)** — the website(s) to clone (starts with `http://` or `https://`)
 - **Content brief** — everything else in the arguments. This is the user's product description, feature list, or content instructions for replacing the cloned site's text.
+
+The target URL must be explicitly identified by the user as the visual site or
+page to clone. A URL described only as a README, data, documentation, image, or
+other content source is not a clone target; return to the calling workflow rather
+than browsing or rebuilding it.
 
 If a content brief is provided, the workflow is: **clone the visual structure first (Phases 1-5), then replace the content (Phase 6)**. Do NOT mix content replacement into the cloning phases — the clone must be pixel-perfect first, content swap happens after.
 
@@ -541,7 +546,7 @@ favicon → `/favicon.svg`. There is no committed `logo.png`/`favicon.ico`.
   placeholder files (no code change needed):
   1. **Letter** = first character of the product name, uppercased (`Acme` → `A`; CJK-only
      name → first character, or its English initial if one exists).
-  2. **Color** = the theme's primary color (read `--primary` from `src/app/globals.css`),
+  2. **Color** = the theme's primary color (read `--primary` from `src/styles/globals.css`),
      falling back to `#0a0a0a` bg + `#ffffff` letter. Ensure the letter contrasts.
   3. Write `public/logo.svg` + `public/favicon.svg` (favicon uses a larger `font-size` so
      the glyph reads at 16px):
@@ -569,18 +574,11 @@ SVG favicons work in all modern browsers. For a classic `.ico`, convert with
 
 ## Completion
 
-If this clone runs inside a fresh ShipAny Next project (origin still points at
-`shipany-ai/shipany-tanstack`), rewire the git remotes:
-
-```bash
-git remote get-url upstream 2>/dev/null \
-  || git remote add upstream git@github.com:shipany-ai/shipany-tanstack.git
-```
-
-Then ask the user for their own repository URL and run
-`git remote set-url origin <their-repo-url>` (or include the command in the
-report if they haven't created the repo yet). `/sync-upstream` pulls future
-template updates, keeping their changes on conflict.
+Do not add, remove, or change Git remotes as part of this skill. Reading
+`git remote -v` is allowed for a report, but `git remote add`, `git remote
+remove`, and `git remote set-url` require explicit user consent and the exact
+target URL. `/sync-upstream` can be mentioned as a follow-up only after the
+user owns the remote configuration.
 
 When done, report:
 - Total sections built
@@ -589,5 +587,6 @@ When done, report:
 - Total assets downloaded (images, videos, SVGs, fonts)
 - Build status (`pnpm build` result)
 - Visual QA results (any remaining discrepancies)
-- Git remotes wired (origin → user's repo, upstream → template) if applicable
+- Git remotes: report current values only; leave them unchanged unless the user
+  explicitly authorized a specific change
 - Any known gaps or limitations

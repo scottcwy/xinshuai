@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 
+import { htmlToPlainText } from '@/lib/utils';
 import {
   AdminEmptyState,
   AdminErrorState,
@@ -91,7 +92,7 @@ export function ChaptersCard({
         <div>
           <CardTitle className="text-base">章节与小节</CardTitle>
           <CardDescription>
-            支持新增、编辑、删除和通过排序值调整顺序；视频只记录已有 assetId 。
+            支持新增、编辑、删除和通过排序值调整顺序；视频从媒体库中选择关联。
           </CardDescription>
         </div>
         {canWrite && (
@@ -123,9 +124,6 @@ export function ChaptersCard({
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="font-medium break-words">{chapter.title}</h3>
-                <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
-                  {chapter.id}
-                </p>
               </div>
               <div className="flex items-center gap-1">
                 <Badge variant="outline">排序 {chapter.sortOrder}</Badge>
@@ -191,7 +189,8 @@ export function ChaptersCard({
                     <div className="min-w-0">
                       <p className="font-medium break-words">{lesson.title}</p>
                       <p className="text-muted-foreground mt-1 text-sm break-words">
-                        {lesson.description || '暂无描述'}
+                        {htmlToPlainText(lesson.description ?? '') ||
+                          '暂无描述'}
                       </p>
                     </div>
                     <div className="flex min-w-0 shrink-0 items-start gap-2">
@@ -200,16 +199,16 @@ export function ChaptersCard({
                           <dt className="text-muted-foreground inline">
                             视频：{' '}
                           </dt>
-                          <dd className="inline font-mono break-all">
-                            {lesson.videoAssetId || '无'}
+                          <dd className="inline">
+                            {lesson.videoAssetId ? '已关联' : '无'}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-muted-foreground inline">
                             作业：{' '}
                           </dt>
-                          <dd className="inline font-mono break-all">
-                            {lesson.assignmentId || '无'}
+                          <dd className="inline">
+                            {lesson.assignmentId ? '已绑定' : '无'}
                           </dd>
                         </div>
                         <div>

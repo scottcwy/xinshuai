@@ -19,11 +19,19 @@ test('attachment upload enforces Idempotency-Key', async () => {
   assert.match(route, /IDEMPOTENCY_CONFLICT/);
 });
 
-test('attachment upload accepts JPEG/PNG/GIF/WebP/PDF only', async () => {
+test('attachment upload accepts learner document and video submissions', async () => {
   const validation = await import('../../src/modules/media/validation.ts');
   assert.deepEqual(
     [...validation.ALLOWED_ATTACHMENT_MIMES],
-    ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
+    [
+      'image/jpeg',
+      'image/png',
+      'image/gif',
+      'image/webp',
+      'application/pdf',
+      'video/mp4',
+      'video/webm',
+    ]
   );
   assert.equal(validation.MEDIA_UPLOAD_LIMITS.attachment, 50 * 1024 * 1024);
 });

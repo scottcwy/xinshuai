@@ -272,6 +272,8 @@
   "settings.tickets.latest_reply_col": "最新回复",
   "settings.tickets.created_col": "创建时间",
   "admin.table.search_placeholder": "搜索...",
+  "admin.table.columns": "显示列",
+  "admin.table.column_visibility": "选择要显示的列",
   "admin.table.refresh": "刷新",
   "admin.table.retry": "重试",
   "admin.table.reload": "重新加载",

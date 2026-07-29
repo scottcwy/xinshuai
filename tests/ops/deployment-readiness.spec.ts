@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const deploymentUrl = new URL(process.env.OPS_BASE_URL!);
 const allowHttp = process.env.OPS_ALLOW_HTTP === 'true';
+const expectedRevision = process.env.OPS_EXPECTED_REVISION?.trim();
 
 function expectNoStore(headers: Record<string, string>, endpoint: string) {
   expect(
@@ -23,6 +24,23 @@ test('health endpoints expose only stable readiness contracts', async ({
     expectNoStore(response.headers(), endpoint);
     expect(await response.json()).toEqual({ status });
   }
+});
+
+test('deployed revision matches the requested readiness target', async ({
+  request,
+}) => {
+  expect(
+    expectedRevision,
+    'OPS_EXPECTED_REVISION is required for deployment readiness'
+  ).toBeTruthy();
+
+  const response = await request.get('/health/version', {
+    failOnStatusCode: false,
+  });
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('application/json');
+  expectNoStore(response.headers(), '/health/version');
+  expect(await response.json()).toEqual({ revision: expectedRevision });
 });
 
 test('edge terminates TLS and applies the production security headers', async ({

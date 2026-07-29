@@ -278,6 +278,8 @@ const allowedAttachmentTypes = new Set([
   'image/gif',
   'image/webp',
   'application/pdf',
+  'video/mp4',
+  'video/webm',
 ]);
 
 export type SubmissionFileError = {
@@ -312,13 +314,50 @@ export function shouldRenewPlaybackToken(
   );
 }
 
+export type ProgressSaveOptions = { keepalive?: boolean };
+
+export function createProgressSaveQueue(
+  save: (
+    positionSeconds: number,
+    options?: ProgressSaveOptions
+  ) => Promise<void>
+) {
+  let tail = Promise.resolve();
+  let pending = 0;
+
+  return {
+    get isPending() {
+      return pending > 0;
+    },
+    enqueue(positionSeconds: number, options?: ProgressSaveOptions) {
+      pending += 1;
+      const run = () => save(positionSeconds, options);
+      const task = tail.then(run, run);
+      tail = task.then(
+        () => undefined,
+        () => undefined
+      );
+      void task.then(
+        () => {
+          pending -= 1;
+        },
+        () => {
+          pending -= 1;
+        }
+      );
+      return task;
+    },
+  };
+}
+
 export function shouldScheduleProgressSave(input: {
-  lastSavedAt: number;
+  lastSavedAt: number | null;
   now: number;
   saving: boolean;
   intervalMs?: number;
 }) {
   return (
+    input.lastSavedAt !== null &&
     !input.saving &&
     input.now - input.lastSavedAt >= (input.intervalMs ?? 12_000)
   );

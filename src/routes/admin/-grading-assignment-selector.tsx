@@ -1,11 +1,13 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 
+import { Link } from '@/core/i18n/navigation';
 import {
   AdminEmptyState,
   AdminErrorState,
   AdminForbiddenState,
 } from '@/components/admin/admin-state';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import {
@@ -127,6 +129,13 @@ export function GradingAssignmentSelector({
                 <Label htmlFor="grading-course-select">课程</Label>
                 <Select
                   value={selectedCourseId ?? 'none'}
+                  items={[
+                    { value: 'none', label: '请选择课程…' },
+                    ...courses.map((course) => ({
+                      value: course.id,
+                      label: course.title || '未命名课程',
+                    })),
+                  ]}
                   onValueChange={(value) => {
                     setSelectedCourseId(value === 'none' ? null : value);
                     setSelectedAssignmentId(null);
@@ -144,7 +153,7 @@ export function GradingAssignmentSelector({
                     <SelectItem value="none">请选择课程…</SelectItem>
                     {courses.map((course) => (
                       <SelectItem key={course.id} value={course.id}>
-                        {course.title || course.id}
+                        {course.title || '未命名课程'}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -168,7 +177,19 @@ export function GradingAssignmentSelector({
               courseAssignments.length === 0 && (
                 <AdminEmptyState
                   title="该课程暂无可批改作业"
-                  description="当前课程还没有创建作业，请先在作业管理页创建。"
+                  description="当前课程还没有创建作业，可以先去作业管理页创建。"
+                  action={
+                    <Button
+                      variant="outline"
+                      render={
+                        <Link
+                          href={`/admin/courses/${encodeURIComponent(selectedCourseId)}/assignments`}
+                        />
+                      }
+                    >
+                      去创建作业
+                    </Button>
+                  }
                 />
               )}
             {selectedCourseId &&
@@ -178,6 +199,13 @@ export function GradingAssignmentSelector({
                   <Label htmlFor="grading-assignment-select">课程作业</Label>
                   <Select
                     value={selectedAssignmentId ?? 'none'}
+                    items={[
+                      { value: 'none', label: '请选择作业…' },
+                      ...courseAssignments.map((assignment) => ({
+                        value: assignment.id,
+                        label: `${assignment.name || '未命名作业'} · ${assignment.isPublished ? '已发布' : '未发布'}`,
+                      })),
+                    ]}
                     onValueChange={(value) => {
                       setSelectedAssignmentId(value === 'none' ? null : value);
                       setStatusFilter('all');

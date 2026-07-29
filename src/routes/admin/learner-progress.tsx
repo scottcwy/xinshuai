@@ -8,6 +8,7 @@ import {
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
+import { adminTableLabels } from '@/components/admin/admin-labels';
 import {
   AdminEmptyState,
   AdminErrorState,
@@ -200,7 +201,7 @@ function LearnerProgressPage() {
       {!coursesQuery.isError && publishedCourses.length > 0 && !courseId && (
         <AdminEmptyState
           title="请选择课程"
-          description="进度按单门课程分页聚合，教师只能选择自己绑定的课程。"
+          description="先选择一门课程，即可查看该课程学员的学习进度。"
         />
       )}
 
@@ -245,6 +246,7 @@ function LearnerProgressPage() {
                   </Select>
                   <Select
                     value={status}
+                    items={STATUS_OPTIONS}
                     onValueChange={(value) => {
                       setStatus(
                         (value ?? 'all') as AdminLearnerProgressStatus | 'all'
@@ -271,7 +273,12 @@ function LearnerProgressPage() {
               rowKey={(item) => `${item.courseId}:${item.userId}`}
               columnPreferenceKey="learner-progress"
               tableLabel="学员课程进度"
-              emptyText={courseId ? '当前筛选下没有学员进度。' : '请选择课程。'}
+              emptyText={
+                courseId
+                  ? '当前筛选下没有学员进度。'
+                  : '选择课程后展示学员进度。'
+              }
+              labels={adminTableLabels}
               onRefresh={courseId ? () => progressQuery.refetch() : undefined}
               loading={coursesQuery.isPending || progressQuery.isFetching}
               error={progressQuery.error}

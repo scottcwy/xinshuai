@@ -21,6 +21,7 @@ import { toast } from 'sonner';
 import { Link, useRouter } from '@/core/i18n/navigation';
 import {
   apiDelete,
+  ApiError,
   apiGet,
   apiPatch,
   apiPost,
@@ -680,11 +681,19 @@ function CourseDetailPage() {
           <ArrowLeft data-icon="inline-start" />
           返回课程列表
         </Link>
-        <AdminErrorState
-          error={courseQuery.error ?? new Error('课程不存在')}
-          onRetry={() => courseQuery.refetch()}
-          retrying={courseQuery.isFetching}
-        />
+        {courseQuery.error instanceof ApiError &&
+        courseQuery.error.isForbidden ? (
+          <AdminForbiddenState
+            title="课程不存在或无权查看"
+            description="该课程可能已被删除，或不在当前账号的管理范围内。请返回课程列表查看可管理的课程。"
+          />
+        ) : (
+          <AdminErrorState
+            error={courseQuery.error ?? new Error('课程不存在')}
+            onRetry={() => courseQuery.refetch()}
+            retrying={courseQuery.isFetching}
+          />
+        )}
       </div>
     );
   }
@@ -869,9 +878,6 @@ function CourseDetailPage() {
                         <Badge variant="secondary">未发布</Badge>
                       )}
                     </div>
-                    <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
-                      {assignment.id}
-                    </p>
                   </div>
                 ))}
               </div>
@@ -884,7 +890,7 @@ function CourseDetailPage() {
             <div>
               <CardTitle className="text-base">教师绑定</CardTitle>
               <CardDescription>
-                使用教师用户 ID 维护本课程的教师名单。
+                为本课程选择授课教师，学员端将展示教师名单。
               </CardDescription>
             </div>
             {canBindDraftTeachers && (
@@ -924,9 +930,6 @@ function CourseDetailPage() {
                     </p>
                     <p className="text-muted-foreground text-sm break-all">
                       {teacher.teacherEmail || '—'}
-                    </p>
-                    <p className="mt-1 font-mono text-xs break-all">
-                      {teacher.teacherUserId}
                     </p>
                   </div>
                 ))}
@@ -1339,7 +1342,7 @@ function CourseDetailPage() {
                 onChange={(event) =>
                   setTeacherCandidateSearch(event.target.value)
                 }
-                placeholder="按姓名、邮箱或用户 ID 搜索"
+                placeholder="按姓名或邮箱搜索"
                 disabled={teacherMutation.isPending}
               />
               {teacherCandidatesQuery.isSuccess && (
@@ -1410,9 +1413,6 @@ function CourseDetailPage() {
                         </span>
                         <span className="text-muted-foreground block text-xs break-all">
                           {teacher.email}
-                        </span>
-                        <span className="text-muted-foreground block font-mono text-xs break-all">
-                          {teacher.id}
                         </span>
                         <Badge
                           className="mt-1"

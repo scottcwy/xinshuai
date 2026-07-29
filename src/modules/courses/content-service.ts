@@ -23,6 +23,7 @@ import {
   mediaAsset,
 } from '@/config/db/schema';
 import { getUserRoles } from '@/modules/rbac/service';
+import { isValidAccessDays } from '@/lib/access-days';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -236,6 +237,9 @@ export async function createCourse(input: {
   if (!title) throw contentError('VALIDATION_ERROR', '课程标题不能为空');
   const accessPolicy = input.accessPolicy || 'free';
   assertCourseAccessPolicy(accessPolicy);
+  if (input.accessDays != null && !isValidAccessDays(input.accessDays)) {
+    throw contentError('VALIDATION_ERROR', '课程访问天数超出有效范围');
+  }
 
   const [result] = await db()
     .insert(course)
@@ -279,6 +283,11 @@ export async function updateCourse(
   }
   if (input.accessPolicy !== undefined) {
     assertCourseAccessPolicy(input.accessPolicy);
+  }
+  if (input.accessDays !== undefined && input.accessDays !== null) {
+    if (!isValidAccessDays(input.accessDays)) {
+      throw contentError('VALIDATION_ERROR', '课程访问天数超出有效范围');
+    }
   }
   const values = {
     ...(input.title === undefined ? {} : { title: input.title.trim() }),

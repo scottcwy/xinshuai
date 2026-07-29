@@ -65,9 +65,9 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   assert.match(packageJson, /"test"[^\n]*tests\/\*\*\/\*\.test\.ts/);
   assert.match(packageJson, /"check"[^\n]*pnpm test/);
   assert.deepEqual(packageManifest.scripts.verify.split(' && '), [
+    'pnpm db:verify',
     'pnpm build',
     'pnpm check',
-    'pnpm db:verify',
     'pnpm audit:dependencies',
   ]);
   assert.match(packageJson, /"backup:postgres"/);

@@ -7,6 +7,7 @@ import {
   createManualCourseAccessGrant,
   listCourseAccessGrants,
 } from '@/modules/course-access/lifecycle-service';
+import { isValidAccessDays } from '@/lib/access-days';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -66,8 +67,7 @@ async function POST({
       !isRecord(body) ||
       typeof body.userId !== 'string' ||
       !body.userId.trim() ||
-      !Number.isInteger(body.days) ||
-      (body.days as number) <= 0 ||
+      !isValidAccessDays(body.days) ||
       typeof body.reason !== 'string' ||
       !body.reason.trim()
     ) {
