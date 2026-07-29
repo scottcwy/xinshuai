@@ -56,6 +56,14 @@ test('prodlike Compose uses one explicit local project and fixed image names', (
   );
 });
 
+test('verify migrates PostgreSQL before running database-backed checks', () => {
+  const packageJson = JSON.parse(read('package.json'));
+  const verify = packageJson.scripts.verify;
+
+  assert.equal(typeof verify, 'string');
+  assert.ok(verify.indexOf('pnpm db:verify') < verify.indexOf('pnpm check'));
+});
+
 test('Compose environment comes from the explicit env file and rejects ambient overrides', async () => {
   const {
     assertCanonicalLocalWorktree,

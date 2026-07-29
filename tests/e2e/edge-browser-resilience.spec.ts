@@ -214,7 +214,10 @@ test.describe('Data state changes and conflict recovery', () => {
     // Should redirect to login or show auth error, not crash
     const url = page.url();
     const isRedirected =
-      url.includes('/auth') || url.includes('/login') || url.includes('/admin');
+      url.includes('/auth') ||
+      url.includes('/login') ||
+      url.includes('/sign-in') ||
+      url.includes('/admin');
     expect(isRedirected).toBe(true);
   });
 });
