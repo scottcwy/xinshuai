@@ -31,6 +31,7 @@ x-app-environment: &app-environment
 services:
   postgres:
     image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
+    pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
     environment:
@@ -68,6 +69,7 @@ services:
 
   clamav:
     image: clamav/clamav:stable@sha256:7f5389ccaa2368c383fa80e167ccfe44348d71e685f926fce4755eed1757673a
+    pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
     volumes:
@@ -178,6 +180,7 @@ services:
 
   caddy:
     image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
     environment:

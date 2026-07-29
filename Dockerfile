@@ -55,6 +55,10 @@ RUN pnpm build
 FROM deps AS tools
 WORKDIR /app
 
+# Backend contract tests verify tracked repository artifacts from inside the
+# fixed Docker test environment.
+RUN apk add --no-cache git
+
 ARG BUILD_REVISION
 ENV NODE_ENV=production
 RUN test -n "$BUILD_REVISION"

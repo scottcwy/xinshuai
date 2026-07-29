@@ -50,7 +50,7 @@ pnpm ops:local:down
 默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
 本地 Docker 固定使用环境文件中的 `DOCKER_CONTEXT=desktop-linux`、
 `COMPOSE_PROJECT_NAME=staraigc-prodlike`、Web/Worker/Tools 镜像名和
-`COMPOSE_PULL_POLICY=never`；脚本会显式传递 `--context`、`--project-name` 和
+`COMPOSE_PULL_POLICY=never`，该策略同时约束 PostgreSQL、ClamAV、Caddy 和应用镜像；脚本会显式传递 `--context`、`--project-name` 和
 `--env-file`，不根据 worktree 名称生成任何标识，也不支持多个 worktree 共享这套本地栈。
 该 project 的 PostgreSQL 命名卷是固定的，切换 project 或环境文件会得到另一套数据库，
 因此不得把开发环境的 `.env.development`、`.env.local` 或宿主机 `DATABASE_URL` 混入该命令。

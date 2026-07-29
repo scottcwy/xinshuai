@@ -41,6 +41,15 @@ test('prodlike Compose uses one explicit local project and fixed image names', (
   assert.match(envExample, /^WORKER_IMAGE=staraigc-media-worker:prodlike$/m);
   assert.match(envExample, /^TOOLS_IMAGE=staraigc-tools:prodlike$/m);
   assert.match(envExample, /^COMPOSE_PULL_POLICY=never$/m);
+  assert.equal(
+    (
+      compose.match(
+        /pull_policy: \$\{COMPOSE_PULL_POLICY:\?COMPOSE_PULL_POLICY is required\}/g
+      ) ?? []
+    ).length,
+    6,
+    'every Compose service must use the explicit pull policy'
+  );
   assert.match(compose, /STARAIGC_ENV: \$\{STARAIGC_ENV:\?[^}]+\}/);
   assert.match(compose, /BUILD_REVISION: \$\{BUILD_REVISION:\?[^}]+\}/);
   assert.match(compose, /NODE_IMAGE: \$\{NODE_IMAGE:\?[^}]+\}/);

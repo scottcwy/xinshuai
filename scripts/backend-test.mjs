@@ -316,6 +316,15 @@ function ensureBackendTestDatabase() {
   ]);
 }
 
+function resetBackendTestSchema() {
+  runPostgres([
+    '--dbname',
+    config.BACKEND_TEST_DATABASE,
+    '--command',
+    'DROP SCHEMA public CASCADE; CREATE SCHEMA public; DROP SCHEMA IF EXISTS drizzle CASCADE;',
+  ]);
+}
+
 function seedBackendTestFixtures() {
   runPostgres([
     '--dbname',
@@ -360,24 +369,29 @@ function runTests() {
     .sort()
     .map((file) => `/app/tests/backend/${file}`);
 
-  const result = runCompose(
-    [
-      'run',
-      '--rm',
-      '--no-deps',
-      ...testSupportVolumeArguments(),
-      ...runtimeEnvArguments(),
-      config.BACKEND_TEST_TOOLS_SERVICE,
-      'pnpm',
-      'exec',
-      'tsx',
-      '--test',
-      ...testFiles,
-    ],
-    { allowFailure: true, env: testCommandEnvironment }
-  );
+  let exitCode = 0;
+  for (const testFile of testFiles) {
+    console.log(`\nRunning backend test file: ${testFile}`);
+    const result = runCompose(
+      [
+        'run',
+        '--rm',
+        '--no-deps',
+        ...testSupportVolumeArguments(),
+        ...runtimeEnvArguments(),
+        config.BACKEND_TEST_TOOLS_SERVICE,
+        'pnpm',
+        'exec',
+        'tsx',
+        '--test',
+        testFile,
+      ],
+      { allowFailure: true, env: testCommandEnvironment }
+    );
+    if ((result.status ?? 1) !== 0) exitCode = result.status ?? 1;
+  }
 
-  return result.status ?? 1;
+  return exitCode;
 }
 
 assertDockerContextIsAvailable();
@@ -392,6 +406,7 @@ runCompose([
 ]);
 assertPostgresIsReady();
 ensureBackendTestDatabase();
+resetBackendTestSchema();
 runCompose(['build', config.BACKEND_TEST_TOOLS_SERVICE]);
 runDatabaseMigrations();
 seedBackendTestFixtures();

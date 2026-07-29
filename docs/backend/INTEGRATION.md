@@ -82,7 +82,9 @@ DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.conf
 `migrate` 工具服务中执行，数据库目标来自 `deploy/backend-test.env.example` 的
 `BACKEND_TEST_DATABASE_URL`，连接凭据来自同一份显式 Compose 环境文件；不读取或继承通用
 `DATABASE_URL`。如果该固定数据库尚未创建，runner 只创建这个明确命名的测试数据库，不删除
-已有数据库或数据卷。
+数据库本身或 PostgreSQL 数据卷；每次运行前只重置该测试库的 `public` 和 `drizzle` schema，
+再重新执行迁移。因此测试库中的业务数据是可重建的，不能放入应用或生产数据。后端测试文件
+按文件串行执行，每个测试容器执行完自动移除，避免测试之间并发争用或残留容器。
 
 测试目标是本地固定配置，不支持通过环境变量替换。需要变更测试目标时，必须先修改并审查
 `deploy/backend-test.env.example` 和 runner 的固定校验，不能在命令行临时覆盖。
