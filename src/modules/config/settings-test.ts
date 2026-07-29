@@ -332,7 +332,7 @@ async function testR2(
     secretAccessKey: configs.r2_secret_key,
     bucket: configs.r2_bucket_name,
     uploadPath: configs.r2_upload_path,
-    region: 'auto',
+    region: configs.r2_region || configs.r2_public_region || 'auto',
     endpoint: configs.r2_endpoint || undefined,
     publicDomain: configs.r2_domain || undefined,
   });

@@ -699,11 +699,11 @@ export function getSettings(): Setting[] {
       tab: 'email',
     },
 
-    // ─── Storage / R2 ────────────────────────────────────────────────
+    // ─── Storage / S3-compatible (R2/COS) ────────────────────────────
     // Keys mirror the original ShipAny Two (`r2_*`) so existing DB config is read as-is.
     {
       name: 'r2_access_key',
-      title: 'Cloudflare Access Key',
+      title: 'S3-compatible Access Key',
       type: 'text',
       placeholder: '',
       group: 'r2',
@@ -711,7 +711,7 @@ export function getSettings(): Setting[] {
     },
     {
       name: 'r2_secret_key',
-      title: 'Cloudflare Secret Key',
+      title: 'S3-compatible Secret Key',
       type: 'password',
       placeholder: '',
       group: 'r2',
@@ -739,7 +739,16 @@ export function getSettings(): Setting[] {
       title: 'Endpoint',
       type: 'text',
       placeholder: 'https://<account-id>.r2.cloudflarestorage.com',
-      tip: 'Leave empty to use the default R2 endpoint',
+      tip: 'R2 or COS S3 endpoint, for example https://cos.ap-nanjing.myqcloud.com',
+      group: 'r2',
+      tab: 'storage',
+    },
+    {
+      name: 'r2_region',
+      title: 'Region',
+      type: 'text',
+      placeholder: 'auto or ap-nanjing',
+      tip: 'Use auto for Cloudflare R2 and the COS region for Tencent COS',
       group: 'r2',
       tab: 'storage',
     },

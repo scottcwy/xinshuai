@@ -5,7 +5,7 @@
 - 腾讯云 CVM：4 核 CPU、8 GB 内存。
 - Linux x86_64 或 arm64；部署前确认镜像架构。
 - PostgreSQL：同机 Docker 自部署。
-- Cloudflare R2：公开资源、私有业务资源、备份三个隔离 Bucket，合计预算 100 GB。
+- S3-compatible object storage：公开资源、私有业务资源、备份三个隔离 Bucket，合计预算 100 GB；可使用 Cloudflare R2 或腾讯云 COS。
 - 公网入口：Caddy，只开放 TCP 80/443 和受限来源 SSH。
 
 ## Docker Compose 服务
@@ -21,7 +21,7 @@
 
 宿主机至少保留 1 GB 给操作系统、Docker、Caddy 和页缓存，配置 2-4 GB swap 作为故障缓冲； swap 不替代容量规划。
 
-数据库备份、R2 容量采集和媒体清理不是 Compose 长驻服务。`pnpm backup:postgres`、`pnpm storage:capacity` 和清理任务由已审核的外部 scheduler/运维环境按周期调用；仓库当前没有内置调度器。
+数据库备份、对象存储容量采集和媒体清理不是 Compose 长驻服务。`pnpm backup:postgres`、`pnpm storage:capacity` 和清理任务由已审核的外部 scheduler/运维环境按周期调用；仓库当前没有内置调度器。
 
 `media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
 
@@ -47,14 +47,14 @@ PostgreSQL 和 ClamAV、运行 forward-only migration、启动 Web/Worker/Caddy�
 pnpm ops:local:down
 ```
 
-默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含 R2 密钥。
+默认读取 `deploy/compose.env.example`，其中只有本地弱凭据且不含对象存储密钥。
 本地 Docker 固定使用环境文件中的 `DOCKER_CONTEXT=desktop-linux`、
 `COMPOSE_PROJECT_NAME=staraigc-prodlike`、Web/Worker/Tools 镜像名和
 `COMPOSE_PULL_POLICY=never`，该策略同时约束 PostgreSQL、ClamAV、Caddy 和应用镜像；脚本会显式传递 `--context`、`--project-name` 和
 `--env-file`，不根据 worktree 名称生成任何标识，也不支持多个 worktree 共享这套本地栈。
 该 project 的 PostgreSQL 命名卷是固定的，切换 project 或环境文件会得到另一套数据库，
 因此不得把开发环境的 `.env.development`、`.env.local` 或宿主机 `DATABASE_URL` 混入该命令。
-脚本会拒绝宿主机对数据库、Docker context、Compose project、镜像、平台和 R2 变量的隐式覆盖；
+脚本会拒绝宿主机对数据库、Docker context、Compose project、镜像、平台和对象存储变量的隐式覆盖；
 直接执行原始 Compose 命令时也必须从同一份显式环境文件提供这些值。
 本地示例的 `NODE_IMAGE` 使用 DaoCloud 镜像以避免 Docker Hub 在中国网络的超时；
 `PNPM_VERSION`、`PNPM_REGISTRY`、`DATABASE_PROVIDER`、`BUILD_REVISION` 和
@@ -64,7 +64,7 @@ pnpm ops:local:down
 正式发布必须在 CI 中将已验证的 Node 22 多架构镜像同步到腾讯云 CCR，并将
 `NODE_IMAGE` 替换为带 digest 的 CCR 地址；`PNPM_REGISTRY` 应替换为受控的企业
 代理源或经过审核的镜像源。服务器不现场构建业务镜像。
-要演练真实 R2，创建不入库的环境文件并显式指定：
+要演练真实 R2 或腾讯 COS，创建不入库的环境文件并显式指定：
 
 ```bash
 OPS_COMPOSE_ENV_FILE=/absolute/path/to/compose.env pnpm ops:local:smoke
@@ -75,7 +75,7 @@ PostgreSQL `1800m/0.75 CPU`、ClamAV `1900m/0.5 CPU`、Caddy `200m/0.25 CPU`。
 内存合计约 7.1 GB，为宿主机、Docker 和页缓存保留约 0.9 GB；生产机仍应
 配置 2-4 GB swap 作为故障缓冲。
 
-本地演练验证 ClamAV 容器健康，但不代替上传 API 的无害文件/EICAR/R2 补偿
+本地演练验证 ClamAV 容器健康，但不代替上传 API 的无害文件/EICAR/对象存储补偿
 清理 smoke；这些仍需在配置真实 R2 的隔离预发环境验收。
 
 ## PostgreSQL 初始配置
@@ -110,6 +110,27 @@ wal_compression = on
 ```
 
 `.env.production` 权限为 `600`，不提交 Git。数据库密码、`AUTH_SECRET`、配置加密密钥和各 R2 凭证独立生成。
+
+### 腾讯 COS S3 兼容配置
+
+代码保留 `R2_*` 环境变量名以兼容现有部署，但运行时通过 AWS Signature V4
+使用 COS 的真实 region。南京地域示例：
+
+```text
+R2_PUBLIC_BUCKET=<public-bucket-appid>
+R2_PUBLIC_ENDPOINT=https://cos.ap-nanjing.myqcloud.com
+R2_PUBLIC_DOMAIN=https://<public-bucket-appid>.cos.ap-nanjing.myqcloud.com
+R2_PUBLIC_REGION=ap-nanjing
+R2_PRIVATE_BUCKET=<private-bucket-appid>
+R2_PRIVATE_ENDPOINT=https://cos.ap-nanjing.myqcloud.com
+R2_PRIVATE_REGION=ap-nanjing
+```
+
+`R2_PUBLIC_DOMAIN` 只能填写已经允许公开读取的 COS 域名或 CDN 域名；私有
+Bucket 不填写公开域名，访问继续使用应用生成的短时签名 URL。`R2_PUBLIC_ACCESS_KEY`
+和 `R2_PRIVATE_ACCESS_KEY` 应使用最小权限的子账户密钥，不能把密钥提交到 GitHub
+仓库或镜像。备份任务使用独立的 `R2_BACKUP_*` 凭证和 `R2_BACKUP_REGION`，不注入
+Web/Worker。
 
 - 应用凭证可按最小权限访问公开和私有业务 Bucket，不能访问备份 Bucket。
 - Worker 凭证只访问私有业务 Bucket。

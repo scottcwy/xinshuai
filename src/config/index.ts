@@ -79,20 +79,25 @@ export const envConfigs: Record<string, string> = {
   storage_public_domain: procEnv.STORAGE_PUBLIC_DOMAIN ?? '',
   inline_image_max_kb: procEnv.INLINE_IMAGE_MAX_KB ?? '2048',
 
-  // Storage - separate R2 buckets (Media + Attachments)
+  // Storage - separate S3-compatible buckets (Media + Attachments)
+  // R2_* names are kept for backwards compatibility with existing deployments.
+  r2_region: procEnv.R2_REGION ?? procEnv.STORAGE_REGION ?? 'auto',
   r2_public_bucket: procEnv.R2_PUBLIC_BUCKET ?? '',
   r2_public_endpoint: procEnv.R2_PUBLIC_ENDPOINT ?? '',
   r2_public_domain: procEnv.R2_PUBLIC_DOMAIN ?? '',
   r2_public_access_key: procEnv.R2_PUBLIC_ACCESS_KEY ?? '',
   r2_public_secret_key: procEnv.R2_PUBLIC_SECRET_KEY ?? '',
+  r2_public_region: procEnv.R2_PUBLIC_REGION ?? procEnv.R2_REGION ?? 'auto',
   r2_private_bucket: procEnv.R2_PRIVATE_BUCKET ?? '',
   r2_private_endpoint: procEnv.R2_PRIVATE_ENDPOINT ?? '',
   r2_private_access_key: procEnv.R2_PRIVATE_ACCESS_KEY ?? '',
   r2_private_secret_key: procEnv.R2_PRIVATE_SECRET_KEY ?? '',
+  r2_private_region: procEnv.R2_PRIVATE_REGION ?? procEnv.R2_REGION ?? 'auto',
   r2_backup_bucket: procEnv.R2_BACKUP_BUCKET ?? '',
   r2_backup_endpoint: procEnv.R2_BACKUP_ENDPOINT ?? '',
   r2_backup_access_key: procEnv.R2_BACKUP_ACCESS_KEY ?? '',
   r2_backup_secret_key: procEnv.R2_BACKUP_SECRET_KEY ?? '',
+  r2_backup_region: procEnv.R2_BACKUP_REGION ?? procEnv.R2_REGION ?? 'auto',
 
   // Media
   media_temp_dir: procEnv.MEDIA_TEMP_DIR ?? '/opt/staraigc/tmp/media',
