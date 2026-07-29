@@ -8,45 +8,17 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import type { PublicHomeContent } from '@/lib/staraigc-public-content';
 import { Reveal } from '@/components/motion/reveal';
 
-type Feedback = {
-  quote: string;
-  author: string;
-  project: string;
-  icon: LucideIcon;
-};
+type FeedbackItem = PublicHomeContent['feedback']['items'][number];
 
-const featuredFeedback: Feedback = {
-  quote:
-    '以前团队讨论的是该用哪个 AI 工具，现在我们会先把业务问题拆成流程，再判断 AI 应该进入哪个环节。方案更容易执行，也更容易持续优化。',
-  author: '企业 AI 工作流合作方（匿名）',
-  project: '销售运营项目',
-  icon: Workflow,
-};
-
-const supportingFeedback: Feedback[] = [
-  {
-    quote:
-      '从创意方向、生成素材到后期交付都被放进同一套标准里，沟通不再停留在“感觉差不多”，每一步都有明确依据。',
-    author: '商业影像合作方（匿名）',
-    project: '品牌内容项目',
-    icon: Clapperboard,
-  },
-  {
-    quote:
-      '培训没有堆工具清单，而是直接围绕岗位任务练习。团队回到工作现场后，知道下一步应该怎么用。',
-    author: '企业培训合作方（匿名）',
-    project: '团队能力建设',
-    icon: GraduationCap,
-  },
-  {
-    quote:
-      '内容生产终于从零散尝试变成稳定流程，选题、资料检索和多平台改写之间的衔接清楚了很多。',
-    author: '内容运营合作方（匿名）',
-    project: '内容工作流项目',
-    icon: Sparkles,
-  },
+// 图标只做视觉点缀，按条目位置轮换，不进内容配置。
+const featuredIcon = Workflow;
+const supportingIcons: readonly LucideIcon[] = [
+  Clapperboard,
+  GraduationCap,
+  Sparkles,
 ];
 
 function Rating({ labelled = false }: { labelled?: boolean }) {
@@ -63,9 +35,13 @@ function Rating({ labelled = false }: { labelled?: boolean }) {
   );
 }
 
-function FeedbackIdentity({ feedback }: { feedback: Feedback }) {
-  const Icon = feedback.icon;
-
+function FeedbackIdentity({
+  feedback,
+  icon: Icon,
+}: {
+  feedback: FeedbackItem;
+  icon: LucideIcon;
+}) {
   return (
     <div className="staraigc-feedback-identity">
       <span className="staraigc-feedback-mark" aria-hidden="true">
@@ -79,7 +55,14 @@ function FeedbackIdentity({ feedback }: { feedback: Feedback }) {
   );
 }
 
-export function CustomerFeedbackSection() {
+export function CustomerFeedbackSection({
+  content,
+}: {
+  content: PublicHomeContent['feedback'];
+}) {
+  const [featured, ...supporting] = content.items;
+  if (!featured) return null;
+
   return (
     <section
       className="staraigc-section staraigc-feedback-section"
@@ -88,15 +71,13 @@ export function CustomerFeedbackSection() {
       <div className="staraigc-container">
         <Reveal className="staraigc-feedback-heading">
           <div>
-            <p className="staraigc-feedback-eyebrow">合作反馈</p>
+            <p className="staraigc-feedback-eyebrow">{content.label}</p>
             <h2 id="customer-feedback-title">
-              来自项目现场的
-              <span>真实回声。</span>
+              {content.title}
+              <span>{content.accent}</span>
             </h2>
           </div>
-          <p>
-            工具会更新，业务目标不会。我们更关心方案进入团队后，是否真的变得清楚、稳定、可执行。
-          </p>
+          <p>{content.description}</p>
         </Reveal>
 
         <div className="staraigc-feedback-grid">
@@ -108,20 +89,22 @@ export function CustomerFeedbackSection() {
               />
               <div className="staraigc-feedback-rating-row">
                 <Rating labelled />
-                <span>项目合作反馈</span>
+                <span>{content.badge}</span>
               </div>
-              <blockquote>“{featuredFeedback.quote}”</blockquote>
+              <blockquote>“{featured.quote}”</blockquote>
               <footer>
-                <FeedbackIdentity feedback={featuredFeedback} />
-                <span className="staraigc-feedback-result">流程更清晰</span>
+                <FeedbackIdentity feedback={featured} icon={featuredIcon} />
+                <span className="staraigc-feedback-result">
+                  {content.highlight}
+                </span>
               </footer>
             </article>
           </Reveal>
 
           <div className="staraigc-feedback-stack">
-            {supportingFeedback.map((feedback, index) => (
+            {supporting.map((feedback, index) => (
               <Reveal
-                key={feedback.author}
+                key={feedback.id}
                 className="staraigc-feedback-supporting"
                 delay={index * 0.08}
                 distance={28}
@@ -129,7 +112,10 @@ export function CustomerFeedbackSection() {
                 <article className="staraigc-feedback-card staraigc-feedback-card--compact">
                   <blockquote>“{feedback.quote}”</blockquote>
                   <footer>
-                    <FeedbackIdentity feedback={feedback} />
+                    <FeedbackIdentity
+                      feedback={feedback}
+                      icon={supportingIcons[index % supportingIcons.length]}
+                    />
                     <Rating />
                   </footer>
                 </article>

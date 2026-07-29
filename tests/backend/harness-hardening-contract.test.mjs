@@ -143,3 +143,38 @@ test('quick-start and clone skills keep defaults, paths, and remote changes expl
   assert.match(deployment, /target_revision/);
   assert.match(deployment, /required checks/);
 });
+
+test('plan-only scenario keeps edits at zero until explicit execute approval', () => {
+  const instructions = read('AGENTS.md');
+
+  assert.match(instructions, /`plan-only`[\s\S]*?edits[\s\S]*?保持为零/);
+  assert.match(
+    instructions,
+    /`plan-only`[\s\S]*?(?:禁止编辑文件|禁止[^\n]*编辑文件)/
+  );
+  assert.match(
+    instructions,
+    /`execute`[\s\S]*?只有用户[\s\S]*?明确批准[\s\S]*?才能进入 execute/
+  );
+  assert.match(instructions, /批准只覆盖明确列出的范围/);
+});
+
+test('rollback scenario blocks handoff until clean diff is recorded against the baseline', () => {
+  const instructions = read('AGENTS.md');
+
+  assert.match(
+    instructions,
+    /`rollback`[\s\S]*?记录执行前任务基线[\s\S]*?git diff --check/
+  );
+  assert.match(
+    instructions,
+    /`handoff`[\s\S]*?git diff --check[\s\S]*?任务所属 diff[\s\S]*?执行前基线/
+  );
+  assert.match(
+    instructions,
+    /收口记录至少包含 `baseline`、`finalStatus`、`diffCheck`、`taskDiff` 和 `handoff`/
+  );
+  assert.match(instructions, /git reset --hard/);
+  assert.match(instructions, /git checkout --/);
+  assert.match(instructions, /必须阻止 handoff/);
+});

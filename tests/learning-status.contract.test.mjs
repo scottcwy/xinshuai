@@ -29,13 +29,23 @@ test('public runtime config replaces the deleted legacy config endpoint', async 
   assert.doesNotMatch(route, /getAllConfigs/);
 });
 
-test('homepage does not publish placeholder learning status numbers', async () => {
+test('homepage learning status reads admin-published numbers only', async () => {
   const [landing, block] = await Promise.all([
     read('src/blocks/staraigc/landing.tsx'),
     read('src/blocks/staraigc/learning-status.tsx'),
   ]);
 
-  assert.doesNotMatch(landing, /LearningStatusSection/);
+  // Mounted on the landing page, driven by the published site config —
+  // never by hardcoded placeholder numbers or the deleted legacy endpoint.
+  assert.match(
+    landing,
+    /<LearningStatusSection copy=\{home\.data\.learning\}\s*\/>/
+  );
+  assert.match(block, /usePublicSiteConfig/);
+  assert.match(block, /learningOnlineCount/);
+  assert.match(block, /learningActiveCount/);
+  // Hidden until the admin publishes a non-zero online count.
+  assert.match(block, /online <= 0/);
   assert.doesNotMatch(block, /1284|3672|\/api\/config\/public/);
 });
 

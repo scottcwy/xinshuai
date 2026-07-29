@@ -6,9 +6,14 @@ import { z } from 'zod';
 import { authClient, signIn, useSession } from '@/core/auth/client';
 import { Link, useRouter } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
+import { apiGet } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { localizeHref } from '@/paraglide/runtime.js';
 import { usePublicConfig } from '@/hooks/use-public-config';
+import {
+  resolvePermissions,
+  type UserPermissions,
+} from '@/hooks/use-user-permissions';
 import { TextField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -55,18 +60,47 @@ function SignInPage() {
       ? callbackUrl
       : null;
 
+  const hasExplicitDestination = Boolean(redirectParam || safeCallbackUrl);
+
   const afterLoginUrl = redirectParam
     ? `/auth-callback?redirect=${encodeURIComponent(redirectParam)}`
     : safeCallbackUrl || '/learn';
+
+  // No explicit destination: admins/teachers (admin.access) land on /admin,
+  // learners on /learn. Requires an authenticated session cookie.
+  async function resolveRoleHomeUrl() {
+    if (hasExplicitDestination) return afterLoginUrl;
+    try {
+      const raw = await apiGet<UserPermissions>('/api/me/permissions');
+      return resolvePermissions(raw).isAdmin ? '/admin' : '/learn';
+    } catch {
+      return '/learn';
+    }
+  }
 
   // Wait for query parsing so an authenticated session keeps its requested page.
   useEffect(() => {
     if (sessionPending || !paramsReady || navigatingRef.current) return;
     if (session?.user) {
       navigatingRef.current = true;
-      router.push(afterLoginUrl);
+      if (hasExplicitDestination) {
+        router.push(afterLoginUrl);
+        return;
+      }
+      void apiGet<UserPermissions>('/api/me/permissions')
+        .then((raw) =>
+          router.push(resolvePermissions(raw).isAdmin ? '/admin' : '/learn')
+        )
+        .catch(() => router.push('/learn'));
     }
-  }, [afterLoginUrl, paramsReady, router, session?.user, sessionPending]);
+  }, [
+    afterLoginUrl,
+    hasExplicitDestination,
+    paramsReady,
+    router,
+    session?.user,
+    sessionPending,
+  ]);
 
   // Carry callbackUrl/redirect across to sign-up so the destination survives the switch.
   const switchQuery = (() => {
@@ -122,7 +156,7 @@ function SignInPage() {
           // cookie — a client push would let the guard read a stale (logged-out)
           // session store and bounce straight back to /sign-in.
           navigatingRef.current = true;
-          window.location.assign(localizeHref(afterLoginUrl));
+          window.location.assign(localizeHref(await resolveRoleHomeUrl()));
         }
       } catch (err) {
         setError((err instanceof Error && err.message) || 'Sign in failed');

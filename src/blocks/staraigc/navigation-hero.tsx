@@ -15,7 +15,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { headerMenuItems, navItems } from './content';
+import {
+  headerMenuItems as fallbackMenuItems,
+  navItems as fallbackNavItems,
+} from './content';
 
 const heroGlows = [
   {
@@ -54,6 +57,9 @@ export function StarNavigation() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
   const siteConfig = usePublicSiteConfig();
+  // 配置未加载完成时先用静态内容兜底，避免导航闪烁。
+  const navItems = siteConfig.data?.navItems ?? fallbackNavItems;
+  const headerMenuItems = siteConfig.data?.headerMenuItems ?? fallbackMenuItems;
 
   const linkClassName = (active: boolean) =>
     `text-sm font-medium transition-colors duration-300 ${
@@ -119,6 +125,13 @@ export function StarNavigation() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2 min-[1200px]:gap-3">
+          <Link
+            href="/sign-in"
+            className="inline-flex h-10 items-center rounded-full border border-white/10 bg-white/5 px-4 text-sm font-medium text-white transition-colors hover:bg-white/10 max-[479px]:hidden min-[1200px]:h-11"
+            onClick={closeMenus}
+          >
+            登录
+          </Link>
           <Link
             href="/contact"
             className="staraigc-gradient-button staraigc-nav-consultation h-10 text-sm max-[479px]:hidden min-[1200px]:h-11"
@@ -188,6 +201,13 @@ export function StarNavigation() {
                 {item.label}
               </Link>
             ))}
+            <Link
+              href="/sign-in"
+              className={`px-3 py-3 ${linkClassName(false)}`}
+              onClick={closeMenus}
+            >
+              登录
+            </Link>
           </nav>
         </div>
       )}

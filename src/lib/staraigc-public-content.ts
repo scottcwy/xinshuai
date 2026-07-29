@@ -7,9 +7,16 @@ export interface PublicImage {
   url: string;
 }
 
+export interface PublicNavLink {
+  label: string;
+  href: string;
+}
+
 export interface PublicSiteConfig {
   brandName: string;
   logoImage: PublicImage | null;
+  learningOnlineCount: number;
+  learningActiveCount: number;
   contactEmail: string;
   contactPhone: string | null;
   address: string | null;
@@ -17,6 +24,10 @@ export interface PublicSiteConfig {
   icpNumber: string | null;
   icpUrl: string | null;
   inquiryServices: { id: string; label: string; sortOrder: number }[];
+  navItems: PublicNavLink[];
+  headerMenuItems: PublicNavLink[];
+  footerColumns: { title: string; links: PublicNavLink[] }[];
+  footerSlogan: string;
 }
 
 export interface PublicAction {
@@ -64,6 +75,44 @@ export interface PublicHomeContent {
     description: string;
     action: PublicAction;
     notes: string[];
+  };
+  businessesSection: {
+    title: string;
+    accent: string;
+    description: string;
+  };
+  featuredCases: {
+    label: string;
+    title: string;
+    actionLabel: string;
+  };
+  feedback: {
+    label: string;
+    title: string;
+    accent: string;
+    description: string;
+    badge: string;
+    highlight: string;
+    items: {
+      id: string;
+      quote: string;
+      author: string;
+      project: string;
+      sortOrder: number;
+    }[];
+  };
+  learning: {
+    title: string;
+    description: string;
+    liveLabel: string;
+    activeLabel: string;
+    onlineLabel: string;
+    shareLabel: string;
+    browsingLabel: string;
+    signalTitle: string;
+    signalDescription: string;
+    compositionTitle: string;
+    compositionDescription: string;
   };
 }
 
@@ -163,6 +212,10 @@ function normalizeHomeContent(content: PublicHomeContent): PublicHomeContent {
     faq: {
       ...content.faq,
       items: bySortOrder(content.faq.items),
+    },
+    feedback: {
+      ...content.feedback,
+      items: bySortOrder(content.feedback.items),
     },
   };
 }

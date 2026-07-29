@@ -102,9 +102,21 @@ export interface SiteConfigInquiryService {
   sortOrder: number;
 }
 
+export interface SiteContentNavLink {
+  label: string;
+  href: string;
+}
+
+export interface SiteConfigFooterColumn {
+  title: string;
+  links: SiteContentNavLink[];
+}
+
 export interface SiteConfigDraft {
   brandName: string;
   logoImageAssetId: string | null;
+  learningOnlineCount: number;
+  learningActiveCount: number;
   contactEmail: string;
   contactPhone: string | null;
   address: string | null;
@@ -112,6 +124,10 @@ export interface SiteConfigDraft {
   icpNumber: string | null;
   icpUrl: string | null;
   inquiryServices: SiteConfigInquiryService[];
+  navItems: SiteContentNavLink[];
+  headerMenuItems: SiteContentNavLink[];
+  footerColumns: SiteConfigFooterColumn[];
+  footerSlogan: string;
 }
 
 export interface SiteContentAction {
@@ -156,6 +172,14 @@ export interface HomeContentFaqItem {
   sortOrder: number;
 }
 
+export interface HomeContentFeedbackItem {
+  id: string;
+  quote: string;
+  author: string;
+  project: string;
+  sortOrder: number;
+}
+
 export interface HomeContentDraft {
   hero: HomeContentHero;
   company: {
@@ -177,6 +201,38 @@ export interface HomeContentDraft {
     description: string;
     action: SiteContentAction;
     notes: string[];
+  };
+  businessesSection: {
+    title: string;
+    accent: string;
+    description: string;
+  };
+  featuredCases: {
+    label: string;
+    title: string;
+    actionLabel: string;
+  };
+  feedback: {
+    label: string;
+    title: string;
+    accent: string;
+    description: string;
+    badge: string;
+    highlight: string;
+    items: HomeContentFeedbackItem[];
+  };
+  learning: {
+    title: string;
+    description: string;
+    liveLabel: string;
+    activeLabel: string;
+    onlineLabel: string;
+    shareLabel: string;
+    browsingLabel: string;
+    signalTitle: string;
+    signalDescription: string;
+    compositionTitle: string;
+    compositionDescription: string;
   };
 }
 
@@ -214,6 +270,12 @@ const actionSchema = z
     href: safeHrefSchema,
   })
   .strict();
+const navLinkSchema = z
+  .object({
+    label: contentTextSchema.min(1).max(50),
+    href: safeHrefSchema,
+  })
+  .strict();
 
 function assertUniqueIds(
   items: readonly { id: string }[],
@@ -233,10 +295,14 @@ function assertUniqueIds(
   });
 }
 
+const learningCountSchema = z.number().int().min(0).max(100000000);
+
 export const siteConfigDraftSchema = z
   .object({
     brandName: shortTextSchema,
     logoImageAssetId: imageAssetSchema,
+    learningOnlineCount: learningCountSchema,
+    learningActiveCount: learningCountSchema,
     contactEmail: z.string().email('请输入有效邮箱').max(254),
     contactPhone: contentTextSchema.max(50).nullable(),
     address: contentTextSchema.max(500).nullable(),
@@ -265,6 +331,22 @@ export const siteConfigDraftSchema = z
       .superRefine((items, context) =>
         assertUniqueIds(items, context, '留言服务')
       ),
+    navItems: z.array(navLinkSchema).min(1, '至少保留一个导航项').max(10),
+    headerMenuItems: z.array(navLinkSchema).max(8),
+    footerColumns: z
+      .array(
+        z
+          .object({
+            title: shortTextSchema,
+            links: z
+              .array(navLinkSchema)
+              .min(1, '每个栏目至少一个链接')
+              .max(10),
+          })
+          .strict()
+      )
+      .max(4),
+    footerSlogan: shortTextSchema,
   })
   .strict();
 
@@ -292,6 +374,15 @@ const faqItemSchema = z
     id: serviceIdSchema,
     question: shortTextSchema,
     answer: contentTextSchema.min(1).max(5000),
+    sortOrder: sortOrderSchema,
+  })
+  .strict();
+const feedbackItemSchema = z
+  .object({
+    id: serviceIdSchema,
+    quote: longTextSchema,
+    author: shortTextSchema,
+    project: shortTextSchema,
     sortOrder: sortOrderSchema,
   })
   .strict();
@@ -353,12 +444,60 @@ export const homeContentDraftSchema = z
         notes: z.array(contentTextSchema.min(1).max(200)).max(6),
       })
       .strict(),
+    businessesSection: z
+      .object({
+        title: shortTextSchema,
+        accent: shortTextSchema,
+        description: longTextSchema,
+      })
+      .strict(),
+    featuredCases: z
+      .object({
+        label: shortTextSchema,
+        title: shortTextSchema,
+        actionLabel: shortTextSchema,
+      })
+      .strict(),
+    feedback: z
+      .object({
+        label: shortTextSchema,
+        title: shortTextSchema,
+        accent: shortTextSchema,
+        description: longTextSchema,
+        badge: shortTextSchema,
+        highlight: shortTextSchema,
+        items: z
+          .array(feedbackItemSchema)
+          .min(1, '至少保留一条评价')
+          .max(6)
+          .superRefine((items, context) =>
+            assertUniqueIds(items, context, '评价')
+          ),
+      })
+      .strict(),
+    learning: z
+      .object({
+        title: shortTextSchema,
+        description: shortTextSchema,
+        liveLabel: shortTextSchema,
+        activeLabel: shortTextSchema,
+        onlineLabel: shortTextSchema,
+        shareLabel: shortTextSchema,
+        browsingLabel: shortTextSchema,
+        signalTitle: shortTextSchema,
+        signalDescription: shortTextSchema,
+        compositionTitle: shortTextSchema,
+        compositionDescription: shortTextSchema,
+      })
+      .strict(),
   })
   .strict();
 
 const DEFAULT_SITE_CONFIG: SiteConfigDraft = {
   brandName: '浮光AIGC',
   logoImageAssetId: null,
+  learningOnlineCount: 0,
+  learningActiveCount: 0,
   contactEmail: 'hello@staraigc.cn',
   contactPhone: null,
   address: null,
@@ -368,6 +507,40 @@ const DEFAULT_SITE_CONFIG: SiteConfigDraft = {
   inquiryServices: [
     { id: 'ai-workflow', label: '企业 AI 工作流', sortOrder: 0 },
   ],
+  navItems: [
+    { label: '首页', href: '/' },
+    { label: '关于', href: '/about' },
+    { label: 'TV', href: '/portfolio' },
+    { label: 'AIGC学院', href: '/academy' },
+    { label: '联系我们', href: '/contact' },
+  ],
+  headerMenuItems: [
+    { label: 'TV', href: '/portfolio' },
+    { label: 'AIGC', href: '/academy' },
+    { label: '学员', href: '/team' },
+    { label: '联系我们', href: '/contact' },
+  ],
+  footerColumns: [
+    {
+      title: '网站导航',
+      links: [
+        { label: '首页', href: '/' },
+        { label: '关于', href: '/about' },
+        { label: 'TV', href: '/portfolio' },
+        { label: '联系我们', href: '/contact' },
+      ],
+    },
+    {
+      title: '核心业务',
+      links: [
+        { label: '企业 AI 工作流', href: '/portfolio' },
+        { label: '企业商业化影像', href: '/portfolio' },
+        { label: '企业 AI 技能培训', href: '/contact' },
+        { label: 'AI 知识学院', href: '/academy' },
+      ],
+    },
+  ],
+  footerSlogan: '让 AI 进入真实业务现场',
 };
 
 const DEFAULT_HOME_CONTENT: HomeContentDraft = {
@@ -427,6 +600,73 @@ const DEFAULT_HOME_CONTENT: HomeContentDraft = {
     action: { label: '预约业务咨询', href: '/contact' },
     notes: ['从业务问题出发'],
   },
+  businessesSection: {
+    title: '四项核心业务，指向同一个结果：',
+    accent: 'AI 真正进入交付。',
+    description:
+      '从系统、影像到组织能力与知识体系，浮光AIGC以一致的专业标准推进实施。',
+  },
+  featuredCases: {
+    label: '真实交付',
+    title: '用案例证明落地。',
+    actionLabel: '查看全部案例',
+  },
+  feedback: {
+    label: '合作反馈',
+    title: '来自项目现场的',
+    accent: '真实回声。',
+    description:
+      '工具会更新，业务目标不会。我们更关心方案进入团队后，是否真的变得清楚、稳定、可执行。',
+    badge: '项目合作反馈',
+    highlight: '流程更清晰',
+    items: [
+      {
+        id: 'workflow',
+        quote:
+          '以前团队讨论的是该用哪个 AI 工具，现在我们会先把业务问题拆成流程，再判断 AI 应该进入哪个环节。方案更容易执行，也更容易持续优化。',
+        author: '企业 AI 工作流合作方（匿名）',
+        project: '销售运营项目',
+        sortOrder: 0,
+      },
+      {
+        id: 'imaging',
+        quote:
+          '从创意方向、生成素材到后期交付都被放进同一套标准里，沟通不再停留在“感觉差不多”，每一步都有明确依据。',
+        author: '商业影像合作方（匿名）',
+        project: '品牌内容项目',
+        sortOrder: 1,
+      },
+      {
+        id: 'training',
+        quote:
+          '培训没有堆工具清单，而是直接围绕岗位任务练习。团队回到工作现场后，知道下一步应该怎么用。',
+        author: '企业培训合作方（匿名）',
+        project: '团队能力建设',
+        sortOrder: 2,
+      },
+      {
+        id: 'content-ops',
+        quote:
+          '内容生产终于从零散尝试变成稳定流程，选题、资料检索和多平台改写之间的衔接清楚了很多。',
+        author: '内容运营合作方（匿名）',
+        project: '内容工作流项目',
+        sortOrder: 3,
+      },
+    ],
+  },
+  learning: {
+    title: '实时学习动态',
+    description: '此刻正在浮光AIGC中学习与探索的同行者',
+    liveLabel: '实时',
+    activeLabel: '正在学习',
+    onlineLabel: '当前在线',
+    shareLabel: '学习占比',
+    browsingLabel: '在线浏览',
+    signalTitle: '近 60 分钟活跃趋势',
+    signalDescription: '基于当前在线状态生成的实时学习信号',
+    compositionTitle: '当前会话构成',
+    compositionDescription: '学习用户与其他在线访客的实时比例',
+  },
 };
 
 function stringOr(value: unknown, fallback: string) {
@@ -451,6 +691,21 @@ function normalizeAction(input: unknown, fallback: SiteContentAction) {
   };
 }
 
+function normalizeNavLinks(input: unknown, fallback: SiteContentNavLink[]) {
+  if (!Array.isArray(input)) return fallback;
+  return input.map((item, index) => {
+    const link = record(item);
+    const linkFallback = fallback[index] ?? {
+      label: `链接 ${index + 1}`,
+      href: '/',
+    };
+    return {
+      label: stringOr(link.label, linkFallback.label),
+      href: stringOr(link.href, linkFallback.href),
+    };
+  });
+}
+
 export function normalizeSiteConfigDraft(input: unknown): SiteConfigDraft {
   const value = record(input);
   const services = Array.isArray(value.inquiryServices)
@@ -468,9 +723,34 @@ export function normalizeSiteConfigDraft(input: unknown): SiteConfigDraft {
         };
       })
     : DEFAULT_SITE_CONFIG.inquiryServices;
+  const navItems = normalizeNavLinks(
+    value.navItems,
+    DEFAULT_SITE_CONFIG.navItems
+  );
+  const footerColumns = Array.isArray(value.footerColumns)
+    ? value.footerColumns.map((item, index) => {
+        const column = record(item);
+        const fallback = DEFAULT_SITE_CONFIG.footerColumns[index] ?? {
+          title: `栏目 ${index + 1}`,
+          links: [],
+        };
+        return {
+          title: stringOr(column.title, fallback.title),
+          links: normalizeNavLinks(column.links, fallback.links),
+        };
+      })
+    : DEFAULT_SITE_CONFIG.footerColumns;
   return {
     brandName: stringOr(value.brandName, DEFAULT_SITE_CONFIG.brandName),
     logoImageAssetId: nullableStringOr(value.logoImageAssetId),
+    learningOnlineCount: numberOr(
+      value.learningOnlineCount,
+      DEFAULT_SITE_CONFIG.learningOnlineCount
+    ),
+    learningActiveCount: numberOr(
+      value.learningActiveCount,
+      DEFAULT_SITE_CONFIG.learningActiveCount
+    ),
     contactEmail: stringOr(
       value.contactEmail,
       DEFAULT_SITE_CONFIG.contactEmail
@@ -482,6 +762,16 @@ export function normalizeSiteConfigDraft(input: unknown): SiteConfigDraft {
     icpUrl: nullableStringOr(value.icpUrl),
     inquiryServices:
       services.length > 0 ? services : DEFAULT_SITE_CONFIG.inquiryServices,
+    navItems: navItems.length > 0 ? navItems : DEFAULT_SITE_CONFIG.navItems,
+    headerMenuItems: normalizeNavLinks(
+      value.headerMenuItems,
+      DEFAULT_SITE_CONFIG.headerMenuItems
+    ),
+    footerColumns,
+    footerSlogan: stringOr(
+      value.footerSlogan,
+      DEFAULT_SITE_CONFIG.footerSlogan
+    ),
   };
 }
 
@@ -557,6 +847,33 @@ export function normalizeHomeContentDraft(input: unknown): HomeContentDraft {
   const notes = Array.isArray(cta.notes)
     ? cta.notes.filter((item): item is string => typeof item === 'string')
     : defaultCta.notes;
+  const businessesSection = record(value.businessesSection);
+  const featuredCases = record(value.featuredCases);
+  const feedback = record(value.feedback);
+  const learning = record(value.learning);
+  const defaultBusinessesSection = DEFAULT_HOME_CONTENT.businessesSection;
+  const defaultFeaturedCases = DEFAULT_HOME_CONTENT.featuredCases;
+  const defaultFeedback = DEFAULT_HOME_CONTENT.feedback;
+  const defaultLearning = DEFAULT_HOME_CONTENT.learning;
+  const feedbackItems = Array.isArray(feedback.items)
+    ? feedback.items.map((item, index) => {
+        const feedbackItem = record(item);
+        const fallback = defaultFeedback.items[index] ?? {
+          id: `feedback-${index + 1}`,
+          quote: '评价内容',
+          author: '合作方（匿名）',
+          project: '合作项目',
+          sortOrder: index,
+        };
+        return {
+          id: stringOr(feedbackItem.id, fallback.id),
+          quote: stringOr(feedbackItem.quote, fallback.quote),
+          author: stringOr(feedbackItem.author, fallback.author),
+          project: stringOr(feedbackItem.project, fallback.project),
+          sortOrder: numberOr(feedbackItem.sortOrder, fallback.sortOrder),
+        };
+      })
+    : defaultFeedback.items;
   return {
     hero: {
       eyebrow: stringOr(hero.eyebrow, defaultHero.eyebrow),
@@ -591,6 +908,59 @@ export function normalizeHomeContentDraft(input: unknown): HomeContentDraft {
       description: stringOr(cta.description, defaultCta.description),
       action: normalizeAction(cta.action, defaultCta.action),
       notes,
+    },
+    businessesSection: {
+      title: stringOr(businessesSection.title, defaultBusinessesSection.title),
+      accent: stringOr(
+        businessesSection.accent,
+        defaultBusinessesSection.accent
+      ),
+      description: stringOr(
+        businessesSection.description,
+        defaultBusinessesSection.description
+      ),
+    },
+    featuredCases: {
+      label: stringOr(featuredCases.label, defaultFeaturedCases.label),
+      title: stringOr(featuredCases.title, defaultFeaturedCases.title),
+      actionLabel: stringOr(
+        featuredCases.actionLabel,
+        defaultFeaturedCases.actionLabel
+      ),
+    },
+    feedback: {
+      label: stringOr(feedback.label, defaultFeedback.label),
+      title: stringOr(feedback.title, defaultFeedback.title),
+      accent: stringOr(feedback.accent, defaultFeedback.accent),
+      description: stringOr(feedback.description, defaultFeedback.description),
+      badge: stringOr(feedback.badge, defaultFeedback.badge),
+      highlight: stringOr(feedback.highlight, defaultFeedback.highlight),
+      items: feedbackItems.length > 0 ? feedbackItems : defaultFeedback.items,
+    },
+    learning: {
+      title: stringOr(learning.title, defaultLearning.title),
+      description: stringOr(learning.description, defaultLearning.description),
+      liveLabel: stringOr(learning.liveLabel, defaultLearning.liveLabel),
+      activeLabel: stringOr(learning.activeLabel, defaultLearning.activeLabel),
+      onlineLabel: stringOr(learning.onlineLabel, defaultLearning.onlineLabel),
+      shareLabel: stringOr(learning.shareLabel, defaultLearning.shareLabel),
+      browsingLabel: stringOr(
+        learning.browsingLabel,
+        defaultLearning.browsingLabel
+      ),
+      signalTitle: stringOr(learning.signalTitle, defaultLearning.signalTitle),
+      signalDescription: stringOr(
+        learning.signalDescription,
+        defaultLearning.signalDescription
+      ),
+      compositionTitle: stringOr(
+        learning.compositionTitle,
+        defaultLearning.compositionTitle
+      ),
+      compositionDescription: stringOr(
+        learning.compositionDescription,
+        defaultLearning.compositionDescription
+      ),
     },
   };
 }

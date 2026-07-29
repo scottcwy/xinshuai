@@ -11,19 +11,21 @@ test('landing mounts the customer feedback section between cases and FAQ', async
   assert.match(source, /CustomerFeedbackSection/);
   assert.match(
     source,
-    /<FeaturedCasesSection\s*\/>[\s\S]*<CustomerFeedbackSection\s*\/>[\s\S]*<StarFAQ content=\{home\.data\.faq\}\s*\/>/
+    /<FeaturedCasesSection section=\{home\.data\.featuredCases\}\s*\/>[\s\S]*<CustomerFeedbackSection content=\{home\.data\.feedback\}\s*\/>[\s\S]*<StarFAQ content=\{home\.data\.faq\}\s*\/>/
   );
 });
 
-test('customer feedback uses one featured quote and three anonymous supporting quotes', async () => {
+test('customer feedback renders admin-managed quotes with one featured card', async () => {
   const source = await read('src/blocks/staraigc/customer-feedback.tsx');
 
   assert.match(source, /aria-labelledby="customer-feedback-title"/);
   assert.match(source, /5 星评价/);
-  assert.equal((source.match(/author:/g) ?? []).length, 5);
-  assert.match(source, /supportingFeedback\.map/);
+  // 文案全部来自发布的 home-content 配置，不再硬编码。
+  assert.match(source, /PublicHomeContent\['feedback'\]/);
+  assert.match(source, /const \[featured, \.\.\.supporting\] = content\.items/);
+  assert.match(source, /supporting\.map/);
+  assert.doesNotMatch(source, /合作反馈|真实回声|销售运营项目/);
   assert.equal((source.match(/<blockquote/g) ?? []).length, 2);
-  assert.equal((source.match(/（匿名）/g) ?? []).length, 4);
   assert.doesNotMatch(source, /<img\b/);
 });
 

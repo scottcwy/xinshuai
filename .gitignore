@@ -75,3 +75,10 @@ package-lock.json
 
 # IDE-generated repo wiki cache
 .qoder/
+
+# Agent harness run artifacts
+.codex/better-harness/runs/
+
+# Directory-level agent route docs (local only)
+/scripts/AGENTS.md
+/src/*/AGENTS.md
