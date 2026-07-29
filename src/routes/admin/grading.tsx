@@ -17,7 +17,9 @@ import {
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
+import { htmlToPlainText } from '@/lib/utils';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminTableLabels } from '@/components/admin/admin-labels';
 import {
   AdminPageHeader,
   AdminReadOnlyNotice,
@@ -343,9 +345,11 @@ function GradingPage() {
           <p className="font-medium break-words">
             {item.userName || item.userEmail || '未命名用户'}
           </p>
-          <p className="text-muted-foreground font-mono text-xs break-all">
-            {item.userId}
-          </p>
+          {item.userName && item.userEmail && (
+            <p className="text-muted-foreground text-xs break-all">
+              {item.userEmail}
+            </p>
+          )}
         </div>
       ),
     },
@@ -379,7 +383,7 @@ function GradingPage() {
       className: 'min-w-[200px] max-w-[320px]',
       cell: (item) => (
         <p className="text-muted-foreground line-clamp-2 text-xs">
-          {item.contentHtml || '无文本内容'}
+          {htmlToPlainText(item.contentHtml) || '无文本内容'}
         </p>
       ),
     },
@@ -450,6 +454,7 @@ function GradingPage() {
               <Label htmlFor="grading-status-filter">队列筛选</Label>
               <Select
                 value={statusFilter}
+                items={STATUS_FILTERS}
                 onValueChange={(value) => {
                   setStatusFilter(value as StatusFilter);
                   setSubmissionsPage(1);
@@ -481,6 +486,7 @@ function GradingPage() {
               columnPreferenceKey="grading-submissions"
               tableLabel="提交列表"
               emptyText="该作业暂无学员提交。"
+              labels={adminTableLabels}
               onRefresh={() => submissionsQuery.refetch()}
               loading={submissionsQuery.isFetching}
               error={submissionsQuery.error}

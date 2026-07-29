@@ -22,7 +22,7 @@ test('DataTable search input has an accessible name', async () => {
 
   assert.match(
     table,
-    /<Input[\s\S]*?aria-label=\{\s*searchPlaceholder \|\| m\['common\.search\.placeholder'\]\(\)\s*\}/
+    /<Input[\s\S]*?aria-label=\{\s*searchPlaceholder \|\|\s*labels\?\.searchPlaceholder \|\|\s*m\['common\.search\.placeholder'\]\(\)\s*\}/
   );
 });
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { MAX_ACCESS_DAYS } from '@/lib/access-days';
+import { htmlToPlainText } from '@/lib/utils';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -111,9 +112,9 @@ export function CourseInfoCards({ course }: { course: AdminCourse }) {
           <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-[120px_1fr]">
             <dt className="text-muted-foreground">分类</dt>
             <dd className="min-w-0 break-words">{course.category || '—'}</dd>
-            <dt className="text-muted-foreground">封面资产</dt>
-            <dd className="min-w-0 font-mono text-xs break-all">
-              {course.coverAssetId || '—'}
+            <dt className="text-muted-foreground">封面图片</dt>
+            <dd className="min-w-0">
+              {course.coverAssetId ? '已设置' : '未设置'}
             </dd>
             <dt className="text-muted-foreground">访问策略</dt>
             <dd>
@@ -143,11 +144,11 @@ export function CourseInfoCards({ course }: { course: AdminCourse }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">课程正文</CardTitle>
+          <CardTitle className="text-base">正文预览</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-muted-foreground max-h-48 overflow-auto text-sm leading-6 whitespace-pre-wrap">
-            {course.contentHtml || '暂无正文内容。'}
+          <p className="text-muted-foreground max-h-48 overflow-auto text-sm leading-6">
+            {htmlToPlainText(course.contentHtml) || '暂无正文内容。'}
           </p>
         </CardContent>
       </Card>
@@ -247,7 +248,7 @@ function CourseFormFields({
       <form.Field name="contentHtml">
         {(field) => (
           <div className="flex flex-col gap-2">
-            <Label htmlFor={field.name}>正文 HTML</Label>
+            <Label htmlFor={field.name}>课程正文</Label>
             <Textarea
               id={field.name}
               value={field.state.value}
@@ -256,6 +257,9 @@ function CourseFormFields({
               disabled={disabled}
               rows={5}
             />
+            <p className="text-muted-foreground text-xs">
+              支持粘贴 HTML 内容，保存后在学员端按富文本展示。
+            </p>
           </div>
         )}
       </form.Field>
@@ -266,6 +270,7 @@ function CourseFormFields({
               <Label htmlFor={field.name}>访问策略</Label>
               <Select
                 value={field.state.value}
+                items={{ free: '免费', restricted: '受限' }}
                 onValueChange={(value) =>
                   field.handleChange(value as 'free' | 'restricted')
                 }

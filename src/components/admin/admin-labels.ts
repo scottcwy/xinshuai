@@ -2,6 +2,8 @@ import { m } from '@/paraglide/messages.js';
 
 export const adminTableLabels = {
   searchPlaceholder: m['admin.table.search_placeholder'](),
+  columns: m['admin.table.columns'](),
+  columnVisibility: m['admin.table.column_visibility'](),
   refresh: m['admin.table.refresh'](),
   retry: m['admin.table.retry'](),
   reload: m['admin.table.reload'](),

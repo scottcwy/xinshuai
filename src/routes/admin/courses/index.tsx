@@ -15,6 +15,7 @@ import { Link } from '@/core/i18n/navigation';
 import { MAX_ACCESS_DAYS } from '@/lib/access-days';
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminTableLabels } from '@/components/admin/admin-labels';
 import {
   AdminConflictState,
   AdminErrorState,
@@ -236,7 +237,7 @@ function CoursesPage() {
     {
       id: 'category',
       header: '分类',
-      cell: (course) => course.category || '—',
+      cell: (course) => course.category.trim() || '—',
     },
     {
       id: 'accessPolicy',
@@ -331,6 +332,7 @@ function CoursesPage() {
         />
         <Select
           value={accessPolicy || 'all'}
+          items={{ all: '全部访问策略', free: '免费', restricted: '受限' }}
           onValueChange={(value) => {
             const next = value ?? 'all';
             setAccessPolicy(next === 'all' ? '' : next);
@@ -348,6 +350,7 @@ function CoursesPage() {
         </Select>
         <Select
           value={isPublished || 'all'}
+          items={{ all: '全部发布状态', true: '已发布', false: '草稿' }}
           onValueChange={(value) => {
             const next = value ?? 'all';
             setIsPublished(next === 'all' ? '' : next);
@@ -382,6 +385,7 @@ function CoursesPage() {
             columnPreferenceKey="courses"
             tableLabel="课程列表"
             emptyText="当前没有课程。"
+            labels={adminTableLabels}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
             error={listQuery.error}
@@ -476,7 +480,7 @@ function CourseFormFields({
       <form.Field name="contentHtml">
         {(field) => (
           <div className="flex flex-col gap-2">
-            <Label htmlFor={field.name}>正文 HTML</Label>
+            <Label htmlFor={field.name}>课程正文</Label>
             <Textarea
               id={field.name}
               name={field.name}
@@ -486,6 +490,9 @@ function CourseFormFields({
               disabled={disabled}
               rows={5}
             />
+            <p className="text-muted-foreground text-xs">
+              支持粘贴 HTML 内容，保存后在学员端按富文本展示。
+            </p>
           </div>
         )}
       </form.Field>
@@ -496,6 +503,7 @@ function CourseFormFields({
               <Label htmlFor={field.name}>访问策略</Label>
               <Select
                 value={field.state.value}
+                items={{ free: '免费', restricted: '受限' }}
                 onValueChange={(value) =>
                   field.handleChange(value as 'free' | 'restricted')
                 }
