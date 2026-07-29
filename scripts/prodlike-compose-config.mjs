@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -146,6 +147,24 @@ export function validateComposeEnvironment(environment) {
     );
   }
 
+  if (databaseUrl.port !== '5432') {
+    throw new Error(
+      `DATABASE_URL must use the Compose PostgreSQL port 5432, got ${databaseUrl.port || '<default>'}`
+    );
+  }
+
+  const databaseUser = decodeURIComponent(databaseUrl.username);
+  if (databaseUser !== environment.POSTGRES_USER) {
+    throw new Error(
+      `DATABASE_URL user must match POSTGRES_USER ${environment.POSTGRES_USER}`
+    );
+  }
+
+  const databasePassword = decodeURIComponent(databaseUrl.password);
+  if (databasePassword !== environment.POSTGRES_PASSWORD) {
+    throw new Error('DATABASE_URL password must match POSTGRES_PASSWORD');
+  }
+
   const databaseName = decodeURIComponent(
     databaseUrl.pathname.replace(/^\//, '')
   );
@@ -170,6 +189,46 @@ export function assertLocalComposeEnvironment(environment) {
   if (environment.COMPOSE_PROJECT_NAME !== 'staraigc-prodlike') {
     throw new Error(
       `Local Compose commands require COMPOSE_PROJECT_NAME=staraigc-prodlike, got ${environment.COMPOSE_PROJECT_NAME}`
+    );
+  }
+}
+
+export function getDockerInfoCommand(environment) {
+  return ['--context', environment.DOCKER_CONTEXT, 'info'];
+}
+
+export function getCanonicalWorktreeRoot(worktreeRoot = process.cwd()) {
+  let worktreeList;
+  try {
+    worktreeList = execFileSync('git', ['worktree', 'list', '--porcelain'], {
+      cwd: resolve(worktreeRoot),
+      encoding: 'utf8',
+    });
+  } catch (error) {
+    throw new Error(
+      `Unable to determine the canonical Git worktree: ${error.message}`
+    );
+  }
+
+  const canonicalLine = worktreeList
+    .split(/\r?\n/)
+    .find((line) => line.startsWith('worktree '));
+  if (!canonicalLine) {
+    throw new Error('Unable to determine the canonical Git worktree');
+  }
+
+  return resolve(canonicalLine.slice('worktree '.length).trim());
+}
+
+export function assertCanonicalLocalWorktree(
+  worktreeRoot = process.cwd(),
+  canonicalRoot = getCanonicalWorktreeRoot(worktreeRoot)
+) {
+  const currentRoot = resolve(worktreeRoot);
+  const expectedRoot = resolve(canonicalRoot);
+  if (currentRoot !== expectedRoot) {
+    throw new Error(
+      `Local Docker commands must run from the canonical worktree ${expectedRoot}; current worktree is ${currentRoot}`
     );
   }
 }

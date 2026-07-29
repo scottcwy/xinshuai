@@ -12,6 +12,7 @@ src/paraglide
 .env
 .env.*
 !.env.example
+deploy/backend-test.env*
 
 # local database
 data

@@ -270,7 +270,13 @@ export function createFakeDownload(options = {}) {
 // ─── Test ID helpers ────────────────────────────────────────────────────────
 
 export function testActorId() {
-  return `test-actor-${randomUUID().slice(0, 8)}`;
+  const actorId = process.env.BACKEND_TEST_ACTOR_ID?.trim();
+  if (!actorId) {
+    throw new Error(
+      'BACKEND_TEST_ACTOR_ID must be provided explicitly by the backend test runner'
+    );
+  }
+  return actorId;
 }
 
 export function testIdempotencyKey() {

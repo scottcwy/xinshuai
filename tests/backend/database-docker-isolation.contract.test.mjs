@@ -58,9 +58,11 @@ test('prodlike Compose uses one explicit local project and fixed image names', (
 
 test('Compose environment comes from the explicit env file and rejects ambient overrides', async () => {
   const {
+    assertCanonicalLocalWorktree,
     assertLocalComposeEnvironment,
     getComposeCommand,
     getComposeEnvironment,
+    getDockerInfoCommand,
     validateComposeEnvironment,
   } = await import('../../scripts/prodlike-compose-config.mjs');
 
@@ -145,6 +147,22 @@ test('Compose environment comes from the explicit env file and rejects ambient o
       DATABASE_URL: wrongDatabaseNameUrl.toString(),
     });
   }, /DATABASE_URL database another_db must match POSTGRES_DB staraigc/);
+  assert.throws(() => {
+    const wrongCredentialsUrl = new URL(explicitEnvironment.DATABASE_URL);
+    wrongCredentialsUrl.username = 'another_user';
+    validateComposeEnvironment({
+      ...explicitEnvironment,
+      DATABASE_URL: wrongCredentialsUrl.toString(),
+    });
+  }, /DATABASE_URL user must match POSTGRES_USER staraigc/);
+  assert.throws(() => {
+    const wrongPortUrl = new URL(explicitEnvironment.DATABASE_URL);
+    wrongPortUrl.port = '55432';
+    validateComposeEnvironment({
+      ...explicitEnvironment,
+      DATABASE_URL: wrongPortUrl.toString(),
+    });
+  }, /DATABASE_URL must use the Compose PostgreSQL port 5432/);
   assert.throws(
     () =>
       assertLocalComposeEnvironment({
@@ -153,4 +171,116 @@ test('Compose environment comes from the explicit env file and rejects ambient o
       }),
     /require COMPOSE_PROJECT_NAME=staraigc-prodlike/
   );
+  assert.deepEqual(getDockerInfoCommand(explicitEnvironment), [
+    '--context',
+    'desktop-linux',
+    'info',
+  ]);
+  assert.doesNotThrow(() => assertCanonicalLocalWorktree('/repo', '/repo'));
+  assert.throws(
+    () => assertCanonicalLocalWorktree('/repo/worktree', '/repo'),
+    /must run from the canonical worktree/
+  );
+});
+
+test('backend tests use a dedicated explicit database environment', () => {
+  const packageJson = read('package.json');
+
+  assert.match(
+    packageJson,
+    /"test:backend": "node scripts\/backend-test\.mjs"/
+  );
+  assert.equal(
+    existsSync('scripts/backend-test.mjs'),
+    true,
+    'backend tests must use the isolated runner'
+  );
+  assert.equal(
+    existsSync('deploy/backend-test.env.example'),
+    true,
+    'backend tests must have an explicit environment template'
+  );
+
+  const backendTestEnvironment = read('deploy/backend-test.env.example');
+  const fixedBackendTestValues = {
+    BACKEND_TEST_COMPOSE_ENV_FILE: 'deploy/compose.env.example',
+    BACKEND_TEST_COMPOSE_PROJECT: 'staraigc-prodlike',
+    BACKEND_TEST_DOCKER_CONTEXT: 'desktop-linux',
+    BACKEND_TEST_POSTGRES_SERVICE: 'postgres',
+    BACKEND_TEST_TOOLS_SERVICE: 'migrate',
+    BACKEND_TEST_DATABASE: 'staraigc_backend_test',
+    BACKEND_TEST_DATABASE_URL:
+      'postgres://staraigc@postgres:5432/staraigc_backend_test',
+    BACKEND_TEST_MEDIA_TEMP_DIR: '/opt/staraigc/tmp/media',
+    BACKEND_TEST_ACTOR_ID: 'backend-test-actor',
+    BACKEND_TEST_ACTOR_EMAIL: 'backend-test-actor@backend-test.invalid',
+  };
+  for (const [key, value] of Object.entries(fixedBackendTestValues)) {
+    assert.match(
+      backendTestEnvironment,
+      new RegExp(
+        `^${key}=${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+        'm'
+      ),
+      `${key} must be fixed explicitly`
+    );
+  }
+
+  const runner = read('scripts/backend-test.mjs');
+  assert.match(
+    runner,
+    /const envFile = DEFAULT_ENV_FILE;/,
+    'backend tests must use the fixed environment file'
+  );
+  assert.doesNotMatch(
+    runner,
+    /BACKEND_TEST_ENV_FILE \|\|/,
+    'backend tests must not select an environment file implicitly'
+  );
+  assert.match(
+    runner,
+    /getDockerInfoCommand|docker.*info/s,
+    'backend tests must verify the fixed Docker context before Compose'
+  );
+  assert.match(
+    runner,
+    /'up'[\s\S]*'--wait'/,
+    'backend tests must start the fixed PostgreSQL service when needed'
+  );
+  assert.match(
+    runner,
+    /'build'[\s\S]*BACKEND_TEST_TOOLS_SERVICE/,
+    'backend tests must build the tools image from the current worktree'
+  );
+  assert.match(
+    runner,
+    /drizzle-kit.*migrate/s,
+    'backend tests must migrate the isolated database before running'
+  );
+  assert.match(
+    runner,
+    /MEDIA_TEMP_DIR/,
+    'backend tests must inject a writable media temp directory'
+  );
+  assert.doesNotMatch(
+    runner,
+    /--tmpfs|127\.0\.0\.1:55432|postgres:\/\/localhost/s,
+    'backend tests must not create or fall back to a temporary host database'
+  );
+  assert.match(
+    runner,
+    /CREATE TABLE|INSERT INTO.*user/s,
+    'backend tests must seed the explicit actor fixture'
+  );
+
+  for (const file of [
+    'tests/backend/inquiry-concurrency.test.mjs',
+    'tests/backend/site-content-concurrency.test.mjs',
+  ]) {
+    assert.doesNotMatch(
+      read(file),
+      /if \(!process\.env\.DATABASE_URL\)[\s\S]*?postgres:\/\/127\.0\.0\.1:5432\/staraigc_dev/,
+      `${file} must not fall back to a host database`
+    );
+  }
 });
