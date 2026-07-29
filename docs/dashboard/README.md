@@ -7,7 +7,7 @@
 - `/admin` 是唯一管理后台，不与旧 `mg.staraigc.cn` 并行。
 - `admin` 和 `teacher` 共用 Dashboard 外壳；普通用户不进入 `/admin`。
 - `admin` 可访问全部业务域；`teacher` 还必须同时满足权限码和 `course_teacher` 课程对象范围。
-- `/academy` 是公开学院介绍，`/learn` 是登录后学习区。
+- `/academy` 是公开学院目录；当前代码另有站内公开课程详情路由，最终是否改为学院站外链由 [Dashboard 后端阻塞清单](./BACKEND-BLOCKERS.md) 跟踪。`/learn` 是登录后学习区。
 - Dashboard V1 只提供中文；底层 Paraglide 暂留不构成英文承诺。
 - Dashboard 只通过 `@/lib/api-client` 访问 `/api/admin/*`，不得直接访问数据库、R2 或服务模块。
 

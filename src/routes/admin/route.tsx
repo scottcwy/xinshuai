@@ -253,6 +253,7 @@ function AdminLayout() {
       brandHref="/admin"
       profileHref="/settings/profile"
       requiredPermissions={['admin.access']}
+      unauthorizedRedirect="/learn"
       routePermissions={adminPagePermissions}
       failClosedUnknownRoutes
       includeMembershipGate={false}

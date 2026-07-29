@@ -15,6 +15,14 @@ src/paraglide
 
 # local database
 data
+*.db
+*.sqlite
+*.sqlite3
+
+# local uploads and scratch artifacts
+/public/uploads
+/test_image
+/tmp
 
 # vcs / editors / tooling
 .git

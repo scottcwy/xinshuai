@@ -30,7 +30,7 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 
 约束：
 
-- `user.email` 唯一；只有验证后邮箱才能学习。
+- `user.email` 唯一；`email_verification_enabled=true` 时，学习和管理 API 要求 `email_verified=true`；策略关闭时 active 未验证用户可以按当前 Session 和 RBAC 使用授权 API，但 `email_verified` 始终保持真实状态。
 - `role.name` 唯一；`admin/teacher` 的 `is_system=true`，不得删除或修改内部名称，其权限映射由代码初始化同步且 API 不可修改。
 - `permission.code` 唯一，Dashboard 无写入权限码的能力。
 - `role_permission(role_id, permission_id)` 和 `user_role(user_id, role_id)` 唯一。
@@ -41,19 +41,22 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 
 ## 课程与教学
 
-| 表                      | 关键字段                                                                                                                                                                      |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `course`                | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at`                                                    |
-| `course_version`        | `course_id, version_no, draft_version, title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, sort_order, snapshot_json, created_by, created_at` |
-| `course_teacher`        | `course_id, teacher_user_id, assigned_by, created_at`                                                                                                                         |
-| `chapter`               | `course_id, title, sort_order, deleted_at`                                                                                                                                    |
-| `lesson`                | `chapter_id, title, description, video_asset_id, assignment_id, is_required, sort_order, deleted_at`                                                                          |
-| `assignment`            | `name, content_html, content_text, deleted_at`                                                                                                                                |
-| `submission`            | `assignment_id, user_id, attempt_no, content_html, submitted_at`                                                                                                              |
-| `submission_attachment` | `submission_id, asset_id, original_name, size_bytes, created_at`                                                                                                              |
-| `submission_review`     | `submission_id, reviewer_id, grade(0..100), feedback, created_at, invalidated_at`                                                                                             |
-| `lesson_progress`       | `user_id, lesson_id, completed, completed_at, last_activity_at`                                                                                                               |
-| `video_progress`        | `user_id, lesson_id, position_seconds, duration_seconds, updated_at`                                                                                                          |
+| 表                              | 关键字段                                                                                                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `course`                        | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at`                                                    |
+| `course_version`                | `course_id, version_no, draft_version, title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, sort_order, snapshot_json, created_by, created_at` |
+| `course_teacher`                | `course_id, teacher_user_id, assigned_by, created_at`                                                                                                                         |
+| `chapter`                       | `course_id, title, sort_order, deleted_at`                                                                                                                                    |
+| `lesson`                        | `chapter_id, title, description, video_asset_id, assignment_id (legacy), is_required, sort_order, deleted_at`                                                                 |
+| `lesson_assignment`             | `lesson_id, assignment_id, sort_order, created_by, created_at`                                                                                                                |
+| `assignment`                    | `course_id, name/content_html/content_text (legacy mirror), current_version_id, published_version_id, available_from, due_at, max_attempts, created_by, deleted_at`           |
+| `assignment_version`            | `assignment_id, version_no, name, content_doc, document_schema_version, change_note, created_by, created_at`                                                                  |
+| `assignment_version_attachment` | `assignment_version_id, asset_id, type, title, sort_order, created_at`                                                                                                        |
+| `submission`                    | `assignment_id, assignment_version_id, user_id, attempt_no, content_html, is_late, submitted_at`                                                                              |
+| `submission_attachment`         | `submission_id, asset_id, original_name, size_bytes, created_at`                                                                                                              |
+| `submission_review`             | `submission_id, reviewer_id, grade(0..100), feedback, feedback_doc, created_at, invalidated_at, invalidated_by, invalidation_reason`                                          |
+| `lesson_progress`               | `user_id, lesson_id, completed, completed_at, last_activity_at`                                                                                                               |
+| `video_progress`                | `user_id, lesson_id, position_seconds, duration_seconds, updated_at`                                                                                                          |
 
 约束：
 
@@ -61,7 +64,14 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 - `course_version(course_id, version_no)` 唯一；每次发布追加一份包含课程、章节、小节和教师 ID 的不可变 JSON 快照，历史版本不覆盖。
 - `course_teacher(course_id, teacher_user_id)` 唯一；教师用户必须当前拥有 `teacher` 角色。
 - `chapter(course_id, sort_order, id)` 和 `lesson(chapter_id, sort_order, id)` 支持稳定排序。
+- `lesson_assignment(lesson_id, assignment_id)` 是小节与作业的正式 M:N 关联，`sort_order` 决定发布快照和学员小节详情中的顺序；绑定的作业必须属于同一课程。
+- 现有 `lesson.assignment_id` 和 `uq_lesson_assignment_active` 是扩展收缩期间的 legacy 兼容字段/约束；发布快照和学员读取以 `lesson_assignment` 为主，但当前管理端课程详情仍会读写 `lesson.assignment_id`。在管理端迁移到 `assignmentIds[]` 并完成旧数据核对前，不得删除它们或把它们描述成仅供迁移使用。
+- `assignment.name/content_html/content_text` 是旧消费者仍可读取的镜像字段；作业名称和正文的正式真源是 `assignment_version`，新服务逻辑不得维护第二份独立内容。
+- `assignment.course_id` 是作业归属的唯一课程边界；`assignment_version` 是名称和正文的正式真源，Assignment 上的旧列只能作为兼容镜像，不得维护第二份独立内容。
+- `assignment_version(assignment_id, version_no)` 唯一；发布和恢复都通过不可变版本行推进指针，不覆盖历史版本。
+- `assignment_version_attachment(assignment_version_id, asset_id)` 唯一；附件只能引用 ready 媒体，历史版本引用的媒体不能删除。
 - `submission(assignment_id, user_id, attempt_no)` 唯一；每次提交都是新记录。
+- `submission.assignment_version_id` 固定提交实际对应的发布版本；`is_late` 在创建时根据 `due_at` 写入，之后不可变。
 - `submission_review(submission_id, created_at, id)` 保留每次批改；当前批改是最新未失效记录。
 - `submission`、`submission_attachment` 和 `submission_review` 不级联删除；历史事实只能追加或由失效时间标记排除。
 - 创建 submission 时必须在同一事务中校验附件 owner、未绑定状态、重复 ID、数量和总大小，写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
@@ -188,8 +198,8 @@ pending --cancel---> cancelled
 - `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
 - 附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`。未绑定附件具有 `pending_expires_at`；绑定 submission 时在同一事务中写 `submission_attachment` 并清空该字段，不移动 R2 对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
-- `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert，监控根据 `last_seen_at` 判定无心跳。
-- 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持读取最新快照，超过 60 分钟由 service 计算为 stale。
+- `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert。目标监控根据 `last_seen_at` 判定超过 2 分钟无心跳，但仓库当前只写入心跳，stale 检测、告警和通知尚未接线。
+- 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持读取最新快照，超过 60 分钟由 service 计算为 stale；30 分钟周期调用由外部 scheduler 负责。
 - `audit_log(resource_type, resource_id, created_at)` 和 `audit_log(actor_id, created_at)` 支持追溯。
 - 审计日志至少保留两年，应用 API 不提供修改或删除。
 

@@ -65,7 +65,8 @@ Playwright 通过不代表下列项目已通过：
    远端 fixture 和 API 黑盒结果，不替代外部部署配置审查。
 2. **ClamAV 真实 smoke**：需要一个专用上传 fixture，分别提交无害文件和
    EICAR 样本，验证无害文件进入 `ready`、EICAR 被拒绝、R2 无残留对象、
-   临时文件被清理。在实现确定性清理前，不在生产自动运行。
+   临时文件被清理。当前仓库没有生产清理 scheduler；该 smoke 只在隔离联调环境运行，
+   不能替代 pending sweep、删除重试和告警调度的生产验收。
 3. **Playback 外部日志**：需要日志平台的只读查询通道。使用一枚专用 canary
    token 请求 manifest 后，必须在 Caddy、宿主机、CDN/WAF 和错误上报中证明原 token
    为零命中，且只出现 `[REDACTED]`。

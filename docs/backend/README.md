@@ -42,6 +42,7 @@
 - [媒体](./MEDIA.md)：R2、Worker、HLS 和播放授权。
 - [安全](./SECURITY.md)：认证、上传、高风险操作、限流和审计。
 - [部署](./DEPLOYMENT.md)：单机资源、备份恢复、CI/CD 和回滚。
+- [生产运维验收](./OPERATIONS_ACCEPTANCE.md)：部署黑盒、真实依赖 smoke 和恢复证据。
 - [联调准备](./INTEGRATION.md)：本地账号、可重复 fixture、Smoke Test 和交接边界。
 - [实施路线](./ROADMAP.md)：整体重构交付顺序和阻断式验收。
 - [领域词表](./CONTEXT.md)：统一业务语言。

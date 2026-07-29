@@ -5,7 +5,7 @@
 - `media_asset/media_job` 三方言 Schema、状态转移策略、三 Bucket 确定性 Key policy、上传大小/MIME 边界、ClamAV/FFprobe 适配接口和临时文件清理已实现并有 backend 契约测试。
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
-- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权、附件下载授权和容量采集已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。pending 附件清理仍需部署清理调度；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权、附件下载授权和容量读取 API 已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实 R2、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。未绑定附件清理、软删除媒体对象的 R2 补偿删除、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环；字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 - Submission 绑定时清除 `media_asset.pendingExpiresAt`，并在同一事务内完成附件数量、总大小和重复 ID 校验；该生命周期已实现并有后端回归测试。
 
 ## V1 目标
@@ -93,17 +93,19 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 单任务最长运行 2 小时，超时终止 FFmpeg 并进入重试。
 - 自动最多尝试 3 次；人工重试创建新任务记录，不覆盖原失败记录。
 - `running` 任务必须同时有非空 `lease_owner` 和未过期 `lease_expires_at`；进入 `pending/succeeded/failed` 时清理租约。
-- Worker 超过 2 分钟无心跳时生成系统告警和邮件通知。
+- 目标运维语义是 Worker 超过 2 分钟无心跳时生成系统告警和邮件通知；当前 Worker 只会定期写入 `worker_heartbeat`，stale 检测、告警和邮件通知尚未在仓库内接线。
 - FFmpeg 输出配置固定为本文单码率规格；单实例并发为 1，不根据队列长度自动扩容。
 
 ## 删除和清理
 
+以下是冻结的清理语义。当前仓库已实现引用检查、软删除和部分清理 service，但没有内置 cleanup scheduler；生产环境必须显式调度并验证幂等、重试和告警。
+
 - 删除前检查课程小节、案例、站点内容、团队、品牌、社交账号和提交附件引用。
 - 有引用时返回 `409 RESOURCE_IN_USE`，不自动解除业务关系。
 - 无引用时先软删除，再通过可重试清理任务删除 R2 对象。
-- Worker 启动时和每日清理超过 24 小时的本地临时目录。
-- 未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`，24 小时后由清理任务删除；绑定 submission 时只写数据库关系并清除到期时间，不复制或移动 R2 对象。绑定和清除与 submission 创建处于同一事务。
-- `processing` 超过 3 小时且无有效任务的资产生成告警。
+- 单次上传请求和 Worker 单任务结束时会清理临时文件；超过 24 小时的全局临时目录清理需要外部 scheduler 或显式维护任务，仓库没有每日 sweep。
+- 未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`，目标语义是 24 小时后由清理任务删除；当前没有 pending 附件 sweep。绑定 submission 时只写数据库关系并清除到期时间，不复制或移动 R2 对象。绑定和清除与 submission 创建处于同一事务。
+- 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
 
 ## 容量策略
@@ -113,6 +115,6 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - `src/modules/media/capacity.ts` 提供纯容量策略 `evaluateBucketCapacity`，统一接收公开资源、私有业务资源和备份 Bucket 的字节数；容量单位按 `1 GB = 1024^3` 字节计算。
 - 容量达总预算 80% 时生成告警。
 - 达 90% 时禁止新视频上传，但不得阻断数据库备份。
-- 独立定时任务每 30 分钟分页执行 R2 `ListObjectsV2`，按 Bucket 和 `media/attachments/postgres` 前缀汇总，写入 PostgreSQL `storage_capacity_snapshot`。
+- 一次性 `storage:capacity` 命令分页执行 R2 `ListObjectsV2`，按 Bucket 和 `media/attachments/postgres` 前缀汇总，写入 PostgreSQL `storage_capacity_snapshot`；命令失败时会持久化 `capacity_threshold` 告警。生产环境的 30 分钟 scheduler 和外部告警通知仍需要部署环境接线。
 - Dashboard API 只读取最新快照；超过 60 分钟标记 stale，没有快照返回 503。采集失败保留旧值并生成告警，不写入假零值。
 - Dashboard 分别展示公开资源、课程媒体、附件、备份和合计容量。

@@ -18,10 +18,10 @@
 | `postgres`     | 生产数据库                      | 约 2 GB 上限，独立持久卷 |
 | `clamav`       | 上传病毒扫描                    | 约 2 GB 上限             |
 | `migrate`      | 一次性数据库迁移                | Compose profile，不常驻  |
-| `backup`       | 数据库备份上传                  | 独立备份 Bucket 凭证     |
-| `capacity`     | R2 ListObjects 容量快照         | 每 30 分钟一次，不常驻   |
 
 宿主机至少保留 1 GB 给操作系统、Docker、Caddy 和页缓存，配置 2-4 GB swap 作为故障缓冲； swap 不替代容量规划。
+
+数据库备份、R2 容量采集和媒体清理不是 Compose 长驻服务。`pnpm backup:postgres`、`pnpm storage:capacity` 和清理任务由已审核的外部 scheduler/运维环境按周期调用；仓库当前没有内置调度器。
 
 `media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
 
@@ -108,7 +108,7 @@ wal_compression = on
 - 应用凭证可按最小权限访问公开和私有业务 Bucket，不能访问备份 Bucket。
 - Worker 凭证只访问私有业务 Bucket。
 - 备份凭证只向备份 Bucket 写入，不能访问业务 Bucket。
-- 容量采集使用独立只读凭证分页列举三个 Bucket，不能写入或删除对象；该凭证只注入一次性 `capacity` 服务，不注入 Web 或 Worker。
+- 容量采集使用独立只读凭证分页列举三个 Bucket，不能写入或删除对象；该凭证只注入一次性 `storage:capacity` 命令，不注入 Web 或 Worker。
 - 应用运行时凭证不得删除备份。
 
 媒体与留言新增配置必须通过 Compose Secret 或权限 `600` 的环境文件提供，至少包括公开 Bucket 域名、公开/私有 R2 Bucket 与凭证、播放 token 独立签名 Secret、ClamAV 地址、媒体临时目录、Turnstile secret/expected hostname，以及容量采集只读凭证。播放 token Secret 不复用 `AUTH_SECRET`，Turnstile secret 不下发浏览器。
@@ -181,7 +181,7 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `BACKUP_R2_*` 凭据上传到 `BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。脚本失败返回非零状态且不打印连接串或 Secret。
 - `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，先列出归档，再执行 `pg_restore --exit-on-error` 和 `psql select 1`。`NODE_ENV=production` 时硬拒绝执行；演练完成后由运维删除临时数据库和凭据。
 
-备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标；生产定时调度和邮件/告警接线由 Compose 运维环境负责。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据。
+备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。仓库当前没有 backup、capacity 或 cleanup 的长驻 Compose 服务；这些脚本是一次性命令，生产每日备份、30 分钟容量采集、清理任务、失败告警和邮件通知必须由已审核的外部 scheduler/运维环境接线。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据；在真实调度和恢复证据形成前，不得宣称备份运维闭环已完成。
 
 ## CI 质量门禁
 
@@ -303,5 +303,6 @@ Smoke”的顺序失败即停。当前不自动化这些步骤是有意的安全
 - PostgreSQL volume、宿主机磁盘、连接数和备份恢复记录。
 - 三个 R2 Bucket 分类容量、合计、80%/90% 阈值和备份 20 GB 预留。
 - 容量快照 `collectedAt/stale`、30 分钟调度和采集失败告警；失败不得写入零值。
+- 仓库提供的 `storage:capacity` 只执行一次采集；检查生产 scheduler 是否确实每 30 分钟调用，并确认失败不会覆盖旧快照。
 - Worker 心跳、待处理任务数、失败数和 ClamAV 病毒库更新时间。
 - Caddy 证书续期、HTTPS 响应和腾讯云告警通知。

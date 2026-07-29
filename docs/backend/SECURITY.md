@@ -65,7 +65,7 @@
 
 - 管理端 `kind=image` 固定进入公开 Bucket，`kind=video` 固定进入私有业务 Bucket；学员附件只能通过 `/api/me/attachments` 创建并固定进入私有业务 Bucket。
 - 管理员按权限管理全部媒体；教师只能管理自己创建的资产，并只读查看所授课程已引用资产。任何私有媒体响应都不得返回 source/manifest Key 或永久 URL。
-- 附件上传记录 owner，单次 submission 最多 5 个/200 MB；每用户 pending 最多 10 个/500 MB，24 小时自动清理。
+- 附件上传记录 owner，单次 submission 最多 5 个/200 MB；每用户 pending 最多 10 个/500 MB。24 小时清理是冻结要求，但当前没有生产 sweep scheduler。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
 
 ## Release Blockers
@@ -75,13 +75,16 @@
 以下规则仍为 `REQUIRED / NOT IMPLEMENTED / RELEASE BLOCKER`：
 
 - 生产 Web、反向代理和 CDN 的 access log 必须脱敏 playback manifest 路径 token；完成部署级验证前不能宣称播放链路满足日志保密要求。
+- 认证审计事件必须覆盖注册、登录成功、连续失败、退出、OAuth、验证邮件、密码重置、Session 撤销和限流拒绝；当前认证路由尚未把这些路径完整写入 `audit_log`。
+- 注册、登录、验证邮件、密码重置、作业提交、批改、播放 token、CSV 导出和其他管理写操作必须使用 PostgreSQL 限流。当前 `getAuth()` 没有配置 better-auth 的 PostgreSQL database limiter，通用 `src/lib/rate-limit.ts` 也只是进程内 `Map`，不能作为多实例生产限流。
+- 两个学员附件授权路由（作业版本附件 access、submission attachment download-token）当前也没有接入最小间隔限流；补齐前不能把附件授权链路描述为完成限流覆盖。
 
 ## 播放与下载授权
 
 - 课程和管理预览使用有效 Cookie Session 加 10 分钟 scoped playback token；token 绑定用户和具体业务对象，不接受为认证 Bearer。
 - 公开案例使用无需 Cookie 的 10 分钟匿名 token，但只绑定 active case 和其 ready video，不能访问课程媒体。
 - Manifest 每次重新检查业务权限并将分片改写为 15 分钟 R2 签名 URL。资格撤销立即阻断新授权，但已签发分片存在最多 15 分钟残余窗口，这是 V1 明确接受的边界。
-- 作业附件下载 token 必须从 submission attachment 生成；学员只能读取本人历史提交，教师必须仍负责对应课程，管理员按 `submissions.read` 访问。不存在裸媒体通用下载接口。
+- 作业版本附件访问必须从 assignment-version attachment 生成短期签名地址：当前发布版本按课程访问策略授权，历史版本只允许存在本人同版本提交的用户读取。Submission attachment 下载 token 只允许提交所有者、负责对应课程的教师或拥有 `submissions.read` 的管理员。不存在裸媒体通用下载接口。
 
 ### Playback 日志脱敏
 
@@ -91,7 +94,7 @@
 
 ## 限流
 
-第一版优先使用 PostgreSQL 限流；上传、留言和邮箱变更不得使用进程内限流。必须覆盖：
+第一版优先使用 PostgreSQL 限流；上传、留言和邮箱变更不能仅依赖进程内限流。必须覆盖：
 
 - 注册、登录、验证邮件和密码重置。
 - 联系咨询。
@@ -100,13 +103,15 @@
 - 播放 token。
 - CSV 导出。
 
-公开留言还必须验证 Cloudflare Turnstile 的 hostname 和 `action=inquiry-submit`。同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局 1 小时最多 100 次；所有尝试计数，Turnstile 不能替代数据库限流和内容去重。
+公开留言还必须验证 Cloudflare Turnstile 的 hostname 和 `action=inquiry-submit`。同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局 1 小时最多 100 次；所有尝试计数，Turnstile 不能替代数据库限流和内容去重。当前路由另有 500ms 的进程内最小间隔保护，只用于削减同一实例内的瞬时重复请求，不跨实例共享，也不能作为生产配额或安全边界。
+
+当前实现状态：上传、商务留言和邮箱变更已有数据库限流；认证通用限流、作业提交、批改、播放 token、CSV 导出、两个学员附件授权路由及其他管理写操作仍需补齐 PostgreSQL 共享限流覆盖。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结。
 
 ## 审计日志
 
 必须记录：
 
-- 登录成功、连续失败、退出和用户禁用。
+- 注册、登录成功、连续失败、退出、OAuth、验证邮件、密码重置、Session 撤销、限流拒绝和用户禁用。
 - `profile.update`、`email_change.requested`、`email_change.completed` 和 `user.status_changed`。
 - 角色变更和 `role.permissions_changed`；普通 GET 和无状态变化的幂等请求不重复写业务审计。
 - 课程发布、删除、结构调整和教师绑定。
@@ -119,16 +124,18 @@
 
 审计至少保留两年。任何 Dashboard 用户都不能修改或删除审计；只允许系统保留策略归档或清理。密码、currentPassword、Session、Cookie、验证 token、完整邮箱、R2 Secret、敏感配置和完整敏感请求体不得进入日志；邮箱只记录掩码或哈希。
 
+当前实现状态：业务写入审计、邮箱变更、RBAC、课程、媒体、留言、告警和导出事件已接入；注册、登录成功/失败、退出、OAuth、验证邮件、密码重置、Session 撤销和限流拒绝的认证审计仍未完整接入。
+
 禁用用户和移除管理员资格时，最后一名有效管理员检查必须在数据库事务中按稳定顺序锁定有效 admin 角色映射及对应用户，再重新计算。不得依赖进程内锁或 Redis。
 
 ## 可观测性与告警
 
 - API、Worker 和 Caddy 输出 JSON 日志到 stdout，Docker 启用大小和文件数轮转。
 - `/health/live` 只判断进程存活；`/health/ready` 检查 PostgreSQL 和必要配置。
-- Worker 心跳超过 2 分钟未更新则生成告警。
+- Worker 每 30 秒写入心跳；超过 2 分钟未更新生成告警是冻结要求，但当前 stale detector 和告警通知尚未接线。
 - 媒体错误使用稳定 `error_code`，管理员可见消息必须脱敏。商务留言通知邮件失败使用 `inquiry_notification_failure` 告警，告警消息只说明通知失败，不复制访客邮箱、姓名或正文。
 - 腾讯云监控负责 CPU、内存、磁盘和实例不可达告警。
-- 应用通过邮件发送备份失败、Worker 无心跳、媒体连续失败和容量阈值告警；Dashboard 展示未解决告警。
+- 目标运维环境通过邮件发送备份失败、Worker 无心跳、媒体连续失败和容量阈值告警；当前仓库会持久化部分系统告警并由 Dashboard 展示，外部 scheduler、stale detector 和邮件通知链路仍待接线。
 
 V1 不引入 Prometheus、Grafana、ELK 或分布式链路追踪。
 

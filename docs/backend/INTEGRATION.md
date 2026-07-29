@@ -79,7 +79,7 @@ DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.conf
 DATABASE_PROVIDER=postgres rtk pnpm dev
 ```
 
-媒体 Worker 和容量采集是独立进程，按需分别启动：
+媒体 Worker 和容量采集是独立进程，按需分别启动。`worker:media` 是长驻进程；`storage:capacity` 当前是一次性采集命令，仓库没有内置定时器，生产环境必须由已审核的外部 scheduler 调用：
 
 ```sh
 DATABASE_PROVIDER=postgres rtk pnpm worker:media
@@ -227,22 +227,22 @@ INTEGRATION_LEARNER_PASSWORD=... \
 rtk pnpm integration:smoke
 ```
 
-该模式验证管理员媒体列表、容量快照、管理员视频播放 token 与 manifest、学员课程播放 token 与 manifest、管理员提交附件下载 token；提供 `INTEGRATION_PORTFOLIO_CASE_ID` 时追加公开案例播放。媒体上传本身需要使用真实 multipart 文件和 `Idempotency-Key`，不由默认 Smoke 自动制造大文件或感染样本，应单独按 API.md 做一次手工验证。
+该模式验证管理员媒体列表、容量快照、管理员视频播放 token 与 manifest、学员课程播放 token 与 manifest、管理员提交附件下载 token；提供 `INTEGRATION_PORTFOLIO_CASE_ID` 时追加公开案例播放。当前 Smoke 不覆盖学员作业版本附件 access 和学员提交附件 download-token，二者需要使用真实课程版本、资格和历史提交 fixture 按 API.md 单独验证。媒体上传本身需要使用真实 multipart 文件和 `Idempotency-Key`，不由默认 Smoke 自动制造大文件或感染样本，应单独按 API.md 做一次手工验证。
 
 ## 联调矩阵
 
-| 领域         | 可联调事实                                                                      | 主要阻塞                                                   |
-| ------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Auth         | better-auth Cookie、可选邮箱验证、邮箱变更、401                                 | 开启策略或邮箱变更时，真实邮件 provider 和验证链接必须可用 |
-| RBAC         | roles、permissions、admin/teacher、course_teacher、`/api/me/permissions`        | 契约测试已通过，真实 Cookie Session Smoke 需在联调环境执行 |
-| Courses      | courses、chapters、lessons、assignments、publish                                | 课程详情筛选字段仍按 API.md                                |
-| Grants       | grant 流水、来源、生效区间、撤销                                                | 不使用标签鉴权                                             |
-| Orders       | pending、paid、cancelled、refunded、幂等冲突                                    | 只使用 course_order                                        |
-| Media        | image/video 上传、Worker、媒体管理、HLS、播放、附件下载、容量读取               | 真实 R2/ClamAV/FFmpeg 和容量采集需在联调环境执行           |
-| Learning     | me courses、lesson、progress、历史进度、播放 token                              | 真实课程媒体 fixture 和 Cookie Session 需在联调环境执行    |
-| Submissions  | 本人提交、历史读取、管理员查看和批改、附件上传/下载                             | 真实附件 fixture 和 R2 需在联调环境执行                    |
-| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言、公开播放 | 真实账号、Turnstile 和公开媒体 fixture 需在联调环境执行    |
-| Operations   | audit、alerts、CSV、R2 容量快照与读取                                           | 生产定时调度和恢复演练仍属于部署环境                       |
+| 领域         | 可联调事实                                                                      | 主要阻塞                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Auth         | better-auth Cookie、可选邮箱验证、邮箱变更、401                                 | 开启策略或邮箱变更时，真实邮件 provider 和验证链接必须可用                                                       |
+| RBAC         | roles、permissions、admin/teacher、course_teacher、`/api/me/permissions`        | 契约测试已通过，真实 Cookie Session Smoke 需在联调环境执行                                                       |
+| Courses      | courses、chapters、lessons、assignments、publish；小节 M:N 绑定接口             | 课程详情 UI 仍写 legacy `assignmentId`；作业发布不推进课程快照，跨课程快照校验和课程作业列表重复语义仍需回归验证 |
+| Grants       | grant 流水、来源、生效区间、撤销                                                | 不使用标签鉴权                                                                                                   |
+| Orders       | pending、paid、cancelled、refunded、幂等冲突                                    | 只使用 course_order                                                                                              |
+| Media        | image/video 上传、Worker、媒体管理、HLS、播放、附件下载、容量读取               | 真实 R2/ClamAV/FFmpeg 和容量采集需在联调环境执行                                                                 |
+| Learning     | me courses、lesson、progress、历史进度、播放 token                              | 真实课程媒体 fixture 和 Cookie Session 需在联调环境执行                                                          |
+| Submissions  | 本人提交、历史读取、管理员查看和批改、附件上传/下载                             | 真实附件 fixture 和 R2 需在联调环境执行                                                                          |
+| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言、公开播放 | 真实账号、Turnstile 和公开媒体 fixture 需在联调环境执行                                                          |
+| Operations   | audit、alerts、CSV、R2 容量快照与读取                                           | 生产定时调度和恢复演练仍属于部署环境                                                                             |
 
 ## 前端请求约定
 
@@ -256,23 +256,19 @@ rtk pnpm integration:smoke
 
 ## 验证记录
 
-当前后端分支已包含身份/RBAC、邮箱变更、媒体和联调资产切片；本轮已完成以下静态/构建验收：
+以下命令是联调前的静态门禁；具体通过数量不在本文固化，避免下一轮代码变化后继续传播旧快照：
 
-- `rtk pnpm test:backend`：331/331 通过（含冻结 API 矩阵和邮箱验证策略双模式契约）。
-- `DATABASE_PROVIDER=postgres rtk pnpm build`：通过。
-- `DATABASE_PROVIDER=postgres rtk pnpm db:setup`：通过，schema 对齐 PostgreSQL。
-- `DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts`：通过。
-- `rtk pnpm exec tsc --noEmit --pretty false`：2026-07-27 文档清洗前基线通过；每轮交付仍须重新运行。
-- `rtk git diff --check` 和新增文件 Prettier check：通过。
+```sh
+rtk pnpm test:backend
+DATABASE_PROVIDER=postgres rtk pnpm build
+DATABASE_PROVIDER=postgres rtk pnpm db:setup
+DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.config.ts
+rtk pnpm typecheck
+rtk git diff --check
+```
 
-冻结 API 矩阵结果以 `rtk pnpm test:backend` 的当前输出为准；矩阵检查按 method + path 区分同一 route 文件上的不同 HTTP 方法。媒体管理、播放、附件下载和容量读取已经从 PLANNED 列表移除；默认 Smoke 与可选媒体 Smoke 的脚本契约必须同时通过。
+冻结 API 矩阵按 method + path 读取 `docs/backend/API.md`；文档标为 `IMPLEMENTED/VERIFIED` 的端点必须存在对应 route，文档标为 `PLANNED` 的端点不得提前出现。媒体管理、播放、附件下载和容量读取已从 PLANNED 移除，但真实 R2、ClamAV、FFmpeg、Cookie Session 和外部 scheduler 仍需独立环境证据。
 
-`integration:seed` 和 `integration:smoke` 尚未完成真实运行，因为联调环境仍需可用的 `DATABASE_URL`、本地 PostgreSQL 实例和四个已由 better-auth 创建的测试账号。seed 会在缺少显式 `INTEGRATION_SEED_ALLOW=true`、账号 ID 或数据库连接时拒绝执行，不会伪造用户、session、account 或管理员 Cookie。
+`integration:seed` 和 `integration:smoke` 不是静态门禁。它们需要可用的 `DATABASE_URL`、本地 PostgreSQL、真实 better-auth 账号、邮件 provider 和 `SMOKE_BASE_URL`；缺少这些输入时必须在写库或发 HTTP 请求前失败，不得伪造用户、Session 或通过测试。
 
-本轮安全拒绝检查的真实输出为：seed 在 `INTEGRATION_SEED_ALLOW=true DATABASE_PROVIDER=postgres` 但没有 `DATABASE_URL` 时报告 `DATABASE_URL is required`；Smoke 在没有 `SMOKE_BASE_URL` 时报告 `SMOKE_BASE_URL is required`。这两个失败都发生在写库/发 HTTP 请求之前。
-
-真实联调前必须先补齐账号、验证邮件和本地 PostgreSQL，再按本文命令运行 seed、启动应用和 Smoke；真实 Smoke 结果应追加到本节，不得把静态测试结果冒充 HTTP 运行时验证。
-
-## 已知基线
-
-全量 TypeScript 在 2026-07-27 文档清洗前基线已通过。不得继续引用已修复的视觉组件错误；最终状态以当前工作树的新鲜检查输出为准。
+真实联调结果应在执行后追加带日期、环境和 fixture 范围的记录；没有真实运行证据时，不得把静态测试结果写成 Cookie、R2、ClamAV 或生产调度已验证。

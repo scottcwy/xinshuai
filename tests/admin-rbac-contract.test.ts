@@ -83,6 +83,13 @@ test('admin shell gates entry with the explicit Dashboard permission', async () 
   );
 });
 
+test('admin shell sends users without admin access to the learner home', async () => {
+  const route = await read('src/routes/admin/route.tsx');
+
+  assert.match(route, /unauthorizedRedirect="\/learn"/);
+  assert.doesNotMatch(route, /unauthorizedRedirect="\/settings"/);
+});
+
 test('business billing navigation is absent from the admin shell', async () => {
   const route = await read('src/routes/admin/route.tsx');
 
