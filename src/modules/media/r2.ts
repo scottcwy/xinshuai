@@ -56,6 +56,7 @@ function bucketConfig(bucketClass: R2BucketClass) {
       endpoint: envConfigs.r2_public_endpoint,
       accessKey: envConfigs.r2_public_access_key,
       secretKey: envConfigs.r2_public_secret_key,
+      region: envConfigs.r2_public_region,
     };
   }
   if (bucketClass === 'private-business') {
@@ -64,6 +65,7 @@ function bucketConfig(bucketClass: R2BucketClass) {
       endpoint: envConfigs.r2_private_endpoint,
       accessKey: envConfigs.r2_private_access_key,
       secretKey: envConfigs.r2_private_secret_key,
+      region: envConfigs.r2_private_region,
     };
   }
   return {
@@ -71,6 +73,7 @@ function bucketConfig(bucketClass: R2BucketClass) {
     endpoint: envConfigs.r2_backup_endpoint,
     accessKey: envConfigs.r2_backup_access_key,
     secretKey: envConfigs.r2_backup_secret_key,
+    region: envConfigs.r2_backup_region,
   };
 }
 
@@ -99,7 +102,7 @@ async function clientFor(bucketClass: R2BucketClass) {
   return new AwsClient({
     accessKeyId: config.accessKey,
     secretAccessKey: config.secretKey,
-    region: 'auto',
+    region: config.region || 'auto',
     service: 's3',
     retries: 2,
   });

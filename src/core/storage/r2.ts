@@ -7,7 +7,7 @@ import type {
 } from '.';
 
 /**
- * R2 storage provider configs
+ * R2/S3-compatible storage provider configs.
  * @docs https://developers.cloudflare.com/r2/
  */
 export interface R2Configs extends StorageConfigs {
@@ -22,7 +22,8 @@ export interface R2Configs extends StorageConfigs {
 }
 
 /**
- * R2 storage provider implementation
+ * R2/S3-compatible storage provider implementation. A custom endpoint and
+ * region also support Tencent COS without changing the existing R2 config keys.
  * @website https://www.cloudflare.com/products/r2/
  */
 export class R2Provider implements StorageProvider {

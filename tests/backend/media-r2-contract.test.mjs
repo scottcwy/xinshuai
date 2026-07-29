@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const root = new URL('../../', import.meta.url);
 
-test('media R2 adapter uses aws4fetch and streams temporary files', async () => {
+test('media R2/S3 adapter uses aws4fetch, regions, and streams temporary files', async () => {
   const source = await readFile(
     new URL('../../src/modules/media/r2.ts', import.meta.url),
     'utf8'
@@ -12,6 +12,9 @@ test('media R2 adapter uses aws4fetch and streams temporary files', async () => 
   assert.match(source, /aws4fetch/);
   assert.match(source, /createReadStream/);
   assert.match(source, /X-Amz-Content-Sha256/);
+  assert.match(source, /r2_public_region/);
+  assert.match(source, /r2_private_region/);
+  assert.match(source, /region: config\.region \|\| 'auto'/);
   assert.match(source, /deleteR2Object/);
   assert.doesNotMatch(source, /@aws-sdk\/client-s3/);
   void root;
