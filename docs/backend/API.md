@@ -33,6 +33,7 @@
 
 - 官方前端统一使用 better-auth Cookie Session。
 - 未认证返回 HTTP `401`，无权限返回 `403`，不存在返回 `404`，版本冲突返回 `409`，参数错误返回 `400` 或 `422`。
+- 未知 `/api/*` 路径统一返回 HTTP `404 NOT_FOUND` JSON envelope；已知 API 路径使用不支持的 HTTP 方法时返回 HTTP `405 METHOD_NOT_ALLOWED` JSON envelope，并携带 `Allow` 响应头。API 错误不得退回 HTML-only 框架错误或 HTTP `500`。
 - 高风险操作请求必须携带当次验证的当前密码，不复用上一次验证结果。
 
 ### 响应

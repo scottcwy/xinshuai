@@ -208,7 +208,7 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 
 仓库提供两个不执行生产恢复的脚本：
 
-- `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `BACKUP_R2_*` 凭据上传到 `BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。脚本失败返回非零状态且不打印连接串或 Secret。
+- `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `R2_BACKUP_*` 凭据上传到 `R2_BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。旧的 `BACKUP_R2_*` 和 `BACKUP_BUCKET` 仅作为部署迁移兼容项。脚本失败返回非零状态且不打印连接串或 Secret。
 - `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，先列出归档，再执行 `pg_restore --exit-on-error` 和 `psql select 1`。`NODE_ENV=production` 时硬拒绝执行；演练完成后由运维删除临时数据库和凭据。
 
 备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。仓库当前没有 backup、capacity 或 cleanup 的长驻 Compose 服务；这些脚本是一次性命令，生产每日备份、30 分钟容量采集、清理任务、失败告警和邮件通知必须由已审核的外部 scheduler/运维环境接线。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据；在真实调度和恢复证据形成前，不得宣称备份运维闭环已完成。

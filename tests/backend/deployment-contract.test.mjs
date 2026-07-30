@@ -29,7 +29,10 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   assert.match(backup, /pg_dump/);
   assert.match(backup, /--format.*custom|custom.*format/);
   assert.match(backup, /pg_restore.*--list|--list.*pg_restore/);
-  assert.match(backup, /BACKUP_BUCKET/);
+  assert.match(backup, /R2_BACKUP_BUCKET/);
+  assert.match(backup, /R2_BACKUP_ENDPOINT/);
+  assert.match(backup, /R2_BACKUP_ACCESS_KEY/);
+  assert.match(backup, /R2_BACKUP_SECRET_KEY/);
   assert.match(backup, /AWS_ACCESS_KEY_ID|R2_ACCESS_KEY_ID/);
   assert.match(backup, /redact|sanitize/i);
   assert.match(backup, /non-zero|exitCode|process\.exitCode/);

@@ -1,3 +1,5 @@
+import { buildS3ObjectUrl } from '@/core/storage/object-url';
+
 /**
  * Injectable R2 ListObjectsV2 pagination adapter.
  *
@@ -113,8 +115,13 @@ function blocks(parent: string, localName: string) {
 }
 
 function buildUrl(input: ListObjectsV2Input): URL {
-  const base = input.endpoint.replace(/\/$/, '');
-  const url = new URL(`${base}/${encodeURIComponent(input.bucket)}`);
+  const url = new URL(
+    buildS3ObjectUrl({
+      endpoint: input.endpoint,
+      bucket: input.bucket,
+      key: '',
+    })
+  );
   url.searchParams.set('list-type', '2');
   url.searchParams.set('prefix', input.prefix);
   if (input.delimiter) url.searchParams.set('delimiter', input.delimiter);

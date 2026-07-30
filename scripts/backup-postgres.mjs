@@ -7,10 +7,12 @@ const execFile = promisify(execFileCallback);
 const DEFAULT_BACKUP_DIR = './backups';
 const DEFAULT_LOCAL_RETENTION = 3;
 
-function requiredEnv(env, name) {
-  const value = env[name]?.trim();
-  if (!value) throw new Error(`${name} is required`);
-  return value;
+function requiredEnv(env, name, ...aliases) {
+  for (const candidate of [name, ...aliases]) {
+    const value = env[candidate]?.trim();
+    if (value) return value;
+  }
+  throw new Error(`${name} is required`);
 }
 
 function backupTimestamp(date = new Date()) {
@@ -51,10 +53,24 @@ async function pruneLocalBackups(directory, retention) {
 
 export async function runBackup(env = process.env) {
   const databaseUrl = requiredEnv(env, 'DATABASE_URL');
-  const backupBucket = requiredEnv(env, 'BACKUP_BUCKET');
-  const r2Endpoint = requiredEnv(env, 'BACKUP_R2_ENDPOINT');
-  const accessKeyId = requiredEnv(env, 'BACKUP_R2_ACCESS_KEY_ID');
-  const secretAccessKey = requiredEnv(env, 'BACKUP_R2_SECRET_ACCESS_KEY');
+  const backupBucket = requiredEnv(env, 'R2_BACKUP_BUCKET', 'BACKUP_BUCKET');
+  const backupEndpoint = requiredEnv(
+    env,
+    'R2_BACKUP_ENDPOINT',
+    'BACKUP_R2_ENDPOINT'
+  );
+  const accessKeyId = requiredEnv(
+    env,
+    'R2_BACKUP_ACCESS_KEY',
+    'BACKUP_R2_ACCESS_KEY_ID'
+  );
+  const secretAccessKey = requiredEnv(
+    env,
+    'R2_BACKUP_SECRET_KEY',
+    'BACKUP_R2_SECRET_ACCESS_KEY'
+  );
+  const region =
+    env.R2_BACKUP_REGION?.trim() || env.BACKUP_REGION?.trim() || 'auto';
   const backupDir = env.BACKUP_DIR?.trim() || DEFAULT_BACKUP_DIR;
   const retention = Number(
     env.BACKUP_LOCAL_RETENTION || DEFAULT_LOCAL_RETENTION
@@ -85,7 +101,7 @@ export async function runBackup(env = process.env) {
         filePath,
         `s3://${backupBucket}/${objectKey}`,
         '--endpoint-url',
-        r2Endpoint,
+        backupEndpoint,
         '--only-show-errors',
       ],
       {
@@ -93,7 +109,7 @@ export async function runBackup(env = process.env) {
           ...env,
           AWS_ACCESS_KEY_ID: accessKeyId,
           AWS_SECRET_ACCESS_KEY: secretAccessKey,
-          AWS_DEFAULT_REGION: 'auto',
+          AWS_DEFAULT_REGION: region,
           AWS_EC2_METADATA_DISABLED: 'true',
         },
       }
@@ -110,7 +126,7 @@ export async function runBackup(env = process.env) {
       file: filename,
       message: redactErrorMessage(error, [
         databaseUrl,
-        r2Endpoint,
+        backupEndpoint,
         accessKeyId,
         secretAccessKey,
       ]),
