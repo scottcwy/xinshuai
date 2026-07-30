@@ -6,4 +6,4 @@
 
 管理写入只保存公开图片资产 ID，公开 API 由服务端校验资产并内联 `{ id, url }`，不提供通用公开媒体枚举接口。公开视频仍保存在私有业务 Bucket，通过案例 scoped token 播放。
 
-R2 容量由一次性 `storage:capacity` 命令分页列举三个 Bucket 和业务前缀，成功结果追加到 PostgreSQL snapshot；生产环境由外部 scheduler 每 30 分钟调用，Dashboard 只读取最新快照。采集失败保留旧数据并告警，禁止用零值覆盖；超过 60 分钟标记 stale，没有快照时视频上传失败关闭。
+对象存储容量由一次性 `storage:capacity` 命令分页列举三个 Bucket 和业务前缀，成功结果追加到 PostgreSQL snapshot；生产环境由外部 scheduler 每 30 分钟调用。快照仅供内部运维使用，不通过 HTTP API 或 Dashboard 暴露，也不作为媒体上传前置条件。采集失败保留旧数据并告警，禁止用零值覆盖。

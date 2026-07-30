@@ -168,7 +168,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `learners: { total, activeLast30Days } | null`：在资格、学习进度、视频进度或提交事实中出现过的去重学员数，以及近 30 天产生学习、视频或提交活动的去重学员数，要求 `progress.read`。
 - `orders: { total, pending } | null`：线下课程订单总数和待确认数，只对具有 `course-orders.read` 的管理员返回。
 
-管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量不属于此响应，继续由 `GET /api/admin/storage/capacity` 独立提供。
+管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量是内部运维数据，不通过 Dashboard API 暴露。
 
 ### 管理端学员进度
 
@@ -885,7 +885,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - `413`：`MEDIA_SIZE_LIMIT`。
 - `422`：`MEDIA_MALWARE_DETECTED`。
 - `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
-- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, STORAGE_CAPACITY_UNAVAILABLE`。
+- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE`。
 - `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
@@ -902,7 +902,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ## 审计、告警与导出
 
-当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`；容量读取状态：`FROZEN / IMPLEMENTED`。商务留言状态：`FROZEN / IMPLEMENTED`。
+当前阶段 6 审计、告警和 CSV 状态：`VERIFIED`。商务留言状态：`FROZEN / IMPLEMENTED`。
 
 ### 审计查询
 
@@ -921,26 +921,6 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 以上接口错误码包括 `AUDIT_INVALID`、`ALERT_INVALID`、`ALERT_STATE_CONFLICT` 和 `EXPORT_INVALID`。
 
-### R2 容量
+### 对象存储容量运维
 
-容量读取接口状态：`FROZEN / IMPLEMENTED`。
-
-`GET /api/admin/storage/capacity` 需要 `media.read`，只读取 PostgreSQL 最新快照，不在 HTTP 请求中遍历 R2。成功 data 固定为：
-
-```json
-{
-  "publicAssetsBytes": 0,
-  "courseMediaBytes": 0,
-  "attachmentsBytes": 0,
-  "backupsBytes": 0,
-  "totalBytes": 0,
-  "budgetBytes": 107374182400,
-  "warningThresholdBytes": 85899345920,
-  "videoBlockThresholdBytes": 96636764160,
-  "videoUploadsBlocked": false,
-  "collectedAt": "2026-07-19T12:00:00.000Z",
-  "stale": false
-}
-```
-
-生产环境由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令分页执行 R2 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。超过 60 分钟的最新快照返回 `stale=true`；没有快照返回 `503 STORAGE_CAPACITY_UNAVAILABLE`。采集失败不得写入零值或覆盖旧快照，只生成/更新脱敏 `capacity_threshold` 告警。总预算仍为 100 GB，80% 告警，90% 阻止新视频上传；备份不受应用阈值阻断。容量无新鲜快照时视频上传 fail closed，图片和附件继续受各自配额控制。
+生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过 HTTP API 或 Dashboard 暴露，也不作为媒体上传前置条件。

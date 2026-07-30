@@ -57,7 +57,7 @@ test('capacity policy rejects negative or fractional byte counts', () => {
   );
 });
 
-test('capacity snapshot collection and the frozen storage read API are documented', async () => {
+test('capacity snapshot collection remains internal operations tooling', async () => {
   const media = await fs.readFile(
     path.join(root, 'docs/backend/MEDIA.md'),
     'utf8'
@@ -68,12 +68,11 @@ test('capacity snapshot collection and the frozen storage read API are documente
     'utf8'
   );
 
-  assert.match(media, /80%.*告警.*90%.*禁止/s);
+  assert.match(media, /80%.*告警.*90%.*严重告警/s);
   assert.match(media, /evaluateBucketCapacity/);
-  assert.match(api, /GET \/api\/admin\/storage\/capacity/);
+  assert.doesNotMatch(api, /GET \/api\/admin\/storage\/capacity/);
   assert.match(api, /storage_capacity_snapshot/);
   assert.match(api, /30 分钟.*ListObjectsV2/s);
-  assert.match(api, /超过 60 分钟.*stale/s);
   assert.match(roadmap, /容量阈值策略.*IMPLEMENTED/s);
-  assert.match(roadmap, /容量.*FROZEN \/ IMPLEMENTED/s);
+  assert.match(roadmap, /内部运维命令/);
 });

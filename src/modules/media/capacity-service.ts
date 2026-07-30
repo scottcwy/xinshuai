@@ -1,5 +1,3 @@
-import { desc } from 'drizzle-orm';
-
 import { db } from '@/core/db';
 import { storageCapacitySnapshot } from '@/config/db/schema';
 import { createSystemAlert } from '@/modules/alerts/service';
@@ -169,31 +167,6 @@ export async function collectStorageCapacitySnapshot(input?: {
     throw capacityServiceError(
       'STORAGE_CAPACITY_UNAVAILABLE',
       'R2 容量采集暂不可用'
-    );
-  }
-}
-
-export async function getLatestStorageCapacity(now = new Date()) {
-  const [snapshot] = await db()
-    .select()
-    .from(storageCapacitySnapshot)
-    .orderBy(
-      desc(storageCapacitySnapshot.collectedAt),
-      desc(storageCapacitySnapshot.id)
-    )
-    .limit(1);
-  if (!snapshot) {
-    throw capacityServiceError('STORAGE_CAPACITY_UNAVAILABLE', '暂无容量快照');
-  }
-  return snapshotData(snapshot, now);
-}
-
-export async function assertVideoUploadCapacity(now = new Date()) {
-  const latest = await getLatestStorageCapacity(now);
-  if (latest.stale || latest.videoUploadsBlocked) {
-    throw capacityServiceError(
-      'STORAGE_CAPACITY_UNAVAILABLE',
-      '视频上传因容量快照过期或达到阈值而暂不可用'
     );
   }
 }

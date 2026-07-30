@@ -32,23 +32,6 @@ test('overview consumes its contract endpoint with shared loading and error stat
   assert.doesNotMatch(overview, /AdminContractState/);
 });
 
-test('overview consumes the frozen storage capacity endpoint for its storage summary', async () => {
-  const overview = await read('src/routes/admin/index.tsx');
-
-  assert.match(overview, /apiGet<AdminStorageCapacity \| null>/);
-  assert.match(overview, /'\/api\/admin\/storage\/capacity'/);
-  assert.match(overview, /queryKey: \['admin-storage-capacity'\]/);
-  assert.match(overview, /query\.isPending/);
-  assert.match(overview, /query\.isError/);
-  assert.match(overview, /query\.refetch\(\)/);
-  assert.match(overview, /publicAssetsBytes/);
-  assert.match(overview, /courseMediaBytes/);
-  assert.match(overview, /attachmentsBytes/);
-  assert.match(overview, /backupsBytes/);
-  assert.match(overview, /budgetBytes/);
-  assert.match(overview, /!overviewQuery\.isSuccess/);
-});
-
 test('shared admin status states expose accessible alert semantics', async () => {
   const state = await read('src/components/admin/admin-state.tsx');
 
@@ -162,35 +145,6 @@ test('learner progress and settings consume their implemented contracts', async 
   assert.match(settings, /\/api\/admin\/config/);
   assert.match(settings, /settings\.write/);
   assert.doesNotMatch(settings, /AdminContractRoutePage/);
-});
-
-test('storage capacity page consumes the frozen read-only contract', async () => {
-  const storage = await read('src/routes/admin/storage.tsx');
-
-  assert.match(storage, /\/api\/admin\/storage\/capacity/);
-  for (const field of [
-    'publicAssetsBytes',
-    'courseMediaBytes',
-    'attachmentsBytes',
-    'backupsBytes',
-    'totalBytes',
-    'budgetBytes',
-    'warningThresholdBytes',
-    'videoBlockThresholdBytes',
-    'videoUploadsBlocked',
-    'collectedAt',
-    'stale',
-  ]) {
-    assert.match(storage, new RegExp(field));
-  }
-  assert.match(storage, /AdminLoadingState/);
-  assert.match(storage, /AdminErrorState/);
-  assert.match(storage, /AdminEmptyState/);
-  assert.match(storage, /videoUploadsBlocked/);
-  assert.match(storage, /warningThresholdBytes/);
-  assert.match(storage, /videoBlockThresholdBytes/);
-  assert.doesNotMatch(storage, /AdminContractRoutePage/);
-  assert.doesNotMatch(storage, /api(Post|Put|Patch|Delete)\(/);
 });
 
 test('course lesson video selection uses the frozen ready media filter', async () => {

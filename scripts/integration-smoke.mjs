@@ -214,14 +214,6 @@ async function runMediaSmoke(adminCookie, learnerCookie) {
   );
   checks.push('media-assets');
 
-  await expectEnvelope(
-    '/api/admin/storage/capacity',
-    { method: 'GET', cookie: adminCookie },
-    200,
-    'storage capacity'
-  );
-  checks.push('storage-capacity');
-
   const videoAssetId = requireMediaFixture(
     'INTEGRATION_VIDEO_ASSET_ID',
     FIXTURE.videoAssetId || FIXTURE.mediaAssetId

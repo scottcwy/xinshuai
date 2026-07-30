@@ -45,7 +45,6 @@ test('admin navigation uses canonical registered codes for implemented resources
 test('implemented resource pages use registered permissions and real contracts', async () => {
   const route = await read('src/routes/admin/route.tsx');
   const layout = await read('src/components/app-layout.tsx');
-  const storage = await read('src/routes/admin/storage.tsx');
   const settings = await read('src/routes/admin/settings.tsx');
 
   assert.match(
@@ -56,18 +55,13 @@ test('implemented resource pages use registered permissions and real contracts',
     route,
     /\{ href: '\/admin\/team', permissions: \['site-content\.read'\] \}/
   );
-  assert.match(
-    route,
-    /\{ href: '\/admin\/storage', permissions: \['media\.read'\] \}/
-  );
+  assert.doesNotMatch(route, /\/admin\/storage/);
   assert.match(
     route,
     /\{ href: '\/admin\/settings', permissions: \['settings\.read'\] \}/
   );
   assert.doesNotMatch(route, /contract:/);
   assert.doesNotMatch(layout, /pageContract/);
-  assert.doesNotMatch(storage, /AdminContractRoutePage/);
-  assert.match(storage, /\/api\/admin\/storage\/capacity/);
   assert.doesNotMatch(settings, /AdminContractRoutePage/);
   assert.match(settings, /\/api\/admin\/config/);
   assert.match(settings, /settings\.write/);

@@ -32,7 +32,6 @@ const operatorRoutes = [
   'src/routes/admin/-media-edit-dialogs.tsx',
   'src/routes/admin/-media-playback-dialog.tsx',
   'src/routes/admin/media-tasks.tsx',
-  'src/routes/admin/storage.tsx',
   'src/routes/admin/alerts.tsx',
   'src/routes/admin/audit-log.tsx',
   'src/routes/admin/-site-content-types.ts',

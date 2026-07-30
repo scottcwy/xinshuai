@@ -243,7 +243,7 @@ INTEGRATION_LEARNER_PASSWORD=... \
 rtk pnpm integration:smoke
 ```
 
-该模式验证管理员媒体列表、容量快照、管理员视频播放 token 与 manifest、学员课程播放 token 与 manifest、管理员提交附件下载 token；提供 `INTEGRATION_PORTFOLIO_CASE_ID` 时追加公开案例播放。当前 Smoke 不覆盖学员作业版本附件 access 和学员提交附件 download-token，二者需要使用真实课程版本、资格和历史提交 fixture 按 API.md 单独验证。媒体上传本身需要使用真实 multipart 文件和 `Idempotency-Key`，不由默认 Smoke 自动制造大文件或感染样本，应单独按 API.md 做一次手工验证。
+该模式验证管理员媒体列表、管理员视频播放 token 与 manifest、学员课程播放 token 与 manifest、管理员提交附件下载 token；提供 `INTEGRATION_PORTFOLIO_CASE_ID` 时追加公开案例播放。当前 Smoke 不覆盖学员作业版本附件 access 和学员提交附件 download-token，二者需要使用真实课程版本、资格和历史提交 fixture 按 API.md 单独验证。媒体上传本身需要使用真实 multipart 文件和 `Idempotency-Key`，不由默认 Smoke 自动制造大文件或感染样本，应单独按 API.md 做一次手工验证。
 
 ## 联调矩阵
 
@@ -254,11 +254,11 @@ rtk pnpm integration:smoke
 | Courses      | courses、chapters、lessons、assignments、publish；小节 M:N 绑定接口             | 课程详情 UI 仍写 legacy `assignmentId`；作业发布不推进课程快照，跨课程快照校验和课程作业列表重复语义仍需回归验证 |
 | Grants       | grant 流水、来源、生效区间、撤销                                                | 不使用标签鉴权                                                                                                   |
 | Orders       | pending、paid、cancelled、refunded、幂等冲突                                    | 只使用 course_order                                                                                              |
-| Media        | image/video 上传、Worker、媒体管理、HLS、播放、附件下载、容量读取               | 真实 R2/ClamAV/FFmpeg 和容量采集需在联调环境执行                                                                 |
+| Media        | image/video 上传、Worker、媒体管理、HLS、播放、附件下载                         | 真实对象存储/ClamAV/FFmpeg 需在联调环境执行                                                                      |
 | Learning     | me courses、lesson、progress、历史进度、播放 token                              | 真实课程媒体 fixture 和 Cookie Session 需在联调环境执行                                                          |
 | Submissions  | 本人提交、历史读取、管理员查看和批改、附件上传/下载                             | 真实附件 fixture 和 R2 需在联调环境执行                                                                          |
 | Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言、公开播放 | 真实账号、Turnstile 和公开媒体 fixture 需在联调环境执行                                                          |
-| Operations   | audit、alerts、CSV、R2 容量快照与读取                                           | 生产定时调度和恢复演练仍属于部署环境                                                                             |
+| Operations   | audit、alerts、CSV、内部对象存储容量采集                                        | 生产定时调度和恢复演练仍属于部署环境                                                                             |
 
 ## 前端请求约定
 

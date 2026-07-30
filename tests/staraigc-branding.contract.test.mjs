@@ -46,7 +46,7 @@ test('public runtime copy does not embed the legacy brand', async () => {
   assert.deepEqual(spacedFiles, []);
 });
 
-test('navigation and footer consume the published logo while metadata keeps a static icon', async () => {
+test('navigation uses the standard static logo while the footer may consume the published logo', async () => {
   const [navigation, footer, rootRoute, logo] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/navigation-hero.tsx', root), 'utf8'),
     readFile(new URL('src/blocks/staraigc/conversion.tsx', root), 'utf8'),
@@ -54,8 +54,8 @@ test('navigation and footer consume the published logo while metadata keeps a st
     readFile(new URL('public/logo.png', root)),
   ]);
 
-  assert.match(navigation, /usePublicSiteConfig/);
-  assert.match(navigation, /src=\{siteConfig\.data\.logoImage\.url\}/);
+  assert.match(navigation, /src="\/logo\.png"/);
+  assert.doesNotMatch(navigation, /siteConfig\.data\.logoImage/);
   assert.match(footer, /usePublicSiteConfig/);
   assert.match(footer, /src=\{siteConfig\.data\.logoImage\.url\}/);
   assert.match(rootRoute, /rel: 'icon', href: '\/favicon\.ico'/);

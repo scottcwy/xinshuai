@@ -12,23 +12,22 @@ async function read(path) {
   return readFile(new URL(path, root), 'utf8');
 }
 
-test('storage capacity read and collection boundaries exist', async () => {
+test('storage capacity collection remains an internal operations boundary', async () => {
   await Promise.all([
-    exists('src/routes/api/admin/storage/capacity.ts'),
     exists('src/modules/media/capacity-service.ts'),
     exists('src/workers/storage-capacity.ts'),
   ]);
+  await assert.rejects(
+    access(new URL('src/routes/api/admin/storage/capacity.ts', root))
+  );
 });
 
-test('capacity API reads snapshots and collector fails closed on R2 errors', async () => {
-  const [route, service, worker] = await Promise.all([
-    read('src/routes/api/admin/storage/capacity.ts'),
+test('capacity collector persists snapshots and reports collection failures', async () => {
+  const [service, worker] = await Promise.all([
     read('src/modules/media/capacity-service.ts'),
     read('src/workers/storage-capacity.ts'),
   ]);
 
-  assert.match(route, /requirePermission\(request, ['"]media\.read['"]\)/);
-  assert.match(route, /storageCapacitySnapshot|capacity/);
   assert.match(service, /paginateAllKeys/);
   assert.match(service, /storageCapacitySnapshot/);
   assert.match(service, /capacity_threshold/);
