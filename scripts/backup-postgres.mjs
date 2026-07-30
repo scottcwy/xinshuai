@@ -1,5 +1,13 @@
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  readdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
 
 const execFile = promisify(execFileCallback);
@@ -32,6 +40,19 @@ function redactErrorMessage(error, secrets) {
     /postgres(?:ql)?:\/\/[^\s'"`]+/gi,
     'postgres://[REDACTED]'
   );
+}
+
+export async function writeAwsCliConfig({ backupDir, endpoint, region }) {
+  if (!new URL(endpoint).hostname.endsWith('.myqcloud.com')) return undefined;
+
+  const configPath = path.join(backupDir, '.aws-cos-config');
+  await writeFile(
+    configPath,
+    `[default]\nregion = ${region}\ns3 =\n    addressing_style = virtual\n`,
+    { mode: 0o600 }
+  );
+  await chmod(configPath, 0o600);
+  return configPath;
 }
 
 async function pruneLocalBackups(directory, retention) {
@@ -80,6 +101,11 @@ export async function runBackup(env = process.env) {
   }
 
   await mkdir(backupDir, { recursive: true });
+  const awsConfigPath = await writeAwsCliConfig({
+    backupDir,
+    endpoint: backupEndpoint,
+    region,
+  });
   const filename = `postgres-${backupTimestamp()}.dump`;
   const filePath = `${backupDir}/${filename}`;
   const objectKey = `postgres/${filename}`;
@@ -111,6 +137,7 @@ export async function runBackup(env = process.env) {
           AWS_SECRET_ACCESS_KEY: secretAccessKey,
           AWS_DEFAULT_REGION: region,
           AWS_EC2_METADATA_DISABLED: 'true',
+          ...(awsConfigPath ? { AWS_CONFIG_FILE: awsConfigPath } : {}),
         },
       }
     );
