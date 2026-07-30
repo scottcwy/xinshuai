@@ -83,3 +83,14 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
     /备份\/恢复检查脚本、CI\/CD quality gate、生产人工审批和回滚流程.*已 `IMPLEMENTED`/s
   );
 });
+
+test('tools image contains the PostgreSQL and S3 backup clients', async () => {
+  const dockerfile = await read('Dockerfile');
+  const toolsStage = dockerfile.match(
+    /FROM deps AS tools(?<stage>[\s\S]*?)FROM base AS media-runtime/
+  )?.groups?.stage;
+
+  assert.ok(toolsStage, 'tools stage must exist');
+  assert.match(toolsStage, /apk add --no-cache[^\n]*postgresql16-client/);
+  assert.match(toolsStage, /apk add --no-cache[^\n]*aws-cli/);
+});
