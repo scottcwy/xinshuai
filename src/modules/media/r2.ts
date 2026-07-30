@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { buildS3ObjectUrl } from '@/core/storage/object-url';
 import { envConfigs } from '@/config';
 
 type R2Error = Error & { code: string };
@@ -82,14 +83,13 @@ function objectUrl(bucketClass: R2BucketClass, key: string) {
   if (!config.bucket || !config.endpoint) {
     throw r2Error('R2 Bucket 配置不完整');
   }
-  const url = new URL(config.endpoint);
-  url.pathname = [
-    url.pathname.replace(/\/$/, ''),
-    encodeURIComponent(config.bucket),
-    ...key.split('/').map((segment) => encodeURIComponent(segment)),
-  ]
-    .filter(Boolean)
-    .join('/');
+  const url = new URL(
+    buildS3ObjectUrl({
+      endpoint: config.endpoint,
+      bucket: config.bucket,
+      key,
+    })
+  );
   return { config, url };
 }
 
