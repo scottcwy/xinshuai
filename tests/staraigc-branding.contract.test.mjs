@@ -55,6 +55,8 @@ test('navigation uses the standard static logo while the footer may consume the 
   ]);
 
   assert.match(navigation, /src="\/logo\.png"/);
+  assert.match(navigation, /width=\{1886\}/);
+  assert.match(navigation, /height=\{834\}/);
   assert.doesNotMatch(navigation, /siteConfig\.data\.logoImage/);
   assert.match(footer, /usePublicSiteConfig/);
   assert.match(footer, /src=\{siteConfig\.data\.logoImage\.url\}/);
