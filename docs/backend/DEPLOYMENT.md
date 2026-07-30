@@ -173,6 +173,9 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - TCP 80/443：公网开放。
 - SSH：只允许管理员固定 IP，优先密钥登录。
 - TCP 3000/5432/3310：不在安全组和宿主机公开。
+- Compose 中 `app`、`media-worker` 和一次性 `migrate` 服务必须连接可出网的
+  `egress` 网络，以访问 COS/R2；`postgres` 和 `clamav` 只连接 `backend` internal
+  网络，Caddy 仍是唯一公网入口。
 - Caddy 自动维护 HTTPS 证书；中国大陆 CVM 公开域名需满足备案要求。
 
 ## Playback access log 脱敏（外部部署阻塞 / BLOCKING）

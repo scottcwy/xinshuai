@@ -30,6 +30,10 @@ x-app-environment: &app-environment
   R2_PRIVATE_SECRET_KEY: ${R2_PRIVATE_SECRET_KEY?R2_PRIVATE_SECRET_KEY is required}
   R2_PRIVATE_REGION: ${R2_PRIVATE_REGION:?R2_PRIVATE_REGION is required}
 
+x-cvm-dns: &cvm-dns
+  - 183.60.83.19
+  - 183.60.82.98
+
 services:
   postgres:
     image: postgres:16.10-alpine@sha256:ab8380566c3ea09690a9ecaa85a59d82bfc6eb86744151a2a54335866c83a3e9
@@ -85,6 +89,7 @@ services:
     image: ${TOOLS_IMAGE:?TOOLS_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
+    dns: *cvm-dns
     build:
       context: .
       target: tools
@@ -100,12 +105,13 @@ services:
         condition: service_healthy
     restart: 'no'
     profiles: [tools]
-    networks: [backend]
+    networks: [backend, egress]
 
   app:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
+    dns: *cvm-dns
     build:
       context: .
       target: runner
@@ -141,12 +147,13 @@ services:
     mem_limit: 900m
     cpus: 0.75
     pids_limit: 200
-    networks: [backend]
+    networks: [backend, egress]
 
   media-worker:
     image: ${WORKER_IMAGE:?WORKER_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
+    dns: *cvm-dns
     build:
       context: .
       target: worker
@@ -178,7 +185,7 @@ services:
     cpus: 1.75
     pids_limit: 300
     stop_grace_period: 2h
-    networks: [backend]
+    networks: [backend, egress]
 
   caddy:
     image: caddy:2.10.2-alpine@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83
@@ -198,7 +205,7 @@ services:
       app:
         condition: service_healthy
     healthcheck:
-      test: [CMD, wget, -q, --spider, http://127.0.0.1/health/live]
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:2019/config/]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -215,5 +222,6 @@ volumes:
 
 networks:
   edge:
+  egress:
   backend:
     internal: true
