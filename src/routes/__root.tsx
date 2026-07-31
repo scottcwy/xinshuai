@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import {
@@ -117,24 +117,47 @@ function RootComponent() {
       >
         <Outlet />
         <Toaster position="top-center" richColors />
-        <GoogleOneTap />
-        {analytics?.gaId ? (
-          <GoogleAnalytics measurementId={analytics.gaId} />
-        ) : null}
-        {analytics?.plausibleDomain ? (
-          <Plausible
-            domain={analytics.plausibleDomain}
-            src={analytics.plausibleSrc || undefined}
-          />
-        ) : null}
-        <CustomerService
-          crispWebsiteId={analytics?.crispWebsiteId || undefined}
-          tawkPropertyId={analytics?.tawkPropertyId || undefined}
-          tawkWidgetId={analytics?.tawkWidgetId || undefined}
-        />
+        <HydratedIntegrations analytics={analytics} />
       </ThemeProvider>
       {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryClientProvider>
+  );
+}
+
+type AnalyticsConfig = {
+  gaId: string;
+  plausibleDomain: string;
+  plausibleSrc: string;
+  crispWebsiteId: string;
+  tawkPropertyId: string;
+  tawkWidgetId: string;
+};
+
+function HydratedIntegrations({ analytics }: { analytics: AnalyticsConfig }) {
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => setHydrated(true), []);
+
+  if (!hydrated) return null;
+
+  return (
+    <>
+      <GoogleOneTap />
+      {analytics.gaId ? (
+        <GoogleAnalytics measurementId={analytics.gaId} />
+      ) : null}
+      {analytics.plausibleDomain ? (
+        <Plausible
+          domain={analytics.plausibleDomain}
+          src={analytics.plausibleSrc || undefined}
+        />
+      ) : null}
+      <CustomerService
+        crispWebsiteId={analytics.crispWebsiteId || undefined}
+        tawkPropertyId={analytics.tawkPropertyId || undefined}
+        tawkWidgetId={analytics.tawkWidgetId || undefined}
+      />
+    </>
   );
 }
 

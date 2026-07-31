@@ -247,6 +247,12 @@ export function respData<T>(data: T, init?: ResponseInit) {
   return respJson(0, 'ok', data ?? {}, init);
 }
 
+// Public published content changes through the admin UI, so keep shared
+// caches short while allowing stale-while-revalidate to hide database latency.
+export const PUBLIC_CONTENT_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+} as const;
+
 export function respOk(init?: ResponseInit) {
   return respJson(0, 'ok', {}, init);
 }

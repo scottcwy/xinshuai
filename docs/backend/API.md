@@ -221,6 +221,9 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 公开接口只返回已发布或 `isActive=true` 且未删除的中文内容。管理写接口只保存公开图片资产 ID；本节新增内容资源的公开响应将图片字段解析为 `{ id, url }`，且只接受 `bucketClass=public-assets`、`status=ready`、未删除的图片资产。已冻结的公开课程 `coverAssetId` 契约保持不变。不得新增可枚举的 `/api/public/media-assets/:assetId`，也不得返回 R2 Key 或私有媒体地址。
 
+上述公开只读内容接口的成功响应统一设置
+`Cache-Control: public, max-age=30, stale-while-revalidate=120`，用于降低首页、学院和案例页的重复读取延迟；错误响应、运行时配置、播放授权和所有登录/管理接口不得使用该缓存策略。
+
 ### 固定站点内容 Schema
 
 `site-config` V1 data 固定为：

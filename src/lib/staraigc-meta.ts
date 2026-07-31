@@ -16,7 +16,7 @@ export function staraigcHead(path: string, title: string, description: string) {
         hrefLang: targetLocale,
         href: href(targetLocale),
       })),
-      { rel: 'alternate', hrefLang: 'x-default', href: href('en') },
+      { rel: 'alternate', hrefLang: 'x-default', href: href('zh') },
     ],
   };
 }

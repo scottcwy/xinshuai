@@ -8,6 +8,7 @@ import {
 
 import { Link } from '@/core/i18n/navigation';
 import { apiGet, fetchAllPages, type PageResult } from '@/lib/api-client';
+import { PUBLIC_CONTENT_QUERY_OPTIONS } from '@/lib/staraigc-public-content';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { OrbBackground } from '@/components/visuals/orb-background';
@@ -66,6 +67,7 @@ function AcademyCatalogState({
 
 export function AcademyPageBlock() {
   const coursesQuery = useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-academy-courses'],
     queryFn: () =>
       fetchAllPages<PublicAcademyCourse>(

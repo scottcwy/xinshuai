@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowUpRight, BookOpen, CircleAlert } from 'lucide-react';
 import { Link } from '@/core/i18n/navigation';
 import { apiGet } from '@/lib/api-client';
 import type { CourseChapter } from '@/lib/learner-academy';
+import { PUBLIC_CONTENT_QUERY_OPTIONS } from '@/lib/staraigc-public-content';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { OrbBackground } from '@/components/visuals/orb-background';
 
@@ -21,6 +22,7 @@ interface PublicAcademyCourseDetail {
 
 export function AcademyCoursePageBlock({ courseId }: { courseId: string }) {
   const courseQuery = useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-academy-course', courseId],
     queryFn: () =>
       apiGet<PublicAcademyCourseDetail>(`/api/public/courses/${courseId}`),

@@ -1,4 +1,8 @@
-import { usePublicHomeContent } from '@/lib/staraigc-public-content';
+import {
+  usePublicBrands,
+  usePublicHomeContent,
+  usePublicPortfolio,
+} from '@/lib/staraigc-public-content';
 import { OrbBackground } from '@/components/visuals/orb-background';
 
 import {
@@ -16,6 +20,10 @@ import { StarHero, StarNavigation } from './navigation-hero';
 
 export function StarAIGCLanding() {
   const home = usePublicHomeContent();
+  // Start below-the-fold public requests with the home request so the first
+  // visit does not wait for the home response before opening the next APIs.
+  usePublicPortfolio();
+  usePublicBrands();
 
   return (
     <div className="staraigc-page isolate min-h-screen">
