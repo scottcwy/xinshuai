@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -150,6 +150,42 @@ test('multipart runs the before-file hook before opening or consuming file bytes
     assert.equal(hookCalled, true);
     await rm(upload.file.tempPath, { force: true });
   } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('multipart maps an unwritable temp directory to a storage error', async (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip('root can write to mode-restricted directories');
+    return;
+  }
+
+  const boundary = '----codex-media-permission-boundary';
+  const body = multipartBody(boundary, [
+    {
+      name: 'file',
+      filename: 'cover.png',
+      contentType: 'image/png',
+      value: Buffer.from('PNG-like bytes'),
+    },
+    { name: 'kind', value: 'image' },
+    { name: 'title', value: '权限检查' },
+  ]);
+  const tempDir = await mkdtemp(join(tmpdir(), 'staraigc-multipart-'));
+
+  try {
+    await chmod(tempDir, 0o500);
+    await assert.rejects(
+      parseMultipartUpload(requestFor(body, boundary, [2, 4, 1]), {
+        tempDir,
+        maxFileBytes: 1024,
+      }),
+      (error) =>
+        error.code === 'MEDIA_TEMP_STORAGE_UNAVAILABLE' &&
+        error.message === '媒体临时目录不可写'
+    );
+  } finally {
+    await chmod(tempDir, 0o700).catch(() => undefined);
     await rm(tempDir, { recursive: true, force: true });
   }
 });

@@ -109,6 +109,18 @@ wal_compression = on
   backups/
 ```
 
+`MEDIA_TEMP_HOST_PATH` 是宿主机 bind mount，容器镜像内的目录权限会被它覆盖。
+在首次启动和更换宿主机目录后，必须按镜像运行用户 UID 初始化目录；当前 App 和
+Worker 使用 UID `1001`，目录应保持仅所有者可读写执行：
+
+```bash
+sudo install -d -o 1001 -g 1001 -m 700 /opt/staraigc/tmp/media
+sudo stat -c '%A %a %u:%g %n' /opt/staraigc/tmp/media
+```
+
+启动后应确认两个容器都能写入该目录；`/health/ready` 也会在目录不可写时返回
+`503`，避免把上传功能已失效的实例视为就绪。
+
 `.env.production` 权限为 `600`，不提交 Git。数据库密码、`AUTH_SECRET`、配置加密密钥和各 R2 凭证独立生成。
 
 ### 腾讯 COS S3 兼容配置
