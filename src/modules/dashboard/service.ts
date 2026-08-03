@@ -78,7 +78,7 @@ function aliasScope(alias: SQL, courseIds: string[], isAdmin: boolean) {
   )})`;
 }
 
-async function getManagedCourseIds(userId: string, isAdmin: boolean) {
+export async function getManagedCourseIds(userId: string, isAdmin: boolean) {
   if (isAdmin) return [];
   const rows = await db()
     .select({ courseId: courseTeacher.courseId })

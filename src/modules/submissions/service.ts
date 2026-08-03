@@ -18,6 +18,8 @@ import {
 } from '@/config/db/schema';
 import {
   assertFeedbackDoc,
+  assertMediaReferences,
+  extractAssetReferences,
   serializeDocToHtml,
   serializeDocToText,
 } from '@/modules/assignments/policy';
@@ -27,12 +29,13 @@ import { isDatabaseUniqueConflict } from '@/lib/database-errors';
 import { getUuid } from '@/lib/hash';
 
 import {
-  assertAttachmentAssetIds,
   assertLearnerSubmissionReadAccess,
   assertReviewAllowedForCourse,
   assertReviewPayload,
-  assertSubmissionAttachmentLimits,
   assertSubmissionContent,
+  assertSubmissionContentDoc,
+  assertSubmissionDocumentSchemaVersion,
+  htmlToSubmissionDoc,
   nextAttemptNumber,
 } from './policy';
 
@@ -224,6 +227,56 @@ function learnerAssignmentSummary(
       attachments: context.assignmentAttachments,
     },
   };
+}
+
+/**
+ * Frozen spec §12/§17: learners may upload assignment media only for a
+ * published assignment they can currently access (or have history for) and
+ * only after the availability window opens. The route layer calls this before
+ * any upload authorization; the upload service re-checks the assignment row.
+ */
+export async function assertLearnerAssignmentMediaScope(input: {
+  assignmentId: string;
+  userId: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const context = await getAssignmentContext(tx, input.assignmentId);
+    assertPublishedAssignmentCourse(context);
+    const hasActiveAccess =
+      context.accessPolicy === 'free' ||
+      (await hasActiveCourseAccess(
+        input.userId,
+        context.courseId,
+        new Date(),
+        tx
+      ));
+    if (!hasActiveAccess) {
+      const [ownSubmission] = await tx
+        .select({ id: submission.id })
+        .from(submission)
+        .where(
+          and(
+            eq(submission.assignmentId, input.assignmentId),
+            eq(submission.userId, input.userId)
+          )
+        )
+        .limit(1);
+      if (!ownSubmission) {
+        throw submissionError(
+          'COURSE_ACCESS_REQUIRED',
+          '受限课程需要有效课程访问资格'
+        );
+      }
+    }
+    if (context.availableFrom && new Date() < context.availableFrom) {
+      throw submissionError('ASSIGNMENT_NOT_AVAILABLE', '作业尚未开放提交');
+    }
+    return {
+      assignmentId: input.assignmentId,
+      courseId: context.courseId,
+      versionId: context.publishedVersionId,
+    };
+  });
 }
 
 export async function getLearnerAssignmentSummary(input: {
@@ -428,8 +481,19 @@ async function loadAttachments(query: any, submissionIds: string[]) {
   if (!submissionIds.length) return result;
 
   const rows = await query
-    .select()
+    .select({
+      id: submissionAttachment.id,
+      submissionId: submissionAttachment.submissionId,
+      assetId: submissionAttachment.assetId,
+      originalName: submissionAttachment.originalName,
+      sizeBytes: submissionAttachment.sizeBytes,
+      createdAt: submissionAttachment.createdAt,
+      mimeType: mediaAsset.mimeType,
+      kind: mediaAsset.kind,
+      status: mediaAsset.status,
+    })
     .from(submissionAttachment)
+    .innerJoin(mediaAsset, eq(mediaAsset.id, submissionAttachment.assetId))
     .where(inArray(submissionAttachment.submissionId, submissionIds))
     .orderBy(asc(submissionAttachment.createdAt), asc(submissionAttachment.id));
   for (const row of rows) {
@@ -481,13 +545,26 @@ function isAttachmentUniqueConflict(error: unknown) {
 export async function createSubmission(input: {
   assignmentId: string;
   userId: string;
-  contentHtml: unknown;
-  attachmentAssetIds?: unknown;
+  contentDoc?: unknown;
+  contentHtml?: unknown;
+  documentSchemaVersion?: unknown;
   expectedAssignmentVersionId: unknown;
   auditContext?: SubmissionAuditContext;
 }) {
-  const contentHtml = assertSubmissionContent(input.contentHtml);
-  const attachmentAssetIds = assertAttachmentAssetIds(input.attachmentAssetIds);
+  const documentSchemaVersion = assertSubmissionDocumentSchemaVersion(
+    input.documentSchemaVersion
+  );
+  // Frozen spec §12: content_doc is the source of truth; legacy HTML clients
+  // are converted server-side into a safe paragraph projection.
+  const contentDoc =
+    input.contentDoc !== undefined && input.contentDoc !== null
+      ? assertSubmissionContentDoc(input.contentDoc)
+      : htmlToSubmissionDoc(assertSubmissionContent(input.contentHtml));
+  const contentHtml = serializeDocToHtml(contentDoc);
+  const mediaRefs = extractAssetReferences(contentDoc);
+  const uniqueAttachmentAssetIds = [
+    ...new Set(mediaRefs.map((ref) => ref.assetId)),
+  ];
 
   try {
     return await db().transaction(async (tx: any) => {
@@ -557,7 +634,6 @@ export async function createSubmission(input: {
       }
 
       const submittedAt = new Date();
-      const uniqueAttachmentAssetIds = [...new Set(attachmentAssetIds)];
       const assets = uniqueAttachmentAssetIds.length
         ? await tx
             .select()
@@ -569,29 +645,30 @@ export async function createSubmission(input: {
               )
             )
         : [];
-      if (assets.length !== uniqueAttachmentAssetIds.length) {
-        throw submissionError(
-          'SUBMISSION_ATTACHMENT_INVALID',
-          '提交附件不存在或已删除'
-        );
-      }
+      assertMediaReferences({
+        refs: mediaRefs,
+        assets,
+        learnerOwnerId: input.userId,
+        requireReady: true,
+      });
       for (const asset of assets) {
+        const legacyAttachment =
+          asset.sourceKey.startsWith(`attachments/${input.userId}/`) &&
+          asset.kind === 'attachment';
+        const assignmentMedia = asset.sourceKey.startsWith(
+          `assignment-media/${input.userId}/`
+        );
         if (
-          asset.kind !== 'attachment' ||
           asset.bucketClass !== 'private-business' ||
-          asset.status !== 'ready' ||
           asset.ownerUserId !== input.userId ||
-          !(asset.pendingExpiresAt instanceof Date) ||
-          asset.pendingExpiresAt <= submittedAt ||
-          !asset.sourceKey.startsWith(`attachments/${input.userId}/`)
+          (!legacyAttachment && !assignmentMedia)
         ) {
           throw submissionError(
             'SUBMISSION_ATTACHMENT_INVALID',
-            '提交附件不是当前用户可用的已处理附件'
+            '提交附件不是当前用户可用的作业媒体'
           );
         }
       }
-      assertSubmissionAttachmentLimits(attachmentAssetIds, assets);
 
       const submissionId = getUuid();
       await tx.insert(submission).values({
@@ -600,6 +677,8 @@ export async function createSubmission(input: {
         userId: input.userId,
         attemptNo,
         contentHtml,
+        contentDoc,
+        documentSchemaVersion,
         assignmentVersionId: context.publishedVersionId,
         // Spec §6: late submissions are allowed and flagged immutably.
         isLate: Boolean(context.dueAt && submittedAt > context.dueAt),
@@ -612,7 +691,7 @@ export async function createSubmission(input: {
             id: getUuid(),
             submissionId,
             assetId: asset.id,
-            originalName: asset.title || asset.id,
+            originalName: asset.originalName || asset.title || asset.id,
             sizeBytes: asset.sizeBytes ?? 0,
             createdAt: submittedAt,
           }))
@@ -634,7 +713,8 @@ export async function createSubmission(input: {
           assignmentId: input.assignmentId,
           userId: input.userId,
           attemptNo,
-          attachmentAssetIds,
+          mediaRefs: mediaRefs.map((ref) => ref.assetId),
+          documentSchemaVersion,
         }),
         ip: input.auditContext?.ip || null,
         userAgent: input.auditContext?.userAgent || null,
@@ -720,6 +800,42 @@ export async function listSubmissionsForLearner(input: {
   });
 }
 
+/**
+ * Frozen spec §15: full submission detail for the grading page (content_doc,
+ * media attachments with MIME/status, latest review). Course-level permission
+ * is enforced by the route before this call.
+ */
+export async function getAdminSubmissionDetail(submissionId: string) {
+  return db().transaction(async (tx: any) => {
+    const [row] = await tx
+      .select({
+        id: submission.id,
+        assignmentId: submission.assignmentId,
+        assignmentVersionId: submission.assignmentVersionId,
+        courseId: assignment.courseId,
+        userId: submission.userId,
+        userName: user.name,
+        userEmail: user.email,
+        attemptNo: submission.attemptNo,
+        contentHtml: submission.contentHtml,
+        contentDoc: submission.contentDoc,
+        documentSchemaVersion: submission.documentSchemaVersion,
+        isLate: submission.isLate,
+        submittedAt: submission.submittedAt,
+      })
+      .from(submission)
+      .innerJoin(assignment, eq(assignment.id, submission.assignmentId))
+      .innerJoin(user, eq(user.id, submission.userId))
+      .where(eq(submission.id, submissionId))
+      .limit(1);
+    if (!row) {
+      throw submissionError('SUBMISSION_NOT_FOUND', '提交不存在');
+    }
+    const [hydrated] = await hydrateSubmissions(tx, [row]);
+    return hydrated;
+  });
+}
+
 export async function listSubmissionsForAdmin(input: {
   assignmentId: string;
   page: number;
@@ -735,9 +851,12 @@ export async function listSubmissionsForAdmin(input: {
       .select({
         id: submission.id,
         assignmentId: submission.assignmentId,
+        assignmentVersionId: submission.assignmentVersionId,
         userId: submission.userId,
         attemptNo: submission.attemptNo,
         contentHtml: submission.contentHtml,
+        contentDoc: submission.contentDoc,
+        documentSchemaVersion: submission.documentSchemaVersion,
         submittedAt: submission.submittedAt,
         userName: user.name,
         userEmail: user.email,

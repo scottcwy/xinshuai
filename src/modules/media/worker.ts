@@ -14,6 +14,7 @@ import {
 } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
+import { cleanupAssignmentMedia as defaultAssignmentMediaCleanup } from './assignment-upload';
 import { mediaManifestObjectKey, mediaSegmentObjectKey } from './keys';
 import { assertAutomaticRetryAllowed, MEDIA_MAX_JOB_ATTEMPTS } from './policy';
 import { downloadR2Object, r2ObjectStore, type R2ObjectStore } from './r2';
@@ -313,6 +314,7 @@ export const runFfmpeg: FfmpegRunner = ({ ffmpegPath, args, timeoutMs }) =>
       }
     );
     let stderr = '';
+
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(workerError('MEDIA_TRANSCODE_TIMEOUT', '媒体转码超时'));
@@ -611,27 +613,72 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
   return true;
 }
 
+export const MEDIA_WORKER_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 export async function runMediaWorker(input?: {
   workerId?: string;
   pollIntervalMs?: number;
+  cleanupIntervalMs?: number;
+  /** Injectable for tests: replaces the DB-backed job poller. */
+  processNextJob?: (input: { workerId: string }) => Promise<boolean>;
+  /** Injectable for tests: replaces the DB-backed heartbeat write. */
+  upsertHeartbeat?: (input: { workerId: string }) => Promise<unknown>;
+  /** Injectable for tests: replaces the assignment-media cleanup task. */
+  runCleanup?: (input: { now: Date }) => Promise<unknown>;
   signal?: AbortSignal;
 }) {
   const workerId =
     input?.workerId?.trim() || `${process.pid}-${getUuid().slice(0, 8)}`;
   const pollIntervalMs = input?.pollIntervalMs ?? MEDIA_WORKER_POLL_INTERVAL_MS;
+  const cleanupIntervalMs =
+    input?.cleanupIntervalMs ?? MEDIA_WORKER_CLEANUP_INTERVAL_MS;
+  const processNextJob = input?.processNextJob ?? processNextMediaJob;
+  const upsertHeartbeat =
+    input?.upsertHeartbeat ??
+    ((heartbeatInput: { workerId: string }) =>
+      upsertMediaWorkerHeartbeat({
+        workerId: heartbeatInput.workerId,
+        metadata: { concurrency: MEDIA_WORKER_CONCURRENCY },
+      }));
   const signal = input?.signal;
   let lastHeartbeat = 0;
+  let lastCleanup = 0;
 
   while (!signal?.aborted) {
     const now = Date.now();
     if (now - lastHeartbeat >= MEDIA_WORKER_HEARTBEAT_INTERVAL_MS) {
-      await upsertMediaWorkerHeartbeat({
-        workerId,
-        metadata: { concurrency: MEDIA_WORKER_CONCURRENCY },
-      });
+      await upsertHeartbeat({ workerId });
       lastHeartbeat = now;
     }
-    const processed = await processNextMediaJob({ workerId });
+    // Frozen spec §14: expire stale upload sessions and remove unreferenced
+    // assignment media at least once a day, without external cron.
+    if (now - lastCleanup >= cleanupIntervalMs) {
+      const runCleanup = input?.runCleanup ?? defaultAssignmentMediaCleanup;
+      try {
+        const result = (await runCleanup({ now: new Date(now) })) as {
+          errors?: unknown[];
+        } | null;
+        if (result?.errors?.length) {
+          console.error(
+            JSON.stringify({
+              code: 'MEDIA_CLEANUP_PARTIAL_FAILURE',
+              message: '作业媒体清理出现部分失败',
+              errorCount: result.errors.length,
+            })
+          );
+        }
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            code: 'MEDIA_CLEANUP_FAILED',
+            message:
+              error instanceof Error ? error.message : '作业媒体清理失败',
+          })
+        );
+      }
+      lastCleanup = now;
+    }
+    const processed = await processNextJob({ workerId });
     if (!processed) {
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }

@@ -41,22 +41,23 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 
 ## 课程与教学
 
-| 表                              | 关键字段                                                                                                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `course`                        | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at`                                                    |
-| `course_version`                | `course_id, version_no, draft_version, title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, sort_order, snapshot_json, created_by, created_at` |
-| `course_teacher`                | `course_id, teacher_user_id, assigned_by, created_at`                                                                                                                         |
-| `chapter`                       | `course_id, title, sort_order, deleted_at`                                                                                                                                    |
-| `lesson`                        | `chapter_id, title, description, video_asset_id, assignment_id (legacy), is_required, sort_order, deleted_at`                                                                 |
-| `lesson_assignment`             | `lesson_id, assignment_id, sort_order, created_by, created_at`                                                                                                                |
-| `assignment`                    | `course_id, name/content_html/content_text (legacy mirror), current_version_id, published_version_id, available_from, due_at, max_attempts, created_by, deleted_at`           |
-| `assignment_version`            | `assignment_id, version_no, name, content_doc, document_schema_version, change_note, created_by, created_at`                                                                  |
-| `assignment_version_attachment` | `assignment_version_id, asset_id, type, title, sort_order, created_at`                                                                                                        |
-| `submission`                    | `assignment_id, assignment_version_id, user_id, attempt_no, content_html, is_late, submitted_at`                                                                              |
-| `submission_attachment`         | `submission_id, asset_id, original_name, size_bytes, created_at`                                                                                                              |
-| `submission_review`             | `submission_id, reviewer_id, grade(0..100), feedback, feedback_doc, created_at, invalidated_at, invalidated_by, invalidation_reason`                                          |
-| `lesson_progress`               | `user_id, lesson_id, completed, completed_at, last_activity_at`                                                                                                               |
-| `video_progress`                | `user_id, lesson_id, position_seconds, duration_seconds, updated_at`                                                                                                          |
+| 表                              | 关键字段                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `course`                        | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at`                                                                                                |
+| `course_version`                | `course_id, version_no, draft_version, title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, sort_order, snapshot_json, created_by, created_at`                                             |
+| `course_teacher`                | `course_id, teacher_user_id, assigned_by, created_at`                                                                                                                                                                     |
+| `chapter`                       | `course_id, title, sort_order, deleted_at`                                                                                                                                                                                |
+| `lesson`                        | `chapter_id, title, description, video_asset_id, assignment_id (legacy), is_required, sort_order, deleted_at`                                                                                                             |
+| `lesson_assignment`             | `lesson_id, assignment_id, sort_order, created_by, created_at`                                                                                                                                                            |
+| `assignment`                    | `course_id, name/content_html/content_text (legacy mirror), current_version_id, published_version_id, available_from, due_at, max_attempts, created_by, deleted_at`                                                       |
+| `assignment_version`            | `assignment_id, version_no, name, content_doc, document_schema_version, change_note, created_by, created_at`                                                                                                              |
+| `assignment_version_attachment` | `assignment_version_id, asset_id, type(image\|video\|attachment), title, sort_order, created_at`（type 由 `media_asset.kind` 派生）                                                                                       |
+| `submission`                    | `assignment_id, assignment_version_id, user_id, attempt_no, content_html, content_doc, document_schema_version, is_late, submitted_at`                                                                                    |
+| `submission_attachment`         | `submission_id, asset_id, original_name, size_bytes, created_at`（读取时关联 `media_asset` 返回 mime/kind/status）                                                                                                        |
+| `submission_review`             | `submission_id, reviewer_id, grade(0..100), feedback, feedback_doc, created_at, invalidated_at, invalidated_by, invalidation_reason`                                                                                      |
+| `media_upload_session`          | `actor_id, kind, asset_id, bucket_class, source_key, original_name, mime_type, declared_size_bytes, status, upload_id, scope_type, scope_id, expires_at, confirmed_at, error_code, error_message, created_at, updated_at` |
+| `lesson_progress`               | `user_id, lesson_id, completed, completed_at, last_activity_at`                                                                                                                                                           |
+| `video_progress`                | `user_id, lesson_id, position_seconds, duration_seconds, updated_at`                                                                                                                                                      |
 
 约束：
 
@@ -72,9 +73,12 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 - `assignment_version_attachment(assignment_version_id, asset_id)` 唯一；附件只能引用 ready 媒体，历史版本引用的媒体不能删除。
 - `submission(assignment_id, user_id, attempt_no)` 唯一；每次提交都是新记录。
 - `submission.assignment_version_id` 固定提交实际对应的发布版本；`is_late` 在创建时根据 `due_at` 写入，之后不可变。
+- `submission.content_doc` 是提交正文真源（Tiptap JSON，与作业正文同一白名单），`content_html` 保留为服务端生成的兼容投影；`document_schema_version` 记录文档 schema 版本。
+- `assignment_version_attachment.type` 扩展为 `image|video|attachment`（从 `media_asset.kind` 派生，只有一个类型真源）；PDF 通过 `media_asset.mime_type` 区分，不再靠扩展名猜测。
+- `media_upload_session` 记录作业媒体直传会话（非视频 completed、视频 pending→completed/cancelled/failed/expired），包含服务端生成的 `source_key`、声明大小与作用域（`scope_type='assignment', scope_id=assignmentId`）；`upload_id` 列预留，当前取消分片由客户端 `cancelTask` + COS 生命周期规则兜底；过期会话与未绑定资产由清理任务处理。
 - `submission_review(submission_id, created_at, id)` 保留每次批改；当前批改是最新未失效记录。
 - `submission`、`submission_attachment` 和 `submission_review` 不级联删除；历史事实只能追加或由失效时间标记排除。
-- 创建 submission 时必须在同一事务中校验附件 owner、未绑定状态、重复 ID、数量和总大小，写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
+- 创建 submission 时必须在同一事务中从 `content_doc` 提取媒体引用并校验 owner、未绑定状态、重复 ID、数量与大小（视频 5/500 MB/500 MB；图片、PDF、附件 5/50 MB/50 MB），写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
 - `lesson_progress(user_id, lesson_id)` 和 `video_progress(user_id, lesson_id)` 唯一；资格过期不删除进度。
 - `lesson_progress` 的 `completed` 默认 `false`；`completed_at` 只在首次完成时写入，普通进度上报不得清空。
 - `video_progress.position_seconds` 为非负整数；`duration_seconds` 从关联 `media_asset.duration_seconds` 读取，可为空；已知时位置不得超过时长。

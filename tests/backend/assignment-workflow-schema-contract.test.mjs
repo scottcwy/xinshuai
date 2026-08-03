@@ -15,7 +15,7 @@ test('assignment workflow tables exist in every dialect with frozen invariants',
     assert.match(schema, /uq_assignment_version_no/);
     assert.match(schema, /uq_assignment_version_attachment_asset/);
     assert.match(schema, /ck_assignment_version_attachment_type/);
-    assert.match(schema, /IN \('image', 'video'\)/);
+    assert.match(schema, /IN \('image', 'video', 'attachment'\)/);
     assert.match(
       schema,
       /primaryKey\(\{ columns: \[table\.lessonId, table\.assignmentId\] \}\)/
@@ -99,4 +99,49 @@ test('backfill migration fails closed on orphans and never deletes data', async 
   assert.match(backfill, /SET "feedback_doc"/);
   assert.doesNotMatch(backfill, /\bDELETE\b/);
   assert.doesNotMatch(backfill, /DROP /);
+});
+
+test('frozen spec §18: submission gains Tiptap content_doc and schema version in every dialect', async () => {
+  for (const dialect of ['postgres', 'mysql', 'sqlite']) {
+    const schema = await read(`src/config/db/schema.${dialect}.ts`);
+    assert.match(schema, /contentDoc:.*'content_doc'/s);
+    assert.match(schema, /documentSchemaVersion:.*'document_schema_version'/s);
+    assert.match(schema, /idx_submission_attachment_asset/);
+  }
+});
+
+test('frozen spec §18: attachment type covers attachment kind and upload session is a first-class table', async () => {
+  for (const dialect of ['postgres', 'mysql', 'sqlite']) {
+    const schema = await read(`src/config/db/schema.${dialect}.ts`);
+    assert.match(schema, /IN \('image', 'video', 'attachment'\)/);
+    assert.match(schema, /export const mediaUploadSession = table\(/);
+    assert.match(schema, /idx_media_upload_session_actor_status_created/);
+    assert.match(schema, /idx_media_upload_session_scope/);
+    assert.match(schema, /idx_media_upload_session_expiry/);
+    assert.match(schema, /declaredSizeBytes/);
+    assert.match(schema, /sourceKey/);
+    assert.match(schema, /scopeType/);
+    assert.match(schema, /confirmedAt/);
+    assert.match(
+      schema,
+      /MediaUploadSession = typeof mediaUploadSession\.\$inferSelect/
+    );
+  }
+});
+
+test('forward migration 0016 adds nullable content_doc, session table, and reference index', async () => {
+  const migration = await read('drizzle/0016_overconfident_silhouette.sql');
+  assert.match(migration, /CREATE TABLE "media_upload_session"/);
+  assert.match(migration, /ADD COLUMN "content_doc" jsonb;/);
+  assert.match(
+    migration,
+    /ADD COLUMN "document_schema_version" integer DEFAULT 1 NOT NULL;/
+  );
+  assert.match(
+    migration,
+    /ADD CONSTRAINT "ck_assignment_version_attachment_type" CHECK \([^)]*'image', 'video', 'attachment'\)/
+  );
+  assert.match(migration, /CREATE INDEX "idx_submission_attachment_asset"/);
+  // Forward only: no destructive down paths for the production rollback story.
+  assert.doesNotMatch(migration, /DROP TABLE/);
 });

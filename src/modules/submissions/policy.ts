@@ -1,4 +1,7 @@
+import { assertAssignmentContentDoc } from '@/modules/assignments/policy';
+
 export const SUBMISSION_CONTENT_MAX_LENGTH = 200_000;
+export const SUBMISSION_DOC_SCHEMA_VERSION = 1;
 export const REVIEW_FEEDBACK_MAX_LENGTH = 20_000;
 export const REVIEW_GRADE_MIN = 0;
 export const REVIEW_GRADE_MAX = 100;
@@ -84,6 +87,71 @@ function stripHtml(value: string) {
     .replace(/&gt;/gi, '>')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Frozen spec §12: submission body source of truth is a Tiptap JSON doc that
+ * shares the assignment whitelist (text, tables, asset nodes). The server
+ * re-extracts media references; client attachment lists are never trusted.
+ */
+export function assertSubmissionContentDoc(input: unknown) {
+  const serialized = JSON.stringify(input ?? null);
+  if (serialized.length > SUBMISSION_CONTENT_MAX_LENGTH) {
+    throw policyError('SUBMISSION_CONTENT_TOO_LONG', '提交内容超过长度限制');
+  }
+  try {
+    return assertAssignmentContentDoc(input);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === 'ASSIGNMENT_CONTENT_INVALID') {
+      const message = (error as Error).message;
+      if (message.includes('富文本内容不能为空')) {
+        throw policyError('SUBMISSION_CONTENT_REQUIRED', '提交内容不能为空');
+      }
+      throw policyError('SUBMISSION_CONTENT_INVALID', '提交内容不符合格式要求');
+    }
+    throw error;
+  }
+}
+
+type SubmissionDocNode = {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: SubmissionDocNode[];
+  text?: string;
+};
+
+/**
+ * Frozen spec §18: historical/legacy HTML submissions are converted into a
+ * safe paragraph projection. This is a compatibility fallback only; new
+ * submissions must send Tiptap content_doc.
+ */
+export function htmlToSubmissionDoc(input: string): SubmissionDocNode {
+  const sanitized = sanitizeSubmissionHtml(input);
+  const lines = sanitized
+    .replace(/<\/p>|<\/h[1-6]>|<\/li>|<\/pre>|\n/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .split('\n')
+    .map((line) => line.replace(/&nbsp;/gi, ' ').trim())
+    .filter(Boolean);
+  const content = lines.map((line) => ({
+    type: 'paragraph' as const,
+    content: [{ type: 'text' as const, text: line }],
+  }));
+  if (content.length === 0) {
+    throw policyError('SUBMISSION_CONTENT_REQUIRED', '提交内容不能为空');
+  }
+  return { type: 'doc', content };
+}
+
+export function assertSubmissionDocumentSchemaVersion(input: unknown) {
+  if (input === undefined || input === null)
+    return SUBMISSION_DOC_SCHEMA_VERSION;
+  if (!Number.isInteger(input) || (input as number) < 1) {
+    throw policyError('SUBMISSION_CONTENT_INVALID', '文档 schema 版本无效');
+  }
+  return input as number;
 }
 
 export function assertSubmissionContent(input: unknown) {
