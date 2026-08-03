@@ -10,6 +10,8 @@
 >
 > 当前范围：本文只定义官网前端。学员端的当前行为以 `src/routes/learn/` 和后端 API 契约为准；Dashboard 和后端分别以 `docs/dashboard/README.md` 和 `docs/backend/README.md` 为准。
 
+默认语言为中文：中文使用不带语言前缀的路径（例如 `/`、`/academy`），英文使用 `/en/` 前缀。语言切换由 Paraglide 统一处理，不能把英文作为未匹配 URL 或环境变量缺失时的默认 fallback。
+
 > 运行时事实：官网的品牌配置、首页内容、课程、案例、团队、品牌和社交账号不以本文中的固定示例为数据源，分别以 `/api/public/site-config`、`/api/public/home-content`、`/api/public/courses`、`/api/public/portfolio`、`/api/public/team`、`/api/public/brands` 和 `/api/public/social-accounts` 的已发布响应为准。本文只描述页面结构、字段映射和交互边界。
 
 ## 1. 结论与范围

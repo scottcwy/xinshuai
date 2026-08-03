@@ -48,7 +48,6 @@ const adminPagePermissions: AdminRoutePermissionRule[] = [
   { href: '/admin/course-orders', permissions: ['course-orders.read'] },
   { href: '/admin/media', permissions: ['media.read'] },
   { href: '/admin/media-tasks', permissions: ['media.read'] },
-  { href: '/admin/storage', permissions: ['media.read'] },
   { href: '/admin/alerts', permissions: ['alerts.read'] },
   { href: '/admin/audit-log', permissions: ['audit.read'] },
   { href: '/admin/roles', permissions: ['roles.read'] },
@@ -197,11 +196,6 @@ function AdminLayout() {
         {
           href: '/admin/media-tasks',
           label: m['admin.nav.media_tasks'](),
-          requirePermission: 'media.read',
-        },
-        {
-          href: '/admin/storage',
-          label: m['admin.nav.storage_capacity'](),
           requirePermission: 'media.read',
         },
         {

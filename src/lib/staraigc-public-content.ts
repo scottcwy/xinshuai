@@ -191,6 +191,11 @@ interface PublishedContent<T> {
   content: T;
 }
 
+export const PUBLIC_CONTENT_QUERY_OPTIONS = {
+  staleTime: 60_000,
+  gcTime: 10 * 60_000,
+} as const;
+
 const allPages = <T>(endpoint: string) =>
   fetchAllPages<T>(
     (page, pageSize) =>
@@ -222,6 +227,7 @@ function normalizeHomeContent(content: PublicHomeContent): PublicHomeContent {
 
 export const usePublicHomeContent = () =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-home-content'],
     queryFn: () =>
       apiGet<PublishedContent<PublicHomeContent>>(
@@ -231,6 +237,7 @@ export const usePublicHomeContent = () =>
 
 export const usePublicSiteConfig = () =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-site-config'],
     queryFn: () =>
       apiGet<PublishedContent<PublicSiteConfig>>(
@@ -240,12 +247,14 @@ export const usePublicSiteConfig = () =>
 
 export const usePublicPortfolio = () =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-portfolio'],
     queryFn: () => allPages<PublicPortfolioCase>('/api/public/portfolio'),
   });
 
 export const usePublicPortfolioDetail = (caseId: string) =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-portfolio', caseId],
     queryFn: () =>
       apiGet<PublicPortfolioCaseDetail>(`/api/public/portfolio/${caseId}`),
@@ -253,18 +262,21 @@ export const usePublicPortfolioDetail = (caseId: string) =>
 
 export const usePublicTeam = () =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-team'],
     queryFn: () => allPages<PublicTeamMember>('/api/public/team'),
   });
 
 export const usePublicBrands = () =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-brands'],
     queryFn: () => allPages<PublicBrand>('/api/public/brands'),
   });
 
 export const usePublicSocialAccounts = () =>
   useQuery({
+    ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-social-accounts'],
     queryFn: () => allPages<PublicSocialAccount>('/api/public/social-accounts'),
   });

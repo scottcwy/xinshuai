@@ -50,8 +50,5 @@ test('navigation status suffixes match the current Dashboard implementation stat
     route,
     /href: '\/admin\/team'[\s\S]*?label: m\['admin\.nav\.team'\]\(\)[\s\S]*?requirePermission: 'site-content\.read'/
   );
-  assert.match(
-    route,
-    /href: '\/admin\/storage'[\s\S]*?label: m\['admin\.nav\.storage_capacity'\]\(\)[\s\S]*?requirePermission: 'media\.read'/
-  );
+  assert.doesNotMatch(route, /\/admin\/storage/);
 });

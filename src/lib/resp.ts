@@ -4,6 +4,7 @@ const ERROR_STATUS: Record<string, number> = {
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
+  METHOD_NOT_ALLOWED: 405,
   UNPROCESSABLE_ENTITY: 422,
   VERSION_CONFLICT: 409,
   RESOURCE_IN_USE: 409,
@@ -95,7 +96,6 @@ const ERROR_STATUS: Record<string, number> = {
   MEDIA_SCAN_UNAVAILABLE: 503,
   MEDIA_TEMP_STORAGE_UNAVAILABLE: 503,
   MEDIA_STORAGE_UNAVAILABLE: 503,
-  STORAGE_CAPACITY_UNAVAILABLE: 503,
   IDEMPOTENCY_CONFLICT: 409,
   MEDIA_UPLOAD_IN_PROGRESS: 409,
   MEDIA_NOT_READY: 409,
@@ -116,6 +116,7 @@ const ERROR_MESSAGE: Record<string, string> = {
   UNAUTHORIZED: '请先登录',
   FORBIDDEN: '无权执行此操作',
   NOT_FOUND: '资源不存在',
+  METHOD_NOT_ALLOWED: '请求方法不被允许',
   UNPROCESSABLE_ENTITY: '请求无法处理',
   VERSION_CONFLICT: '数据已被其他操作修改，请刷新后重试',
   RESOURCE_IN_USE: '资源仍被业务对象引用',
@@ -207,7 +208,6 @@ const ERROR_MESSAGE: Record<string, string> = {
   MEDIA_SCAN_UNAVAILABLE: '安全扫描服务暂不可用',
   MEDIA_TEMP_STORAGE_UNAVAILABLE: '媒体临时存储暂不可用',
   MEDIA_STORAGE_UNAVAILABLE: '媒体存储暂不可用',
-  STORAGE_CAPACITY_UNAVAILABLE: '存储容量快照暂不可用',
   IDEMPOTENCY_CONFLICT: '幂等键已用于其他请求',
   MEDIA_UPLOAD_IN_PROGRESS: '相同上传请求仍在处理中',
   MEDIA_NOT_READY: '媒体尚未准备完成',
@@ -246,6 +246,12 @@ function normalizeErrorCode(value: string) {
 export function respData<T>(data: T, init?: ResponseInit) {
   return respJson(0, 'ok', data ?? {}, init);
 }
+
+// Public published content changes through the admin UI, so keep shared
+// caches short while allowing stale-while-revalidate to hide database latency.
+export const PUBLIC_CONTENT_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+} as const;
 
 export function respOk(init?: ResponseInit) {
   return respJson(0, 'ok', {}, init);

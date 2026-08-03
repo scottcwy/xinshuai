@@ -11,7 +11,6 @@ import { envConfigs } from '@/config';
 import { mediaAsset, mediaJob, mediaUploadRequest } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
-import { assertVideoUploadCapacity } from './capacity-service';
 import {
   attachmentObjectKey,
   mediaSourceObjectKey,
@@ -336,7 +335,6 @@ export async function assertVideoUploadPreflight(
   contentLength: number | null | undefined
 ) {
   await assertVideoTempCapacity(tempDirectory(), contentLength);
-  await assertVideoUploadCapacity();
 }
 
 export type ParsedUpload = MultipartUpload;

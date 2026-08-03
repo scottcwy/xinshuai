@@ -52,6 +52,26 @@ test('listObjectsV2 builds a read-only ListObjectsV2 request and parses XML', as
   assert.equal(result.totalBytes, 30);
 });
 
+test('listObjectsV2 uses virtual-hosted bucket URLs for Tencent COS', async () => {
+  let request;
+  await listObjectsV2({
+    endpoint: 'https://cos.ap-nanjing.myqcloud.com',
+    bucket: 'sseeaai-private-1455157008',
+    prefix: 'media/',
+    fetch: async (candidate) => {
+      request = candidate;
+      return new Response(xml(), { status: 200 });
+    },
+  });
+
+  const url = new URL(request.url);
+  assert.equal(
+    url.hostname,
+    'sseeaai-private-1455157008.cos.ap-nanjing.myqcloud.com'
+  );
+  assert.equal(url.pathname, '/');
+});
+
 test('listObjectsV2 sends continuation tokens and accepts custom page size', async () => {
   let request;
   await listObjectsV2({

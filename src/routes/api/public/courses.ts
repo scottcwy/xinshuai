@@ -2,7 +2,11 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { courseErrorResponse } from '@/modules/courses/http';
 import { listPublicCourses } from '@/modules/courses/public-service';
-import { parsePageParams, respPage } from '@/lib/resp';
+import {
+  parsePageParams,
+  PUBLIC_CONTENT_CACHE_HEADERS,
+  respPage,
+} from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
@@ -10,7 +14,9 @@ async function GET({ request }: { request: Request }) {
       new URL(request.url).searchParams
     );
     const result = await listPublicCourses({ page, pageSize });
-    return respPage(result.items, result.total, page, pageSize);
+    return respPage(result.items, result.total, page, pageSize, {
+      headers: PUBLIC_CONTENT_CACHE_HEADERS,
+    });
   } catch (error) {
     return courseErrorResponse(error);
   }

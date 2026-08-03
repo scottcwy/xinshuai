@@ -5,6 +5,7 @@ import type {
   StorageUploadOptions,
   StorageUploadResult,
 } from '.';
+import { buildS3ObjectUrl } from './object-url';
 
 /**
  * R2/S3-compatible storage provider configs.
@@ -52,12 +53,24 @@ export class R2Provider implements StorageProvider {
     );
   }
 
+  private getObjectUrl(bucket: string, key: string) {
+    return buildS3ObjectUrl({
+      endpoint: this.getEndpoint(),
+      bucket,
+      key,
+    });
+  }
+
   getPublicUrl = (options: { key: string; bucket?: string }) => {
     const uploadBucket = options.bucket || this.configs.bucket;
     const uploadPath = this.getUploadPath();
-    const url = `${this.getEndpoint()}/${uploadBucket}/${uploadPath}/${options.key}`;
+    const objectKey = `${uploadPath}/${options.key}`;
+    const url = this.getObjectUrl(uploadBucket, objectKey);
     return this.configs.publicDomain
-      ? `${this.configs.publicDomain}/${uploadPath}/${options.key}`
+      ? `${this.configs.publicDomain.replace(/\/$/, '')}/${objectKey
+          .split('/')
+          .map((segment) => encodeURIComponent(segment))
+          .join('/')}`
       : url;
   };
 
@@ -66,7 +79,10 @@ export class R2Provider implements StorageProvider {
       const uploadBucket = options.bucket || this.configs.bucket;
       if (!uploadBucket) return false;
       const uploadPath = this.getUploadPath();
-      const url = `${this.getEndpoint()}/${uploadBucket}/${uploadPath}/${options.key}`;
+      const url = this.getObjectUrl(
+        uploadBucket,
+        `${uploadPath}/${options.key}`
+      );
 
       const { AwsClient } = await import('aws4fetch');
       const client = new AwsClient({
@@ -107,9 +123,10 @@ export class R2Provider implements StorageProvider {
 
       const uploadPath = this.getUploadPath();
 
-      // R2 endpoint format: https://<accountId>.r2.cloudflarestorage.com
-      // Use custom endpoint if provided, otherwise use default
-      const url = `${this.getEndpoint()}/${uploadBucket}/${uploadPath}/${options.key}`;
+      const url = this.getObjectUrl(
+        uploadBucket,
+        `${uploadPath}/${options.key}`
+      );
 
       const { AwsClient } = await import('aws4fetch');
 

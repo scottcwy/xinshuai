@@ -1,6 +1,6 @@
 # PostgreSQL 数据模型
 
-> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体基础与入口元数据、上传幂等/槽位租约、容量快照表、管理媒体上传、Media Worker、HLS、播放授权和容量采集 API 已为 `REQUIRED / FROZEN / IMPLEMENTED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
+> 状态：身份/RBAC、课程、学习、提交、订单、审计、固定站点内容 Schema、结构化公开内容和商务留言已为 `REQUIRED / VERIFIED`；媒体基础与入口元数据、上传幂等/槽位租约、容量快照表、管理媒体上传、Media Worker、HLS、播放授权和内部容量采集命令已为 `REQUIRED / FROZEN / IMPLEMENTED`。生产 Schema 以 `schema.postgres.ts` 为准，后续迁移必须与本文件及 API.md 同步。
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
@@ -199,11 +199,11 @@ pending --cancel---> cancelled
 - 附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`。未绑定附件具有 `pending_expires_at`；绑定 submission 时在同一事务中写 `submission_attachment` 并清空该字段，不移动 R2 对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
 - `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert。目标监控根据 `last_seen_at` 判定超过 2 分钟无心跳，但仓库当前只写入心跳，stale 检测、告警和通知尚未接线。
-- 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持读取最新快照，超过 60 分钟由 service 计算为 stale；30 分钟周期调用由外部 scheduler 负责。
+- 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持内部运维分析；30 分钟周期调用由外部 scheduler 负责。
 - `audit_log(resource_type, resource_id, created_at)` 和 `audit_log(actor_id, created_at)` 支持追溯。
 - 审计日志至少保留两年，应用 API 不提供修改或删除。
 
-容量采集器分页列举三个 R2 Bucket，并按 Key 前缀汇总公开资源、课程媒体、附件和备份。`evaluateBucketCapacity` 继续计算总预算、80% 告警和 90% 视频上传阻断；数据库备份在容量阻断状态下仍允许执行。
+容量采集器分页列举三个对象存储 Bucket，并按 Key 前缀汇总公开资源、课程媒体、附件和备份。`evaluateBucketCapacity` 继续计算总预算和 80%/90% 告警级别；快照仅用于内部运维，不阻断上传或数据库备份。
 
 ## 必须的事务边界
 

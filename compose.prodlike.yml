@@ -29,10 +29,19 @@ x-app-environment: &app-environment
   R2_PRIVATE_ACCESS_KEY: ${R2_PRIVATE_ACCESS_KEY?R2_PRIVATE_ACCESS_KEY is required}
   R2_PRIVATE_SECRET_KEY: ${R2_PRIVATE_SECRET_KEY?R2_PRIVATE_SECRET_KEY is required}
   R2_PRIVATE_REGION: ${R2_PRIVATE_REGION:?R2_PRIVATE_REGION is required}
+  R2_BACKUP_BUCKET: ${R2_BACKUP_BUCKET-}
+  R2_BACKUP_ENDPOINT: ${R2_BACKUP_ENDPOINT-}
+  R2_BACKUP_ACCESS_KEY: ${R2_BACKUP_ACCESS_KEY-}
+  R2_BACKUP_SECRET_KEY: ${R2_BACKUP_SECRET_KEY-}
+  R2_BACKUP_REGION: ${R2_BACKUP_REGION-auto}
+
+x-cvm-dns: &cvm-dns
+  - 183.60.83.19
+  - 183.60.82.98
 
 services:
   postgres:
-    image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
+    image: postgres:16.10-alpine@sha256:ab8380566c3ea09690a9ecaa85a59d82bfc6eb86744151a2a54335866c83a3e9
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
@@ -70,7 +79,7 @@ services:
     networks: [backend]
 
   clamav:
-    image: clamav/clamav:stable@sha256:7f5389ccaa2368c383fa80e167ccfe44348d71e685f926fce4755eed1757673a
+    image: clamav/clamav:stable@sha256:83130a3b60654a4f226feffea549792cfcf28ea6b9de1dee210c8064cd114006
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
@@ -85,6 +94,7 @@ services:
     image: ${TOOLS_IMAGE:?TOOLS_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
+    dns: *cvm-dns
     build:
       context: .
       target: tools
@@ -100,12 +110,13 @@ services:
         condition: service_healthy
     restart: 'no'
     profiles: [tools]
-    networks: [backend]
+    networks: [backend, egress]
 
   app:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
+    dns: *cvm-dns
     build:
       context: .
       target: runner
@@ -141,12 +152,13 @@ services:
     mem_limit: 900m
     cpus: 0.75
     pids_limit: 200
-    networks: [backend]
+    networks: [backend, egress]
 
   media-worker:
     image: ${WORKER_IMAGE:?WORKER_IMAGE is required}
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
+    dns: *cvm-dns
     build:
       context: .
       target: worker
@@ -178,10 +190,10 @@ services:
     cpus: 1.75
     pids_limit: 300
     stop_grace_period: 2h
-    networks: [backend]
+    networks: [backend, egress]
 
   caddy:
-    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    image: caddy:2.10.2-alpine@sha256:d8c17a862962def15cde69863a3a463f25a2664942eafd7bdbf050e9c3116b83
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
@@ -198,7 +210,7 @@ services:
       app:
         condition: service_healthy
     healthcheck:
-      test: [CMD, wget, -q, --spider, http://127.0.0.1/health/live]
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:2019/config/]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -215,5 +227,6 @@ volumes:
 
 networks:
   edge:
+  egress:
   backend:
     internal: true

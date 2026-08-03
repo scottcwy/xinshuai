@@ -78,20 +78,20 @@ export default defineConfig({
             ['zh', '/api/:path(.*)?'],
           ],
         },
-        // Bare locale homes match without a trailing-slash redirect.
+        // Chinese is the base locale and owns the unprefixed public URLs.
         {
           pattern: '/',
           localized: [
-            ['zh', '/zh'],
-            ['en', '/'],
+            ['zh', '/'],
+            ['en', '/en'],
           ],
         },
-        // "as-needed" prefix: zh under /zh, en (default) unprefixed.
+        // English keeps an explicit /en prefix; Chinese stays unprefixed.
         {
           pattern: '/:path(.*)?',
           localized: [
-            ['zh', '/zh/:path(.*)?'],
-            ['en', '/:path(.*)?'],
+            ['en', '/en/:path(.*)?'],
+            ['zh', '/:path(.*)?'],
           ],
         },
       ],

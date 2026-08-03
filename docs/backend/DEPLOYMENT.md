@@ -109,6 +109,18 @@ wal_compression = on
   backups/
 ```
 
+`MEDIA_TEMP_HOST_PATH` 是宿主机 bind mount，容器镜像内的目录权限会被它覆盖。
+在首次启动和更换宿主机目录后，必须按镜像运行用户 UID 初始化目录；当前 App 和
+Worker 使用 UID `1001`，目录应保持仅所有者可读写执行：
+
+```bash
+sudo install -d -o 1001 -g 1001 -m 700 /opt/staraigc/tmp/media
+sudo stat -c '%A %a %u:%g %n' /opt/staraigc/tmp/media
+```
+
+启动后应确认两个容器都能写入该目录；`/health/ready` 也会在目录不可写时返回
+`503`，避免把上传功能已失效的实例视为就绪。
+
 `.env.production` 权限为 `600`，不提交 Git。数据库密码、`AUTH_SECRET`、配置加密密钥和各 R2 凭证独立生成。
 
 ### 腾讯 COS S3 兼容配置
@@ -173,6 +185,9 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - TCP 80/443：公网开放。
 - SSH：只允许管理员固定 IP，优先密钥登录。
 - TCP 3000/5432/3310：不在安全组和宿主机公开。
+- Compose 中 `app`、`media-worker` 和一次性 `migrate` 服务必须连接可出网的
+  `egress` 网络，以访问 COS/R2；`postgres` 和 `clamav` 只连接 `backend` internal
+  网络，Caddy 仍是唯一公网入口。
 - Caddy 自动维护 HTTPS 证书；中国大陆 CVM 公开域名需满足备案要求。
 
 ## Playback access log 脱敏（外部部署阻塞 / BLOCKING）
@@ -205,7 +220,7 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 
 仓库提供两个不执行生产恢复的脚本：
 
-- `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `BACKUP_R2_*` 凭据上传到 `BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。脚本失败返回非零状态且不打印连接串或 Secret。
+- `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `R2_BACKUP_*` 凭据上传到 `R2_BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。旧的 `BACKUP_R2_*` 和 `BACKUP_BUCKET` 仅作为部署迁移兼容项。脚本失败返回非零状态且不打印连接串或 Secret。
 - `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，先列出归档，再执行 `pg_restore --exit-on-error` 和 `psql select 1`。`NODE_ENV=production` 时硬拒绝执行；演练完成后由运维删除临时数据库和凭据。
 
 备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。仓库当前没有 backup、capacity 或 cleanup 的长驻 Compose 服务；这些脚本是一次性命令，生产每日备份、30 分钟容量采集、清理任务、失败告警和邮件通知必须由已审核的外部 scheduler/运维环境接线。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据；在真实调度和恢复证据形成前，不得宣称备份运维闭环已完成。

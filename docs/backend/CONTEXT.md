@@ -54,7 +54,7 @@ _避免使用_：页面搭建器、万能配置、CMS 页面
 
 **播放授权（Playback Authorization）**：绑定具体用户或公开案例与媒体资产、有效期 10 分钟且不能作为登录 Bearer 的 scoped token。
 
-**容量快照（Storage Capacity Snapshot）**：由一次性 `storage:capacity` 命令列举三个 R2 Bucket 后持久化的分类字节数；生产周期调用由外部 scheduler 负责，Dashboard 不在请求内实时扫描 R2。
+**容量快照（Storage Capacity Snapshot）**：由一次性 `storage:capacity` 命令列举三个对象存储 Bucket 后持久化的分类字节数；生产周期调用由外部 scheduler 负责，仅供内部运维使用，不通过 HTTP API 或 Dashboard 暴露。
 
 **简单 HLS（Single-rendition HLS）**：单码率 H.264/AAC、MPEG-TS 分片且无 DRM 的第一版播放格式。
 _避免使用_：加密视频、DRM 视频、自适应码流

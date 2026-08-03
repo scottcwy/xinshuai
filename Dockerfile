@@ -55,9 +55,9 @@ RUN pnpm build
 FROM deps AS tools
 WORKDIR /app
 
-# Backend contract tests verify tracked repository artifacts from inside the
-# fixed Docker test environment.
-RUN apk add --no-cache git
+# Contract tests need git metadata; backup jobs need the PostgreSQL client and
+# AWS CLI for S3-compatible storage such as Tencent COS.
+RUN apk add --no-cache git postgresql16-client aws-cli
 
 ARG BUILD_REVISION
 ENV NODE_ENV=production

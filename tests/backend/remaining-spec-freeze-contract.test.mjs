@@ -26,7 +26,7 @@ test('remaining backend slices stay frozen without claiming implementation', asy
     api,
     /Worker 状态：`FROZEN \/ IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN \/ IMPLEMENTED`/
   );
-  assert.match(api, /容量读取接口状态：`FROZEN \/ IMPLEMENTED`/);
+  assert.match(api, /容量快照不通过 HTTP API 或 Dashboard 暴露/);
   assert.match(api, /结构化公开内容接口状态：`FROZEN \/ IMPLEMENTED`/);
   assert.match(api, /商务留言接口状态：`FROZEN \/ IMPLEMENTED`/);
   assert.match(
@@ -77,7 +77,6 @@ test('remaining backend slices stay frozen without claiming implementation', asy
 
   assert.match(dataModel, /storage_capacity_snapshot/);
   assert.match(api, /30 分钟.*ListObjectsV2/s);
-  assert.match(api, /超过 60 分钟.*stale/s);
   assert.match(deployment, /每月至少一次恢复演练/);
   assert.match(deployment, /重大数据库迁移上线前额外执行/);
 });

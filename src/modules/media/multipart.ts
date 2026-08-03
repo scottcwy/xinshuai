@@ -12,6 +12,11 @@ function multipartError(code: string, message: string): MultipartError {
   return error;
 }
 
+function isPermissionError(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'EACCES' || code === 'EPERM';
+}
+
 function getBoundary(contentType: string) {
   const match = contentType.match(/(?:^|;)\s*boundary=(?:"([^"]+)"|([^;]+))/i);
   const boundary = (match?.[1] || match?.[2] || '').trim();
@@ -94,7 +99,17 @@ export async function parseMultipartUpload(
   const maxFieldBytes = input.maxFieldBytes ?? 64 * 1024;
   const fileField = input.fileField ?? 'file';
 
-  await mkdir(input.tempDir, { recursive: true });
+  try {
+    await mkdir(input.tempDir, { recursive: true });
+  } catch (error) {
+    if (isPermissionError(error)) {
+      throw multipartError(
+        'MEDIA_TEMP_STORAGE_UNAVAILABLE',
+        '媒体临时目录不可写'
+      );
+    }
+    throw error;
+  }
   const tempPath = join(input.tempDir, `upload-${getUuid()}.tmp`);
   const reader = body.getReader();
   let buffer = Buffer.alloc(0);
@@ -217,7 +232,17 @@ export async function parseMultipartUpload(
             headers.get('content-type')?.toLowerCase() ||
             'application/octet-stream',
         });
-        fileHandle = await open(tempPath, 'w');
+        try {
+          fileHandle = await open(tempPath, 'w');
+        } catch (error) {
+          if (isPermissionError(error)) {
+            throw multipartError(
+              'MEDIA_TEMP_STORAGE_UNAVAILABLE',
+              '媒体临时目录不可写'
+            );
+          }
+          throw error;
+        }
         fileHash = createHash('sha256');
         const result = await consumeBody(fileHandle, fileHash);
         await fileHandle.close();

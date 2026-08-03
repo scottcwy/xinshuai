@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
+import { isMediaTempDirectoryWritable } from '@/modules/media/temp-storage';
 
 function notReady() {
   return Response.json(
@@ -18,6 +19,9 @@ async function GET() {
   if (!envConfigs.auth_secret) return notReady();
 
   try {
+    if (!(await isMediaTempDirectoryWritable(envConfigs.media_temp_dir))) {
+      return notReady();
+    }
     await db().execute(sql`select 1`);
     return Response.json(
       { status: 'ready' },

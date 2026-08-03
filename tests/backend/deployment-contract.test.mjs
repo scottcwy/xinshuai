@@ -29,7 +29,10 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   assert.match(backup, /pg_dump/);
   assert.match(backup, /--format.*custom|custom.*format/);
   assert.match(backup, /pg_restore.*--list|--list.*pg_restore/);
-  assert.match(backup, /BACKUP_BUCKET/);
+  assert.match(backup, /R2_BACKUP_BUCKET/);
+  assert.match(backup, /R2_BACKUP_ENDPOINT/);
+  assert.match(backup, /R2_BACKUP_ACCESS_KEY/);
+  assert.match(backup, /R2_BACKUP_SECRET_KEY/);
   assert.match(backup, /AWS_ACCESS_KEY_ID|R2_ACCESS_KEY_ID/);
   assert.match(backup, /redact|sanitize/i);
   assert.match(backup, /non-zero|exitCode|process\.exitCode/);
@@ -79,4 +82,15 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
     roadmap,
     /备份\/恢复检查脚本、CI\/CD quality gate、生产人工审批和回滚流程.*已 `IMPLEMENTED`/s
   );
+});
+
+test('tools image contains the PostgreSQL and S3 backup clients', async () => {
+  const dockerfile = await read('Dockerfile');
+  const toolsStage = dockerfile.match(
+    /FROM deps AS tools(?<stage>[\s\S]*?)FROM base AS media-runtime/
+  )?.groups?.stage;
+
+  assert.ok(toolsStage, 'tools stage must exist');
+  assert.match(toolsStage, /apk add --no-cache[^\n]*postgresql16-client/);
+  assert.match(toolsStage, /apk add --no-cache[^\n]*aws-cli/);
 });

@@ -95,17 +95,13 @@ export function StarNavigation() {
           className="flex h-14 w-36 shrink-0 items-center justify-start min-[1200px]:h-16 min-[1200px]:w-44"
           onClick={closeMenus}
         >
-          {siteConfig.data?.logoImage ? (
-            <img
-              src={siteConfig.data.logoImage.url}
-              alt=""
-              className="size-full object-contain object-left"
-            />
-          ) : siteConfig.data ? (
-            <span className="text-base font-semibold text-white">
-              {siteConfig.data.brandName}
-            </span>
-          ) : null}
+          <img
+            src="/logo.png"
+            alt=""
+            width={1886}
+            height={834}
+            className="size-full object-contain object-left"
+          />
         </Link>
 
         <nav
