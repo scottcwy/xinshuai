@@ -936,5 +936,6 @@
   "learner.assignment.attach": "Add attachments",
   "learner.assignment.submit": "Submit assignment",
   "learner.assignment.history": "Submission history",
-  "learner.assignment.access_ended": "Course access has ended. You can view previous submissions and reviews, but cannot create a new submission."
+  "learner.assignment.access_ended": "Course access has ended. You can view previous submissions and reviews, but cannot create a new submission.",
+  "admin.nav.operations": "系统状态"
 }
