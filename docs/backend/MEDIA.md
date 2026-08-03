@@ -128,4 +128,4 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 容量达总预算 80% 时生成告警。
 - 达 90% 时生成严重告警；容量快照不阻断媒体上传或数据库备份。
 - 一次性 `storage:capacity` 命令分页执行 R2 `ListObjectsV2`，按 Bucket 和 `media/attachments/postgres` 前缀汇总，写入 PostgreSQL `storage_capacity_snapshot`；命令失败时会持久化 `capacity_threshold` 告警。生产环境的 30 分钟 scheduler 和外部告警通知仍需要部署环境接线。
-- 采集结果仅供内部运维分析，不通过 HTTP API 或 Dashboard 暴露。采集失败保留旧值并生成告警，不写入假零值。
+- 采集结果仅供内部运维分析；V1 起由管理员系统状态监控 `GET /api/admin/operations/status` 只读展示最近一条快照（要求真实 admin 角色与 `operations.read`），不通过公开或教师可见接口暴露。采集失败保留旧值并生成告警，不写入假零值。

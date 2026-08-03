@@ -168,7 +168,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `learners: { total, activeLast30Days } | null`：在资格、学习进度、视频进度或提交事实中出现过的去重学员数，以及近 30 天产生学习、视频或提交活动的去重学员数，要求 `progress.read`。
 - `orders: { total, pending } | null`：线下课程订单总数和待确认数，只对具有 `course-orders.read` 的管理员返回。
 
-管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量是内部运维数据，不通过 Dashboard API 暴露。
+管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量是内部运维数据，不通过概览 API 暴露；管理员可在系统状态监控（见下）中只读查看容量快照。
 
 ### 管理端学员进度
 
@@ -959,4 +959,17 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ### 对象存储容量运维
 
-生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过 HTTP API 或 Dashboard 暴露，也不作为媒体上传前置条件。
+生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过公开或教师可见接口暴露，仅由管理员系统状态监控接口 `GET /api/admin/operations/status` 只读展示最近一条，不作为媒体上传前置条件。
+
+### 系统状态监控
+
+`GET /api/admin/operations/status` 与 `GET /api/admin/operations/media` 状态：`FROZEN / IMPLEMENTED`（V1 只含真实项目数据）。两个接口都要求权限码 `operations.read`，并强制调用者拥有真实 `admin` 系统角色（`requireAdminPermission`，先过管理角色门禁再按权限码鉴权，最后确认系统 admin 角色）；教师、学员和仅有自定义角色附加权限的账号均不可访问。响应设置 `Cache-Control: no-store`，监控数据不得进入浏览器缓存。
+
+- `status` 返回 `{ collectedAt, app, database, media, worker, capacity, alerts }` 六个独立分区；每个分区固定包含 `ok, source, collectedAt`，失败分区包含 `error`，需要时效的分区包含 `stale`。任一数据源失败不影响其他分区，禁止用假值填充失败分区。
+  - `app`：`alive`（处理请求即存活）、`ready`（镜像 `/health/ready` 检查：`AUTH_SECRET`、媒体临时目录可写、数据库探测）、`readyIssues`、`version`（`BUILD_REVISION`）、`nodeVersion`、`startedAt` 与 `uptimeSeconds`（进程启动时间与运行时长）。
+  - `database`：`connected`、`probeMs`（真实连接探测耗时）、`currentConnections`（PostgreSQL `pg_stat_activity` / MySQL `Threads_connected`）、`maxConnections`（`SHOW max_connections` / `@@max_connections`）、`poolLimit`（应用 `DB_MAX_CONNECTIONS`）；统计查询失败时对应字段为 `null` 并附 `connectionStatsUnavailable` 原因，不以单次 `SELECT 1` 冒充完整数据库监控。
+  - `media`：`media_job` 全量状态计数与最近 24 小时计数（pending/running/succeeded/failed）、`stuckCount`（running 且租约已过期）、`failedCount`。
+  - `worker`：`worker_heartbeat` 最近一条 `workerName/workerId/lastSeenAt/stale`，心跳 90 秒未更新判为过期。
+  - `capacity`：`storage_capacity_snapshot` 最近一条分桶字节、业务/总量与占比，1 小时未采集判为过期。
+  - `alerts`：`system_alert` 未解决总数与按严重级计数、最近 5 条未解决告警（`id/type/severity/message/detectedAt`）。
+- `media` 返回 `{ collectedAt, source, statusCounts, last24h, stuckJobs, failedJobs }`；`stuckJobs` 为 running 且租约已过期任务（最多 20 条），`failedJobs` 为最近失败任务（最多 20 条），均不暴露 `leaseOwner`。

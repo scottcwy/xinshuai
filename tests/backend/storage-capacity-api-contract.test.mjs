@@ -22,6 +22,18 @@ test('storage capacity collection remains an internal operations boundary', asyn
   );
 });
 
+test('admin operations monitoring reads the latest capacity snapshot read-only', async () => {
+  await Promise.all([
+    exists('src/routes/api/admin/operations/status.ts'),
+    exists('src/routes/api/admin/operations/media.ts'),
+  ]);
+  const service = await read('src/modules/operations/monitoring-service.ts');
+  assert.match(service, /storageCapacitySnapshot/);
+  assert.match(service, /STORAGE_CAPACITY_STALE_AFTER_MS/);
+  assert.match(service, /storage_capacity_snapshot/);
+  assert.doesNotMatch(service, /collectStorageCapacitySnapshot/);
+});
+
 test('capacity collector persists snapshots and reports collection failures', async () => {
   const [service, worker] = await Promise.all([
     read('src/modules/media/capacity-service.ts'),

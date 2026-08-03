@@ -71,6 +71,7 @@ test('capacity snapshot collection remains internal operations tooling', async (
   assert.match(media, /80%.*告警.*90%.*严重告警/s);
   assert.match(media, /evaluateBucketCapacity/);
   assert.doesNotMatch(api, /GET \/api\/admin\/storage\/capacity/);
+  assert.match(api, /GET \/api\/admin\/operations\/status/);
   assert.match(api, /storage_capacity_snapshot/);
   assert.match(api, /30 分钟.*ListObjectsV2/s);
   assert.match(roadmap, /容量阈值策略.*IMPLEMENTED/s);
