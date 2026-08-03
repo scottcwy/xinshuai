@@ -107,6 +107,13 @@ export const envConfigs: Record<string, string> = {
   media_ffmpeg_path: procEnv.MEDIA_FFMPEG_PATH ?? 'ffmpeg',
   media_ffprobe_path: procEnv.MEDIA_FFPROBE_PATH ?? 'ffprobe',
 
+  // COS direct video upload (assignment media; browser slice upload with STS)
+  cos_bucket: procEnv.COS_BUCKET ?? '',
+  cos_region: procEnv.COS_REGION ?? '',
+  cos_secret_id: procEnv.COS_SECRET_ID ?? '',
+  cos_secret_key: procEnv.COS_SECRET_KEY ?? '',
+  cos_sts_endpoint: procEnv.COS_STS_ENDPOINT ?? 'sts.tencentcloudapi.com',
+
   // AI
   // OpenAI / Anthropic are admin-panel-only (like Gemini/Fal). No env fallback:
   // OPENAI_API_KEY / ANTHROPIC_API_KEY are common ambient vars, and falling back

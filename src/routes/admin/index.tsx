@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { Link } from '@/core/i18n/navigation';
 import { apiGet } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import {
@@ -27,6 +28,9 @@ type OverviewCard = {
   icon: LucideIcon;
   value: number | null;
   detail?: string;
+  href?: string;
+  /** Shows a restrained warning treatment while value > 0. */
+  warnWhenPositive?: boolean;
 };
 
 function overviewCards(data: AdminDashboardOverview): OverviewCard[] {
@@ -35,6 +39,8 @@ function overviewCards(data: AdminDashboardOverview): OverviewCard[] {
       title: m['admin.overview.pending_reviews'](),
       icon: ClipboardCheck,
       value: data.pendingReviews,
+      href: '/admin/grading?status=pending',
+      warnWhenPositive: true,
     },
     {
       title: m['admin.overview.unread_inquiries'](),
@@ -106,8 +112,12 @@ function AdminPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {overviewCards(overviewQuery.data).map((card) => {
               const Icon = card.icon;
-              return (
-                <Card key={card.title}>
+              const hasPending =
+                card.warnWhenPositive === true && (card.value ?? 0) > 0;
+              const cardBody = (
+                <Card
+                  className={hasPending ? 'border-amber-300/50' : undefined}
+                >
                   <CardHeader className="flex flex-row items-start justify-between gap-4">
                     <CardTitle className="text-sm leading-5">
                       {card.title}
@@ -127,6 +137,17 @@ function AdminPage() {
                     )}
                   </CardContent>
                 </Card>
+              );
+              return card.href ? (
+                <Link
+                  key={card.title}
+                  href={card.href}
+                  className="focus-visible:ring-ring block rounded-xl outline-none focus-visible:ring-2"
+                >
+                  {cardBody}
+                </Link>
+              ) : (
+                <div key={card.title}>{cardBody}</div>
               );
             })}
           </div>

@@ -59,17 +59,24 @@ export interface AdminSubmissionAttachment {
   originalName: string;
   sizeBytes: number;
   createdAt: string | null;
+  mimeType: string | null;
+  kind: string | null;
+  status: string | null;
 }
 
 export interface AdminSubmission {
   id: string;
   assignmentId: string;
+  assignmentVersionId: string | null;
+  courseId: string | null;
   userId: string;
   userName: string | null;
   userEmail: string | null;
   attemptNo: number;
   submittedAt: string;
   contentHtml: string;
+  contentDoc: unknown;
+  documentSchemaVersion: number | null;
   attachments: AdminSubmissionAttachment[];
   isLate: boolean;
   status: 'pending' | 'reviewed' | 'superseded' | null;
@@ -167,6 +174,10 @@ export function normalizeAdminSubmission(input: unknown): AdminSubmission {
   return {
     id: stringValue(item.id),
     assignmentId: stringValue(valueOf(item, 'assignmentId', 'assignment_id')),
+    assignmentVersionId: nullableString(
+      valueOf(item, 'assignmentVersionId', 'assignment_version_id')
+    ),
+    courseId: nullableString(valueOf(item, 'courseId', 'course_id')),
     userId: stringValue(valueOf(item, 'userId', 'user_id')),
     userName: nullableString(valueOf(item, 'userName', 'user_name')),
     userEmail: nullableString(valueOf(item, 'userEmail', 'user_email')),
@@ -176,6 +187,19 @@ export function normalizeAdminSubmission(input: unknown): AdminSubmission {
         : 0,
     submittedAt: stringValue(valueOf(item, 'submittedAt', 'submitted_at')),
     contentHtml: stringValue(valueOf(item, 'contentHtml', 'content_html')),
+    contentDoc: valueOf(item, 'contentDoc', 'content_doc') ?? null,
+    documentSchemaVersion:
+      typeof valueOf(
+        item,
+        'documentSchemaVersion',
+        'document_schema_version'
+      ) === 'number'
+        ? (valueOf(
+            item,
+            'documentSchemaVersion',
+            'document_schema_version'
+          ) as number)
+        : null,
     attachments,
     isLate: booleanValue(valueOf(item, 'isLate', 'is_late')),
     status:
@@ -201,6 +225,9 @@ export function normalizeAdminSubmissionAttachment(
         ? sizeBytes
         : 0,
     createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),
+    mimeType: nullableString(valueOf(item, 'mimeType', 'mime_type')),
+    kind: nullableString(valueOf(item, 'kind', 'kind')),
+    status: nullableString(valueOf(item, 'status', 'status')),
   };
 }
 

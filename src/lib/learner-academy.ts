@@ -95,6 +95,9 @@ export interface SubmissionAttachment {
   originalName: string;
   sizeBytes: number;
   createdAt: string;
+  mimeType: string | null;
+  kind: string | null;
+  status: string | null;
 }
 
 export interface SubmissionReview {
@@ -129,9 +132,13 @@ export interface LearnerAssignment {
 export interface AssignmentSubmission {
   id: string;
   assignmentId: string;
+  assignmentVersionId: string | null;
   userId: string;
   attemptNo: number;
   contentHtml: string;
+  contentDoc: unknown;
+  documentSchemaVersion: number | null;
+  isLate: boolean;
   submittedAt: string;
   attachments: SubmissionAttachment[];
   latestReview?: SubmissionReview | null;
