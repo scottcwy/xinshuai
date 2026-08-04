@@ -67,12 +67,12 @@ async function POST({ request }: { request: Request }) {
     const baseUrl = configs.app_url || 'http://localhost:3000';
     const safeRedirectPath = safeSameOriginPath(
       redirect,
-      '/settings/billing',
+      '/learn/access',
       baseUrl
     );
     const finalRedirect = redirect
       ? `${baseUrl}/auth-callback?redirect=${encodeURIComponent(`${baseUrl}${safeRedirectPath}`)}`
-      : `${baseUrl}/settings/billing`;
+      : `${baseUrl}/learn/access`;
     const successUrl = `${baseUrl}/api/payment/callback?redirect=${encodeURIComponent(finalRedirect)}`;
     const cancelUrl = `${baseUrl}/pricing`;
 

@@ -69,7 +69,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
       icon: History,
     },
     {
-      href: '/settings/profile',
+      href: '/settings',
       label: m['learner.nav.profile'](),
       icon: User,
     },
