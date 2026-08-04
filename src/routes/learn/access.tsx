@@ -1,5 +1,9 @@
-import { useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   CalendarClock,
@@ -8,6 +12,7 @@ import {
   Gift,
   ReceiptText,
 } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatChinaDate, type CourseAccessGrant } from '@/lib/learner-academy';
@@ -23,7 +28,37 @@ export const Route = createFileRoute('/learn/access')({
 });
 
 function LearnerAccessPage() {
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+
+  // 支付回跳会带 ?success=1 或 ?canceled=1，给一次性反馈后移除参数，
+  // 避免刷新重复弹提示。
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get('success')
+      ? 'success'
+      : params.get('canceled')
+        ? 'canceled'
+        : null;
+    if (!outcome) return;
+    if (outcome === 'success') {
+      toast.success('支付成功，资格开通中，稍后刷新即可看到更新。');
+      void queryClient.invalidateQueries({
+        queryKey: ['learner-access-grants'],
+      });
+    } else {
+      toast.info('支付已取消。如需购买，请回到课程页重新发起。');
+    }
+    params.delete('success');
+    params.delete('canceled');
+    const rest = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      rest ? `${window.location.pathname}?${rest}` : window.location.pathname
+    );
+  }, [queryClient]);
+
   const grantsQuery = useQuery({
     queryKey: ['learner-access-grants', page],
     queryFn: () =>

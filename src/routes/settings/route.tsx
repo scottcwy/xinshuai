@@ -1,84 +1,48 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router';
-import {
-  Coins,
-  CreditCard,
-  Home,
-  Key,
-  LayoutDashboard,
-  LifeBuoy,
-  Receipt,
-  User,
-} from 'lucide-react';
 
-import { envConfigs } from '@/config';
+import { Link, usePathname } from '@/core/i18n/navigation';
 import { m } from '@/paraglide/messages.js';
-import { SupportWidget } from '@/blocks/support-widget';
-import { AppLayout } from '@/components/app-layout';
+import { LearnerShell } from '@/components/learner/learner-shell';
 
 export const Route = createFileRoute('/settings')({
   component: SettingsLayout,
 });
 
-function SettingsLayout() {
-  const group = m['common.systems.settings']();
-  const navItems = [
-    {
-      href: '/settings',
-      label: m['settings.nav.overview'](),
-      icon: LayoutDashboard,
-      group,
-    },
-    {
-      href: '/settings/billing',
-      label: m['settings.nav.billing'](),
-      icon: CreditCard,
-      group,
-    },
-    {
-      href: '/settings/payments',
-      label: m['settings.nav.payments'](),
-      icon: Receipt,
-      group,
-    },
-    {
-      href: '/settings/credits',
-      label: m['settings.nav.credits'](),
-      icon: Coins,
-      group,
-    },
-    {
-      href: '/settings/apikeys',
-      label: m['settings.nav.apikeys'](),
-      icon: Key,
-      group,
-    },
-    {
-      href: '/settings/tickets',
-      label: m['settings.nav.tickets'](),
-      icon: LifeBuoy,
-      group,
-    },
-  ];
+const SECTIONS = [
+  { href: '/settings/profile', labelKey: 'settings.nav.profile' },
+  { href: '/settings/tickets', labelKey: 'settings.nav.tickets' },
+] as const;
 
-  const footerNavItems = [
-    {
-      href: '/settings/profile',
-      label: m['settings.nav.profile'](),
-      icon: User,
-    },
-    { href: '/', label: m['common.systems.home'](), icon: Home, newTab: true },
-  ];
+function SettingsLayout() {
+  const pathname = usePathname();
 
   return (
-    <AppLayout
-      navItems={navItems}
-      footerNavItems={footerNavItems}
-      brand={envConfigs.app_name}
-      brandHref="/settings"
-      includeMembershipGate={false}
-    >
-      <Outlet />
-      <SupportWidget />
-    </AppLayout>
+    <LearnerShell>
+      <main className="mx-auto w-[min(100%-2rem,1000px)] py-10 sm:py-14">
+        <nav
+          aria-label="个人中心分区"
+          className="flex gap-1 overflow-x-auto border-b border-white/10"
+        >
+          {SECTIONS.map((section) => {
+            const active = pathname.startsWith(section.href);
+            return (
+              <Link
+                key={section.href}
+                href={section.href}
+                aria-current={active ? 'page' : undefined}
+                className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'border-[#f59e0b] text-white'
+                    : 'border-transparent text-white/52 hover:text-white'
+                }`}
+              >
+                {m[section.labelKey]()}
+              </Link>
+            );
+          })}
+        </nav>
+        <Outlet />
+      </main>
+    </LearnerShell>
   );
 }
