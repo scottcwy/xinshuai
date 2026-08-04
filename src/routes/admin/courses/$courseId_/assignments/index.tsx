@@ -161,7 +161,7 @@ function CourseAssignmentsPage() {
   });
 
   const chaptersQuery = useQuery({
-    queryKey: ['admin-course-chapters', courseId],
+    queryKey: ['admin-assignment-binding-chapters', courseId],
     // The chapters API returns a plain array (listChapters), not a paged
     // envelope; shape it into the { items, total } the dialog expects.
     queryFn: async () => {
@@ -585,7 +585,7 @@ function CourseAssignmentsPage() {
             />
           )}
           <div className="flex flex-col gap-3">
-            {chaptersQuery.data?.items.map((chapter, chapterIndex) => (
+            {(chaptersQuery.data?.items ?? []).map((chapter, chapterIndex) => (
               <div key={chapter.id}>
                 <p className="mb-1 text-sm font-medium">{chapter.title}</p>
                 <div className="flex flex-col gap-1">
