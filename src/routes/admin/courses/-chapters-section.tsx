@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
@@ -284,6 +284,12 @@ function ChapterCreateForm({
   onReload: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Auto-close once creation succeeds; keep the dialog open while the
+  // request is pending or failed so the mutationError retry UI stays
+  // reachable. Reopening resets the mutation, so isSuccess never lingers.
+  useEffect(() => {
+    if (mutation.isSuccess) setOpen(false);
+  }, [mutation.isSuccess]);
   return (
     <Dialog
       open={open}

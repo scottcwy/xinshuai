@@ -179,9 +179,14 @@ export function AssignmentFormPage({
       toast.success(mode === 'edit' ? '已保存为新版本' : '草稿已创建');
       queryClient.invalidateQueries({ queryKey: ['admin-course-assignments'] });
       queryClient.invalidateQueries({ queryKey: ['admin-assignment-detail'] });
+      // The unsaved-guard blocker still sees the form as dirty right after a
+      // successful save (state is not reset, detail not refetched yet), so a
+      // plain navigate gets silently blocked. Content is persisted at this
+      // point, so this programmatic hop must bypass the guard.
       await navigate({
         to: '/admin/courses/$courseId/assignments',
         params: { courseId },
+        ignoreBlocker: true,
       });
     },
     onError: (error: Error) => {
@@ -200,9 +205,11 @@ export function AssignmentFormPage({
     onSuccess: async () => {
       toast.success('作业已发布');
       queryClient.invalidateQueries({ queryKey: ['admin-course-assignments'] });
+      // Same reason as saveMutation above: bypass the unsaved-guard blocker.
       await navigate({
         to: '/admin/courses/$courseId/assignments',
         params: { courseId },
+        ignoreBlocker: true,
       });
     },
     onError: (error: Error) => {

@@ -443,14 +443,11 @@ function CourseDetailPage() {
         { ...payload, expectedDraftVersion: courseQuery.data?.draftVersion }
       );
     },
-    onSuccess: () => {
+    onSuccess: (_, value) => {
       toast.success('小节已创建');
       lessonForm.reset();
       setLessonChapter(null);
-      queryClient.invalidateQueries({ queryKey: ['admin-course', courseId] });
-      queryClient.invalidateQueries({
-        queryKey: ['admin-course-chapters', courseId],
-      });
+      invalidateStructure(value.chapterId);
     },
   });
 
@@ -553,6 +550,10 @@ function CourseDetailPage() {
       queryClient.invalidateQueries({
         queryKey: ['admin-course-teachers', courseId],
       });
+      // Teacher binding advances the course draft version, so the cached
+      // course (source of expectedDraftVersion for later writes) must
+      // refresh too, or the next draft write hits a version conflict.
+      queryClient.invalidateQueries({ queryKey: ['admin-course', courseId] });
     },
   });
 

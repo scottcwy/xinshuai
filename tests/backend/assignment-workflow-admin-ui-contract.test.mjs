@@ -46,12 +46,24 @@ test('assignment doc editor mirrors the server whitelist policy', async () => {
 
 test('course assignments admin page drives the versioned workflow with independent pages', async () => {
   const source = await read(
-    'src/routes/admin/courses/$courseId_/assignments.tsx'
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
   );
   assert.match(
     source,
+    /createFileRoute\('\/admin\/courses\/\$courseId_\/assignments\/'\)/
+  );
+  // 列表/表单拆分为布局路由 + index：父路由只渲染 Outlet，
+  // 子页面（/new、/edit、/versions）不再与列表同屏堆叠
+  const layout = await read(
+    'src/routes/admin/courses/$courseId_/assignments.tsx'
+  );
+  assert.match(
+    layout,
     /createFileRoute\('\/admin\/courses\/\$courseId_\/assignments'\)/
   );
+  assert.match(layout, /<Outlet \/>/);
+  assert.doesNotMatch(layout, /useQuery/);
+  assert.doesNotMatch(layout, /useMutation/);
   // course-scoped 列表；新建/编辑进入独立页面（spec §4）
   assert.match(
     source,

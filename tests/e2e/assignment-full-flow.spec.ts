@@ -1,0 +1,250 @@
+/**
+ * Full assignment workflow E2E against the local sqlite fixture:
+ *
+ *   admin:   create course (restricted) → chapter → lesson → bind teacher →
+ *            create assignment → bind lesson → publish assignment → publish
+ *            course → grant learner access
+ *   learner: open course → open assignment → submit content
+ *   teacher: grading queue → review submission
+ *   learner: sees grade + feedback in submission history
+ *
+ * The course must be restricted because assignment-bearing free courses are
+ * rejected at publish time (FREE_COURSE_REVIEW_FORBIDDEN). Tests in this file
+ * are serial and share one course/assignment per worker.
+ */
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  E2E_EMAILS,
+  E2E_PASSWORD,
+  fillEditor,
+  signIn,
+  uniqueSuffix,
+} from './-flow-helpers';
+
+test.describe.configure({ mode: 'serial' });
+test.setTimeout(120_000);
+
+const RUN = uniqueSuffix();
+const COURSE_TITLE = `E2E 全链路课程 ${RUN}`;
+const CHAPTER_TITLE = `E2E 章节 ${RUN}`;
+const LESSON_TITLE = `E2E 小节 ${RUN}`;
+const ASSIGNMENT_NAME = `E2E 作业 ${RUN}`;
+const SUBMISSION_TEXT = `这是我的作业提交 ${RUN}`;
+const REVIEW_FEEDBACK = `批改意见 ${RUN}`;
+const GRADE = '92';
+
+let courseId: string;
+let learnerId: string;
+
+async function adminLogin(page: Page): Promise<void> {
+  await signIn(page, E2E_EMAILS.admin, E2E_PASSWORD, /\/admin/);
+}
+
+test('admin 建课→建作业→发布→列表/编辑', async ({ page }) => {
+  await adminLogin(page);
+
+  // ── 1. Create the course (restricted) ──────────────────────────────────
+  await page.goto('/admin/courses');
+  await page.getByRole('button', { name: '创建课程' }).click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.locator('#title').fill(COURSE_TITLE);
+  await createDialog.locator('#category').fill('E2E 分类');
+  await createDialog.locator('#excerpt').fill('E2E 全链路课程简介');
+  await createDialog.locator('#contentHtml').fill('<p>课程正文</p>');
+  // Restricted access policy is required for assignment courses.
+  await createDialog.locator('#accessPolicy').click();
+  await page.getByRole('option', { name: '受限' }).click();
+  await createDialog.getByRole('button', { name: '保存草稿' }).click();
+  await expect(
+    page.getByRole('link', { name: COURSE_TITLE }).first()
+  ).toBeVisible();
+
+  // ── 2. Open course detail, add chapter + lesson ────────────────────────
+  await page.getByRole('link', { name: COURSE_TITLE }).first().click();
+  await expect(page).toHaveURL(/\/admin\/courses\/[^/]+$/);
+  courseId = new URL(page.url()).pathname.split('/').pop()!;
+  expect(courseId).toBeTruthy();
+
+  await page.getByRole('button', { name: '新增章节' }).click();
+  const chapterDialog = page.getByRole('dialog');
+  await chapterDialog.locator('#title').fill(CHAPTER_TITLE);
+  await chapterDialog.getByRole('button', { name: '保存章节' }).click();
+  // Saving closes the dialog automatically and the chapter appears in the
+  // tree without any manual dismissal.
+  await expect(chapterDialog).toBeHidden();
+  await expect(page.getByText(CHAPTER_TITLE).first()).toBeVisible();
+
+  await page.getByRole('button', { name: '新增小节' }).click();
+  const lessonDialog = page.getByRole('dialog');
+  await lessonDialog.locator('#title').fill(LESSON_TITLE);
+  await lessonDialog.getByRole('button', { name: '保存小节' }).click();
+  await expect(lessonDialog).toBeHidden();
+  // The chapter-lessons query is invalidated on create, so the new lesson
+  // shows up in the chapter tree without a reload.
+  await expect(page.getByText(LESSON_TITLE).first()).toBeVisible();
+
+  // ── 3. Bind the teacher so the course can be published ─────────────────
+  await page.getByRole('button', { name: '编辑绑定' }).click();
+  const teacherDialog = page.getByRole('dialog');
+  await teacherDialog
+    .locator('#teacher-candidate-search')
+    .fill(E2E_EMAILS.teacher);
+  await expect(
+    teacherDialog.getByRole('checkbox', { name: /选择教师/ })
+  ).toBeVisible();
+  await teacherDialog.getByRole('checkbox', { name: /选择教师/ }).check();
+  await teacherDialog.getByRole('button', { name: '保存绑定' }).click();
+  await expect(page.getByText(E2E_EMAILS.teacher).first()).toBeVisible();
+
+  // ── 4. Create the assignment ───────────────────────────────────────────
+  await page.goto(`/admin/courses/${courseId}/assignments`);
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/courses/${courseId}/assignments$`)
+  );
+  // The list page renders the list only — no assignment form fields.
+  await expect(page.locator('#assignment-name')).toHaveCount(0);
+  await page.getByRole('link', { name: '新建作业' }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/courses/${courseId}/assignments/new$`)
+  );
+  // The form page renders the form only — the assignment list stays hidden.
+  await expect(page.getByText('作业列表', { exact: true })).toHaveCount(0);
+  await page.locator('#assignment-name').fill(ASSIGNMENT_NAME);
+  await fillEditor(page, '作业要求：完成 E2E 全链路提交', { index: 0 });
+  await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' &&
+        res.url().includes('/api/admin/courses/') &&
+        res.url().endsWith('/assignments') &&
+        res.status() === 201
+    ),
+    page.getByRole('button', { name: '创建草稿' }).click(),
+  ]);
+  // A successful save auto-navigates back to the assignment list.
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/courses/${courseId}/assignments$`),
+    { timeout: 10_000 }
+  );
+  await expect(page.getByText('作业列表', { exact: true })).toBeVisible();
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+
+  // ── 5. Bind lesson + publish the assignment ────────────────────────────
+  await page.getByRole('button', { name: '绑定小节' }).click();
+  const bindDialog = page.getByRole('dialog');
+  await expect(bindDialog.getByText(LESSON_TITLE).first()).toBeVisible();
+  await bindDialog.getByRole('button', { name: '绑定', exact: true }).click();
+  // A successful bind closes the dialog and shows the toast.
+  await expect(bindDialog).toBeHidden();
+
+  const assignmentRow = page
+    .getByText(ASSIGNMENT_NAME)
+    .locator('xpath=ancestor::div[contains(@class,"rounded-md border p-4")]');
+  // Publish from the edit page: it renders only the form (no list) and a
+  // successful publish auto-navigates back to the list.
+  await assignmentRow.getByRole('link', { name: '编辑' }).click();
+  await expect(page).toHaveURL(/\/assignments\/[^/]+\/edit$/);
+  await expect(page.getByText('作业列表', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '发布当前版本' }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/courses/${courseId}/assignments$`),
+    { timeout: 10_000 }
+  );
+  await expect(assignmentRow.getByText('已发布')).toBeVisible();
+
+  // Version history keeps working after the list/form route split.
+  await assignmentRow.getByRole('button', { name: '版本历史' }).click();
+  const versionsDialog = page.getByRole('dialog');
+  await expect(versionsDialog.getByText('V1').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(versionsDialog).toBeHidden();
+
+  // ── 6. Publish the course, then grant the learner access ───────────────
+  await page.goto(`/admin/courses/${courseId}`);
+  await page.getByRole('button', { name: '发布课程' }).click();
+  await expect(page.getByText('课程已发布').first()).toBeVisible();
+
+  // Resolve the learner id through the real admin users API.
+  const usersResponse = await page.request.get(
+    `/api/admin/users?page=1&pageSize=20&search=${encodeURIComponent(E2E_EMAILS.learner)}`
+  );
+  expect(usersResponse.status()).toBe(200);
+  const usersBody = (await usersResponse.json()) as {
+    data: { items: Array<{ id: string; email: string }> };
+  };
+  learnerId = usersBody.data.items.find(
+    (item) => item.email === E2E_EMAILS.learner
+  )!.id;
+  expect(learnerId).toBeTruthy();
+
+  await page.goto('/admin/course-access');
+  await page.locator('#course-access-course').click();
+  await page.getByRole('option', { name: new RegExp(COURSE_TITLE) }).click();
+  await page.getByRole('button', { name: '人工赠送资格' }).click();
+  const grantDialog = page.getByRole('dialog');
+  await grantDialog.locator('#course-access-user-manual').fill(learnerId);
+  await grantDialog.locator('#days').fill('30');
+  await grantDialog.locator('#reason').fill('E2E 全链路测试');
+  await grantDialog.getByRole('button', { name: '创建资格' }).click();
+  await expect(page.getByText('课程访问资格已创建').first()).toBeVisible();
+});
+
+test('learner 访问课程→打开作业→提交内容', async ({ page }) => {
+  expect(courseId).toBeTruthy();
+  await signIn(page, E2E_EMAILS.learner, E2E_PASSWORD, /\/learn/);
+
+  const courseCard = page.locator('article').filter({ hasText: COURSE_TITLE });
+  await courseCard.getByRole('link', { name: '进入课程' }).click();
+  await expect(page).toHaveURL(new RegExp(`/learn/courses/${courseId}`));
+  // The lesson row embeds the assignment workspace (assignment submit lives
+  // on the lesson page; the standalone page is a mirror).
+  await page.getByRole('link', { name: LESSON_TITLE }).first().click();
+  await expect(page).toHaveURL(
+    new RegExp(`/learn/courses/${courseId}/lessons/`)
+  );
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+
+  await fillEditor(page, SUBMISSION_TEXT, { index: 0 });
+  await page.getByRole('button', { name: '提交作业' }).click();
+  await expect(page.getByText('第 1 次提交').first()).toBeVisible();
+});
+
+test('teacher 评分队列→提交评审', async ({ page }) => {
+  expect(courseId).toBeTruthy();
+  // Teachers carry admin.access so the role home is /admin; open the
+  // grading queue directly.
+  await signIn(page, E2E_EMAILS.teacher, E2E_PASSWORD, /\/admin/);
+  await page.goto('/admin/grading');
+
+  const submissionItem = page.getByText(ASSIGNMENT_NAME).first();
+  await expect(submissionItem).toBeVisible();
+  await submissionItem.click();
+
+  const reviewDialog = page.getByRole('dialog');
+  // The review dialog shows the learner's actual submitted content.
+  await expect(reviewDialog.getByText(SUBMISSION_TEXT).first()).toBeVisible();
+  await reviewDialog.locator('#grade').fill(GRADE);
+  await fillEditor(page, REVIEW_FEEDBACK, { index: 0 });
+  await reviewDialog.getByRole('button', { name: '提交批改' }).click();
+  await expect(page.getByText(GRADE).first()).toBeVisible({ timeout: 10_000 });
+});
+
+test('learner 看到评分与反馈', async ({ page }) => {
+  await signIn(page, E2E_EMAILS.learner, E2E_PASSWORD, /\/learn/);
+  await page
+    .locator('article')
+    .filter({ hasText: COURSE_TITLE })
+    .getByRole('link', { name: '进入课程' })
+    .click();
+  await page.getByRole('link', { name: LESSON_TITLE }).first().click();
+  await expect(page).toHaveURL(
+    new RegExp(`/learn/courses/${courseId}/lessons/`)
+  );
+  // The review lives inside the collapsible submission row; expand it first.
+  await page.getByText('第 1 次提交').first().click();
+  await expect(page.getByText(new RegExp(`${GRADE} 分`)).first()).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.getByText(REVIEW_FEEDBACK).first()).toBeVisible();
+});
