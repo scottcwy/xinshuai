@@ -48,7 +48,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",
-    "ai-hot:sync": "tsx scripts/with-env.ts tsx src/workers/ai-hot-sync.ts"
+    "ai-hot:sync": "tsx scripts/with-env.ts tsx src/workers/ai-hot-sync.ts",
+    "ops:local:up": "node scripts/prodlike-up.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,mjs,cjs}": "prettier --write",
