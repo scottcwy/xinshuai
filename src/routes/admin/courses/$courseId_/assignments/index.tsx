@@ -368,7 +368,19 @@ function CourseAssignmentsPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium break-words">{assignment.name}</p>
+                    {canWrite ? (
+                      <Link
+                        href={`/admin/courses/${courseId}/assignments/${assignment.id}/edit`}
+                        className="font-medium break-words hover:underline"
+                        title="编辑作业"
+                      >
+                        {assignment.name}
+                      </Link>
+                    ) : (
+                      <p className="font-medium break-words">
+                        {assignment.name}
+                      </p>
+                    )}
                     {assignment.currentVersionNo != null && (
                       <Badge variant="outline">
                         V{assignment.currentVersionNo}
