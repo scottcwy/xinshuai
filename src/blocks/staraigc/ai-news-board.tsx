@@ -20,12 +20,12 @@ function formatPublishedAt(value: string | undefined) {
 export function AiNewsBoard() {
   const postQuery = useLatestAiHotPost();
   const post = postQuery.data;
-  if (!post) return null;
+  if (!post || !post.url) return null;
 
   const publishedAt = formatPublishedAt(post.publishedAt);
 
   return (
-    <section aria-label="今日 AI 资讯" className="staraigc-container pb-16">
+    <section aria-label="今日 AI 资讯" className="pb-16">
       <div className="staraigc-glass relative overflow-hidden p-6 sm:p-10">
         <div
           aria-hidden="true"
