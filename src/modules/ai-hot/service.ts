@@ -6,7 +6,7 @@ import { post, role, user, userRole } from '@/config/db/schema';
 import { PostStatus, PostType } from '@/modules/posts/service';
 import { getUuid } from '@/lib/hash';
 
-import { aiHotSlug, type AiHotFeedItem } from './feed';
+import { aiHotSlug, isHttpUrl, type AiHotFeedItem } from './feed';
 
 /** 公开冻结契约：最新一条 AI Hot 资讯。 */
 export interface AiHotPostContract {
@@ -67,6 +67,10 @@ export async function syncAiHotPosts(
 
   await db().transaction(async (tx: any) => {
     for (const item of items) {
+      if (!isHttpUrl(item.link)) {
+        skipped += 1;
+        continue;
+      }
       const slug = aiHotSlug(item.link);
       const [existing] = await tx
         .select({ id: post.id })

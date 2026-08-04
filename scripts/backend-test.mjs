@@ -363,6 +363,31 @@ function runDatabaseMigrations() {
   }
 }
 
+function runRbacInit() {
+  const result = runCompose(
+    [
+      'run',
+      '--rm',
+      '--no-deps',
+      ...testSupportVolumeArguments(),
+      ...runtimeEnvArguments(),
+      config.BACKEND_TEST_TOOLS_SERVICE,
+      'pnpm',
+      'exec',
+      'tsx',
+      'scripts/init-rbac.ts',
+    ],
+    { allowFailure: true, env: testCommandEnvironment }
+  );
+
+  if (result.status !== 0) {
+    throw new Error(
+      'fixed backend test database rbac:init failed with status ' +
+        result.status
+    );
+  }
+}
+
 function runTests() {
   const testFiles = readdirSync(resolve('tests/backend'))
     .filter((file) => file.endsWith('.test.mjs'))
@@ -409,5 +434,6 @@ ensureBackendTestDatabase();
 resetBackendTestSchema();
 runCompose(['build', config.BACKEND_TEST_TOOLS_SERVICE]);
 runDatabaseMigrations();
+runRbacInit();
 seedBackendTestFixtures();
 process.exit(runTests());

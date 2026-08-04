@@ -68,6 +68,13 @@
 - 附件上传记录 owner；作业媒体按作业作用域执行 frozen 限额（视频 5/500 MB/500 MB，图片、PDF、附件 5/50 MB/50 MB），未绑定（在途）资产各最多 5 个；绑定保存/提交后资产退出在途计数，最终数量与大小在保存/提交时从 `contentDoc` 引用再次校验。每用户遗留附件 pending 最多 10 个/500 MB。24 小时清理是冻结要求，作业媒体清理任务已实现并由 media worker 每日自动执行，幂等可重试。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
 
+## 外部内容抓取（AI Hot RSS）
+
+- URL 来源：`AI_HOT_RSS_URL` 配置决定，默认 `https://aihot.virxact.com/feed.xml`；worker（`src/workers/ai-hot-sync.ts`）只接受 http/https 地址，非 http(s) 直接报错退出。
+- 协议白名单：feed 条目 link 在解析（`parseAiHotFeed`）与写入（`syncAiHotPosts`）两处都只接受 http/https，非 http(s) 条目跳过，防止 `javascript:`/`data:` 等危险协议写入 `post.categories` 原文链接；前端渲染 href 前再做一次 http(s) 校验（双保险）。
+- 响应约束：大小上限 2 MB（Content-Length 预检 + 流式读取计数，超限报错退出）、总超时 20 秒、最多跟随 3 次重定向且逐跳校验协议。
+- SSRF 说明：当前加固是协议级白名单 + 重定向限制，不解析 DNS、不阻止私有网段地址；feed URL 必须来自可信配置（默认官方地址），不应配置为不可信第三方 URL。
+
 ## Release Blockers
 
 已实现的课程安全边界：无课程范围的全局作业集合路由已删除；课程作用域作业接口执行 `course_teacher` 对象范围。发布态课程拒绝 PATCH、软删除、结构新增和教师替换，必须先显式下架；发布、下架及课程内容变更与审计写入同一事务。
@@ -95,6 +102,7 @@
 ## 作业媒体安全（Assignment Media）
 
 - 视频直传使用腾讯 COS 分片直传：授权接口签发短期、最小权限 STS 临时凭据，只允许指定 Bucket、指定服务端 Key（或严格前缀）、必要上传动作（Put/Initiate/List/UploadPart/Complete/Abort），默认 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；永久 SecretId/SecretKey 只在服务端 TC3 签名中使用，不得出现在客户端、响应、日志或错误信息。
+- 依赖说明：`cos-js-sdk-v5@1.10.1` 发布产物内嵌 `fast-xml-parser@4.5.0`；`pnpm.overrides` 将其在依赖树中固定为 5.10.1，仅清除依赖树中的 4.5.0（audit 不再报），不改变 COS 运行时 bundle 行为。COS 解析对象为腾讯云可信响应，残余风险低；上游发布新版本后应升级并移除 override。
 - 客户端不能通过修改 Key、assetId、MIME、大小或 owner 绑定他人资源：对象 Key 由服务端生成并绑定上传者与资产 ID；保存/提交前服务端确认每个资产存在、`ready`、未删除、类型匹配且可被当前业务主体引用（学员只允许本人资产，发布端允许本人或媒体库资产）。
 - 非视频上传的 Node 流式校验（真实 MIME、ClamAV、扩展名、大小）与视频完成确认的 HEAD 核对（存在、大小、Content-Type）都不可由前端限制替代；前端限制只是体验优化。
 - 私有资源签名 URL 默认 10 分钟，播放/下载按需重新授权；临时 URL 不写入数据库、正文、日志或错误上报。新内容路径不使用未清洗的 `dangerouslySetInnerHTML`；表格与资产节点的可编辑属性经服务端白名单规范化。

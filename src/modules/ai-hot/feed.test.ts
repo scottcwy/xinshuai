@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { aiHotSlug, parseAiHotFeed, stripHtml } from './feed';
+import { aiHotSlug, isHttpUrl, parseAiHotFeed, stripHtml } from './feed';
 
 const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -21,6 +21,16 @@ const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
     <item>
       <title><![CDATA[无链接条目（应被跳过）]]></title>
       <description><![CDATA[<p>缺 link</p>]]></description>
+    </item>
+    <item>
+      <title><![CDATA[危险协议链接条目（应被跳过）]]></title>
+      <link>javascript:alert(1)</link>
+      <description><![CDATA[<p>危险</p>]]></description>
+    </item>
+    <item>
+      <title><![CDATA[data 协议链接条目（应被跳过）]]></title>
+      <link>data:text/html,<script>alert(1)</script></link>
+      <description><![CDATA[<p>危险</p>]]></description>
     </item>
   </channel>
 </rss>`;
@@ -44,6 +54,22 @@ test('parseAiHotFeed 提取 title/description/link/发布日期', () => {
   assert.equal(first.image, null);
 
   assert.equal(items[1].publishedAt, null);
+});
+
+test('parseAiHotFeed 跳过非 http(s) 链接条目，防危险协议入库', () => {
+  const items = parseAiHotFeed(SAMPLE_XML);
+  assert.equal(items.length, 2);
+  assert.ok(items.every((item) => item.link.startsWith('https://')));
+});
+
+test('isHttpUrl 只接受 http/https', () => {
+  assert.equal(isHttpUrl('https://a.com/x'), true);
+  assert.equal(isHttpUrl('http://a.com/x'), true);
+  assert.equal(isHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isHttpUrl('data:text/html,x'), false);
+  assert.equal(isHttpUrl('file:///etc/passwd'), false);
+  assert.equal(isHttpUrl('ftp://a.com/x'), false);
+  assert.equal(isHttpUrl(''), false);
 });
 
 test('aiHotSlug 由 link 确定性生成且唯一', () => {

@@ -18,7 +18,7 @@ test('ai-hot sync pipeline is wired: script, parser, dedup writer, public read',
     packageJson.scripts['ai-hot:sync'],
     'tsx scripts/with-env.ts tsx src/workers/ai-hot-sync.ts'
   );
-  assert.match(packageJson.dependencies['fast-xml-parser'] || '', /^[\^~]?4\./);
+  assert.match(packageJson.dependencies['fast-xml-parser'] || '', /^[\^~]?5\./);
 
   await Promise.all([
     exists('src/workers/ai-hot-sync.ts'),
