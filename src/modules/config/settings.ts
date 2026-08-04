@@ -569,7 +569,7 @@ export function getSettings(): Setting[] {
     },
     {
       name: 'alipay_test_amount',
-      title: 'Test amount (分)',
+      title: '测试金额（分）',
       type: 'number',
       placeholder: '留空使用实际金额，填 1 则支付 ¥0.01',
       group: 'alipay',
@@ -634,7 +634,7 @@ export function getSettings(): Setting[] {
     },
     {
       name: 'wechat_test_amount',
-      title: 'Test amount (分)',
+      title: '测试金额（分）',
       type: 'number',
       placeholder: '留空使用实际金额，填 1 则支付 ¥0.01',
       group: 'wechat',
