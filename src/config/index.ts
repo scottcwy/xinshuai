@@ -120,6 +120,10 @@ export const envConfigs: Record<string, string> = {
   // to them would let the admin "Test" silently pass on the machine's own key.
   replicate_api_token: procEnv.REPLICATE_API_TOKEN ?? '',
 
+  // AI Hot RSS
+  ai_hot_rss_url:
+    procEnv.AI_HOT_RSS_URL ?? 'https://aihot.virxact.com/feed.xml',
+
   // Locale (public)
   locale: publicEnv('VITE_DEFAULT_LOCALE') ?? 'zh',
 };

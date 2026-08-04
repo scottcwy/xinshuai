@@ -47,7 +47,8 @@
     "test:e2e:install": "playwright install chromium",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "ai-hot:sync": "tsx scripts/with-env.ts tsx src/workers/ai-hot-sync.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,mjs,cjs}": "prettier --write",
@@ -86,6 +87,7 @@
     "clsx": "^2.1.0",
     "cos-js-sdk-v5": "^1.10.1",
     "drizzle-orm": "^0.45.2",
+    "fast-xml-parser": "^4.5.0",
     "hls.js": "^1.6.16",
     "lucide-react": "^0.511.0",
     "markdown-it": "^14.2.0",
