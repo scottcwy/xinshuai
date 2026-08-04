@@ -40,6 +40,18 @@ const adminPagePermissions: AdminRoutePermissionRule[] = [
     href: '/admin/courses/:courseId/assignments',
     permissions: ['assignments.read'],
   },
+  {
+    href: '/admin/courses/:courseId/assignments/new',
+    permissions: ['assignments.write'],
+  },
+  {
+    href: '/admin/courses/:courseId/assignments/:assignmentId/edit',
+    permissions: ['assignments.write'],
+  },
+  {
+    href: '/admin/courses/:courseId/assignments/:assignmentId/versions/:versionId',
+    permissions: ['assignments.read'],
+  },
   { href: '/admin/grading', permissions: ['submissions.read'] },
   { href: '/admin/learner-progress', permissions: ['progress.read'] },
   { href: '/admin/users', permissions: ['users.read'] },

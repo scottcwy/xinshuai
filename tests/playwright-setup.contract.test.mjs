@@ -26,7 +26,10 @@ test('repository configures Playwright as a responsive and CLS quality gate', ()
   assert.match(config, /name: 'desktop-1440'/);
   assert.match(config, /trace: 'on-first-retry'/);
   assert.match(config, /screenshot: 'only-on-failure'/);
-  assert.match(config, /pnpm db:push --force && pnpm build && exec pnpm start/);
+  assert.match(
+    config,
+    /pnpm db:push --force && pnpm rbac:init --admin-email=e2e-admin@fixture.test --admin-password=E2ePass!2026 && tsx scripts\/prepare-playwright-seed.mts && pnpm build && exec pnpm start/
+  );
 
   const qualitySpec = read('tests/e2e/public-pages-quality.spec.ts');
   assert.match(qualitySpec, /scrollWidth/);
