@@ -21,7 +21,8 @@ export function aiHotSlug(link: string): string {
   return `${AI_HOT_SLUG_PREFIX}${md5(link)}`;
 }
 
-/** 只接受 http/https 链接，防 javascript:/data:/file: 等危险协议入库。 */
+/** 只接受 http/https 链接，防 javascript:/data:/file: 等危险协议入库。
+ * 前端 ai-news-board.tsx 有同逻辑二次校验（双保险），改动需两端同步。 */
 export function isHttpUrl(value: string): boolean {
   try {
     const url = new URL(value);

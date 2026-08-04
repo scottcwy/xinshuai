@@ -130,3 +130,46 @@ test(
     );
   }
 );
+
+test(
+  'feed 连续重定向超过 3 次上限时失败退出',
+  { timeout: 30_000 },
+  async () => {
+    await withServer(
+      (_req, res) => {
+        res.writeHead(302, { location: '/loop' });
+        res.end();
+      },
+      async (baseUrl) => {
+        const { status, stderr } = await runWorker({
+          AI_HOT_RSS_URL: `${baseUrl}/loop`,
+        });
+        assert.equal(status, 1);
+        assert.match(stderr, /重定向次数超过上限（3 次）/);
+      }
+    );
+  }
+);
+
+test(
+  'feed 响应 Content-Length 预检超 2MB 时直接失败退出',
+  { timeout: 30_000 },
+  async () => {
+    await withServer(
+      (_req, res) => {
+        res.writeHead(200, {
+          'content-type': 'application/xml',
+          'content-length': String(2 * 1024 * 1024 + 1),
+        });
+        res.end('<rss version="2.0"/>');
+      },
+      async (baseUrl) => {
+        const { status, stderr } = await runWorker({
+          AI_HOT_RSS_URL: `${baseUrl}/big-header`,
+        });
+        assert.equal(status, 1);
+        assert.match(stderr, /大小上限/);
+      }
+    );
+  }
+);

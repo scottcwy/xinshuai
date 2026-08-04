@@ -2,7 +2,8 @@ import { ArrowUpRight, CalendarDays, Newspaper } from 'lucide-react';
 
 import { useLatestAiHotPost } from '@/hooks/use-latest-ai-hot-post';
 
-/** 前端二次校验：href 只允许 http(s)，防后端异常数据把危险协议带进 DOM。 */
+/** 前端二次校验：href 只允许 http(s)，防后端异常数据把危险协议带进 DOM。
+ * 与后端 feed.ts isHttpUrl 同一逻辑（双保险），改动需两端同步。 */
 function isSafeExternalUrl(value: string): boolean {
   try {
     const url = new URL(value);
