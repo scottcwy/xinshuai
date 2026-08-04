@@ -59,7 +59,7 @@ test('navigation uses the standard static logo while the footer may consume the 
   assert.match(navigation, /height=\{834\}/);
   assert.doesNotMatch(navigation, /siteConfig\.data\.logoImage/);
   assert.match(footer, /usePublicSiteConfig/);
-  assert.match(footer, /src=\{siteConfig\.data\.logoImage\.url\}/);
+  assert.match(footer, /src=\{site\.logoImage\.url\}/);
   assert.match(rootRoute, /rel: 'icon', href: '\/favicon\.ico'/);
   assert.match(rootRoute, /href: '\/favicon-32x32\.png'/);
   assert.match(rootRoute, /href: '\/apple-touch-icon\.png'/);

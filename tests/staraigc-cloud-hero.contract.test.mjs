@@ -5,23 +5,32 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 const read = (relativePath) => readFile(new URL(relativePath, root), 'utf8');
 
-test('about, TV, and academy share one cloud hero implementation', async () => {
-  const [hero, about, portfolio, academy] = await Promise.all([
+test('about, TV, and academy share one hero with themed drift variants', async () => {
+  const [hero, drift, about, portfolio, academy] = await Promise.all([
     read('src/components/staraigc/cloud-hero.tsx'),
+    read('src/components/visuals/cloud-drift.tsx'),
     read('src/blocks/staraigc/about-page.tsx'),
     read('src/blocks/staraigc/portfolio-page.tsx'),
     read('src/blocks/staraigc/academy-page.tsx'),
   ]);
 
-  assert.match(hero, /<CloudDrift\s*\/>/);
+  assert.match(hero, /<CloudDrift variant=\{variant\} \/>/);
+  assert.match(hero, /variant\?: DriftVariant/);
   assert.match(hero, /mee-about-hero-title-reveal/);
   assert.match(hero, /mee-about-hero-support-reveal/);
   assert.match(hero, /href=\{actionHref\}/);
   assert.match(hero, /aria-labelledby=\{titleId\}/);
+  assert.match(
+    drift,
+    /export type DriftVariant = 'cloud' \| 'stars' \| 'ocean'/
+  );
 
   assert.match(about, /<CloudHero/);
   assert.match(portfolio, /<CloudHero/);
   assert.match(academy, /<CloudHero/);
+  assert.match(portfolio, /variant="stars"/);
+  assert.match(academy, /variant="ocean"/);
+  assert.doesNotMatch(about, /variant=/);
   assert.doesNotMatch(portfolio, /PortfolioIntro/);
 });
 

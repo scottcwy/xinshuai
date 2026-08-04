@@ -2594,6 +2594,41 @@
   transform: translateZ(0);
   will-change: background-position;
 }
+.mee-about-stars-drift {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-image: url('/meeai-index2/hero-stars.jpg');
+  background-position: 50% 30%;
+  background-repeat: no-repeat;
+  background-size: 130% auto;
+  animation: mee-about-stars-pan 16s ease-in-out infinite alternate;
+  pointer-events: none;
+  transform: translateZ(0);
+  will-change: background-position;
+}
+
+.mee-about-ocean-drift {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: 62%;
+  background-image: url('/meeai-index2/hero-ocean.jpg');
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  background-size: cover;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 30%,
+    black 100%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, black 30%, black 100%);
+  animation: mee-about-ocean-bob 6s ease-in-out infinite alternate;
+  pointer-events: none;
+  transform: translateZ(0);
+  will-change: transform;
+}
 
 .mee-about-manifesto-grid {
   display: grid;
@@ -3171,6 +3206,23 @@
     background-position: -2000px 0;
   }
 }
+@keyframes mee-about-stars-pan {
+  from {
+    background-position: 50% 30%;
+  }
+  to {
+    background-position: 28% 62%;
+  }
+}
+
+@keyframes mee-about-ocean-bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-28px);
+  }
+}
 
 @media (max-width: 991px) {
   .mee-about-section {
@@ -3351,7 +3403,9 @@
     animation: none;
   }
 
-  .mee-about-cloud-drift {
+  .mee-about-cloud-drift,
+  .mee-about-stars-drift,
+  .mee-about-ocean-drift {
     animation: none;
     will-change: auto;
   }

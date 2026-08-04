@@ -331,7 +331,10 @@ export function AboutPageBlock() {
         <ContactCTA />
       </main>
 
-      <StarAIGCFooter />
+      {/* 与 public-page-shell 一致：页脚需提升至 orb 背景之上，避免被 fixed 背景画布遮挡 */}
+      <div className="relative z-10">
+        <StarAIGCFooter />
+      </div>
     </div>
   );
 }

@@ -40,6 +40,7 @@ export function PortfolioPageBlock() {
       background={<OrbBackground position="fixed" />}
       lead={
         <CloudHero
+          variant="stars"
           dataSection="tv-hero"
           titleId="tv-hero-title"
           eyebrow="AIGC 影像 · 商业表达"

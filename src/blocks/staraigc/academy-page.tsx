@@ -86,6 +86,7 @@ export function AcademyPageBlock() {
       background={<OrbBackground position="fixed" />}
       lead={
         <CloudHero
+          variant="ocean"
           dataSection="academy-hero"
           titleId="academy-hero-title"
           eyebrow="项目实战 · 系统进阶"
