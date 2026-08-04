@@ -175,6 +175,7 @@ pending --cancel---> cancelled
 | `social_account`             | `name, logo_image_asset_id, url, sort_order, is_active, deleted_at`                                                                                                |
 | `inquiry`                    | `email, name, company, service, budget, message, dedupe_key, is_read, read_at, notification_status, notification_error_code, deleted_at, purge_after`              |
 
+- `post` 表复用为 AI Hot RSS 资讯载体（不新增业务表、不迁移）：`type='ai-hot'`、`slug='ai-hot-'+md5(link)` 确定性判重、`categories` 列复用为 RSS 条目原文链接（仅 ai-hot 类型使用）、`content` 存原始 HTML 摘要；写入者为现有系统 admin 账号。link 仅接受 http/https，非 http(s) 条目在解析与写入两处跳过。
 - V1 仅中文，模型不包含 `locale`。
 - `site_content_document.key` 唯一且只允许 `site-config/home-content`。
 - 公开内容通过文档指向的当前发布版本读取；回滚生成新发布版本，不删除历史。

@@ -21,6 +21,16 @@ export function aiHotSlug(link: string): string {
   return `${AI_HOT_SLUG_PREFIX}${md5(link)}`;
 }
 
+/** 只接受 http/https 链接，防 javascript:/data:/file: 等危险协议入库。 */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function stripHtml(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
@@ -71,7 +81,7 @@ export function parseAiHotFeed(xml: string): AiHotFeedItem[] {
   for (const raw of items) {
     const title = firstText(raw?.title);
     const link = firstText(raw?.link);
-    if (!title || !link) continue;
+    if (!title || !link || !isHttpUrl(link)) continue;
 
     const description = firstText(raw?.description) ?? '';
     const pubDate = firstText(raw?.pubDate);

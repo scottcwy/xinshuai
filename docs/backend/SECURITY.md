@@ -68,6 +68,13 @@
 - 附件上传记录 owner；作业媒体按作业作用域执行 frozen 限额（视频 5/500 MB/500 MB，图片、PDF、附件 5/50 MB/50 MB），未绑定（在途）资产各最多 5 个；绑定保存/提交后资产退出在途计数，最终数量与大小在保存/提交时从 `contentDoc` 引用再次校验。每用户遗留附件 pending 最多 10 个/500 MB。24 小时清理是冻结要求，作业媒体清理任务已实现并由 media worker 每日自动执行，幂等可重试。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
 
+## 外部内容抓取（AI Hot RSS）
+
+- URL 来源：`AI_HOT_RSS_URL` 配置决定，默认 `https://aihot.virxact.com/feed.xml`；worker（`src/workers/ai-hot-sync.ts`）只接受 http/https 地址，非 http(s) 直接报错退出。
+- 协议白名单：feed 条目 link 在解析（`parseAiHotFeed`）与写入（`syncAiHotPosts`）两处都只接受 http/https，非 http(s) 条目跳过，防止 `javascript:`/`data:` 等危险协议写入 `post.categories` 原文链接；前端渲染 href 前再做一次 http(s) 校验（双保险）。
+- 响应约束：大小上限 2 MB（Content-Length 预检 + 流式读取计数，超限报错退出）、总超时 20 秒、最多跟随 3 次重定向且逐跳校验协议。
+- SSRF 说明：当前加固是协议级白名单 + 重定向限制，不解析 DNS、不阻止私有网段地址；feed URL 必须来自可信配置（默认官方地址），不应配置为不可信第三方 URL。
+
 ## Release Blockers
 
 已实现的课程安全边界：无课程范围的全局作业集合路由已删除；课程作用域作业接口执行 `course_teacher` 对象范围。发布态课程拒绝 PATCH、软删除、结构新增和教师替换，必须先显式下架；发布、下架及课程内容变更与审计写入同一事务。

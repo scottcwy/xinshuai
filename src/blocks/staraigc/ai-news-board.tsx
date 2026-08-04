@@ -2,6 +2,16 @@ import { ArrowUpRight, CalendarDays, Newspaper } from 'lucide-react';
 
 import { useLatestAiHotPost } from '@/hooks/use-latest-ai-hot-post';
 
+/** 前端二次校验：href 只允许 http(s)，防后端异常数据把危险协议带进 DOM。 */
+function isSafeExternalUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function formatPublishedAt(value: string | undefined) {
   if (!value) return null;
   const date = new Date(value);
@@ -20,7 +30,7 @@ function formatPublishedAt(value: string | undefined) {
 export function AiNewsBoard() {
   const postQuery = useLatestAiHotPost();
   const post = postQuery.data;
-  if (!post || !post.url) return null;
+  if (!post || !post.url || !isSafeExternalUrl(post.url)) return null;
 
   const publishedAt = formatPublishedAt(post.publishedAt);
 

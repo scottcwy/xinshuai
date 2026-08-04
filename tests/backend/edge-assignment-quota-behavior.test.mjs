@@ -91,9 +91,11 @@ test('assignment media quota counts unbound assets only; binding releases slots 
     );
   }
 
+  const assetIds = [];
+  let againAssetId = null;
+  let orphanId = null;
   try {
     // 5 unbound uploads succeed.
-    const assetIds = [];
     for (let i = 0; i < 5; i++) {
       const result = await createAssignmentNonVideoUpload({
         actorId: teacherAId,
@@ -163,10 +165,11 @@ test('assignment media quota counts unbound assets only; binding releases slots 
       now,
     });
     assert.ok(again.asset.id);
+    againAssetId = again.asset.id;
 
     // Cleanup: seed an expired unbound asset + stale session, then run the
     // daily task. Referenced (bound) assets must stay untouched.
-    const orphanId = 'orphan-asset-' + counter;
+    orphanId = 'orphan-asset-' + counter;
     const orphanKey = `assignment-media/${teacherAId}/${orphanId}/original.png`;
     const sessionId = 'orphan-session-' + counter;
     const past = new Date(now.getTime() - 25 * 60 * 60 * 1000);
@@ -257,6 +260,24 @@ test('assignment media quota counts unbound assets only; binding releases slots 
     const secondRun = await cleanupAssignmentMedia({ now, objectStore });
     assert.equal(secondRun.errors.length, 0);
   } finally {
+    // 清理本测试创建的绑定资产（FK 安全顺序），避免残留引用让后续
+    // media-edge-worker-crash 等测试的清理钩子删除 media_asset 失败。
+    const cleanupAssetIds = [...assetIds];
+    if (againAssetId) cleanupAssetIds.push(againAssetId);
+    if (orphanId) cleanupAssetIds.push(orphanId);
+    if (cleanupAssetIds.length) {
+      await database
+        .delete(schema.assignmentVersionAttachment)
+        .where(
+          inArray(schema.assignmentVersionAttachment.assetId, cleanupAssetIds)
+        );
+      await database
+        .delete(schema.mediaUploadSession)
+        .where(inArray(schema.mediaUploadSession.assetId, cleanupAssetIds));
+      await database
+        .delete(schema.mediaAsset)
+        .where(inArray(schema.mediaAsset.id, cleanupAssetIds));
+    }
     await rm(tempDir, { recursive: true, force: true });
   }
 });
