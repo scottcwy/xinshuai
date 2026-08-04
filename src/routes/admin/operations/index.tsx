@@ -339,11 +339,25 @@ function OperationsPage() {
                   label="使用占比"
                   value={`${((status.capacity.data.totalRatio ?? 0) * 100).toFixed(1)}%`}
                 />
+                {status.capacity.data.remainingBytes != null && (
+                  <ValueRow
+                    label="存储剩余"
+                    value={`${formatBytes(status.capacity.data.remainingBytes)}（${(
+                      (status.capacity.data.remainingRatio ?? 0) * 100
+                    ).toFixed(1)}%）`}
+                  />
+                )}
               </div>
             ) : (
-              <p className="text-sm leading-6">
-                {status.capacity.data?.reason || '暂无容量快照'}
-              </p>
+              <div className="text-sm leading-6">
+                <p>暂无容量快照</p>
+                {status.capacity.data?.reason &&
+                status.capacity.data.reason !== '暂无容量快照' ? (
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {status.capacity.data.reason}
+                  </p>
+                ) : null}
+              </div>
             )}
           </SectionCard>
 
