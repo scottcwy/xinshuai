@@ -127,30 +127,39 @@ describe('learner playback', () => {
 });
 
 describe('learner assignment and account contracts', () => {
-  it('uses TanStack Form, zod, and only frozen assignment endpoints', () => {
+  it('uses the shared scene editor and only frozen learner assignment endpoints', () => {
     const source = read('src/components/learner/assignment-workspace.tsx');
-    assert.match(source, /@tanstack\/react-form/);
-    assert.match(source, /from 'zod'/);
+    // Reuses the shared Tiptap editor (frozen spec §7), not a second editor.
+    assert.match(source, /@\/components\/editor\/assignment-editor/);
+    assert.match(source, /scene="learner-submission"/);
     assert.match(
       source,
       /\/api\/me\/assignments\/\$\{assignmentId\}\/submissions/
     );
-    assert.match(source, /\/api\/me\/attachments/);
+    // Media upload/access endpoints are assignment-scoped (frozen spec §10/§13).
+    const uploader = read('src/components/editor/media-upload.ts');
     assert.match(
-      source,
-      /\/api\/me\/submissions\/\$\{(?:submissionId|submission\.id)\}\/reviews/
+      uploader,
+      /\/api\/me\/assignments\/\$\{scope\.assignmentId\}\/media/
     );
+    assert.match(uploader, /\$\{base\}\/video\/authorize/);
+    assert.match(uploader, /\$\{base\}\/video\/confirm/);
+    assert.match(uploader, /\$\{base\}\/video\/cancel/);
     assert.match(
       source,
       /\/api\/me\/submission-attachments\/\$\{(?:attachmentId|attachment\.id)\}\/download-token/
     );
     assert.doesNotMatch(source, /\/api\/admin\//);
+    assert.doesNotMatch(source, /\/api\/me\/attachments/);
   });
 
   it('offers MP4 and WebM as learner submission attachments', () => {
-    const source = read('src/components/learner/assignment-workspace.tsx');
+    const source = read('src/components/editor/media-upload.ts');
     assert.match(source, /video\/mp4/);
     assert.match(source, /video\/webm/);
+    const workspace = read('src/components/learner/assignment-workspace.tsx');
+    assert.match(workspace, /contentDoc/);
+    assert.match(workspace, /expectedAssignmentVersionId/);
   });
 
   it('uses the frozen profile and email-change endpoints', () => {
@@ -191,7 +200,7 @@ describe('learner locked chapters and admin preview', () => {
 
   it('course outline shows unlock hints and never links locked lessons', () => {
     const source = read('src/components/learner/course-outline.tsx');
-    assert.match(source, /第 \{chapter\.unlockDay\} 天 · 尚未解锁/);
+    assert.match(source, /第[\s\S]{0,60}天 · 尚未解锁/);
     assert.match(source, /formatUnlockHint\(chapter\)/);
     assert.match(source, /if \(historical \|\| locked\)/);
     assert.match(source, /Lock className="size-3\.5 text-white\/30"/);

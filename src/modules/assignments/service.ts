@@ -1,4 +1,14 @@
-import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import {
@@ -21,16 +31,16 @@ import { getUuid } from '@/lib/hash';
 import {
   assertAssignmentContentDoc,
   assertAssignmentName,
-  assertAttachmentAssetsUsable,
-  assertAttachmentsReadyForPublish,
   assertInvalidationReason,
+  assertMediaReferences,
   assertScheduleWindow,
-  assertVersionAttachmentsPayload,
   ASSIGNMENT_DOC_SCHEMA_VERSION,
+  extractAssetReferences,
+  mediaKindForAssetNode,
   normalizeScheduleInput,
   serializeDocToHtml,
   serializeDocToText,
-  type VersionAttachmentInput,
+  type MediaAssetReference,
 } from './policy';
 
 export type AssignmentAuditContext = {
@@ -124,29 +134,29 @@ export async function getSubmissionReviewCourseId(reviewId: string) {
   return requireAssignmentCourseId(row);
 }
 
-async function loadUsableAttachmentAssets(
-  tx: any,
-  attachments: VersionAttachmentInput[]
-) {
-  if (!attachments.length) return [];
-  const assets = await tx
+async function loadMediaAssetsByRefs(tx: any, refs: MediaAssetReference[]) {
+  if (!refs.length) return [];
+  return tx
     .select({
       id: mediaAsset.id,
       kind: mediaAsset.kind,
       status: mediaAsset.status,
+      sizeBytes: mediaAsset.sizeBytes,
+      ownerUserId: mediaAsset.ownerUserId,
+      createdBy: mediaAsset.createdBy,
+      mimeType: mediaAsset.mimeType,
+      bucketClass: mediaAsset.bucketClass,
     })
     .from(mediaAsset)
     .where(
       and(
         inArray(
           mediaAsset.id,
-          attachments.map((item) => item.assetId)
+          refs.map((ref) => ref.assetId)
         ),
         isNull(mediaAsset.deletedAt)
       )
     );
-  assertAttachmentAssetsUsable(attachments, assets);
-  return assets;
 }
 
 async function insertVersion(
@@ -157,7 +167,7 @@ async function insertVersion(
     contentDoc: unknown;
     changeNote: string | null;
     createdBy: string;
-    attachments: VersionAttachmentInput[];
+    mediaRefs: MediaAssetReference[];
   }
 ) {
   const [maxRow] = await tx
@@ -178,15 +188,26 @@ async function insertVersion(
     changeNote: input.changeNote,
     createdBy: input.createdBy,
   });
-  for (const [index, item] of input.attachments.entries()) {
+  for (const [index, ref] of input.mediaRefs.entries()) {
     await tx.insert(assignmentVersionAttachment).values({
       id: getUuid(),
       assignmentVersionId: versionId,
-      assetId: item.assetId,
-      type: item.type,
-      title: item.title,
+      assetId: ref.assetId,
+      type: mediaKindForAssetNode(ref.nodeType),
+      title: null,
       sortOrder: index,
     });
+  }
+  // Frozen spec §10/§14: binding clears the pending TTL so the asset is no
+  // longer counted as "in flight" for the upload quota.
+  const boundAssetIds = input.mediaRefs.map((ref) => ref.assetId);
+  if (boundAssetIds.length) {
+    await tx
+      .update(mediaAsset)
+      .set({ pendingExpiresAt: null, updatedAt: new Date() })
+      .where(
+        and(inArray(mediaAsset.id, boundAssetIds), isNull(mediaAsset.deletedAt))
+      );
   }
   return { versionId, versionNo };
 }
@@ -202,6 +223,10 @@ async function getVersionAttachmentRows(tx: any, versionIds: string[]) {
       title: assignmentVersionAttachment.title,
       sortOrder: assignmentVersionAttachment.sortOrder,
       assetStatus: mediaAsset.status,
+      assetKind: mediaAsset.kind,
+      assetMimeType: mediaAsset.mimeType,
+      assetSizeBytes: mediaAsset.sizeBytes,
+      assetOriginalName: mediaAsset.originalName,
     })
     .from(assignmentVersionAttachment)
     .innerJoin(
@@ -343,7 +368,6 @@ export async function createAssignment(input: {
   courseId: string;
   name: unknown;
   contentDoc: unknown;
-  attachments?: unknown;
   availableFrom?: unknown;
   dueAt?: unknown;
   maxAttempts?: unknown;
@@ -353,13 +377,19 @@ export async function createAssignment(input: {
 }) {
   const name = assertAssignmentName(input.name);
   const contentDoc = assertAssignmentContentDoc(input.contentDoc);
-  const attachments = assertVersionAttachmentsPayload(input.attachments);
+  const mediaRefs = extractAssetReferences(contentDoc);
   const schedule = normalizeScheduleInput(input);
   assertScheduleWindow(schedule.availableFrom ?? null, schedule.dueAt ?? null);
 
   return db().transaction(async (tx: any) => {
     await getActiveCourseOrThrow(tx, input.courseId);
-    await loadUsableAttachmentAssets(tx, attachments);
+    const assets = await loadMediaAssetsByRefs(tx, mediaRefs);
+    assertMediaReferences({
+      refs: mediaRefs,
+      assets,
+      actorId: input.createdBy,
+      requireReady: true,
+    });
 
     const assignmentId = getUuid();
     await tx.insert(assignment).values({
@@ -380,7 +410,7 @@ export async function createAssignment(input: {
       contentDoc,
       changeNote: input.changeNote?.trim() || null,
       createdBy: input.createdBy,
-      attachments,
+      mediaRefs,
     });
     await tx
       .update(assignment)
@@ -398,7 +428,7 @@ export async function createAssignment(input: {
         courseId: input.courseId,
         versionId,
         versionNo,
-        attachmentCount: attachments.length,
+        mediaRefCount: mediaRefs.length,
       }),
       ip: input.auditContext?.ip || null,
       userAgent: input.auditContext?.userAgent || null,
@@ -411,7 +441,6 @@ export async function updateAssignment(input: {
   assignmentId: string;
   name?: unknown;
   contentDoc?: unknown;
-  attachments?: unknown;
   changeNote?: string | null;
   expectedCurrentVersionId?: unknown;
   availableFrom?: unknown;
@@ -421,9 +450,7 @@ export async function updateAssignment(input: {
   auditContext?: AssignmentAuditContext;
 }) {
   const contentChanged =
-    input.name !== undefined ||
-    input.contentDoc !== undefined ||
-    input.attachments !== undefined;
+    input.name !== undefined || input.contentDoc !== undefined;
   const schedule = normalizeScheduleInput(input);
   const scheduleChanged = Object.keys(schedule).length > 0;
 
@@ -464,27 +491,21 @@ export async function updateAssignment(input: {
         input.contentDoc === undefined
           ? currentVersion.contentDoc
           : assertAssignmentContentDoc(input.contentDoc);
-      let attachments: VersionAttachmentInput[];
-      if (input.attachments === undefined) {
-        const existing = await getVersionAttachmentRows(tx, [
-          currentVersion.id,
-        ]);
-        attachments = existing.map((item: any) => ({
-          assetId: item.assetId,
-          type: item.type,
-          title: item.title,
-        }));
-      } else {
-        attachments = assertVersionAttachmentsPayload(input.attachments);
-        await loadUsableAttachmentAssets(tx, attachments);
-      }
+      const mediaRefs = extractAssetReferences(contentDoc);
+      const assets = await loadMediaAssetsByRefs(tx, mediaRefs);
+      assertMediaReferences({
+        refs: mediaRefs,
+        assets,
+        actorId: input.actorId,
+        requireReady: true,
+      });
       const created = await insertVersion(tx, {
         assignmentId: input.assignmentId,
         name,
         contentDoc,
         changeNote: input.changeNote?.trim() || null,
         createdBy: input.actorId,
-        attachments,
+        mediaRefs,
       });
       newVersionId = created.versionId;
       await tx
@@ -596,31 +617,14 @@ export async function publishAssignment(input: {
         '发布前必须关联至少一个有效小节'
       );
     }
-    const attachmentRows = await tx
-      .select({ assetId: assignmentVersionAttachment.assetId })
-      .from(assignmentVersionAttachment)
-      .where(eq(assignmentVersionAttachment.assignmentVersionId, version.id));
-    if (attachmentRows.length) {
-      const assets = await tx
-        .select({ id: mediaAsset.id, status: mediaAsset.status })
-        .from(mediaAsset)
-        .where(
-          and(
-            inArray(
-              mediaAsset.id,
-              attachmentRows.map((item: any) => item.assetId)
-            ),
-            isNull(mediaAsset.deletedAt)
-          )
-        );
-      if (assets.length !== attachmentRows.length) {
-        throw assignmentError(
-          'ASSIGNMENT_PUBLISH_BLOCKED',
-          '附件资产不存在或已删除'
-        );
-      }
-      assertAttachmentsReadyForPublish(assets);
-    }
+    const mediaRefs = extractAssetReferences(version.contentDoc);
+    const assets = await loadMediaAssetsByRefs(tx, mediaRefs);
+    assertMediaReferences({
+      refs: mediaRefs,
+      assets,
+      actorId: input.actorId,
+      requireReady: true,
+    });
 
     await tx
       .update(assignment)
@@ -674,21 +678,15 @@ export async function restoreAssignmentVersion(input: {
     if (!source) {
       throw assignmentError('ASSIGNMENT_VERSION_NOT_FOUND', '作业版本不存在');
     }
-    const attachments = (await getVersionAttachmentRows(tx, [source.id])).map(
-      (item: any) => ({
-        assetId: item.assetId,
-        type: item.type,
-        title: item.title,
-      })
-    );
-    // Spec §5: restoring copies the old version; pointers never move backwards.
+    // Spec §3: restoring copies the old version; pointers never move backwards.
+    const mediaRefs = extractAssetReferences(source.contentDoc);
     const created = await insertVersion(tx, {
       assignmentId: input.assignmentId,
       name: source.name,
       contentDoc: source.contentDoc,
       changeNote: `恢复自版本 ${source.versionNo}`,
       createdBy: input.actorId,
-      attachments,
+      mediaRefs,
     });
     await tx
       .update(assignment)
@@ -710,6 +708,38 @@ export async function restoreAssignmentVersion(input: {
       userAgent: input.auditContext?.userAgent || null,
     });
     return getAssignmentDetailTx(tx, input.assignmentId);
+  });
+}
+
+/**
+ * Frozen spec §15: read a single immutable Assignment Version (with media
+ * info) for the read-only "view original assignment" page.
+ */
+export async function getAssignmentVersionDetail(input: {
+  assignmentId: string;
+  versionId: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const row = await getActiveAssignment(tx, input.assignmentId);
+    const [version] = await tx
+      .select()
+      .from(assignmentVersion)
+      .where(
+        and(
+          eq(assignmentVersion.id, input.versionId),
+          eq(assignmentVersion.assignmentId, input.assignmentId)
+        )
+      )
+      .limit(1);
+    if (!version) {
+      throw assignmentError('ASSIGNMENT_VERSION_NOT_FOUND', '作业版本不存在');
+    }
+    const attachments = await getVersionAttachmentRows(tx, [version.id]);
+    return {
+      ...version,
+      attachments,
+      isCurrent: version.id === row.currentVersionId,
+    };
   });
 }
 
@@ -1028,6 +1058,109 @@ export async function listAssignmentSubmissionsForGrading(
         submittedAt: item.submittedAt,
         contentHtml: item.contentHtml,
         attachments: attachmentsBySubmission.get(item.id) || [],
+        status: reviewed ? 'reviewed' : latest ? 'pending' : 'superseded',
+      };
+    }),
+    total: Number(totalResult?.count || 0),
+  };
+}
+
+/**
+ * Frozen spec §16: unified cross-course pending-review queue. Status is
+ * derived from facts (latest submission per learner+assignment AND no active
+ * review) — the same condition used by the dashboard count. Admins see all
+ * courses; teachers are scoped to their course_teacher rows.
+ */
+export async function listGradingQueue(input: {
+  courseIds: string[];
+  isAdmin: boolean;
+  options: { page: number; pageSize: number; status?: string };
+}) {
+  if (
+    input.options.status !== undefined &&
+    !GRADING_STATUS_FILTERS.has(input.options.status)
+  ) {
+    throw assignmentError('VALIDATION_ERROR', '队列筛选状态无效');
+  }
+  const reviewedSql = sql`EXISTS (SELECT 1 FROM ${submissionReview} sr WHERE sr.submission_id = ${submission.id} AND sr.invalidated_at IS NULL)`;
+  const latestSql = sql`NOT EXISTS (SELECT 1 FROM ${submission} s2 WHERE s2.assignment_id = ${submission.assignmentId} AND s2.user_id = ${submission.userId} AND s2.attempt_no > ${submission.attemptNo})`;
+
+  const conditions: SQL[] = [isNull(course.deletedAt)];
+  if (!input.isAdmin) {
+    if (input.courseIds.length === 0) {
+      conditions.push(sql`1 = 0`);
+    } else {
+      conditions.push(inArray(assignment.courseId, input.courseIds));
+    }
+  }
+  if (input.options.status === 'pending') {
+    conditions.push(sql`(${latestSql}) AND NOT (${reviewedSql})`);
+  } else if (input.options.status === 'reviewed') {
+    conditions.push(sql`(${reviewedSql})`);
+  } else if (input.options.status === 'superseded') {
+    conditions.push(sql`NOT (${latestSql}) AND NOT (${reviewedSql})`);
+  } else if (input.options.status === 'late') {
+    conditions.push(eq(submission.isLate, true));
+  }
+  const where = conditions.length ? and(...conditions) : undefined;
+
+  const [totalResult] = await db()
+    .select({ count: count() })
+    .from(submission)
+    .innerJoin(assignment, eq(assignment.id, submission.assignmentId))
+    .innerJoin(course, eq(course.id, assignment.courseId))
+    .where(where);
+  const items = await db()
+    .select({
+      id: submission.id,
+      assignmentId: submission.assignmentId,
+      assignmentName: assignmentVersion.name,
+      assignmentVersionId: submission.assignmentVersionId,
+      courseId: assignment.courseId,
+      courseTitle: course.title,
+      userId: submission.userId,
+      userName: user.name,
+      userEmail: user.email,
+      attemptNo: submission.attemptNo,
+      isLate: submission.isLate,
+      submittedAt: submission.submittedAt,
+      isReviewed: sql<boolean>`${reviewedSql}`,
+      isLatest: sql<boolean>`${latestSql}`,
+    })
+    .from(submission)
+    .innerJoin(assignment, eq(assignment.id, submission.assignmentId))
+    .innerJoin(course, eq(course.id, assignment.courseId))
+    .innerJoin(
+      assignmentVersion,
+      eq(assignmentVersion.id, submission.assignmentVersionId)
+    )
+    .innerJoin(user, eq(user.id, submission.userId))
+    .where(where)
+    .orderBy(
+      sql`CASE WHEN ${reviewedSql} THEN 1 ELSE 0 END`,
+      asc(submission.submittedAt),
+      asc(submission.id)
+    )
+    .limit(input.options.pageSize)
+    .offset((input.options.page - 1) * input.options.pageSize);
+
+  return {
+    items: items.map((item: any) => {
+      const reviewed = Boolean(item.isReviewed);
+      const latest = Boolean(item.isLatest);
+      return {
+        id: item.id,
+        assignmentId: item.assignmentId,
+        assignmentName: item.assignmentName,
+        assignmentVersionId: item.assignmentVersionId,
+        courseId: item.courseId,
+        courseTitle: item.courseTitle,
+        userId: item.userId,
+        userName: item.userName,
+        userEmail: item.userEmail,
+        attemptNo: item.attemptNo,
+        isLate: Boolean(item.isLate),
+        submittedAt: item.submittedAt,
         status: reviewed ? 'reviewed' : latest ? 'pending' : 'superseded',
       };
     }),

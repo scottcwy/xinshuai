@@ -67,6 +67,14 @@ export function mediaSegmentObjectKey(assetId: string, segmentName: string) {
   return `media/hls/${safeSegment(assetId, 'assetId')}/${segmentName}`;
 }
 
+export function assignmentMediaObjectKey(
+  actorId: string,
+  assetId: string,
+  fileExtension: string
+) {
+  return `assignment-media/${safeSegment(actorId, 'actorId')}/${safeSegment(assetId, 'assetId')}/original.${extension(fileExtension)}`;
+}
+
 export function attachmentObjectKey(
   userId: string,
   assetId: string,
@@ -96,6 +104,7 @@ export function assertKeyBucketClass(key: string, bucketClass: string) {
     ['media/source/', 'private-business'],
     ['media/hls/', 'private-business'],
     ['attachments/', 'private-business'],
+    ['assignment-media/', 'private-business'],
     ['site/', 'public-assets'],
     ['postgres/', 'backup'],
   ];

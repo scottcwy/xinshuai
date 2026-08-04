@@ -14,6 +14,7 @@ import {
 
 import { db } from '@/core/db';
 import {
+  assignmentVersionAttachment,
   brand,
   chapter,
   course,
@@ -354,6 +355,11 @@ async function findMediaReference(tx: any, assetId: string) {
       .select({ id: submissionAttachment.id })
       .from(submissionAttachment)
       .where(eq(submissionAttachment.assetId, assetId))
+      .limit(1),
+    tx
+      .select({ id: assignmentVersionAttachment.id })
+      .from(assignmentVersionAttachment)
+      .where(eq(assignmentVersionAttachment.assetId, assetId))
       .limit(1),
     tx
       .select({ id: siteContentDocument.id })

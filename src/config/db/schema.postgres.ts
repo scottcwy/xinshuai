@@ -813,7 +813,7 @@ export const assignmentVersionAttachment = table(
     index('idx_assignment_version_attachment_asset').on(table.assetId),
     check(
       'ck_assignment_version_attachment_type',
-      sql`${table.type} IN ('image', 'video')`
+      sql`${table.type} IN ('image', 'video', 'attachment')`
     ),
   ]
 );
@@ -1024,6 +1024,47 @@ export const mediaUploadRequest = table(
   ]
 );
 
+export const mediaUploadSession = table(
+  'media_upload_session',
+  {
+    id: text('id').primaryKey(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => user.id),
+    kind: text('kind').notNull(),
+    assetId: text('asset_id').references(() => mediaAsset.id),
+    bucketClass: text('bucket_class').notNull(),
+    sourceKey: text('source_key').notNull(),
+    originalName: text('original_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    declaredSizeBytes: bigint('declared_size_bytes', { mode: 'number' }),
+    status: text('status').notNull(),
+    uploadId: text('upload_id'),
+    scopeType: text('scope_type').notNull(),
+    scopeId: text('scope_id').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    confirmedAt: timestamp('confirmed_at'),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    index('idx_media_upload_session_actor_status_created').on(
+      table.actorId,
+      table.status,
+      table.createdAt,
+      table.id
+    ),
+    index('idx_media_upload_session_asset').on(table.assetId),
+    index('idx_media_upload_session_scope').on(table.scopeType, table.scopeId),
+    index('idx_media_upload_session_expiry').on(table.expiresAt),
+  ]
+);
+
 export const workerHeartbeat = table(
   'worker_heartbeat',
   {
@@ -1108,6 +1149,12 @@ export const submission = table(
     attemptNo: integer('attempt_no').notNull(),
     contentHtml: text('content_html').notNull(),
     // Expand-and-contract: nullable until backfill completes; new rows must set it.
+    // Frozen spec §12: Tiptap JSON submission body is the target source of
+    // truth; contentHtml stays as a server-generated compatibility projection.
+    contentDoc: jsonb('content_doc'),
+    documentSchemaVersion: integer('document_schema_version')
+      .notNull()
+      .default(1),
     assignmentVersionId: text('assignment_version_id').references(
       () => assignmentVersion.id
     ),
@@ -1153,6 +1200,7 @@ export const submissionAttachment = table(
       table.submissionId,
       table.assetId
     ),
+    index('idx_submission_attachment_asset').on(table.assetId),
   ]
 );
 
@@ -1552,6 +1600,8 @@ export type MediaJob = typeof mediaJob.$inferSelect;
 export type NewMediaJob = typeof mediaJob.$inferInsert;
 export type MediaUploadRequest = typeof mediaUploadRequest.$inferSelect;
 export type NewMediaUploadRequest = typeof mediaUploadRequest.$inferInsert;
+export type MediaUploadSession = typeof mediaUploadSession.$inferSelect;
+export type NewMediaUploadSession = typeof mediaUploadSession.$inferInsert;
 export type WorkerHeartbeat = typeof workerHeartbeat.$inferSelect;
 export type NewWorkerHeartbeat = typeof workerHeartbeat.$inferInsert;
 export type StorageCapacitySnapshot =

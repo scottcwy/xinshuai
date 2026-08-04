@@ -288,6 +288,13 @@ export const REGISTERED_PERMISSIONS: readonly RegisteredPermission[] = [
     description: '解决系统告警',
   },
   {
+    code: 'operations.read',
+    resource: 'operations',
+    action: 'read',
+    title: '查看系统状态',
+    description: '只读查看系统状态与运维监控',
+  },
+  {
     code: 'exports.read',
     resource: 'exports',
     action: 'read',

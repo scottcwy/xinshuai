@@ -163,7 +163,11 @@ test('submission routes expose the frozen me/admin paths and permission boundari
 test('submission API contract documents immutable payloads and historical read semantics', async () => {
   const api = await read('docs/backend/API.md');
   assert.match(api, /contentHtml/);
+  assert.match(api, /contentDoc/);
+  assert.match(api, /expectedAssignmentVersionId/);
+  // 客户端附件列表不再是安全真源；旧版附件参数显式 400，不静默丢弃
   assert.match(api, /attachmentAssetIds/);
+  assert.match(api, /不会静默丢弃/);
   assert.match(api, /grade/);
   assert.match(api, /FREE_COURSE_REVIEW_FORBIDDEN/);
   assert.match(api, /资格结束或撤销后.*本人历史提交.*可读|历史.*反馈.*可读/);

@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   MessageSquare,
   Plus,
   Undo2,
@@ -18,6 +19,7 @@ import {
   AssignmentDocEditor,
   assignmentDocHasText,
 } from '@/components/assignment-doc-editor';
+import { ReadonlyDoc } from '@/components/editor/readonly-doc';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -272,10 +274,45 @@ export function GradingReviewDialog({
                 <span className="text-muted-foreground text-xs">
                   {formatDate(activeSubmission.submittedAt)}
                 </span>
+                {activeSubmission.courseId &&
+                activeSubmission.assignmentId &&
+                activeSubmission.assignmentVersionId ? (
+                  <a
+                    href={`/admin/courses/${encodeURIComponent(activeSubmission.courseId)}/assignments/${encodeURIComponent(activeSubmission.assignmentId)}/versions/${encodeURIComponent(activeSubmission.assignmentVersionId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                  >
+                    <ExternalLink className="size-3" />
+                    查看原作业
+                  </a>
+                ) : null}
               </div>
-              <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">
-                {activeSubmission.contentHtml || '无文本内容'}
-              </p>
+              {activeSubmission.contentDoc ? (
+                <ReadonlyDoc
+                  doc={activeSubmission.contentDoc}
+                  media={{
+                    scope: {
+                      scope: 'admin',
+                      courseId: activeSubmission.courseId || '',
+                      assignmentId: activeSubmission.assignmentId,
+                    },
+                    assignmentId: activeSubmission.assignmentId,
+                    getMediaUrl: async (assetId, disposition = 'inline') => {
+                      const { apiPost } = await import('@/lib/api-client');
+                      const result = await apiPost<{ url: string }>(
+                        `/api/admin/courses/${encodeURIComponent(activeSubmission.courseId || '')}/assignments/${encodeURIComponent(activeSubmission.assignmentId)}/media/${encodeURIComponent(assetId)}/access`,
+                        { disposition }
+                      );
+                      return result.url;
+                    },
+                  }}
+                />
+              ) : (
+                <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">
+                  {activeSubmission.contentHtml || '无文本内容'}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

@@ -68,15 +68,22 @@ async function getAttachmentContext(tx: any, attachmentId: string) {
   if (!context) {
     throw downloadError('NOT_FOUND', '提交附件不存在');
   }
+  const legacyAttachmentKey =
+    context.asset.kind === 'attachment' &&
+    typeof context.asset.sourceKey === 'string' &&
+    context.asset.sourceKey.startsWith(
+      `attachments/${context.submission.userId}/`
+    );
+  const assignmentMediaKey =
+    typeof context.asset.sourceKey === 'string' &&
+    context.asset.sourceKey.startsWith(
+      `assignment-media/${context.submission.userId}/`
+    );
   if (
-    context.asset.kind !== 'attachment' ||
     context.asset.bucketClass !== 'private-business' ||
     context.asset.status !== 'ready' ||
     context.asset.ownerUserId !== context.submission.userId ||
-    typeof context.asset.sourceKey !== 'string' ||
-    !context.asset.sourceKey.startsWith(
-      `attachments/${context.submission.userId}/`
-    )
+    (!legacyAttachmentKey && !assignmentMediaKey)
   ) {
     throw downloadError('SUBMISSION_ATTACHMENT_NOT_OWNED', '提交附件无权下载');
   }
