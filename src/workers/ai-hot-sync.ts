@@ -34,7 +34,14 @@ async function main() {
     fail(`feed 返回 HTTP ${response.status} ${response.statusText}`);
   }
 
-  const xml = await response.text();
+  let xml: string;
+  try {
+    xml = await response.text();
+  } catch (error) {
+    fail(
+      `读取 feed 响应失败: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
   const items = parseAiHotFeed(xml);
   if (items.length === 0) {
     fail('未解析到任何条目（XML 无效或结构不匹配），不写入任何数据');

@@ -174,7 +174,13 @@ describe(
       assert.equal(new Set(rows.map((row) => row.userId)).size, 1);
       assert.equal(rows[0].userId, ADMIN_ID);
       assert.ok(rows.every((row) => row.status === 'published'));
-      assert.ok(rows.every((row) => row.categories === row.categories));
+      // categories 复用为原文链接：逐条与 feed link 比对
+      const bySlug = new Map(rows.map((row) => [row.slug, row]));
+      for (const item of ITEMS) {
+        const row = bySlug.get(aiHotSlug(item.link));
+        assert.ok(row, `slug 缺失: ${item.link}`);
+        assert.equal(row.categories, item.link);
+      }
     });
 
     it('公开读取返回最新一条，契约完整', async () => {

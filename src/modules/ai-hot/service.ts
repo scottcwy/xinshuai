@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, or } from 'drizzle-orm';
 
 import { ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
@@ -37,7 +37,8 @@ async function getFirstAdminUserId(): Promise<string> {
         eq(role.name, ROLES.ADMIN),
         eq(role.isSystem, true),
         eq(role.status, 'active'),
-        eq(user.isActive, true)
+        eq(user.isActive, true),
+        or(isNull(userRole.expiresAt), gt(userRole.expiresAt, new Date()))
       )
     )
     .orderBy(asc(user.createdAt), asc(user.id))
