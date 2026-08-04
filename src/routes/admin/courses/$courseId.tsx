@@ -106,7 +106,11 @@ import {
 } from './-lessons-section';
 
 function chapterFormValues(chapter: AdminChapter): ChapterFormValues {
-  return { title: chapter.title, sortOrder: String(chapter.sortOrder) };
+  return {
+    title: chapter.title,
+    sortOrder: String(chapter.sortOrder),
+    unlockDay: String(chapter.unlockDay),
+  };
 }
 
 function lessonFormValues(lesson: AdminLesson): LessonFormValues {
@@ -330,6 +334,7 @@ function CourseDetailPage() {
       await chapterMutation.mutateAsync({
         title: value.title.trim(),
         sortOrder: Number(value.sortOrder),
+        unlockDay: Number(value.unlockDay),
       });
     },
   });
@@ -360,6 +365,7 @@ function CourseDetailPage() {
         chapterId: editingChapter.id,
         title: value.title.trim(),
         sortOrder: Number(value.sortOrder),
+        unlockDay: Number(value.unlockDay),
       });
     },
   });
@@ -410,7 +416,11 @@ function CourseDetailPage() {
   });
 
   const chapterMutation = useMutation({
-    mutationFn: (value: { title: string; sortOrder: number }) =>
+    mutationFn: (value: {
+      title: string;
+      sortOrder: number;
+      unlockDay: number;
+    }) =>
       apiPost<unknown>(
         `/api/admin/courses/${encodeURIComponent(courseId)}/chapters`,
         { ...value, expectedDraftVersion: courseQuery.data?.draftVersion }
@@ -463,12 +473,14 @@ function CourseDetailPage() {
       chapterId: string;
       title: string;
       sortOrder: number;
+      unlockDay: number;
     }) =>
       apiPatch<unknown>(
         `/api/admin/chapters/${encodeURIComponent(value.chapterId)}`,
         {
           title: value.title,
           sortOrder: value.sortOrder,
+          unlockDay: value.unlockDay,
           expectedDraftVersion: courseQuery.data?.draftVersion,
         }
       ),

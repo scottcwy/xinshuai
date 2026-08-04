@@ -26,6 +26,12 @@ function numberValue(value: unknown, fallback = 0) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+function positiveIntValue(value: unknown, fallback = 1) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1
+    ? value
+    : fallback;
+}
+
 function booleanValue(value: unknown, fallback = false) {
   return typeof value === 'boolean' ? value : fallback;
 }
@@ -48,6 +54,7 @@ export interface AdminChapter {
   courseId: string;
   title: string;
   sortOrder: number;
+  unlockDay: number;
   createdAt: string | null;
   updatedAt: string | null;
   lessons: AdminLesson[];
@@ -152,6 +159,7 @@ export function normalizeAdminChapter(input: unknown): AdminChapter {
     courseId: stringValue(valueOf(item, 'courseId', 'course_id')),
     title: stringValue(item.title),
     sortOrder: numberValue(valueOf(item, 'sortOrder', 'sort_order')),
+    unlockDay: positiveIntValue(valueOf(item, 'unlockDay', 'unlock_day'), 1),
     createdAt: nullableString(valueOf(item, 'createdAt', 'created_at')),
     updatedAt: nullableString(valueOf(item, 'updatedAt', 'updated_at')),
     lessons,

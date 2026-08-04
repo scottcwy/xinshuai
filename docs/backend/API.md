@@ -536,6 +536,9 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
       "id": "chapter-id",
       "title": "章节标题",
       "sortOrder": 0,
+      "unlockDay": 1,
+      "unlockAt": "2026-08-03T16:00:00.000Z",
+      "unlockState": "unlocked",
       "lessons": [
         {
           "id": "lesson-id",
@@ -550,6 +553,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   ]
 }
 ```
+
+每章带 `unlockDay`（正整数，缺失/非法默认 1）、`unlockAt`（第 unlockDay 个有效授权自然日的北京时间零点，ISO 瞬时；不可达为 `null`）和 `unlockState: 'unlocked' | 'locked'`。锁定章的 `lessons` 只返回 `{ id, title }`，不返回 `description`、`assignmentIds`、`isRequired`、`sortOrder`；已解锁章返回完整小节。免费课程不参与解锁，`unlockState` 恒为 `unlocked`、`unlockAt` 为 `null`。解锁计算全部在服务端按 `Asia/Shanghai`（UTC+8）进行，禁用浏览器本地时间。
 
 `GET /api/me/lessons/:lessonId` 成功返回：
 
@@ -566,7 +571,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 }
 ```
 
-`assignments` 按当前发布快照中的 `lesson_assignment.sort_order` 返回；每项包含 `{ id, versionId, name, contentDoc, contentHtml, contentText, attachments }`。接口不得返回永久 R2 URL、HLS 地址或播放 token。接口要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求 `emailVerified=true`，关闭时 active 未验证用户也可访问。受限课程详情和小节内容仍要求有效资格。课程或小节软删除返回 `404 NOT_FOUND`，未发布课程返回 `409 COURSE_NOT_PUBLISHED`，历史受限课程内容读取返回 `403 COURSE_ACCESS_REQUIRED`。
+`assignments` 按当前发布快照中的 `lesson_assignment.sort_order` 返回；每项包含 `{ id, versionId, name, contentDoc, contentHtml, contentText, attachments }`。接口不得返回永久 R2 URL、HLS 地址或播放 token。接口要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求 `emailVerified=true`，关闭时 active 未验证用户也可访问。受限课程详情和小节内容仍要求有效资格。课程或小节软删除返回 `404 NOT_FOUND`，未发布课程返回 `409 COURSE_NOT_PUBLISHED`，历史受限课程内容读取返回 `403 COURSE_ACCESS_REQUIRED`；受限课程当前有效资格下，所属章节尚未按自然日解锁时，小节内容读取返回 `403 LESSON_LOCKED`。
 
 ### 学习进度
 
@@ -579,7 +584,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 }
 ```
 
-`completed` 为可选 boolean；`positionSeconds` 为可选非负整数秒。提交位置时，服务端从关联媒体资产读取 `durationSeconds`；已知时必须满足 `positionSeconds <= durationSeconds`，未知时只接受 `0`。`completed=true` 后不得被普通进度上报回退为 `false`。进度写入只允许当前用户自己的已发布课程，并在一个事务中更新相关进度记录。
+`completed` 为可选 boolean；`positionSeconds` 为可选非负整数秒。提交位置时，服务端从关联媒体资产读取 `durationSeconds`；已知时必须满足 `positionSeconds <= durationSeconds`，未知时只接受 `0`。`completed=true` 后不得被普通进度上报回退为 `false`。进度写入只允许当前用户自己的已发布课程，并在一个事务中更新相关进度记录。受限课程当前有效资格下，所属章节尚未解锁时返回 `403 LESSON_LOCKED`。
 
 成功返回：
 
@@ -618,7 +623,17 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 
 manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web 应用请求日志只记录 method 和不含 query 的 pathname，并将学员 manifest 路径固定规范化为 `/api/me/playback/[REDACTED]/manifest.m3u8`。应用日志、错误上报、反向代理和 CDN 不得记录原始 token、Cookie、manifest 内容或已签名分片 URL；仓库外的 access log 配置按 `DEPLOYMENT.md` 作为生产阻断项验收。
 
-错误码包括 `403 COURSE_ACCESS_REQUIRED`、`404 NOT_FOUND`、`409 COURSE_NOT_PUBLISHED`、`409 MEDIA_NOT_READY` 和 `400 PLAYBACK_TOKEN_INVALID`；过期、签名错误、用户不匹配或资源不匹配统一使用 `PLAYBACK_TOKEN_INVALID`，不得泄露 token 内容。
+错误码包括 `403 COURSE_ACCESS_REQUIRED`、`403 LESSON_LOCKED`、`404 NOT_FOUND`、`409 COURSE_NOT_PUBLISHED`、`409 MEDIA_NOT_READY` 和 `400 PLAYBACK_TOKEN_INVALID`；过期、签名错误、用户不匹配或资源不匹配统一使用 `PLAYBACK_TOKEN_INVALID`，不得泄露 token 内容。播放令牌签发时校验章节解锁状态；manifest 读取不逐次查库，依赖已签发 token 的既有校验。
+
+### 受限课程自然日解锁（方案 C）
+
+- 锚点 = 该用户该课程全部授权记录（含已撤销/已过期）中最早 `startsAt`；首次获得权限那天 = 第 1 天。授权行只更新不删除。
+- 进度 = 累计“授权有效自然日”：每张授权有效区间 `[startsAt, min(expiresAt, now, revokedAt))`，合并去重叠后按北京时间自然日去重累计 = `elapsedDays`。过期/撤销期间无授权的日子不计入（暂停），重购从暂停处继续。
+- 解锁判定：`unlockDay <= elapsedDays`。
+- 预计解锁日期：从锚点累计满第 `unlockDay` 个有效授权自然日的日期（北京时间零点）。
+- 时区固定 `Asia/Shanghai`（UTC+8），服务端计算，禁用浏览器本地时间；`unlockDay` 缺失/非法默认 1（存量快照兼容）。
+- `chapter.unlock_day` 默认 1 保证存量课程行为不变；章节编辑 UI 支持设置正整数 `unlockDay`，草稿→发布生效。
+- 服务端门禁统一返回 `403 LESSON_LOCKED`：小节详情、进度写入、播放令牌签发、课程作业列表（只列已解锁章节作业）、作业详情、提交读取/创建、作业附件访问、提交附件下载令牌。
 
 ## 课程访问资格
 
@@ -722,7 +737,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 
 `accessState` 只允许 `available/historical`。免费课程或有效 restricted 资格返回 `available`；restricted 资格失效后，只有作业存在本人历史提交时返回 `historical`，否则返回 `403 COURSE_ACCESS_REQUIRED`。接口不返回他人提交或管理字段。
 
-`GET /api/me/courses/:courseId/assignments` 返回 `{ accessState, items }`，`items` 元素与上述作业摘要相同。当前实现按发布快照中的小节绑定展开；同一作业绑定多个小节时会按绑定重复返回，并保留各绑定的 `lessonId/lessonTitle`。有效访问返回全部绑定行；historical 访问只返回当前用户已有提交对应的绑定行，用于资格失效后发现历史提交和批改。课程级去重/分组语义尚未冻结，见 [Dashboard 后端阻塞清单](../dashboard/BACKEND-BLOCKERS.md)。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
+`GET /api/me/courses/:courseId/assignments` 返回 `{ accessState, items }`，`items` 元素与上述作业摘要相同。当前实现按发布快照中的小节绑定展开；同一作业绑定多个小节时会按绑定重复返回，并保留各绑定的 `lessonId/lessonTitle`。有效访问只返回已解锁章节对应的绑定行（受限课程按自然日解锁过滤，列表接口本身不返回 403）；historical 访问只返回当前用户已有提交对应的绑定行，用于资格失效后发现历史提交和批改。作业详情、提交读取/创建、作业附件访问和提交附件下载令牌在“有效资格 + 章节未解锁”时返回 `403 LESSON_LOCKED`；历史提交仍可读。课程级去重/分组语义尚未冻结，见 [Dashboard 后端阻塞清单](../dashboard/BACKEND-BLOCKERS.md)。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
 
 `GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；已撤回的批改不会出现在学员端列表（响应形状保留 `invalidatedAt` 字段，恒为 `null`）。不返回教师邮箱、内部角色、权限或其他管理字段。
 

@@ -174,3 +174,58 @@ describe('learner assignment and account contracts', () => {
     assert.match(source, /`\$\{pathname\}\$\{search\}\$\{hash\}`/);
   });
 });
+
+describe('learner locked chapters and admin preview', () => {
+  it('blocks entry to locked chapters from the directory', () => {
+    const source = read(
+      'src/routes/learn/courses/$courseId/lessons/$lessonId.tsx'
+    );
+    assert.match(source, /chapterUnlockState === 'locked'/);
+    assert.match(source, /章节尚未解锁/);
+    assert.match(source, /formatUnlockHint/);
+    assert.match(
+      source,
+      /enabled: Boolean\(summary && !historical && !lockedLesson\)/
+    );
+  });
+
+  it('course outline shows unlock hints and never links locked lessons', () => {
+    const source = read('src/components/learner/course-outline.tsx');
+    assert.match(source, /第 \{chapter\.unlockDay\} 天 · 尚未解锁/);
+    assert.match(source, /formatUnlockHint\(chapter\)/);
+    assert.match(source, /if \(historical \|\| locked\)/);
+    assert.match(source, /Lock className="size-3\.5 text-white\/30"/);
+  });
+
+  it('preview mode suppresses progress, playback, and submission writes', () => {
+    const lesson = read(
+      'src/routes/learn/courses/$courseId/lessons/$lessonId.tsx'
+    );
+    assert.match(lesson, /useLearnerPreviewPermission/);
+    assert.match(lesson, /lesson\.videoAssetId && !preview/);
+    assert.match(lesson, /readOnly=\{preview\}/);
+    assert.match(lesson, /预览模式不写入学习进度/);
+    const workspace = read('src/components/learner/assignment-workspace.tsx');
+    assert.match(workspace, /readOnly = false/);
+    assert.match(workspace, /管理员预览模式（只读）/);
+    assert.match(workspace, /不发起作业提交、附件上传或下载授权/);
+  });
+
+  it('learner shell shows the read-only banner and a return link', () => {
+    const shell = read('src/components/learner/learner-shell.tsx');
+    assert.match(shell, /useLearnerPreviewPermission/);
+    assert.match(shell, /管理员预览模式（只读）/);
+    assert.match(shell, /返回后台/);
+    assert.match(shell, /href="\/admin"/);
+    assert.match(shell, /退出预览/);
+  });
+
+  it('admin dashboard exposes the student preview entry', () => {
+    const admin = read('src/routes/admin/route.tsx');
+    assert.match(admin, /href: '\/learn\?preview=1'/);
+    assert.match(admin, /m\['admin\.nav\.learner_preview'\]\(\)/);
+    const hook = read('src/hooks/use-learner-preview.ts');
+    assert.match(hook, /preview/);
+    assert.match(hook, /admin\.access/);
+  });
+});

@@ -143,6 +143,11 @@ function AdminLayout() {
           label: m['admin.nav.learner_progress'](),
           requirePermission: 'progress.read',
         },
+        {
+          href: '/learn?preview=1',
+          label: m['admin.nav.learner_preview'](),
+          requirePermission: 'admin.access',
+        },
       ],
     },
 

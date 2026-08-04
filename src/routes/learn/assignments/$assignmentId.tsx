@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Link } from '@/core/i18n/navigation';
 import { apiGet } from '@/lib/api-client';
 import type { LearnerAssignmentSummary } from '@/lib/learner-academy';
+import { useLearnerPreviewPermission } from '@/hooks/use-learner-preview';
 import { AssignmentWorkspace } from '@/components/learner/assignment-workspace';
 import {
   LearnerLoading,
@@ -17,6 +18,7 @@ export const Route = createFileRoute('/learn/assignments/$assignmentId')({
 
 function LearnerAssignmentPage() {
   const { assignmentId } = Route.useParams();
+  const { preview } = useLearnerPreviewPermission();
   const assignmentQuery = useQuery({
     queryKey: ['learner-assignment', assignmentId],
     queryFn: () =>
@@ -65,6 +67,7 @@ function LearnerAssignmentPage() {
           assignmentId={assignmentId}
           assignment={assignmentQuery.data.assignment}
           historical={assignmentQuery.data.accessState === 'historical'}
+          readOnly={preview}
         />
       </div>
     </main>

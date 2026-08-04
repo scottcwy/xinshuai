@@ -928,6 +928,7 @@ export const chapter = table(
       .references(() => course.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     sortOrder: integer('sort_order').default(0).notNull(),
+    unlockDay: integer('unlock_day').default(1).notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sqliteNowMs)
       .notNull(),

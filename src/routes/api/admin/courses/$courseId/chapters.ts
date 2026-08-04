@@ -38,24 +38,25 @@ async function POST({
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
+    const values = (body || {}) as Record<string, unknown>;
+    const unlockDay = values.unlockDay;
     if (
-      !body ||
-      typeof body !== 'object' ||
-      typeof (body as Record<string, unknown>).title !== 'string' ||
-      !Number.isInteger(
-        (body as Record<string, unknown>).expectedDraftVersion
-      ) ||
-      ((body as Record<string, unknown>).sortOrder !== undefined &&
-        !Number.isInteger((body as Record<string, unknown>).sortOrder))
+      typeof values.title !== 'string' ||
+      !Number.isInteger(values.expectedDraftVersion) ||
+      (values.sortOrder !== undefined && !Number.isInteger(values.sortOrder)) ||
+      (unlockDay !== undefined &&
+        (typeof unlockDay !== 'number' ||
+          !Number.isInteger(unlockDay) ||
+          unlockDay < 1))
     ) {
       return respErr('VALIDATION_ERROR', '章节参数无效');
     }
-    const values = body as Record<string, unknown>;
     return respData(
       await createChapter({
         courseId: params.courseId,
         title: values.title as string,
         sortOrder: values.sortOrder as number | undefined,
+        unlockDay: values.unlockDay as number | undefined,
         expectedDraftVersion: values.expectedDraftVersion,
         actorId: current.user.id,
         auditContext: requestAuditContext(request),

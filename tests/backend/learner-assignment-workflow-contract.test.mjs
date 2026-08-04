@@ -96,8 +96,9 @@ test('learner lesson page renders every ordered assignment independently', async
   ]);
 
   assert.match(types, /assignments: LearnerAssignment\[\]/);
-  assert.match(types, /assignmentIds: string\[\]/);
+  // 冻结 Spec：锁定章课时仅返回标题，assignmentIds 变为可选；目录用空数组兜底渲染。
+  assert.match(types, /assignmentIds\?: string\[\]/);
   assert.match(route, /lesson\.assignments\.map/);
-  assert.match(outline, /lesson\.assignmentIds\.length/);
+  assert.match(outline, /\(lesson\.assignmentIds \?\? \[\]\)\.length/);
   assert.doesNotMatch(route, /lesson\.assignment\.id/);
 });

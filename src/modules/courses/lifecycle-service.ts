@@ -10,6 +10,7 @@ import {
   lesson,
   lessonAssignment,
 } from '@/config/db/schema';
+import { parseUnlockDay } from '@/lib/course-unlock';
 import { getUuid } from '@/lib/hash';
 
 export type CourseLifecycleAuditContext = {
@@ -42,6 +43,7 @@ export type PublishedChapter = {
   courseId: string;
   title: string;
   sortOrder: number;
+  unlockDay: number;
   lessons: PublishedLesson[];
 };
 
@@ -96,7 +98,15 @@ export function parsePublishedCourseSnapshot(
   ) {
     throw lifecycleError('COURSE_SNAPSHOT_INVALID', '课程发布快照损坏');
   }
-  return parsed as PublishedCourseSnapshot;
+  const normalized = parsed as PublishedCourseSnapshot;
+  return {
+    ...normalized,
+    // 存量快照兼容：unlockDay 缺失/非法默认 1。
+    chapters: normalized.chapters.map((chapter) => ({
+      ...chapter,
+      unlockDay: parseUnlockDay(chapter.unlockDay),
+    })),
+  };
 }
 
 async function writeCourseAudit(
@@ -314,6 +324,7 @@ async function loadDraftSnapshot(tx: any, targetCourse: any) {
       courseId: item.courseId,
       title: item.title,
       sortOrder: item.sortOrder,
+      unlockDay: parseUnlockDay(item.unlockDay),
       lessons: lessonsByChapter.get(item.id) || [],
     })),
   } satisfies PublishedCourseSnapshot;
@@ -510,6 +521,7 @@ export async function findPublishedLesson(tx: any, lessonId: string) {
         accessPolicy: published.snapshot.accessPolicy,
         courseVersionId: published.versionId,
         courseVersionNo: published.versionNo,
+        chapterUnlockDay: parseUnlockDay(publishedChapter.unlockDay),
       };
     }
   }

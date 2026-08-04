@@ -15,12 +15,14 @@ import { apiGet, apiPut, type PageResult } from '@/lib/api-client';
 import {
   flattenCourseLessons,
   formatChinaDate,
+  formatUnlockHint,
   mergeLessonProgress,
   type LearnerCourseDetail,
   type LearnerLessonDetail,
   type LessonProgress,
 } from '@/lib/learner-academy';
 import { useAllLearnerCourses } from '@/hooks/use-learner-courses';
+import { useLearnerPreviewPermission } from '@/hooks/use-learner-preview';
 import { AssignmentWorkspace } from '@/components/learner/assignment-workspace';
 import { CourseOutline } from '@/components/learner/course-outline';
 import { HlsLessonPlayer } from '@/components/learner/hls-player';
@@ -48,6 +50,7 @@ function LearnerLessonPage() {
   const queryClient = useQueryClient();
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const { preview } = useLearnerPreviewPermission();
   const coursesQuery = useAllLearnerCourses();
   const summary = coursesQuery.data?.items.find(
     (course) => course.id === courseId
@@ -65,10 +68,14 @@ function LearnerLessonPage() {
     enabled: Boolean(summary),
     retry: false,
   });
+  const lockedLesson =
+    structureQuery.data?.chapters.find((chapter) =>
+      chapter.lessons.some((lesson) => lesson.id === lessonId)
+    )?.unlockState === 'locked';
   const lessonQuery = useQuery({
     queryKey: ['learner-lesson', lessonId],
     queryFn: () => apiGet<LearnerLessonDetail>(`/api/me/lessons/${lessonId}`),
-    enabled: Boolean(summary && !historical),
+    enabled: Boolean(summary && !historical && !lockedLesson),
     retry: false,
   });
   const progressQuery = useQuery({
@@ -182,6 +189,22 @@ function LearnerLessonPage() {
       />
     );
   }
+  const lockedChapter = course.chapters.find(
+    (chapter) => chapter.id === current.chapterId
+  );
+  if (current.chapterUnlockState === 'locked') {
+    return (
+      <LessonBlocked
+        title="章节尚未解锁"
+        description={
+          lockedChapter
+            ? formatUnlockHint(lockedChapter)
+            : '该章节按自然日解锁，暂不可进入。'
+        }
+        courseId={courseId}
+      />
+    );
+  }
 
   const outline = (
     <CourseOutline
@@ -268,7 +291,7 @@ function LearnerLessonPage() {
           </span>
         </nav>
 
-        {lesson.videoAssetId ? (
+        {lesson.videoAssetId && !preview ? (
           <div className="mt-5 lg:mt-4">
             <HlsLessonPlayer
               key={lessonId}
@@ -277,6 +300,11 @@ function LearnerLessonPage() {
               onSavePosition={savePosition}
               onSyncError={handleSyncError}
             />
+          </div>
+        ) : null}
+        {lesson.videoAssetId && preview ? (
+          <div className="mt-5 border border-white/10 bg-white/[0.03] p-4 text-sm text-white/48">
+            预览模式不发起播放授权，视频仅以目录展示。
           </div>
         ) : null}
 
@@ -301,30 +329,36 @@ function LearnerLessonPage() {
             <p className="mt-4 text-sm text-white/35">本小节暂无文字说明。</p>
           )}
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={
-                current.state === 'completed' || progressMutation.isPending
-              }
-              onClick={() =>
-                progressMutation.mutate({
-                  completed: true,
-                  positionSeconds: current.positionSeconds,
-                })
-              }
-              className="inline-flex min-h-11 items-center gap-2 rounded-md bg-white px-4 text-sm font-semibold text-[#09060e] disabled:bg-[#1a976f] disabled:text-white"
-            >
-              <Check className="size-4" />
-              {current.state === 'completed' ? '已完成' : '标记为已完成'}
-            </button>
-            {current.completedAt ? (
-              <span className="text-xs text-white/40">
-                完成于 {formatChinaDate(current.completedAt)}
-              </span>
-            ) : null}
-          </div>
-          {syncError ? (
+          {preview ? (
+            <div className="mt-6 border border-white/10 bg-white/[0.03] p-4 text-sm text-white/48">
+              预览模式不写入学习进度。
+            </div>
+          ) : (
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={
+                  current.state === 'completed' || progressMutation.isPending
+                }
+                onClick={() =>
+                  progressMutation.mutate({
+                    completed: true,
+                    positionSeconds: current.positionSeconds,
+                  })
+                }
+                className="inline-flex min-h-11 items-center gap-2 rounded-md bg-white px-4 text-sm font-semibold text-[#09060e] disabled:bg-[#1a976f] disabled:text-white"
+              >
+                <Check className="size-4" />
+                {current.state === 'completed' ? '已完成' : '标记为已完成'}
+              </button>
+              {current.completedAt ? (
+                <span className="text-xs text-white/40">
+                  完成于 {formatChinaDate(current.completedAt)}
+                </span>
+              ) : null}
+            </div>
+          )}
+          {!preview && syncError ? (
             <div
               role="alert"
               className="mt-4 flex flex-wrap items-center gap-3 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-3 text-sm text-white/62"
@@ -354,13 +388,16 @@ function LearnerLessonPage() {
             <AssignmentWorkspace
               assignmentId={assignment.id}
               assignment={assignment}
+              readOnly={preview}
             />
-            <Link
-              href={`/learn/assignments/${assignment.id}`}
-              className="mt-4 inline-flex text-sm font-semibold text-[#a7a9ff]"
-            >
-              在独立页打开作业
-            </Link>
+            {!preview ? (
+              <Link
+                href={`/learn/assignments/${assignment.id}`}
+                className="mt-4 inline-flex text-sm font-semibold text-[#a7a9ff]"
+              >
+                在独立页打开作业
+              </Link>
+            ) : null}
           </div>
         ))}
 

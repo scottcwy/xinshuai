@@ -14,16 +14,22 @@ export interface LearnerCourseSummary {
 export interface CourseLesson {
   id: string;
   title: string;
+  /** 锁定章课时仅返回标题；可用性见所属章节 unlockState。 */
   description?: string;
-  assignmentIds: string[];
-  isRequired: boolean;
-  sortOrder: number;
+  assignmentIds?: string[];
+  isRequired?: boolean;
+  sortOrder?: number;
 }
+
+export type ChapterUnlockState = 'unlocked' | 'locked';
 
 export interface CourseChapter {
   id: string;
   title: string;
   sortOrder: number;
+  unlockDay: number;
+  unlockAt: string | null;
+  unlockState: ChapterUnlockState;
   lessons: CourseLesson[];
 }
 
@@ -51,6 +57,9 @@ export interface FlatCourseLesson extends CourseLesson {
   chapterId: string;
   chapterTitle: string;
   chapterSortOrder: number;
+  chapterUnlockDay: number;
+  chapterUnlockAt: string | null;
+  chapterUnlockState: ChapterUnlockState;
   previousLessonId: string | null;
   nextLessonId: string | null;
 }
@@ -222,12 +231,21 @@ export function flattenCourseLessons(
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
     .flatMap((chapter) =>
       [...chapter.lessons]
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+        .sort(
+          (a, b) =>
+            (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id)
+        )
         .map((lesson) => ({
           ...lesson,
+          isRequired: lesson.isRequired ?? false,
+          sortOrder: lesson.sortOrder ?? 0,
+          assignmentIds: lesson.assignmentIds ?? [],
           chapterId: chapter.id,
           chapterTitle: chapter.title,
           chapterSortOrder: chapter.sortOrder,
+          chapterUnlockDay: chapter.unlockDay,
+          chapterUnlockAt: chapter.unlockAt,
+          chapterUnlockState: chapter.unlockState,
         }))
     );
 
@@ -236,6 +254,21 @@ export function flattenCourseLessons(
     previousLessonId: sorted[index - 1]?.id ?? null,
     nextLessonId: sorted[index + 1]?.id ?? null,
   }));
+}
+
+export function isChapterLocked(unlockState: ChapterUnlockState | undefined) {
+  return unlockState === 'locked';
+}
+
+/** 锁定章提示：第 N 天 / 预计解锁日期 / 尚未解锁。 */
+export function formatUnlockHint(
+  chapter: Pick<CourseChapter, 'unlockDay' | 'unlockAt' | 'unlockState'>
+) {
+  const day = `第 ${chapter.unlockDay} 天`;
+  const when = chapter.unlockAt
+    ? `预计 ${formatChinaDate(chapter.unlockAt)} 解锁`
+    : '预计不可达';
+  return `${day} · ${when} · 尚未解锁`;
 }
 
 export function mergeLessonProgress(

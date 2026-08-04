@@ -56,10 +56,12 @@ export function AssignmentWorkspace({
   assignmentId,
   assignment,
   historical = false,
+  readOnly = false,
 }: {
   assignmentId: string;
   assignment?: LearnerAssignment | null;
   historical?: boolean;
+  readOnly?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -218,7 +220,7 @@ export function AssignmentWorkspace({
         </p>
       ) : null}
 
-      {assignment?.attachments.length ? (
+      {assignment?.attachments.length && !readOnly ? (
         <ul className="mt-4 flex flex-wrap gap-2" aria-label="作业附件">
           {assignment.attachments.map((attachment) => (
             <li key={attachment.id}>
@@ -228,7 +230,11 @@ export function AssignmentWorkspace({
         </ul>
       ) : null}
 
-      {accessEnded ? (
+      {readOnly ? (
+        <div className="mt-6 border border-white/10 bg-white/[0.025] p-4 text-sm leading-6 text-white/48">
+          管理员预览模式（只读）：不发起作业提交、附件上传或下载授权。
+        </div>
+      ) : accessEnded ? (
         <div className="mt-6 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-4 text-sm leading-6 text-white/65">
           课程访问资格已结束。你可查看历史提交和批改，但不能新建提交。
         </div>
@@ -421,7 +427,11 @@ export function AssignmentWorkspace({
         ) : null}
         <div className="mt-4 space-y-3">
           {submissionsQuery.data?.items.map((submission) => (
-            <SubmissionItem key={submission.id} submission={submission} />
+            <SubmissionItem
+              key={submission.id}
+              submission={submission}
+              readOnly={readOnly}
+            />
           ))}
         </div>
         {(submissionsQuery.data?.total ?? 0) > 10 ? (
@@ -450,7 +460,13 @@ export function AssignmentWorkspace({
   );
 }
 
-function SubmissionItem({ submission }: { submission: AssignmentSubmission }) {
+function SubmissionItem({
+  submission,
+  readOnly = false,
+}: {
+  submission: AssignmentSubmission;
+  readOnly?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const reviewsQuery = useQuery({
     queryKey: ['learner-submission-reviews', submission.id],
@@ -476,7 +492,7 @@ function SubmissionItem({ submission }: { submission: AssignmentSubmission }) {
         className="mt-3 line-clamp-4 text-sm leading-6 break-words text-white/58"
         dangerouslySetInnerHTML={{ __html: submission.contentHtml }}
       />
-      {submission.attachments.length ? (
+      {submission.attachments.length && !readOnly ? (
         <ul className="mt-3 flex flex-wrap gap-2">
           {submission.attachments.map((attachment) => (
             <li key={attachment.id}>

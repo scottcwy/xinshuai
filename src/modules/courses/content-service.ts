@@ -48,6 +48,14 @@ function contentError(code: string, message: string): CourseContentError {
   return error;
 }
 
+function normalizeChapterUnlockDay(value: unknown): number {
+  if (value === undefined) return 1;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw contentError('VALIDATION_ERROR', 'unlockDay 必须是正整数');
+  }
+  return value;
+}
+
 function isUniqueConflict(error: unknown) {
   const typed = error as { code?: unknown; constraint?: unknown } | null;
   return (
@@ -369,12 +377,14 @@ export async function createChapter(input: {
   courseId: string;
   title: string;
   sortOrder?: number;
+  unlockDay?: number;
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
 }) {
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '章节标题不能为空');
+  const unlockDay = normalizeChapterUnlockDay(input.unlockDay);
   return db().transaction(async (tx: any) => {
     await getCourseOrThrow(tx, input.courseId);
     const chapterId = getUuid();
@@ -384,7 +394,12 @@ export async function createChapter(input: {
       actorId: input.actorId,
       action: 'course.chapter.create',
       before: null,
-      after: { id: chapterId, title, sortOrder: input.sortOrder ?? 0 },
+      after: {
+        id: chapterId,
+        title,
+        sortOrder: input.sortOrder ?? 0,
+        unlockDay,
+      },
       auditContext: input.auditContext,
     });
     const [result] = await tx
@@ -394,6 +409,7 @@ export async function createChapter(input: {
         courseId: input.courseId,
         title,
         sortOrder: input.sortOrder ?? 0,
+        unlockDay,
       })
       .returning();
     return result;
@@ -415,6 +431,7 @@ export async function updateChapter(input: {
   chapterId: string;
   title?: string;
   sortOrder?: number;
+  unlockDay?: number;
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
@@ -423,11 +440,16 @@ export async function updateChapter(input: {
   if (input.title !== undefined && !title) {
     throw contentError('VALIDATION_ERROR', '章节标题不能为空');
   }
+  const unlockDay =
+    input.unlockDay === undefined
+      ? undefined
+      : normalizeChapterUnlockDay(input.unlockDay);
   return db().transaction(async (tx: any) => {
     const targetChapter = await getChapterOrThrow(tx, input.chapterId);
     const changes = {
       ...(title !== undefined ? { title } : {}),
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+      ...(unlockDay !== undefined ? { unlockDay } : {}),
     };
     await advanceCourseDraft(tx, {
       courseId: targetChapter.courseId,

@@ -936,5 +936,6 @@
   "learner.assignment.attach": "添加附件",
   "learner.assignment.submit": "提交作业",
   "learner.assignment.history": "提交历史",
-  "learner.assignment.access_ended": "课程访问资格已结束。你可查看历史提交和批改，但不能新建提交。"
+  "learner.assignment.access_ended": "课程访问资格已结束。你可查看历史提交和批改，但不能新建提交。",
+  "admin.nav.learner_preview": "学生端预览"
 }

@@ -46,7 +46,7 @@ Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 
 | `course`                        | `title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, is_published, sort_order, deleted_at`                                                    |
 | `course_version`                | `course_id, version_no, draft_version, title, category, excerpt, content_html, cover_asset_id, access_policy, access_days, sort_order, snapshot_json, created_by, created_at` |
 | `course_teacher`                | `course_id, teacher_user_id, assigned_by, created_at`                                                                                                                         |
-| `chapter`                       | `course_id, title, sort_order, deleted_at`                                                                                                                                    |
+| `chapter`                       | `course_id, title, sort_order, unlock_day (default 1), deleted_at`                                                                                                            |
 | `lesson`                        | `chapter_id, title, description, video_asset_id, assignment_id (legacy), is_required, sort_order, deleted_at`                                                                 |
 | `lesson_assignment`             | `lesson_id, assignment_id, sort_order, created_by, created_at`                                                                                                                |
 | `assignment`                    | `course_id, name/content_html/content_text (legacy mirror), current_version_id, published_version_id, available_from, due_at, max_attempts, created_by, deleted_at`           |

@@ -16,12 +16,18 @@ import {
   serializeDocToHtml,
   serializeDocToText,
 } from '@/modules/assignments/policy';
-import { hasActiveCourseAccess } from '@/modules/course-access/service';
+import {
+  getCourseElapsedDays,
+  hasActiveCourseAccess,
+  isCourseChapterUnlocked,
+  listAllCourseAccessGrants,
+} from '@/modules/course-access/service';
 import {
   findPublishedLesson,
   loadPublishedCourseSnapshot,
   type PublishedChapter,
 } from '@/modules/courses/lifecycle-service';
+import { computeChapterUnlock, parseUnlockDay } from '@/lib/course-unlock';
 
 import { assertPositionWithinDuration, assertProgressPayload } from './policy';
 
@@ -209,6 +215,11 @@ export async function getLearnerCourse(
     const targetCourse = await getCourseOrThrow(tx, courseId);
     await assertCourseContentAccess(tx, userId, targetCourse, now);
 
+    const grants =
+      targetCourse.accessPolicy === 'restricted'
+        ? await listAllCourseAccessGrants(tx, userId, courseId)
+        : [];
+
     return {
       id: targetCourse.id,
       title: targetCourse.title,
@@ -216,21 +227,37 @@ export async function getLearnerCourse(
       excerpt: targetCourse.excerpt,
       coverAssetId: targetCourse.coverAssetId,
       accessPolicy: targetCourse.accessPolicy,
-      chapters: targetCourse.chapters.map((item: any) => ({
-        id: item.id,
-        title: item.title,
-        sortOrder: item.sortOrder,
-        lessons: item.lessons.map((publishedLesson: any) => ({
-          id: publishedLesson.id,
-          title: publishedLesson.title,
-          description: publishedLesson.description,
-          assignmentIds: publishedLesson.assignments.map(
-            (binding: any) => binding.assignmentId
-          ),
-          isRequired: publishedLesson.isRequired,
-          sortOrder: publishedLesson.sortOrder,
-        })),
-      })),
+      chapters: targetCourse.chapters.map((item: any) => {
+        const unlockDay = parseUnlockDay(item.unlockDay);
+        const unlock =
+          targetCourse.accessPolicy === 'free'
+            ? { unlockState: 'unlocked' as const, unlockAt: null }
+            : computeChapterUnlock(grants, unlockDay, now);
+        const locked = unlock.unlockState === 'locked';
+        return {
+          id: item.id,
+          title: item.title,
+          sortOrder: item.sortOrder,
+          unlockDay,
+          unlockAt: unlock.unlockAt,
+          unlockState: locked ? ('locked' as const) : ('unlocked' as const),
+          lessons: locked
+            ? item.lessons.map((publishedLesson: any) => ({
+                id: publishedLesson.id,
+                title: publishedLesson.title,
+              }))
+            : item.lessons.map((publishedLesson: any) => ({
+                id: publishedLesson.id,
+                title: publishedLesson.title,
+                description: publishedLesson.description,
+                assignmentIds: publishedLesson.assignments.map(
+                  (binding: any) => binding.assignmentId
+                ),
+                isRequired: publishedLesson.isRequired,
+                sortOrder: publishedLesson.sortOrder,
+              })),
+        };
+      }),
     };
   });
 }
@@ -250,6 +277,7 @@ type LearnerLessonContext = {
   sortOrder: number;
   courseId: string;
   accessPolicy: string;
+  chapterUnlockDay: number;
   isPublished: boolean;
   assignments: Array<{
     id: string;
@@ -266,6 +294,27 @@ type LearnerLessonContext = {
     }>;
   }>;
 };
+
+async function assertLessonUnlocked(
+  query: any,
+  userId: string,
+  context: Pick<
+    LearnerLessonContext,
+    'accessPolicy' | 'courseId' | 'chapterUnlockDay'
+  >,
+  now: Date
+) {
+  if (context.accessPolicy !== 'restricted') return;
+  const elapsedDays = await getCourseElapsedDays(
+    query,
+    userId,
+    context.courseId,
+    now
+  );
+  if (!isCourseChapterUnlocked(context.chapterUnlockDay, elapsedDays)) {
+    throw learningError('LESSON_LOCKED', '章节尚未解锁');
+  }
+}
 
 async function getLearnerLessonContext(query: any, lessonId: string) {
   const publishedLesson = await findPublishedLesson(query, lessonId);
@@ -378,6 +427,7 @@ async function getLearnerLessonContext(query: any, lessonId: string) {
     sortOrder: publishedLesson.sortOrder,
     courseId: publishedLesson.courseId,
     accessPolicy: publishedLesson.accessPolicy,
+    chapterUnlockDay: publishedLesson.chapterUnlockDay,
     isPublished: true,
     assignments,
   } as LearnerLessonContext;
@@ -396,6 +446,7 @@ export async function getLearnerLesson(
       { id: context.courseId, accessPolicy: context.accessPolicy },
       now
     );
+    await assertLessonUnlocked(tx, userId, context, now);
 
     return {
       id: context.lessonId,
@@ -447,6 +498,7 @@ export async function updateLessonProgress(
       { id: context.courseId, accessPolicy: context.accessPolicy },
       now
     );
+    await assertLessonUnlocked(tx, userId, context, now);
 
     if (payload.positionSeconds !== undefined) {
       assertPositionWithinDuration(

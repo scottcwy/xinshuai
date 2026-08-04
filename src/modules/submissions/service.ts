@@ -21,7 +21,11 @@ import {
   serializeDocToHtml,
   serializeDocToText,
 } from '@/modules/assignments/policy';
-import { hasActiveCourseAccess } from '@/modules/course-access/service';
+import {
+  getCourseElapsedDays,
+  hasActiveCourseAccess,
+  isCourseChapterUnlocked,
+} from '@/modules/course-access/service';
 import { loadPublishedCourseSnapshot } from '@/modules/courses/lifecycle-service';
 import { isDatabaseUniqueConflict } from '@/lib/database-errors';
 import { getUuid } from '@/lib/hash';
@@ -68,6 +72,7 @@ type AssignmentContext = {
   lessonTitle: string;
   courseId: string;
   accessPolicy: string;
+  chapterUnlockDay: number;
   isPublished: boolean;
   publishedVersionId: string | null;
   availableFrom: Date | null;
@@ -148,6 +153,7 @@ async function getAssignmentContext(query: any, assignmentId: string) {
           binding,
           lessonId: publishedLesson.id,
           lessonTitle: publishedLesson.title,
+          chapterUnlockDay: publishedChapter.unlockDay,
         }))
     )
   );
@@ -183,6 +189,7 @@ async function getAssignmentContext(query: any, assignmentId: string) {
     lessonTitle: match.lessonTitle,
     courseId: owner.courseId,
     accessPolicy: published.snapshot.accessPolicy,
+    chapterUnlockDay: match.chapterUnlockDay,
     isPublished: true,
     publishedVersionId: match.binding.assignmentVersionId,
     availableFrom: match.binding.availableFrom
@@ -191,6 +198,25 @@ async function getAssignmentContext(query: any, assignmentId: string) {
     dueAt: match.binding.dueAt ? new Date(match.binding.dueAt) : null,
     maxAttempts: match.binding.maxAttempts,
   } satisfies AssignmentContext;
+}
+
+async function assertAssignmentLessonUnlocked(
+  tx: any,
+  userId: string,
+  context: AssignmentContext,
+  hasActiveAccess: boolean,
+  now = new Date()
+) {
+  if (context.accessPolicy !== 'restricted' || !hasActiveAccess) return;
+  const elapsedDays = await getCourseElapsedDays(
+    tx,
+    userId,
+    context.courseId,
+    now
+  );
+  if (!isCourseChapterUnlocked(context.chapterUnlockDay, elapsedDays)) {
+    throw submissionError('LESSON_LOCKED', '章节尚未解锁');
+  }
 }
 
 function assertPublishedAssignmentCourse(context: AssignmentContext) {
@@ -259,6 +285,12 @@ export async function getLearnerAssignmentSummary(input: {
         );
       }
     }
+    await assertAssignmentLessonUnlocked(
+      tx,
+      input.userId,
+      context,
+      hasActiveAccess
+    );
     return learnerAssignmentSummary(
       context,
       hasActiveAccess ? 'available' : 'historical'
@@ -295,6 +327,7 @@ export async function listLearnerCourseAssignments(input: {
             binding,
             lessonId: publishedLesson.id,
             lessonTitle: publishedLesson.title,
+            chapterUnlockDay: publishedChapter.unlockDay,
           }))
         )
     );
@@ -328,6 +361,7 @@ export async function listLearnerCourseAssignments(input: {
         lessonTitle: item.lessonTitle,
         courseId: input.courseId,
         accessPolicy: targetCourse.accessPolicy,
+        chapterUnlockDay: item.chapterUnlockDay,
         isPublished: true,
         publishedVersionId: item.binding.assignmentVersionId,
         availableFrom: item.binding.availableFrom
@@ -339,7 +373,17 @@ export async function listLearnerCourseAssignments(input: {
     });
 
     let visibleRows = rows;
-    if (!hasActiveAccess) {
+    if (hasActiveAccess && targetCourse.accessPolicy === 'restricted') {
+      const elapsedDays = await getCourseElapsedDays(
+        tx,
+        input.userId,
+        input.courseId,
+        new Date()
+      );
+      visibleRows = rows.filter((item) =>
+        isCourseChapterUnlocked(item.chapterUnlockDay, elapsedDays)
+      );
+    } else if (!hasActiveAccess) {
       const courseAssignmentIds = rows.map((item) => item.assignmentId);
       const submitted = courseAssignmentIds.length
         ? await tx
@@ -507,6 +551,15 @@ export async function createSubmission(input: {
             'COURSE_ACCESS_REQUIRED',
             '受限课程需要有效课程访问资格'
           );
+        }
+        const elapsedDays = await getCourseElapsedDays(
+          tx,
+          input.userId,
+          context.courseId,
+          new Date()
+        );
+        if (!isCourseChapterUnlocked(context.chapterUnlockDay, elapsedDays)) {
+          throw submissionError('LESSON_LOCKED', '章节尚未解锁');
         }
       }
       if (
@@ -696,6 +749,12 @@ export async function listSubmissionsForLearner(input: {
             tx
           )
         : true;
+    await assertAssignmentLessonUnlocked(
+      tx,
+      input.userId,
+      context,
+      hasActiveAccess
+    );
     assertLearnerSubmissionReadAccess(
       context.accessPolicy,
       hasActiveAccess,

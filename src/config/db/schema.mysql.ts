@@ -806,6 +806,7 @@ export const chapter = table(
       .references(() => course.id, { onDelete: 'cascade' }),
     title: varchar191('title').notNull(),
     sortOrder: int('sort_order').default(0).notNull(),
+    unlockDay: int('unlock_day').default(1).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
     deletedAt: timestamp('deleted_at'),
