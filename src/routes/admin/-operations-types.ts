@@ -55,6 +55,8 @@ export interface CapacityMonitoringData {
   businessBytes?: number;
   totalBytes?: number;
   totalRatio?: number;
+  remainingBytes?: number | null;
+  remainingRatio?: number | null;
   warningRatio?: number;
   blockRatio?: number;
 }
