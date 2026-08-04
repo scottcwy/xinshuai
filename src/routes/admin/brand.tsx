@@ -2,16 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import {
-  AlertTriangle,
-  ExternalLink,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
+import { tDynamic } from '@/core/i18n/dynamic';
 import {
   apiDelete,
   ApiError,
@@ -20,6 +15,7 @@ import {
   apiPost,
   type PageResult,
 } from '@/lib/api-client';
+import { m } from '@/paraglide/messages.js';
 import { useAdminWriteFeedback } from '@/hooks/use-admin-write-feedback';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
@@ -40,56 +36,84 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 import type { AdminBrand } from './-brand-types';
 import { MediaAssetField } from './-media-asset-picker';
 
-const PAGE_SIZE = 10;
+// ── Frozen API contract (API.md "案例、团队、品牌和社交账号" section) ──
+// Endpoints: GET/POST /api/admin/brands, GET/PATCH/DELETE /api/admin/brands/:brandId
+// Fields:   name, logoImageAssetId, websiteUrl, sortOrder, isActive
+// Create defaults isActive=false; websiteUrl may be empty or HTTPS.
+// PATCH body:   { name?, logoImageAssetId?, websiteUrl?, sortOrder?, isActive? }
+// List filter:  isActive (boolean)
 
-const brandSchema = z.object({
-  name: z.string().min(1, '名称不能为空').max(200, '名称最多200个字符'),
-  logoImageAssetId: z
-    .string()
-    .max(128, 'Logo 素材标识最多128个字符')
-    .optional(),
-  websiteUrl: z
-    .string()
-    .max(2048, '官网链接最多2048个字符')
-    .refine((value) => value === '' || /^https:\/\/.+/.test(value), {
-      message: '官网链接必须以 https:// 开头',
-    })
-    .optional(),
-  sortOrder: z
-    .number()
-    .int()
-    .min(0, '排序最小为0')
-    .max(100000, '排序最大为100000'),
-});
+const PAGE_SIZE = 20;
 
-type BrandForm = z.infer<typeof brandSchema>;
+type BrandFilter = '' | 'true' | 'false';
+const BRAND_FILTERS: readonly {
+  value: BrandFilter;
+  labelKey: string;
+}[] = [
+  { value: '', labelKey: 'admin.brand.filter_all' },
+  { value: 'true', labelKey: 'admin.brand.filter_active_only' },
+  { value: 'false', labelKey: 'admin.brand.filter_inactive_only' },
+];
 
-const emptyForm: BrandForm = {
+const EMPTY_FORM = {
   name: '',
   logoImageAssetId: '',
   websiteUrl: '',
-  sortOrder: 0,
+  sortOrder: '0',
+  isActive: false,
 };
 
-type IsActiveFilter = 'all' | 'active' | 'inactive';
+const urlSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(
+    z.string().refine((value) => value === '' || /^https:\/\/.+/.test(value), {
+      message: '必须以 https:// 开头，或留空',
+    })
+  );
+
+const brandSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, '品牌名称不能为空')
+    .max(200, '品牌名称不能超过 200 个字符'),
+  logoImageAssetId: z.string().trim(),
+  websiteUrl: urlSchema,
+  sortOrder: z.string(),
+  isActive: z.boolean(),
+});
+
+function buildBrandUrl(brandId?: string) {
+  return brandId
+    ? `/api/admin/brands/${encodeURIComponent(brandId)}`
+    : '/api/admin/brands';
+}
 
 function BrandPage() {
   const permissionsQuery = useUserPermissions();
   const canWrite =
     permissionsQuery.data?.hasPermission('site-content.write') ?? false;
   const [page, setPage] = useState(1);
-  const [isActiveFilter, setIsActiveFilter] = useState<IsActiveFilter>('all');
+  const [brandFilter, setBrandFilter] = useState<BrandFilter>('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingBrand, setEditingBrand] = useState<AdminBrand | null>(null);
   const [deletingBrand, setDeletingBrand] = useState<AdminBrand | null>(null);
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const {
     writeConflict,
     writeError,
@@ -103,47 +127,64 @@ function BrandPage() {
     invalidateKeys: [['admin-brands']],
   });
 
-  useEffect(() => {
-    setPage(1);
-  }, [isActiveFilter]);
-
+  // ── List query ──
   const listQuery = useQuery({
-    queryKey: ['admin-brands', page, isActiveFilter],
+    queryKey: ['admin-brands', page, brandFilter],
     queryFn: () => {
       const params = new URLSearchParams({
         page: String(page),
         pageSize: String(PAGE_SIZE),
       });
-      if (isActiveFilter === 'active') params.set('isActive', 'true');
-      if (isActiveFilter === 'inactive') params.set('isActive', 'false');
+      if (brandFilter !== '') params.set('isActive', brandFilter);
       return apiGet<PageResult<AdminBrand>>(`/api/admin/brands?${params}`);
     },
     placeholderData: keepPreviousData,
     retry: false,
   });
 
+  // ── Create form ──
   const createForm = useForm({
-    defaultValues: emptyForm,
+    defaultValues: EMPTY_FORM,
     validators: { onSubmit: brandSchema },
     onSubmit: async ({ value }) => {
       await createMutation.mutateAsync({
         name: value.name.trim(),
-        logoImageAssetId: value.logoImageAssetId?.trim() || null,
-        websiteUrl: value.websiteUrl?.trim() || null,
+        logoImageAssetId: value.logoImageAssetId.trim() || null,
+        websiteUrl: value.websiteUrl.trim() || null,
         sortOrder: Number(value.sortOrder),
+        isActive: value.isActive,
       });
     },
   });
 
+  // ── Edit form ──
+  const editForm = useForm({
+    defaultValues: EMPTY_FORM,
+    validators: { onSubmit: brandSchema },
+    onSubmit: async ({ value }) => {
+      if (!editingBrand) return;
+      await editMutation.mutateAsync({
+        brandId: editingBrand.id,
+        name: value.name.trim(),
+        logoImageAssetId: value.logoImageAssetId.trim() || null,
+        websiteUrl: value.websiteUrl.trim() || null,
+        sortOrder: Number(value.sortOrder),
+        isActive: value.isActive,
+      });
+    },
+  });
+
+  // ── Mutations ──
   const createMutation = useMutation({
     mutationFn: (body: {
       name: string;
       logoImageAssetId: string | null;
       websiteUrl: string | null;
       sortOrder: number;
-    }) => apiPost('/api/admin/brands', body),
+      isActive: boolean;
+    }) => apiPost<AdminBrand>(buildBrandUrl(), body),
     onSuccess: () => {
-      toast.success('品牌已创建');
+      toast.success(m['admin.brand.created']());
       setCreateOpen(false);
       createForm.reset();
       clearWriteFeedback();
@@ -152,37 +193,20 @@ function BrandPage() {
     onError: handleWriteError,
   });
 
-  const editForm = useForm({
-    defaultValues: emptyForm,
-    validators: { onSubmit: brandSchema },
-    onSubmit: async ({ value }) => {
-      if (!editingBrand) return;
-      await editMutation.mutateAsync({
-        id: editingBrand.id,
-        name: value.name.trim(),
-        logoImageAssetId: value.logoImageAssetId?.trim() || null,
-        websiteUrl: value.websiteUrl?.trim() || null,
-        sortOrder: Number(value.sortOrder),
-      });
-    },
-  });
-
   const editMutation = useMutation({
-    mutationFn: (body: {
-      id: string;
+    mutationFn: (input: {
+      brandId: string;
       name: string;
       logoImageAssetId: string | null;
       websiteUrl: string | null;
       sortOrder: number;
-    }) =>
-      apiPatch(`/api/admin/brands/${encodeURIComponent(body.id)}`, {
-        name: body.name,
-        logoImageAssetId: body.logoImageAssetId,
-        websiteUrl: body.websiteUrl,
-        sortOrder: body.sortOrder,
-      }),
+      isActive: boolean;
+    }) => {
+      const { brandId, ...body } = input;
+      return apiPatch<AdminBrand>(buildBrandUrl(brandId), body);
+    },
     onSuccess: () => {
-      toast.success('品牌已更新');
+      toast.success(m['admin.brand.updated']());
       setEditingBrand(null);
       editForm.reset();
       clearWriteFeedback();
@@ -191,13 +215,13 @@ function BrandPage() {
     onError: handleWriteError,
   });
 
-  const toggleActiveMutation = useMutation({
-    mutationFn: (vars: { id: string; isActive: boolean }) =>
-      apiPatch(`/api/admin/brands/${encodeURIComponent(vars.id)}`, {
-        isActive: vars.isActive,
+  const toggleMutation = useMutation({
+    mutationFn: (input: { brandId: string; isActive: boolean }) =>
+      apiPatch<AdminBrand>(buildBrandUrl(input.brandId), {
+        isActive: input.isActive,
       }),
     onSuccess: () => {
-      toast.success('状态已更新');
+      toast.success(m['admin.brand.updated']());
       clearWriteFeedback();
       invalidateAfterMutation();
     },
@@ -205,42 +229,62 @@ function BrandPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiDelete(`/api/admin/brands/${encodeURIComponent(id)}`),
+    mutationFn: (brandId: string) =>
+      apiDelete<AdminBrand>(buildBrandUrl(brandId)),
     onSuccess: () => {
-      toast.success('品牌已删除');
+      toast.success(m['admin.brand.deleted']());
       setDeletingBrand(null);
-      setDeleteConfirmText('');
+      setDeleteConfirmName('');
       clearWriteFeedback();
       invalidateAfterMutation();
     },
     onError: handleWriteError,
   });
 
+  // ── Helpers ──
   function openEdit(brand: AdminBrand) {
     clearWriteFeedback();
+    editMutation.reset();
     editForm.reset({
       name: brand.name,
       logoImageAssetId: brand.logoImageAssetId ?? '',
       websiteUrl: brand.websiteUrl ?? '',
-      sortOrder: brand.sortOrder,
+      sortOrder: String(brand.sortOrder),
+      isActive: brand.isActive,
     });
     setEditingBrand(brand);
   }
 
   function openDelete(brand: AdminBrand) {
     clearWriteFeedback();
-    setDeleteConfirmText('');
+    deleteMutation.reset();
+    setDeleteConfirmName('');
     setDeletingBrand(brand);
   }
 
+  function closeCreateDialog() {
+    if (createMutation.isPending) return;
+    createMutation.reset();
+    createForm.reset();
+    setCreateOpen(false);
+  }
+
+  function closeEditDialog() {
+    if (editMutation.isPending) return;
+    editMutation.reset();
+    editForm.reset();
+    setEditingBrand(null);
+  }
+
+  function closeDeleteDialog() {
+    if (deleteMutation.isPending) return;
+    deleteMutation.reset();
+    setDeletingBrand(null);
+    setDeleteConfirmName('');
+  }
+
   function retryLastWrite() {
-    retryWrite([
-      createMutation,
-      editMutation,
-      toggleActiveMutation,
-      deleteMutation,
-    ]);
+    retryWrite([createMutation, editMutation, toggleMutation, deleteMutation]);
   }
 
   const hasOpenWriteDialog =
@@ -248,83 +292,122 @@ function BrandPage() {
   const allMutationsPending =
     createMutation.isPending ||
     editMutation.isPending ||
-    toggleActiveMutation.isPending ||
+    toggleMutation.isPending ||
     deleteMutation.isPending;
 
+  // ── Table columns ──
   const columns: Column<AdminBrand>[] = [
     {
       id: 'name',
-      header: '名称',
+      header: m['admin.brand.name_col'](),
       cell: (brand) => (
-        <div className="max-w-[320px] min-w-[140px]">
-          <span className="font-medium">{brand.name}</span>
-          {brand.websiteUrl && (
-            <a
-              href={brand.websiteUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-muted-foreground mt-1 flex items-center gap-1 truncate text-xs hover:underline"
-            >
-              <ExternalLink className="size-3 shrink-0" />
-              <span className="truncate">{brand.websiteUrl}</span>
-            </a>
-          )}
-        </div>
+        <span className="max-w-[320px] min-w-[140px] font-medium">
+          {brand.name}
+        </span>
       ),
     },
     {
-      id: 'logoImageAssetId',
-      header: '素材标识',
+      id: 'logo',
+      header: m['admin.brand.logo_col'](),
+      cell: (brand) => (
+        <span className="text-muted-foreground font-mono text-xs">
+          {brand.logoImageAssetId ?? '—'}
+        </span>
+      ),
+    },
+    {
+      id: 'websiteUrl',
+      header: m['admin.brand.website_col'](),
       cell: (brand) =>
-        brand.logoImageAssetId ? (
-          <span className="text-muted-foreground font-mono text-xs">
-            {brand.logoImageAssetId}
-          </span>
+        brand.websiteUrl ? (
+          <a
+            href={brand.websiteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary max-w-[200px] truncate text-sm underline underline-offset-2"
+            title={brand.websiteUrl}
+          >
+            {brand.websiteUrl}
+          </a>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-muted-foreground text-sm">—</span>
         ),
     },
     {
       id: 'sortOrder',
-      header: '排序',
-      cell: (brand) => brand.sortOrder,
-    },
-    {
-      id: 'isActive',
-      header: '状态',
+      header: m['admin.brand.sort_col'](),
+      className: 'text-right',
       cell: (brand) => (
-        <Badge variant={brand.isActive ? 'default' : 'secondary'}>
-          {brand.isActive ? '已激活' : '未激活'}
-        </Badge>
+        <span className="text-muted-foreground font-mono text-sm">
+          {brand.sortOrder}
+        </span>
       ),
     },
     {
+      id: 'isActive',
+      header: m['admin.brand.status_col'](),
+      cell: (brand) =>
+        brand.isActive ? (
+          <Badge variant="default">{m['admin.brand.active_true']()}</Badge>
+        ) : (
+          <Badge variant="secondary">{m['admin.brand.active_false']()}</Badge>
+        ),
+    },
+    {
       id: 'actions',
-      header: '操作',
+      header: m['admin.brand.actions_col'](),
       enableHiding: false,
-      className: 'w-[100px]',
+      className: 'w-[132px]',
       cell: (brand) =>
         canWrite ? (
           <div className="flex gap-1">
             <Button
               variant="ghost"
               size="icon"
-              className="size-11 sm:size-7"
+              className="size-11 sm:size-8"
               onClick={() => openEdit(brand)}
-              aria-label={`编辑 ${brand.name}`}
+              aria-label={`编辑品牌 ${brand.name}`}
               title={`编辑 ${brand.name}`}
             >
-              <Pencil className="size-3" />
+              <Pencil className="size-4" />
             </Button>
             <Button
               variant="ghost"
               size="icon"
-              className="size-11 sm:size-7"
+              className="size-11 sm:size-8"
+              onClick={() =>
+                toggleMutation.mutate({
+                  brandId: brand.id,
+                  isActive: !brand.isActive,
+                })
+              }
+              disabled={toggleMutation.isPending}
+              aria-label={
+                brand.isActive
+                  ? m['admin.brand.deactivate']()
+                  : m['admin.brand.activate']()
+              }
+              title={
+                brand.isActive
+                  ? m['admin.brand.deactivate']()
+                  : m['admin.brand.activate']()
+              }
+            >
+              {brand.isActive ? (
+                <EyeOff className="size-4" />
+              ) : (
+                <Eye className="size-4" />
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 sm:size-8"
               onClick={() => openDelete(brand)}
-              aria-label={`删除 ${brand.name}`}
+              aria-label={`删除品牌 ${brand.name}`}
               title={`删除 ${brand.name}`}
             >
-              <Trash2 className="size-3" />
+              <Trash2 className="size-4" />
             </Button>
           </div>
         ) : (
@@ -333,26 +416,44 @@ function BrandPage() {
     },
   ];
 
-  function renderBrandFields(form: typeof createForm) {
+  // ── Shared form fields (create & edit) ──
+  function BrandFormFields({
+    form,
+    disabled,
+  }: {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    form: typeof createForm;
+    disabled: boolean;
+  }) {
     return (
-      <div className="space-y-4 py-4">
+      <>
         <form.Field name="name">
           {(field) => (
-            <TextField field={field} label="名称" placeholder="如：浮光AIGC" />
+            <TextField
+              field={field}
+              label={m['admin.brand.name_field']()}
+              placeholder={m['admin.brand.name_placeholder']()}
+              required
+              disabled={disabled}
+            />
           )}
         </form.Field>
         <form.Field name="logoImageAssetId">
           {(field) => (
-            <MediaAssetField field={field} label="Logo 图片" kind="image" />
+            <MediaAssetField
+              field={field}
+              label={m['admin.brand.logo_field']()}
+              kind="image"
+            />
           )}
         </form.Field>
         <form.Field name="websiteUrl">
           {(field) => (
             <TextField
               field={field}
-              label="官网链接"
-              placeholder="https://..."
-              autoComplete="url"
+              label={m['admin.brand.website_field']()}
+              placeholder={m['admin.brand.website_placeholder']()}
+              disabled={disabled}
             />
           )}
         </form.Field>
@@ -360,88 +461,68 @@ function BrandPage() {
           {(field) => (
             <TextField
               field={field}
-              label="排序"
+              label={m['admin.brand.sort_field']()}
+              placeholder={m['admin.brand.sort_placeholder']()}
               type="number"
-              placeholder="0"
+              disabled={disabled}
             />
           )}
         </form.Field>
-      </div>
+        <form.Field name="isActive">
+          {(field) => (
+            <div className="space-y-2">
+              <Label htmlFor={field.name}>
+                {m['admin.brand.active_field']()}
+              </Label>
+              <Select
+                value={String(field.state.value ?? '')}
+                onValueChange={(value) => field.handleChange(value === 'true')}
+                disabled={disabled}
+              >
+                <SelectTrigger id={field.name} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="false">
+                    {m['admin.brand.active_false']()}
+                  </SelectItem>
+                  <SelectItem value="true">
+                    {m['admin.brand.active_true']()}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </form.Field>
+      </>
     );
   }
 
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="管理后台"
-        title="品牌信息"
-        description="维护官网展示的品牌名称、Logo 图片、官网链接、排序和显隐。"
+        eyebrow="内部 Dashboard"
+        title={m['admin.brand.title']()}
+        description={m['admin.brand.description']()}
         action={
           canWrite ? (
-            <Dialog
-              open={createOpen}
-              onOpenChange={(open) => {
-                if (open) clearWriteFeedback();
-                setCreateOpen(open);
+            <Button
+              onClick={() => {
+                createMutation.reset();
+                createForm.reset();
+                setCreateOpen(true);
               }}
+              disabled={createMutation.isPending}
             >
-              <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
-                <Plus className="size-4" />
-                新建品牌
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>新建品牌</DialogTitle>
-                  <DialogDescription>
-                    创建后默认为未激活状态，需要手动激活才能在官网展示。
-                  </DialogDescription>
-                </DialogHeader>
-                {createMutation.error === writeConflict && writeConflict && (
-                  <AdminConflictState
-                    message={writeConflict.message}
-                    onReload={reloadAfterWriteConflict}
-                    retrying={listQuery.isFetching}
-                    compact
-                  />
-                )}
-                {createMutation.error === writeError && writeError && (
-                  <AdminErrorState
-                    error={writeError}
-                    onRetry={retryLastWrite}
-                    retrying={createMutation.isPending}
-                    title="操作失败"
-                    compact
-                  />
-                )}
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    void createForm.handleSubmit();
-                  }}
-                >
-                  {renderBrandFields(createForm)}
-                  <DialogFooter>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setCreateOpen(false)}
-                    >
-                      取消
-                    </Button>
-                    <Button type="submit" disabled={createMutation.isPending}>
-                      保存
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
+              <Plus className="size-4" />
+              {m['admin.brand.create']()}
+            </Button>
           ) : undefined
         }
       />
 
       {!canWrite && permissionsQuery.isSuccess && (
-        <AdminReadOnlyNotice resource="品牌信息" />
+        <AdminReadOnlyNotice resource={m['admin.brand.title']()} />
       )}
 
       {writeConflict && !hasOpenWriteDialog && (
@@ -460,23 +541,37 @@ function BrandPage() {
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {(['all', 'active', 'inactive'] as const).map((value) => (
-          <Button
-            key={value}
-            variant={isActiveFilter === value ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setIsActiveFilter(value)}
-          >
-            {value === 'all'
-              ? '全部'
-              : value === 'active'
-                ? '已激活'
-                : '未激活'}
-          </Button>
-        ))}
-      </div>
+      {/* ── isActive filter ── */}
+      <Card>
+        <CardContent className="pt-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <Label className="text-sm font-medium">
+              {m['admin.brand.filter_active']()}
+            </Label>
+            <div className="flex gap-1 rounded-lg border p-0.5">
+              {BRAND_FILTERS.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => {
+                    setBrandFilter(filter.value);
+                    setPage(1);
+                  }}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors ${
+                    brandFilter === filter.value
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tDynamic(filter.labelKey)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
+      {/* ── Data table ── */}
       <Card>
         <CardContent>
           <DataTable
@@ -488,8 +583,8 @@ function BrandPage() {
             onPageChange={setPage}
             rowKey={(brand) => brand.id}
             columnPreferenceKey="brands"
-            tableLabel="品牌列表"
-            emptyText="暂无品牌信息。"
+            tableLabel={m['admin.brand.title']()}
+            emptyText={m['admin.brand.no_data']()}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching}
             error={listQuery.error}
@@ -497,15 +592,77 @@ function BrandPage() {
         </CardContent>
       </Card>
 
+      {/* ── Create dialog ── */}
       <Dialog
-        open={!!editingBrand}
-        onOpenChange={(open) => !open && setEditingBrand(null)}
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open) closeCreateDialog();
+          else setCreateOpen(true);
+        }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>编辑品牌</DialogTitle>
+            <DialogTitle>{m['admin.brand.create_title']()}</DialogTitle>
             <DialogDescription>
-              修改品牌名称、Logo 图片、官网链接或排序。
+              {m['admin.brand.create_description']()}
+            </DialogDescription>
+          </DialogHeader>
+          {createMutation.error === writeConflict && writeConflict && (
+            <AdminConflictState
+              message={writeConflict.message}
+              onReload={reloadAfterWriteConflict}
+              retrying={listQuery.isFetching}
+              compact
+            />
+          )}
+          {createMutation.error === writeError && writeError && (
+            <AdminErrorState
+              error={writeError}
+              onRetry={retryLastWrite}
+              retrying={createMutation.isPending}
+              title="操作失败"
+              compact
+            />
+          )}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              void createForm.handleSubmit();
+            }}
+            className="space-y-4 py-2"
+          >
+            <BrandFormFields
+              form={createForm}
+              disabled={createMutation.isPending}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeCreateDialog}
+                disabled={createMutation.isPending}
+              >
+                {m['admin.categories.cancel']()}
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {m['admin.categories.save']()}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Edit dialog ── */}
+      <Dialog
+        open={!!editingBrand}
+        onOpenChange={(open) => !open && closeEditDialog()}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{m['admin.brand.edit_title']()}</DialogTitle>
+            <DialogDescription>
+              {m['admin.brand.edit_description']()}
             </DialogDescription>
           </DialogHeader>
           {editMutation.error === writeConflict && writeConflict && (
@@ -531,54 +688,34 @@ function BrandPage() {
               event.stopPropagation();
               void editForm.handleSubmit();
             }}
+            className="space-y-4 py-2"
           >
-            {renderBrandFields(editForm)}
-            {editingBrand && (
-              <div className="flex items-center justify-between gap-3 rounded-md border p-3">
-                <div>
-                  <p className="text-sm font-medium">激活状态</p>
-                  <p className="text-muted-foreground text-xs">
-                    {editingBrand.isActive ? '当前在官网展示中' : '当前不可见'}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    toggleActiveMutation.mutate({
-                      id: editingBrand.id,
-                      isActive: !editingBrand.isActive,
-                    })
-                  }
-                  disabled={toggleActiveMutation.isPending}
-                  aria-label={editingBrand.isActive ? '设为未激活' : '设为激活'}
-                  title={editingBrand.isActive ? '设为未激活' : '设为激活'}
-                >
-                  {editingBrand.isActive ? '停用' : '激活'}
-                </Button>
-              </div>
-            )}
+            <BrandFormFields
+              form={editForm}
+              disabled={editMutation.isPending}
+            />
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setEditingBrand(null)}
+                onClick={closeEditDialog}
+                disabled={editMutation.isPending}
               >
-                取消
+                {m['admin.categories.cancel']()}
               </Button>
               <Button type="submit" disabled={editMutation.isPending}>
-                保存
+                {m['admin.categories.save']()}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
+      {/* ── Delete confirmation dialog ── */}
       <DeleteConfirmationDialog
         brand={deletingBrand}
-        confirmText={deleteConfirmText}
-        onConfirmTextChange={setDeleteConfirmText}
+        confirmText={deleteConfirmName}
+        onConfirmTextChange={setDeleteConfirmName}
         pending={deleteMutation.isPending}
         writeConflict={
           deleteMutation.error === writeConflict ? writeConflict : null
@@ -590,10 +727,7 @@ function BrandPage() {
         onConfirm={() => {
           if (deletingBrand) deleteMutation.mutate(deletingBrand.id);
         }}
-        onCancel={() => {
-          setDeletingBrand(null);
-          setDeleteConfirmText('');
-        }}
+        onCancel={closeDeleteDialog}
       />
     </div>
   );
@@ -644,9 +778,9 @@ function DeleteConfirmationDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>删除品牌</DialogTitle>
+          <DialogTitle>{m['admin.brand.delete_title']()}</DialogTitle>
           <DialogDescription>
-            删除后，该记录将不再出现在管理列表和官网中。
+            {m['admin.brand.delete_consequence']()}
           </DialogDescription>
         </DialogHeader>
         {writeConflict && (
@@ -673,13 +807,13 @@ function DeleteConfirmationDialog({
             <dd className="min-w-0 font-medium break-words">{brand.name}</dd>
             <dt className="text-muted-foreground">操作后果</dt>
             <dd className="min-w-0 break-words">
-              删除后，该品牌将不再出现在管理列表和官网中。
+              {m['admin.brand.delete_consequence']()}
             </dd>
           </dl>
         </div>
         <div className="space-y-1.5 py-2">
           <label className="text-sm font-medium" htmlFor="delete-brand-confirm">
-            请输入品牌名称 <strong>{expectedText}</strong> 确认删除：
+            {m['admin.brand.delete_confirm']({ name: expectedText })}
           </label>
           <Input
             ref={inputRef}
@@ -691,15 +825,16 @@ function DeleteConfirmationDialog({
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            取消
+          <Button variant="outline" onClick={onCancel} disabled={pending}>
+            {m['admin.categories.cancel']()}
           </Button>
           <Button
             variant="destructive"
             disabled={!canConfirm}
             onClick={onConfirm}
           >
-            确认删除
+            <Trash2 className="size-4" />
+            {m['admin.brand.delete_title']()}
           </Button>
         </DialogFooter>
       </DialogContent>
