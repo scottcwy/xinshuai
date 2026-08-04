@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "generatorVersion": "0.1.0",
+  "adapterChoices": {
+    "runtime": [
+      "node"
+    ],
+    "packageManager": "pnpm",
+    "taskOwner": "package.json",
+    "ci": "github-actions",
+    "config": "skipped",
+    "hooks": "skipped",
+    "commands": [
+      {
+        "category": "setup",
+        "command": "pnpm install --frozen-lockfile",
+        "owner": {
+          "path": "pnpm-lock.yaml",
+          "type": "file",
+          "key": null
+        }
+      },
+      {
+        "category": "test",
+        "command": "pnpm test",
+        "owner": {
+          "path": "package.json",
+          "type": "package-script",
+          "key": "test"
+        }
+      },
+      {
+        "category": "typecheck",
+        "command": "pnpm typecheck",
+        "owner": {
+          "path": "package.json",
+          "type": "package-script",
+          "key": "typecheck"
+        }
+      },
+      {
+        "category": "build",
+        "command": "pnpm build",
+        "owner": {
+          "path": "package.json",
+          "type": "package-script",
+          "key": "build"
+        }
+      }
+    ]
+  },
+  "managedArtifacts": [
+    {
+      "path": "AGENTS.md",
+      "sectionId": "validation",
+      "kind": "block",
+      "fingerprint": "sha256:4b9d857ff0a671cb40d56828246202e213a9948fad637afeb04b186c7e0b4867"
+    }
+  ]
+}
