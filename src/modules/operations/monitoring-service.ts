@@ -373,6 +373,8 @@ async function collectCapacity(now: Date) {
         stale: true,
         staleAfterSeconds: STORAGE_CAPACITY_STALE_AFTER_MS / 1000,
         reason: '尚无容量快照，等待 storage:capacity 采集',
+        remainingBytes: null,
+        remainingRatio: null,
       },
     };
   }
@@ -402,6 +404,8 @@ async function collectCapacity(now: Date) {
       businessBytes,
       totalBytes,
       totalRatio: totalBytes / CAPACITY_LIMITS.totalBudgetBytes,
+      remainingBytes: CAPACITY_LIMITS.totalBudgetBytes - totalBytes,
+      remainingRatio: 1 - totalBytes / CAPACITY_LIMITS.totalBudgetBytes,
       warningRatio: CAPACITY_LIMITS.warningRatio,
       blockRatio: CAPACITY_LIMITS.videoUploadBlockRatio,
     },

@@ -985,6 +985,6 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
   - `database`：`connected`、`probeMs`（真实连接探测耗时）、`currentConnections`（PostgreSQL `pg_stat_activity` / MySQL `Threads_connected`）、`maxConnections`（`SHOW max_connections` / `@@max_connections`）、`poolLimit`（应用 `DB_MAX_CONNECTIONS`）；统计查询失败时对应字段为 `null` 并附 `connectionStatsUnavailable` 原因，不以单次 `SELECT 1` 冒充完整数据库监控。
   - `media`：`media_job` 全量状态计数与最近 24 小时计数（pending/running/succeeded/failed）、`stuckCount`（running 且租约已过期）、`failedCount`。
   - `worker`：`worker_heartbeat` 最近一条 `workerName/workerId/lastSeenAt/stale`，心跳 90 秒未更新判为过期。
-  - `capacity`：`storage_capacity_snapshot` 最近一条分桶字节、业务/总量与占比，1 小时未采集判为过期。
+  - `capacity`：`storage_capacity_snapshot` 最近一条分桶字节、业务/总量与占比、`remainingBytes`（预算总量 - 已用总量）与 `remainingRatio`（1 - 总量占比），1 小时未采集判为过期；尚无快照时 `remainingBytes/remainingRatio` 为 `null`，仍返回 `reason` 不报错。
   - `alerts`：`system_alert` 未解决总数与按严重级计数、最近 5 条未解决告警（`id/type/severity/message/detectedAt`）。
 - `media` 返回 `{ collectedAt, source, statusCounts, last24h, stuckJobs, failedJobs }`；`stuckJobs` 为 running 且租约已过期任务（最多 20 条），`failedJobs` 为最近失败任务（最多 20 条），均不暴露 `leaseOwner`。

@@ -46,3 +46,22 @@ test('capacity collector persists snapshots and reports collection failures', as
   assert.match(service, /STORAGE_CAPACITY_UNAVAILABLE/);
   assert.match(worker, /collectStorageCapacitySnapshot/);
 });
+
+test('capacity section exposes remaining fields and degrades to null without snapshot', async () => {
+  const service = await read('src/modules/operations/monitoring-service.ts');
+  const types = await read('src/routes/admin/-operations-types.ts');
+
+  // 有快照：remaining = 预算 - 已用
+  assert.match(service, /remainingBytes/);
+  assert.match(service, /remainingRatio/);
+  assert.match(service, /CAPACITY_LIMITS\.totalBudgetBytes - totalBytes/);
+  assert.match(service, /1 - totalBytes \/ CAPACITY_LIMITS\.totalBudgetBytes/);
+
+  // 无快照：返回 null 不报错（reason 保留）
+  assert.match(service, /remainingBytes: null/);
+  assert.match(service, /remainingRatio: null/);
+
+  // 契约类型同步
+  assert.match(types, /remainingBytes\?: number \| null/);
+  assert.match(types, /remainingRatio\?: number \| null/);
+});
