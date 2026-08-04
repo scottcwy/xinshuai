@@ -798,9 +798,10 @@
   "learner.assignment.access_ended": "课程访问资格已结束。你可查看历史提交和批改，但不能新建提交。",
   "admin.nav.learner_preview": "学生端预览",
   "admin.nav.operations": "系统状态",
-
   "settings.tickets.create_failed": "创建失败，请稍后重试",
   "settings.tickets.reply_failed": "回复发送失败，请稍后重试",
   "settings.tickets.close_failed": "关闭工单失败，请稍后重试",
-  "settings.tickets.attachment_failed": "有图片上传失败，请移除失败项后重试"
+  "settings.tickets.attachment_failed": "有图片上传失败，请移除失败项后重试",
+  "common.sign.verify_email_sent_title": "注册成功",
+  "common.sign.verify_email_sent_description": "验证邮件已发送至 {email}"
 }
