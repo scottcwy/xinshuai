@@ -24,6 +24,7 @@
   "common.sign.no_methods_title": "暂无可用的登录方式",
   "common.sign.no_methods_description": "管理员尚未启用任何登录方式，请稍后再试。",
   "common.sign.forgot_password": "忘记密码？",
+  "common.sign.remember_me": "记住登录状态",
   "common.sign.forgot_password_title": "找回密码",
   "common.sign.forgot_password_description": "输入你的邮箱，我们将发送密码重置链接。",
   "common.sign.send_reset_link": "发送重置链接",

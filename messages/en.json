@@ -24,6 +24,7 @@
   "common.sign.no_methods_title": "No sign-in methods available",
   "common.sign.no_methods_description": "The administrator hasn't enabled any sign-in methods yet. Please check back later.",
   "common.sign.forgot_password": "Forgot your password?",
+  "common.sign.remember_me": "Remember me",
   "common.sign.forgot_password_title": "Forgot password",
   "common.sign.forgot_password_description": "Enter your email and we'll send you a link to reset your password.",
   "common.sign.send_reset_link": "Send reset link",

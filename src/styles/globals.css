@@ -3407,3 +3407,468 @@
     }
   }
 }
+
+/* ==========================================================================
+   MeeAI-style cosmic glass auth shell (login / sign-up / password pages)
+   Unlayered on purpose: these overrides must win over shadcn utilities.
+   ========================================================================== */
+
+.mee-auth-shell {
+  position: relative;
+  display: flex;
+  min-height: 100svh;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 2rem 1rem;
+  background-color: #09060e;
+  background-image: linear-gradient(180deg, #100b22 0%, #09060e 68%);
+  color: #fff;
+}
+
+.mee-auth-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* --- Starfield: tiled radial-gradient dots on three drifting layers ----- */
+
+.mee-auth-stars,
+.mee-auth-stars::before,
+.mee-auth-stars::after {
+  position: absolute;
+  inset: -60%;
+  background-repeat: repeat;
+}
+
+.mee-auth-stars {
+  background-image:
+    radial-gradient(
+      1px 1px at 22% 18%,
+      rgba(255, 255, 255, 0.9),
+      transparent 55%
+    ),
+    radial-gradient(
+      1px 1px at 68% 42%,
+      rgba(255, 255, 255, 0.65),
+      transparent 55%
+    ),
+    radial-gradient(
+      1.5px 1.5px at 84% 76%,
+      rgba(255, 255, 255, 0.8),
+      transparent 55%
+    ),
+    radial-gradient(
+      1px 1px at 41% 66%,
+      rgba(255, 255, 255, 0.5),
+      transparent 55%
+    ),
+    radial-gradient(
+      1px 1px at 8% 84%,
+      rgba(255, 255, 255, 0.7),
+      transparent 55%
+    );
+  background-size: 260px 260px;
+  animation: mee-auth-twinkle 5s ease-in-out infinite alternate;
+}
+
+.mee-auth-stars::before {
+  content: '';
+  background-image:
+    radial-gradient(
+      1px 1px at 14% 36%,
+      rgba(255, 255, 255, 0.55),
+      transparent 55%
+    ),
+    radial-gradient(
+      1.5px 1.5px at 56% 12%,
+      rgba(255, 255, 255, 0.7),
+      transparent 55%
+    ),
+    radial-gradient(
+      1px 1px at 78% 58%,
+      rgba(255, 255, 255, 0.45),
+      transparent 55%
+    );
+  background-size: 340px 340px;
+  animation: mee-auth-twinkle 7s ease-in-out -2s infinite alternate;
+}
+
+.mee-auth-stars::after {
+  content: '';
+  background-image:
+    radial-gradient(
+      2px 2px at 32% 52%,
+      rgba(255, 255, 255, 0.5),
+      transparent 55%
+    ),
+    radial-gradient(
+      1px 1px at 88% 22%,
+      rgba(255, 255, 255, 0.6),
+      transparent 55%
+    );
+  background-size: 460px 460px;
+  animation: mee-auth-twinkle 9s ease-in-out -4s infinite alternate;
+}
+
+/* --- Breathing glow orbs (amber bottom-right, indigo top-left) -------- */
+
+.mee-auth-orb {
+  position: absolute;
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  opacity: 0.3;
+  filter: blur(100px);
+  animation: mee-auth-orb-breathe 4s ease-in-out infinite alternate;
+}
+
+.mee-auth-orb--amber {
+  right: -100px;
+  bottom: 0;
+  background: #f59e0b;
+  animation-delay: -3s;
+}
+
+.mee-auth-orb--indigo {
+  top: -100px;
+  left: -100px;
+  background: #6366f1;
+}
+
+/* --- Card ---------------------------------------------------------------- */
+
+.mee-auth-perspective {
+  width: 100%;
+  max-width: 26.5rem;
+  perspective: 1000px;
+}
+
+.mee-auth-card {
+  padding: 2.5rem 1.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1.6rem;
+  background: rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: blur(35px);
+  backdrop-filter: blur(35px);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  transition: transform 0.1s ease-out;
+  transform-style: preserve-3d;
+}
+
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .mee-auth-card {
+    background: rgba(22, 17, 36, 0.94);
+  }
+}
+
+@media (min-width: 768px) {
+  .mee-auth-card {
+    padding: 3rem;
+  }
+}
+
+/* --- Brand ---------------------------------------------------------------- */
+
+.mee-auth-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.1rem;
+}
+
+.mee-auth-brand__logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border: 1px solid rgba(245, 158, 11, 0.15);
+  border-radius: 1.1rem;
+  background: rgba(245, 158, 11, 0.12);
+  transition: transform 0.3s ease;
+}
+
+.mee-auth-brand__logo:hover {
+  transform: translateY(-2px);
+}
+
+.mee-auth-brand__logo img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.mee-auth-brand__name {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+/* --- Badge ---------------------------------------------------------------- */
+
+.mee-auth-badge-wrap {
+  margin-bottom: 1.75rem;
+  text-align: center;
+}
+
+.mee-auth-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.1);
+  color: #f59e0b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.mee-auth-badge__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f59e0b;
+  animation: mee-auth-pulse 2s ease-in-out infinite;
+}
+
+/* --- Form chrome ---------------------------------------------------------- */
+
+.mee-auth-description {
+  margin: 0 0 1.25rem;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.mee-auth-card form {
+  margin-top: 0.5rem;
+}
+
+.mee-auth-card [data-slot='field-group'] {
+  gap: 1.35rem;
+}
+
+.mee-auth-card [data-slot='field-label'] {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.mee-auth-card [data-slot='input'] {
+  height: 2.75rem;
+  padding: 0 0 0.45rem;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  transition: border-color 0.25s ease;
+}
+
+.mee-auth-card [data-slot='input']:hover {
+  border-bottom-color: rgba(255, 255, 255, 0.3);
+}
+
+.mee-auth-card [data-slot='input']:focus,
+.mee-auth-card [data-slot='input']:focus-visible {
+  border-bottom-color: rgba(245, 158, 11, 0.7);
+  box-shadow: none;
+  outline: none;
+}
+
+.mee-auth-card [data-slot='input']::placeholder {
+  color: rgba(255, 255, 255, 0.28);
+}
+
+.mee-auth-card [data-slot='input'][aria-invalid='true'] {
+  border-bottom-color: rgba(254, 68, 68, 0.7);
+}
+
+.mee-auth-card p.text-destructive,
+.mee-auth-card .text-destructive {
+  color: #ff8f8f;
+}
+
+.mee-auth-card [data-slot='field-description'] {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+}
+
+.mee-auth-card a {
+  color: rgba(255, 255, 255, 0.78);
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+  transition: color 0.2s ease;
+}
+
+.mee-auth-card a:hover {
+  color: #fbbf24;
+  text-decoration-color: rgba(251, 191, 36, 0.6);
+}
+
+/* Checkbox (Remember access) */
+
+.mee-auth-card [data-slot='checkbox'] {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: transparent;
+}
+
+.mee-auth-card [data-slot='checkbox'][data-checked] {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #09060e;
+}
+
+/* Error alert */
+
+.mee-auth-error {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(254, 68, 68, 0.35);
+  border-radius: 0.7rem;
+  background: rgba(254, 68, 68, 0.1);
+  color: #ff8f8f;
+  font-size: 0.875rem;
+}
+
+/* Neutral info blocks (no login methods / sent confirmations) */
+
+.mee-auth-info {
+  padding: 1.25rem;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  border-radius: 0.8rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.mee-auth-info p + p {
+  margin-top: 0.35rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* --- Submit button --------------------------------------------------------- */
+
+.mee-auth-submit {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.65rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.mee-auth-submit:hover:not(:disabled) {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mee-auth-submit:focus-visible {
+  outline: 2px solid rgba(245, 158, 11, 0.6);
+  outline-offset: 2px;
+}
+
+.mee-auth-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mee-auth-submit__icon {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 0.3s linear;
+}
+
+.mee-auth-submit:hover:not(:disabled) .mee-auth-submit__icon {
+  transform: translateX(5px);
+}
+
+/* --- Motion ---------------------------------------------------------------- */
+
+.mee-auth-rise {
+  animation: mee-auth-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mee-auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mee-auth-twinkle {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mee-auth-orb-breathe {
+  from {
+    opacity: 0.2;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 0.36;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes mee-auth-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(245, 158, 11, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mee-auth-stars,
+  .mee-auth-stars::before,
+  .mee-auth-stars::after,
+  .mee-auth-orb,
+  .mee-auth-badge__dot,
+  .mee-auth-rise,
+  .mee-auth-submit__icon {
+    animation: none !important;
+  }
+
+  .mee-auth-card {
+    transition: none;
+  }
+}
