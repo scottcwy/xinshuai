@@ -321,7 +321,7 @@ function CourseAssignmentsPage() {
 
       <AdminPageHeader
         eyebrow="管理后台 / 学院运营"
-        title={`课程作业 · ${course?.title || '未命名课程'}`}
+        title={`课程作业 · ${course?.title ?? (courseQuery.isError ? '课程加载失败' : '未命名课程')}`}
         description="作业归属当前课程；保存生成不可变版本，学员始终看到已发布版本。编辑在独立页面完成。"
         action={
           canWrite ? (
