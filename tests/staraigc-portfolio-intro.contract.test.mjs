@@ -39,7 +39,8 @@ test('shared cloud hero preserves reveal motion and responsive safeguards', asyn
   assert.match(styles, /@keyframes mee-about-hero-title-reveal/);
   assert.match(styles, /@keyframes mee-about-hero-support-reveal/);
   assert.match(styles, /@keyframes mee-about-cloud-drift/);
-  assert.match(styles, /@keyframes mee-about-stars-pan/);
-  assert.match(styles, /@keyframes mee-about-ocean-bob/);
+  assert.match(styles, /@keyframes mee-about-drift-x/);
+  assert.match(styles, /\.mee-about-ocean-drift\s*\{[^}]*mee-about-drift-x/s);
+  assert.match(styles, /\.mee-about-stars-drift\s*\{[^}]*mee-about-drift-x/s);
   assert.match(styles, /prefers-reduced-motion:\s*reduce/);
 });
