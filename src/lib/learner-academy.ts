@@ -3,6 +3,8 @@ export type CourseAccessState = 'available' | 'historical';
 
 export interface LearnerCourseSummary {
   id: string;
+  courseVersionId: string;
+  isCurrentCourseVersion: boolean;
   title: string;
   category: string;
   excerpt: string;
@@ -35,6 +37,8 @@ export interface CourseChapter {
 
 export interface LearnerCourseDetail {
   id: string;
+  courseVersionId: string;
+  isCurrentCourseVersion: boolean;
   title: string;
   category: string;
   excerpt: string;
@@ -73,6 +77,8 @@ export interface LessonWithProgress extends FlatCourseLesson {
 
 export interface LearnerLessonDetail {
   id: string;
+  courseVersionId: string;
+  isCurrentCourseVersion: boolean;
   chapterId: string;
   title: string;
   description: string;
@@ -155,6 +161,8 @@ export interface AssignmentSubmission {
 
 export interface LearnerAssignmentSummary {
   courseId: string;
+  courseVersionId: string;
+  isCurrentCourseVersion: boolean;
   lessonId: string;
   lessonTitle: string;
   accessState: CourseAccessState;
@@ -162,6 +170,8 @@ export interface LearnerAssignmentSummary {
 }
 
 export interface LearnerCourseAssignments {
+  courseVersionId: string;
+  isCurrentCourseVersion: boolean;
   accessState: CourseAccessState;
   items: LearnerAssignmentSummary[];
 }

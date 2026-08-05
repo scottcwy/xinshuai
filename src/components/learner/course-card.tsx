@@ -55,7 +55,7 @@ export function LearnerCourseCard({
           </p>
         )}
         <Link
-          href={`/learn/courses/${course.id}`}
+          href={`/learn/courses/${course.id}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
           className="mt-5 inline-flex min-h-10 items-center gap-2 self-start text-sm font-semibold text-white hover:text-[#a7a9ff]"
         >
           {action}

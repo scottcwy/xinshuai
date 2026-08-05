@@ -194,7 +194,7 @@ describe('learner locked chapters and admin preview', () => {
     assert.match(source, /formatUnlockHint/);
     assert.match(
       source,
-      /enabled: Boolean\(summary && !historical && !lockedLesson\)/
+      /enabled: Boolean\([\s\S]{0,160}loadedCourseVersionId &&[\s\S]{0,80}!structureQuery\.isFetching/
     );
   });
 
@@ -212,7 +212,10 @@ describe('learner locked chapters and admin preview', () => {
     );
     assert.match(lesson, /useLearnerPreviewPermission/);
     assert.match(lesson, /lesson\.videoAssetId && !preview/);
-    assert.match(lesson, /readOnly=\{preview\}/);
+    assert.match(
+      lesson,
+      /readOnly=\{preview \|\| !lesson\.isCurrentCourseVersion\}/
+    );
     assert.match(lesson, /预览模式不写入学习进度/);
     const workspace = read('src/components/learner/assignment-workspace.tsx');
     assert.match(workspace, /readOnly = false/);

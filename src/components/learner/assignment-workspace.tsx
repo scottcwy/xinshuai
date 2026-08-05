@@ -33,13 +33,19 @@ import { RestrictedDoc } from './restricted-doc';
 export function AssignmentWorkspace({
   assignmentId,
   assignment,
+  courseVersionId,
+  lessonId,
   historical = false,
   readOnly = false,
+  readOnlyMessage,
 }: {
   assignmentId: string;
   assignment?: LearnerAssignment | null;
+  courseVersionId: string;
+  lessonId: string;
   historical?: boolean;
   readOnly?: boolean;
+  readOnlyMessage?: string;
 }) {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -76,6 +82,8 @@ export function AssignmentWorkspace({
     mutationFn: (values: {
       contentDoc: unknown;
       expectedAssignmentVersionId: string;
+      courseVersionId: string;
+      lessonId: string;
     }) =>
       apiPost<AssignmentSubmission>(
         `/api/me/assignments/${assignmentId}/submissions`,
@@ -120,6 +128,8 @@ export function AssignmentWorkspace({
     submitMutation.mutate({
       contentDoc: doc,
       expectedAssignmentVersionId: assignment.versionId,
+      courseVersionId,
+      lessonId,
     });
   }
 
@@ -164,7 +174,8 @@ export function AssignmentWorkspace({
 
       {readOnly ? (
         <div className="mt-6 border border-white/10 bg-white/[0.025] p-4 text-sm leading-6 text-white/48">
-          管理员预览模式（只读）：不发起作业提交、附件上传或下载授权。
+          {readOnlyMessage ||
+            '管理员预览模式（只读）：不发起作业提交、附件上传或下载授权。'}
         </div>
       ) : accessEnded ? (
         <div className="mt-6 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-4 text-sm leading-6 text-white/65">
