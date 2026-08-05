@@ -433,6 +433,49 @@ test('playable HLS references reject assignment uploads and mismatched manifests
   );
 });
 
+test('portfolio video validation accepts managed HLS and rejects assignment uploads', async () => {
+  const { assertPrivateVideoAsset } =
+    await import('../../src/modules/public-content/media.ts');
+  const transactionReturning = (asset) => ({
+    select(projection) {
+      const selected = Object.fromEntries(
+        Object.keys(projection).map((key) => [key, asset[key]])
+      );
+      return {
+        from() {
+          return {
+            where() {
+              return {
+                async limit() {
+                  return [selected];
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  });
+
+  await assert.doesNotReject(
+    assertPrivateVideoAsset(
+      transactionReturning({ id: assetId, sourceKey, manifestKey }),
+      assetId
+    )
+  );
+  await assert.rejects(
+    assertPrivateVideoAsset(
+      transactionReturning({
+        id: assetId,
+        sourceKey: `assignment-media/user-1/${assetId}/original.mp4`,
+        manifestKey: null,
+      }),
+      assetId
+    ),
+    (error) => error?.code === 'PUBLIC_ASSET_INVALID'
+  );
+});
+
 test('media documentation describes traceable HLS generations only', async () => {
   const documentation = await readFile(
     new URL('../../docs/backend/MEDIA.md', import.meta.url),

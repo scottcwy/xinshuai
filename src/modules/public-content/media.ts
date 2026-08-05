@@ -17,11 +17,7 @@ function publicAssetError(message = '公开图片资产无效'): PublicAssetErro
 export async function assertPublicImageAsset(tx: any, assetId: string | null) {
   if (!assetId) return;
   const [asset] = await tx
-    .select({
-      id: mediaAsset.id,
-      sourceKey: mediaAsset.sourceKey,
-      manifestKey: mediaAsset.manifestKey,
-    })
+    .select({ id: mediaAsset.id })
     .from(mediaAsset)
     .where(
       and(
@@ -39,7 +35,11 @@ export async function assertPublicImageAsset(tx: any, assetId: string | null) {
 export async function assertPrivateVideoAsset(tx: any, assetId: string | null) {
   if (!assetId) return;
   const [asset] = await tx
-    .select({ id: mediaAsset.id })
+    .select({
+      id: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
+      manifestKey: mediaAsset.manifestKey,
+    })
     .from(mediaAsset)
     .where(
       and(
