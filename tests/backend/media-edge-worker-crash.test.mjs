@@ -9,14 +9,16 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { afterEach, describe } from 'node:test';
+import test, { after, afterEach, describe } from 'node:test';
 
 import {
   createBarrier,
   createFakeDownload,
   createFakeFfmpegRunner,
+  createFakeFfprobeInspector,
   createFakeR2ObjectStore,
   runConcurrent,
+  testActorId,
 } from './-media-edge-helpers.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -204,13 +206,25 @@ if (!isBackendTestRuntime) {
     processNextMediaJob,
     MEDIA_WORKER_LEASE_TTL_MS,
   } = await import('../../src/modules/media/worker.ts');
-  const { db } = await import('../../src/core/db/index.ts');
+  const { transitionMediaAsset } =
+    await import('../../src/modules/media/service.ts');
+  const { deleteMediaAsset, reconcileReadyVideoAsset, retryMediaJob } =
+    await import('../../src/modules/media/management-service.ts');
+  const { issueAdminPlaybackToken } =
+    await import('../../src/modules/media/playback-service.ts');
+  const { closeDb, db } = await import('../../src/core/db/index.ts');
+  const { envConfigs } = await import('../../src/config/index.ts');
   const { mediaAsset, mediaJob, systemAlert } =
     await import('../../src/config/db/schema.ts');
-  const { eq, and, sql } = await import('drizzle-orm');
+  const { asc, eq, and, sql } = await import('drizzle-orm');
   const { getUuid } = await import('../../src/lib/hash.ts');
   const { MEDIA_MAX_JOB_ATTEMPTS } =
     await import('../../src/modules/media/policy.ts');
+  const fakeProbeVideoSource = createFakeFfprobeInspector().inspect;
+
+  after(async () => {
+    await closeDb();
+  });
 
   // Helper: seed a processing video asset with a pending job
   async function seedVideoJob(options = {}) {
@@ -229,7 +243,7 @@ if (!isBackendTestRuntime) {
         originalName: 'test.mp4',
         mimeType: 'video/mp4',
         sha256: 'a'.repeat(64),
-        createdBy: null,
+        createdBy: options.createdBy || null,
         ownerUserId: null,
         pendingExpiresAt: null,
         status: 'processing',
@@ -259,6 +273,10 @@ if (!isBackendTestRuntime) {
         updatedAt: now,
       });
     return { assetId, jobId, now };
+  }
+
+  function seedFakeSource(fakeStore, assetId) {
+    fakeStore.seed('private-business', `media/source/${assetId}/original.mp4`);
   }
 
   describe('PostgreSQL media worker edge cases', { concurrency: false }, () => {
@@ -298,6 +316,46 @@ if (!isBackendTestRuntime) {
         assert.ok(claimed2, 'second worker must claim expired job');
         assert.equal(claimed2.job.leaseOwner, 'worker-takeover-2');
         assert.equal(claimed2.job.id, jobId);
+      });
+    });
+
+    describe('media service ready transition', () => {
+      test('image assets do not require the video HLS invariant', async () => {
+        const assetId = getUuid();
+        const now = new Date();
+        await db()
+          .insert(mediaAsset)
+          .values({
+            id: assetId,
+            kind: 'image',
+            bucketClass: 'public-assets',
+            title: 'edge-image',
+            sourceKey: `site/home/${assetId}/image.png`,
+            manifestKey: null,
+            originalName: 'image.png',
+            mimeType: 'image/png',
+            sha256: 'b'.repeat(64),
+            createdBy: null,
+            ownerUserId: null,
+            pendingExpiresAt: null,
+            status: 'processing',
+            errorCode: null,
+            errorMessage: null,
+            durationSeconds: null,
+            sizeBytes: 128,
+            deletedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          });
+
+        const updated = await transitionMediaAsset({
+          assetId,
+          from: 'processing',
+          to: 'ready',
+        });
+
+        assert.equal(updated.kind, 'image');
+        assert.equal(updated.status, 'ready');
       });
     });
 
@@ -344,6 +402,82 @@ if (!isBackendTestRuntime) {
           }),
           (err) => err.code === 'MEDIA_LEASE_REQUIRED'
         );
+      });
+
+      test('expired worker cleanup cannot delete takeover worker output', async () => {
+        const { assetId, jobId, now } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-fencing-'));
+        const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
+        const fakeDownload = createFakeDownload();
+        const ffmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+        let releaseOld;
+        let markOldOutputReady;
+        const oldOutputReady = new Promise(
+          (resolve) => (markOldOutputReady = resolve)
+        );
+        const oldCanContinue = new Promise((resolve) => (releaseOld = resolve));
+        let oldWorker;
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          oldWorker = processNextMediaJob({
+            workerId: 'worker-expired-output',
+            now,
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: async (input) => {
+              await ffmpeg.run(input);
+              markOldOutputReady();
+              await oldCanContinue;
+            },
+          });
+          await oldOutputReady;
+          await db()
+            .update(mediaJob)
+            .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
+            .where(eq(mediaJob.id, jobId));
+
+          await processNextMediaJob({
+            workerId: 'worker-takeover-output',
+            now: new Date(now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1),
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: ffmpeg.run,
+          });
+          releaseOld();
+          await oldWorker;
+
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          assert.equal(asset.status, 'ready');
+          assert.equal(
+            asset.manifestKey,
+            `media/hls/${assetId}/job-${jobId}/attempt-2/index.m3u8`
+          );
+          assert.equal(
+            fakeStore.has('private-business', asset.manifestKey),
+            true
+          );
+          assert.equal(
+            fakeStore.has(
+              'private-business',
+              `media/hls/${assetId}/job-${jobId}/attempt-2/segment-00000.ts`
+            ),
+            true
+          );
+        } finally {
+          releaseOld?.();
+          await oldWorker?.catch(() => undefined);
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
       });
     });
 
@@ -417,31 +551,32 @@ if (!isBackendTestRuntime) {
         const { assetId, jobId } = await seedVideoJob();
         const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-worker-'));
         const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
         const fakeDownload = createFakeDownload();
         const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'fail' });
 
         // Override env for temp dir
-        const origTempDir = process.env.MEDIA_TEMP_DIR;
-        process.env.MEDIA_TEMP_DIR = tempDir;
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
 
         try {
           const processed = await processNextMediaJob({
             workerId: 'worker-fail-test',
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
             ffmpegRunner: fakeFfmpeg.run,
           });
           assert.equal(processed, true, 'job was processed');
-          // FFmpeg failed → no objects should remain in store
-          assert.equal(
-            fakeStore.keysForBucket('private-business').length,
-            0,
-            'no orphan R2 objects'
+          // The source remains tracked by media_asset.source_key so the job
+          // can be retried; no HLS output may remain after the failure.
+          assert.deepEqual(
+            fakeStore.keysForBucket('private-business'),
+            [`media/source/${assetId}/original.mp4`],
+            'only the tracked source object remains'
           );
         } finally {
-          if (origTempDir !== undefined)
-            process.env.MEDIA_TEMP_DIR = origTempDir;
-          else delete process.env.MEDIA_TEMP_DIR;
+          envConfigs.media_temp_dir = origTempDir;
           await rm(tempDir, { recursive: true, force: true });
         }
       });
@@ -453,30 +588,420 @@ if (!isBackendTestRuntime) {
         const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-partial-'));
         // Fail on 2nd put (after first segment uploaded)
         const fakeStore = createFakeR2ObjectStore({ failPutAfter: 1 });
+        seedFakeSource(fakeStore, assetId);
         const fakeDownload = createFakeDownload();
         const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
 
-        const origTempDir = process.env.MEDIA_TEMP_DIR;
-        process.env.MEDIA_TEMP_DIR = tempDir;
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
 
         try {
           const processed = await processNextMediaJob({
             workerId: 'worker-partial-test',
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
             ffmpegRunner: fakeFfmpeg.run,
           });
           assert.equal(processed, true);
-          // After failure, compensation should have deleted uploaded objects
-          assert.equal(
-            fakeStore.keysForBucket('private-business').length,
-            0,
-            'partial uploads cleaned'
+          // After failure, compensation should have deleted uploaded HLS
+          // objects while retaining the tracked source for retry.
+          assert.deepEqual(
+            fakeStore.keysForBucket('private-business'),
+            [`media/source/${assetId}/original.mp4`],
+            'partial HLS uploads cleaned'
+          );
+          assert.ok(
+            fakeStore.calls.delete.some(
+              (call) =>
+                call.key ===
+                `media/hls/${assetId}/job-${jobId}/attempt-1/segment-00001.ts`
+            ),
+            'the indeterminate failed PUT target is also deleted'
           );
         } finally {
-          if (origTempDir !== undefined)
-            process.env.MEDIA_TEMP_DIR = origTempDir;
-          else delete process.env.MEDIA_TEMP_DIR;
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+    });
+
+    describe('processNextMediaJob: ready requires verified HLS objects', () => {
+      test('successful transcode stores source, manifest, and every HLS segment before ready', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-ready-'));
+        const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-ready-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+
+          assert.equal(asset.status, 'ready');
+          assert.equal(
+            asset.manifestKey,
+            `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`
+          );
+          assert.equal(job.status, 'succeeded');
+          assert.deepEqual(fakeStore.keysForBucket('private-business').sort(), [
+            `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`,
+            `media/hls/${assetId}/job-${jobId}/attempt-1/segment-00000.ts`,
+            `media/hls/${assetId}/job-${jobId}/attempt-1/segment-00001.ts`,
+            `media/source/${assetId}/original.mp4`,
+          ]);
+          assert.equal(fakeStore.calls.read.length, 1);
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('missing manifest cannot transition the asset to ready', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(
+          join(tmpdir(), 'media-edge-no-manifest-')
+        );
+        const fakeStore = createFakeR2ObjectStore({
+          dropPutKeys: [
+            `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`,
+          ],
+        });
+        seedFakeSource(fakeStore, assetId);
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-missing-manifest-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+
+          assert.notEqual(asset.status, 'ready');
+          assert.equal(asset.status, 'processing');
+          assert.equal(job.status, 'pending');
+          assert.equal(job.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+          assert.equal(asset.manifestKey, null);
+          assert.deepEqual(
+            fakeStore
+              .keysForBucket('private-business')
+              .filter((key) => key.startsWith(`media/hls/${assetId}/`)),
+            []
+          );
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('missing referenced segment cannot transition the asset to ready', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-no-segment-'));
+        const fakeStore = createFakeR2ObjectStore({
+          dropPutKeys: [
+            `media/hls/${assetId}/job-${jobId}/attempt-1/segment-00001.ts`,
+          ],
+        });
+        seedFakeSource(fakeStore, assetId);
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-missing-segment-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+
+          assert.equal(asset.status, 'processing');
+          assert.equal(job.status, 'pending');
+          assert.equal(job.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+          assert.equal(asset.manifestKey, null);
+          assert.deepEqual(
+            fakeStore
+              .keysForBucket('private-business')
+              .filter((key) => key.startsWith(`media/hls/${assetId}/`)),
+            []
+          );
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('object confirmation failure preserves the error and a later retry can succeed', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(
+          join(tmpdir(), 'media-edge-confirmation-')
+        );
+        const firstManifestKey = `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`;
+        const retryManifestKey = `media/hls/${assetId}/job-${jobId}/attempt-2/index.m3u8`;
+        let failManifestConfirmation = true;
+        const fakeStore = createFakeR2ObjectStore({
+          onHead(input) {
+            if (input.key === firstManifestKey && failManifestConfirmation) {
+              failManifestConfirmation = false;
+              throw Object.assign(new Error('R2 HEAD failed (injected)'), {
+                code: 'MEDIA_STORAGE_UNAVAILABLE',
+              });
+            }
+            return true;
+          },
+        });
+        seedFakeSource(fakeStore, assetId);
+        const fakeDownload = createFakeDownload();
+        const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
+
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-confirmation-failure-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+
+          const [failedAsset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [pendingJob] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(failedAsset.status, 'processing');
+          assert.equal(failedAsset.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+          assert.equal(pendingJob.status, 'pending');
+          assert.equal(pendingJob.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+          assert.deepEqual(fakeStore.keysForBucket('private-business'), [
+            `media/source/${assetId}/original.mp4`,
+          ]);
+
+          await processNextMediaJob({
+            workerId: 'worker-confirmation-retry-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+
+          const [readyAsset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [succeededJob] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(readyAsset.status, 'ready');
+          assert.equal(succeededJob.status, 'succeeded');
+          assert.equal(readyAsset.manifestKey, retryManifestKey);
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('remote manifest GET failure cannot transition the asset to ready', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-get-'));
+        const fakeStore = createFakeR2ObjectStore({
+          onRead() {
+            throw Object.assign(new Error('R2 GET failed (injected)'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+        });
+        seedFakeSource(fakeStore, assetId);
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-remote-get-test',
+            objectStore: fakeStore,
+            downloadObject: createFakeDownload().download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: createFakeFfmpegRunner().run,
+          });
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(asset.status, 'processing');
+          assert.equal(asset.manifestKey, null);
+          assert.equal(job.status, 'pending');
+          assert.equal(job.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+          assert.equal(fakeStore.calls.read.length, 1);
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('HLS compensation failure is recorded and propagated to the worker supervisor', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(
+          join(tmpdir(), 'media-edge-cleanup-failure-')
+        );
+        const fakeStore = createFakeR2ObjectStore({
+          failDeleteAfter: 0,
+          onRead() {
+            throw Object.assign(new Error('manifest missing after upload'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+        });
+        seedFakeSource(fakeStore, assetId);
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await assert.rejects(
+            processNextMediaJob({
+              workerId: 'worker-cleanup-failure-test',
+              objectStore: fakeStore,
+              downloadObject: createFakeDownload().download,
+              probeVideoSource: fakeProbeVideoSource,
+              ffmpegRunner: createFakeFfmpegRunner().run,
+            }),
+            (error) => error?.code === 'MEDIA_HLS_CLEANUP_FAILED'
+          );
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(job.status, 'pending');
+          assert.equal(job.errorCode, 'MEDIA_HLS_CLEANUP_FAILED');
+          assert.ok(
+            fakeStore
+              .keysForBucket('private-business')
+              .some((key) => key.includes(`/job-${jobId}/attempt-1/`)),
+            'failed cleanup remains traceable to the job attempt'
+          );
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('retry exhaustion leaves a failed asset, error reason, and alert', async () => {
+        const { assetId, jobId } = await seedVideoJob({ attempts: 2 });
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-exhausted-'));
+        const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
+        const fakeDownload = createFakeDownload({ shouldFail: true });
+        const fakeFfmpeg = createFakeFfmpegRunner();
+
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          await processNextMediaJob({
+            workerId: 'worker-exhausted-test',
+            objectStore: fakeStore,
+            downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: fakeFfmpeg.run,
+          });
+
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          const alerts = await db()
+            .select()
+            .from(systemAlert)
+            .where(
+              and(
+                eq(systemAlert.type, 'media_failure'),
+                eq(systemAlert.severity, 'critical')
+              )
+            );
+
+          assert.equal(asset.status, 'failed');
+          assert.equal(asset.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+          assert.equal(job.status, 'failed');
+          assert.equal(job.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+          assert.ok(alerts.some((alert) => alert.message.includes(jobId)));
+          assert.deepEqual(fakeStore.keysForBucket('private-business'), [
+            `media/source/${assetId}/original.mp4`,
+          ]);
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
           await rm(tempDir, { recursive: true, force: true });
         }
       });
@@ -487,17 +1012,19 @@ if (!isBackendTestRuntime) {
         const { assetId, jobId } = await seedVideoJob();
         const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-cleanup-'));
         const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
         const fakeDownload = createFakeDownload();
         const fakeFfmpeg = createFakeFfmpegRunner({ behavior: 'success' });
 
-        const origTempDir = process.env.MEDIA_TEMP_DIR;
-        process.env.MEDIA_TEMP_DIR = tempDir;
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
 
         try {
           await processNextMediaJob({
             workerId: 'worker-cleanup-test',
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
             ffmpegRunner: fakeFfmpeg.run,
           });
           // After processing, no worker-* subdirectories should remain
@@ -509,11 +1036,36 @@ if (!isBackendTestRuntime) {
             'temp work directories must be cleaned'
           );
         } finally {
-          if (origTempDir !== undefined)
-            process.env.MEDIA_TEMP_DIR = origTempDir;
-          else delete process.env.MEDIA_TEMP_DIR;
+          envConfigs.media_temp_dir = origTempDir;
           await rm(tempDir, { recursive: true, force: true });
         }
+      });
+
+      test('work directory creation failure is recorded on the claimed job', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        await processNextMediaJob({
+          workerId: 'worker-temp-create-test',
+          objectStore: createFakeR2ObjectStore(),
+          createWorkDir: async () => {
+            throw Object.assign(new Error('temp directory unavailable'), {
+              code: 'MEDIA_TEMP_DIR_UNAVAILABLE',
+            });
+          },
+        });
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+        assert.equal(asset.status, 'processing');
+        assert.equal(asset.errorCode, 'MEDIA_TEMP_DIR_UNAVAILABLE');
+        assert.equal(job.status, 'pending');
+        assert.equal(job.errorCode, 'MEDIA_TEMP_DIR_UNAVAILABLE');
       });
     });
 
@@ -522,17 +1074,19 @@ if (!isBackendTestRuntime) {
         const { assetId, jobId } = await seedVideoJob();
         const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-state-'));
         const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
         const fakeDownload = createFakeDownload({ shouldFail: true });
         const fakeFfmpeg = createFakeFfmpegRunner();
 
-        const origTempDir = process.env.MEDIA_TEMP_DIR;
-        process.env.MEDIA_TEMP_DIR = tempDir;
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
 
         try {
           await processNextMediaJob({
             workerId: 'worker-state-test',
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
+            probeVideoSource: fakeProbeVideoSource,
             ffmpegRunner: fakeFfmpeg.run,
           });
           // attempts was 0 → now 1, which is < MAX(3), so job goes back to pending
@@ -553,11 +1107,425 @@ if (!isBackendTestRuntime) {
             .limit(1);
           assert.equal(asset.status, 'processing', 'asset stays processing');
         } finally {
-          if (origTempDir !== undefined)
-            process.env.MEDIA_TEMP_DIR = origTempDir;
-          else delete process.env.MEDIA_TEMP_DIR;
+          envConfigs.media_temp_dir = origTempDir;
           await rm(tempDir, { recursive: true, force: true });
         }
+      });
+    });
+
+    describe('manual retry preserves history and remains idempotent', () => {
+      test('a readiness failure discovered after a succeeded job creates a retryable history row without rewriting history', async () => {
+        const actorId = testActorId();
+        const { assetId, jobId } = await seedVideoJob({ createdBy: actorId });
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({
+            status: 'ready',
+            manifestKey: `media/hls/${assetId}/index.m3u8`,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: now,
+          })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({
+            status: 'succeeded',
+            finishedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(mediaJob.id, jobId));
+
+        const missingManifestStore = {
+          async readObjectText() {
+            throw Object.assign(new Error('HLS manifest object is missing'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+          async headObject() {
+            return true;
+          },
+        };
+        const [beforeReconcile] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const reconciled = await reconcileReadyVideoAsset(
+          beforeReconcile,
+          missingManifestStore
+        );
+        const jobsAfterReconcile = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId))
+          .orderBy(asc(mediaJob.createdAt), asc(mediaJob.id));
+        const detectedFailureJob = jobsAfterReconcile.at(-1);
+
+        assert.equal(reconciled.status, 'failed');
+        assert.equal(reconciled.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+        assert.equal(jobsAfterReconcile.length, 2);
+        assert.equal(jobsAfterReconcile[0].id, jobId);
+        assert.equal(jobsAfterReconcile[0].status, 'succeeded');
+        assert.equal(detectedFailureJob.status, 'failed');
+        assert.equal(detectedFailureJob.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+
+        const first = await retryMediaJob({
+          userId: actorId,
+          jobId: detectedFailureJob.id,
+        });
+        const second = await retryMediaJob({
+          userId: actorId,
+          jobId: detectedFailureJob.id,
+        });
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId))
+          .orderBy(asc(mediaJob.createdAt), asc(mediaJob.id));
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+
+        assert.equal(first.status, 202);
+        assert.equal(second.status, 200);
+        assert.equal(first.job.id, second.job.id);
+        assert.equal(jobs.length, 3);
+        assert.equal(jobs[2].status, 'pending');
+        assert.equal(asset.status, 'processing');
+        assert.equal(asset.errorCode, null);
+      });
+
+      test('a ready video with a null manifest key is downgraded with failure history', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({
+            status: 'ready',
+            manifestKey: null,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: now,
+          })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+        const [readyAsset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+
+        const reconciled = await reconcileReadyVideoAsset(readyAsset);
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId))
+          .orderBy(asc(mediaJob.createdAt), asc(mediaJob.id));
+
+        assert.equal(reconciled.status, 'failed');
+        assert.equal(reconciled.errorCode, 'MEDIA_HLS_MANIFEST_KEY_INVALID');
+        assert.equal(jobs.length, 2);
+        assert.equal(jobs[0].status, 'succeeded');
+        assert.equal(jobs[1].status, 'failed');
+        assert.equal(jobs[1].errorCode, 'MEDIA_HLS_MANIFEST_KEY_INVALID');
+      });
+
+      test('playback reconciliation completes outside the single-connection authorization transaction', async () => {
+        const actorId = testActorId();
+        const { assetId, jobId } = await seedVideoJob({ createdBy: actorId });
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'ready', manifestKey: null, updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+
+        let timeout;
+        try {
+          await assert.rejects(
+            Promise.race([
+              issueAdminPlaybackToken(actorId, assetId),
+              new Promise((_, reject) => {
+                timeout = setTimeout(
+                  () => reject(new Error('playback reconciliation deadlocked')),
+                  2_000
+                );
+              }),
+            ]),
+            (error) => error?.code === 'MEDIA_NOT_READY'
+          );
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId));
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId));
+        assert.equal(asset.status, 'failed');
+        assert.equal(jobs.length, 2);
+      });
+
+      test('reconciliation does not return a stale ready asset deleted during storage verification', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({
+            status: 'ready',
+            manifestKey: `media/hls/${assetId}/index.m3u8`,
+            updatedAt: now,
+          })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+        const [readyAsset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        let releaseRead;
+        let markReadStarted;
+        const readStarted = new Promise(
+          (resolve) => (markReadStarted = resolve)
+        );
+        const continueRead = new Promise((resolve) => (releaseRead = resolve));
+        const reconciliation = reconcileReadyVideoAsset(readyAsset, {
+          async readObjectText() {
+            markReadStarted();
+            await continueRead;
+            throw Object.assign(new Error('manifest disappeared'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+          async headObject() {
+            return true;
+          },
+        });
+
+        await readStarted;
+        await db()
+          .update(mediaAsset)
+          .set({ deletedAt: new Date(), updatedAt: new Date() })
+          .where(eq(mediaAsset.id, assetId));
+        releaseRead();
+
+        await assert.rejects(
+          reconciliation,
+          (error) => error?.code === 'NOT_FOUND'
+        );
+      });
+
+      test('a stale manifest failure cannot downgrade a newer ready generation', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const oldManifestKey = `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`;
+        const newManifestKey = `media/hls/${assetId}/job-${jobId}/attempt-2/index.m3u8`;
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'ready', manifestKey: oldManifestKey, updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+        const [oldReadyAsset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        let releaseRead;
+        let markReadStarted;
+        const readStarted = new Promise(
+          (resolve) => (markReadStarted = resolve)
+        );
+        const continueRead = new Promise((resolve) => (releaseRead = resolve));
+        const reconciliation = reconcileReadyVideoAsset(oldReadyAsset, {
+          async readObjectText() {
+            markReadStarted();
+            await continueRead;
+            throw Object.assign(new Error('old manifest disappeared'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+          async headObject() {
+            return true;
+          },
+        });
+
+        await readStarted;
+        await db()
+          .update(mediaAsset)
+          .set({
+            status: 'ready',
+            manifestKey: newManifestKey,
+            updatedAt: new Date(),
+          })
+          .where(eq(mediaAsset.id, assetId));
+        releaseRead();
+
+        const reconciled = await reconciliation;
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId));
+        assert.equal(reconciled.status, 'ready');
+        assert.equal(reconciled.manifestKey, newManifestKey);
+        assert.equal(jobs.length, 1);
+        assert.equal(jobs[0].status, 'succeeded');
+      });
+
+      test('deleting an asset removes its source and HLS generation objects', async () => {
+        const actorId = testActorId();
+        const { assetId, jobId } = await seedVideoJob({ createdBy: actorId });
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'failed', errorCode: 'TEST', updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({
+            status: 'failed',
+            errorCode: 'TEST',
+            finishedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(mediaJob.id, jobId));
+
+        const store = createFakeR2ObjectStore();
+        const sourceKey = `media/source/${assetId}/original.mp4`;
+        const manifestKey = `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`;
+        const segmentKey = `media/hls/${assetId}/job-${jobId}/attempt-1/segment-00000.ts`;
+        store.seed('private-business', sourceKey);
+        store.seed('private-business', manifestKey);
+        store.seed('private-business', segmentKey);
+        const cleanupStore = {
+          deleteObject: store.deleteObject,
+          async listObjectKeys({ bucketClass, prefix }) {
+            return store
+              .keysForBucket(bucketClass)
+              .filter((key) => key.startsWith(prefix));
+          },
+        };
+
+        await deleteMediaAsset({ userId: actorId, assetId }, cleanupStore);
+
+        assert.deepEqual(store.keysForBucket('private-business'), []);
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        assert.ok(asset.deletedAt);
+      });
+
+      test('a failed delete cleanup remains retryable through the same endpoint', async () => {
+        const actorId = testActorId();
+        const { assetId, jobId } = await seedVideoJob({ createdBy: actorId });
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'failed', errorCode: 'TEST', updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'failed', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+
+        const sourceKey = `media/source/${assetId}/original.mp4`;
+        const failingStore = createFakeR2ObjectStore({ failDeleteAfter: 0 });
+        failingStore.seed('private-business', sourceKey);
+        const failingCleanupStore = {
+          deleteObject: failingStore.deleteObject,
+          async listObjectKeys() {
+            return [];
+          },
+        };
+        await assert.rejects(
+          deleteMediaAsset({ userId: actorId, assetId }, failingCleanupStore),
+          (error) => error?.code === 'MEDIA_STORAGE_CLEANUP_FAILED'
+        );
+
+        const retryStore = createFakeR2ObjectStore();
+        retryStore.seed('private-business', sourceKey);
+        await deleteMediaAsset(
+          { userId: actorId, assetId },
+          {
+            deleteObject: retryStore.deleteObject,
+            async listObjectKeys() {
+              return [];
+            },
+          }
+        );
+        assert.deepEqual(retryStore.keysForBucket('private-business'), []);
+      });
+
+      test('concurrent delete and retry never leave a deleted asset with an active job', async () => {
+        const actorId = testActorId();
+        const { assetId, jobId } = await seedVideoJob({ createdBy: actorId });
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'failed', errorCode: 'TEST', updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({
+            status: 'failed',
+            errorCode: 'TEST',
+            finishedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(mediaJob.id, jobId));
+
+        await Promise.allSettled([
+          deleteMediaAsset(
+            { userId: actorId, assetId },
+            {
+              async listObjectKeys() {
+                return [];
+              },
+              async deleteObject() {},
+            }
+          ),
+          retryMediaJob({ userId: actorId, jobId }),
+        ]);
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const activeJobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(
+            and(
+              eq(mediaJob.assetId, assetId),
+              sql`${mediaJob.status} in ('pending', 'running')`
+            )
+          );
+        assert.equal(
+          Boolean(asset.deletedAt && activeJobs.length > 0),
+          false,
+          'soft-deleted assets cannot retain unclaimable active jobs'
+        );
       });
     });
   });

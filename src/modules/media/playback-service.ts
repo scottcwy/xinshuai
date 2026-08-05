@@ -10,7 +10,10 @@ import {
 } from '@/modules/course-access/service';
 import { findPublishedLesson } from '@/modules/courses/lifecycle-service';
 import { assertKeyBucketClass } from '@/modules/media/keys';
-import { canReadMediaAsset } from '@/modules/media/management-service';
+import {
+  canReadMediaAsset,
+  reconcileReadyVideoAsset,
+} from '@/modules/media/management-service';
 import { getSignedHlsManifest } from '@/modules/media/manifest';
 import {
   createPlaybackTokenService,
@@ -44,9 +47,12 @@ function tokenResponse(token: string, expiresAt: number, manifestUrl: string) {
 function assertPlayableAsset(asset: any) {
   if (
     !asset ||
+    asset.deletedAt ||
     asset.kind !== 'video' ||
     asset.bucketClass !== 'private-business' ||
     asset.status !== 'ready' ||
+    typeof asset.sourceKey !== 'string' ||
+    !asset.sourceKey.trim() ||
     typeof asset.manifestKey !== 'string' ||
     !asset.manifestKey.trim()
   ) {
@@ -59,6 +65,48 @@ function assertPlayableAsset(asset: any) {
   }
 }
 
+export async function assertAssetStorageReady(
+  asset: any,
+  reconcile: (asset: any) => Promise<any> = reconcileReadyVideoAsset
+) {
+  if (
+    !asset ||
+    asset.deletedAt ||
+    asset.kind !== 'video' ||
+    asset.bucketClass !== 'private-business'
+  ) {
+    throw playbackError('MEDIA_NOT_READY', '媒体尚未准备完成');
+  }
+  try {
+    const reconciled = await reconcile(asset);
+    assertPlayableAsset(reconciled);
+    return reconciled;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'MEDIA_STORAGE_UNAVAILABLE') {
+      throw playbackError('MEDIA_STORAGE_UNAVAILABLE', '媒体对象暂时无法确认');
+    }
+    if (code === 'NOT_FOUND') throw playbackError('NOT_FOUND', '资源不存在');
+    if (code === 'MEDIA_NOT_READY') throw error;
+    throw error;
+  }
+}
+
+export async function reconcileMissingPlaybackAsset(
+  asset: any,
+  reconcile: (asset: any) => Promise<any> = reconcileReadyVideoAsset
+): Promise<never> {
+  try {
+    await reconcile(asset);
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'NOT_FOUND') {
+      throw playbackError('NOT_FOUND', '资源不存在');
+    }
+    throw error;
+  }
+  throw playbackError('MEDIA_NOT_READY', '媒体尚未准备完成');
+}
+
 async function getLearnerContext(tx: any, lessonId: string) {
   const publishedLesson = await findPublishedLesson(tx, lessonId);
   if (!publishedLesson.videoAssetId) {
@@ -67,6 +115,7 @@ async function getLearnerContext(tx: any, lessonId: string) {
   const [asset] = await tx
     .select({
       videoAssetId: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
       manifestKey: mediaAsset.manifestKey,
       assetKind: mediaAsset.kind,
       assetBucketClass: mediaAsset.bucketClass,
@@ -93,6 +142,7 @@ function contextAsset(context: any) {
     bucketClass: context.assetBucketClass,
     status: context.assetStatus,
     manifestKey: context.manifestKey,
+    sourceKey: context.sourceKey,
     deletedAt: context.assetDeletedAt,
   };
 }
@@ -126,7 +176,6 @@ async function assertLearnerPlaybackAccess(
     throw playbackError('COURSE_ACCESS_POLICY_INVALID', '课程访问策略无效');
   }
   const asset = contextAsset(context);
-  assertPlayableAsset(asset);
   return asset;
 }
 
@@ -134,27 +183,23 @@ export async function issueLearnerPlaybackToken(
   userId: string,
   lessonId: string
 ) {
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const context = await getLearnerContext(tx, lessonId);
-    const asset = await assertLearnerPlaybackAccess(
-      tx,
-      userId,
-      context,
-      new Date()
-    );
-    const service = tokenService();
-    const token = service.signMePlaybackToken({
-      userId,
-      lessonId,
-      assetId: asset.id,
-    });
-    const claims = service.verifyPlaybackToken(token);
-    return tokenResponse(
-      token,
-      claims.expiresAt,
-      `/api/me/playback/${token}/manifest.m3u8`
-    );
+    return assertLearnerPlaybackAccess(tx, userId, context, new Date());
   });
+  const verifiedAsset = await assertAssetStorageReady(asset);
+  const service = tokenService();
+  const token = service.signMePlaybackToken({
+    userId,
+    lessonId,
+    assetId: verifiedAsset.id,
+  });
+  const claims = service.verifyPlaybackToken(token);
+  return tokenResponse(
+    token,
+    claims.expiresAt,
+    `/api/me/playback/${token}/manifest.m3u8`
+  );
 }
 
 async function getReadyVideoAsset(tx: any, assetId: string) {
@@ -171,29 +216,30 @@ async function getReadyVideoAsset(tx: any, assetId: string) {
     )
     .limit(1);
   if (!asset) throw playbackError('NOT_FOUND', '媒体资产不存在');
-  assertPlayableAsset(asset);
   return asset;
 }
 
 export async function issueAdminPlaybackToken(userId: string, assetId: string) {
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const asset = await getReadyVideoAsset(tx, assetId);
     if (!(await canReadMediaAsset(tx, userId, asset, new Date()))) {
       throw playbackError('NOT_FOUND', '媒体资产不存在');
     }
-    const service = tokenService();
-    const token = service.signAdminPlaybackToken({ userId, assetId });
-    const claims = service.verifyPlaybackToken(token);
-    return tokenResponse(
-      token,
-      claims.expiresAt,
-      `/api/admin/media-playback/${token}/manifest.m3u8`
-    );
+    return asset;
   });
+  await assertAssetStorageReady(asset);
+  const service = tokenService();
+  const token = service.signAdminPlaybackToken({ userId, assetId });
+  const claims = service.verifyPlaybackToken(token);
+  return tokenResponse(
+    token,
+    claims.expiresAt,
+    `/api/admin/media-playback/${token}/manifest.m3u8`
+  );
 }
 
 export async function issuePublicPortfolioPlaybackToken(caseId: string) {
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const [row] = await tx
       .select({
         caseId: portfolioCase.id,
@@ -209,19 +255,20 @@ export async function issuePublicPortfolioPlaybackToken(caseId: string) {
     if (!row || !row.isActive || row.deletedAt) {
       throw playbackError('NOT_FOUND', '案例不存在');
     }
-    assertPlayableAsset(row.asset);
-    const service = tokenService();
-    const token = service.signPublicPlaybackToken({
-      caseId,
-      assetId: row.assetId as string,
-    });
-    const claims = service.verifyPlaybackToken(token);
-    return tokenResponse(
-      token,
-      claims.expiresAt,
-      `/api/public/portfolio-playback/${token}/manifest.m3u8`
-    );
+    return row.asset;
   });
+  const verifiedAsset = await assertAssetStorageReady(asset);
+  const service = tokenService();
+  const token = service.signPublicPlaybackToken({
+    caseId,
+    assetId: verifiedAsset.id,
+  });
+  const claims = service.verifyPlaybackToken(token);
+  return tokenResponse(
+    token,
+    claims.expiresAt,
+    `/api/public/portfolio-playback/${token}/manifest.m3u8`
+  );
 }
 
 function verifyToken(token: string) {
@@ -235,8 +282,29 @@ function verifyToken(token: string) {
   }
 }
 
-async function manifestForAsset(assetId: string, manifestKey: string) {
-  return getSignedHlsManifest({ assetId, manifestKey });
+async function manifestForAsset(asset: any) {
+  try {
+    return await getSignedHlsManifest({
+      assetId: asset.id,
+      sourceKey: asset.sourceKey,
+      manifestKey: asset.manifestKey,
+    });
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (
+      code === 'MEDIA_HLS_OBJECT_MISSING' ||
+      code === 'MEDIA_HLS_SOURCE_KEY_INVALID' ||
+      code === 'MEDIA_HLS_MANIFEST_KEY_INVALID' ||
+      code === 'MEDIA_MANIFEST_INVALID' ||
+      code === 'MEDIA_OBJECT_NOT_FOUND'
+    ) {
+      return reconcileMissingPlaybackAsset(asset);
+    }
+    if (code === 'MEDIA_STORAGE_UNAVAILABLE') {
+      throw playbackError('MEDIA_STORAGE_UNAVAILABLE', '媒体对象暂时无法确认');
+    }
+    throw error;
+  }
 }
 
 export async function getLearnerPlaybackManifest(
@@ -247,7 +315,7 @@ export async function getLearnerPlaybackManifest(
   if (claims.scope !== 'me' || claims.userId !== userId) {
     throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
   }
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const context = await getLearnerContext(tx, claims.lessonId);
     const asset = await assertLearnerPlaybackAccess(
       tx,
@@ -258,8 +326,9 @@ export async function getLearnerPlaybackManifest(
     if (asset.id !== claims.assetId) {
       throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
     }
-    return manifestForAsset(asset.id, asset.manifestKey);
+    return asset;
   });
+  return manifestForAsset(await assertAssetStorageReady(asset));
 }
 
 export async function getAdminPlaybackManifest(userId: string, token: string) {
@@ -267,13 +336,14 @@ export async function getAdminPlaybackManifest(userId: string, token: string) {
   if (claims.scope !== 'admin' || claims.userId !== userId) {
     throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
   }
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const asset = await getReadyVideoAsset(tx, claims.assetId);
     if (!(await canReadMediaAsset(tx, userId, asset, new Date()))) {
       throw playbackError('NOT_FOUND', '媒体资产不存在');
     }
-    return manifestForAsset(asset.id, asset.manifestKey);
+    return asset;
   });
+  return manifestForAsset(await assertAssetStorageReady(asset));
 }
 
 export async function getPublicPortfolioPlaybackManifest(token: string) {
@@ -281,7 +351,7 @@ export async function getPublicPortfolioPlaybackManifest(token: string) {
   if (claims.scope !== 'public') {
     throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
   }
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const [row] = await tx
       .select({
         caseId: portfolioCase.id,
@@ -296,12 +366,12 @@ export async function getPublicPortfolioPlaybackManifest(token: string) {
     if (!row || !row.isActive || row.deletedAt) {
       throw playbackError('NOT_FOUND', '案例不存在');
     }
-    assertPlayableAsset(row.asset);
-    if (row.asset.id !== claims.assetId) {
+    if (!row.asset || row.asset.id !== claims.assetId) {
       throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
     }
-    return manifestForAsset(row.asset.id, row.asset.manifestKey);
+    return row.asset;
   });
+  return manifestForAsset(await assertAssetStorageReady(asset));
 }
 
 export { playbackErrorResponse } from './playback-http';

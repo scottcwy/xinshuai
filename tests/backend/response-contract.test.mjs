@@ -106,6 +106,14 @@ test('respErr uses correct HTTP status for 409 errors', async () => {
   assert.equal(res.status, 409);
 });
 
+test('respErr maps media storage cleanup failures to retryable 503', async () => {
+  const response = respErr('MEDIA_STORAGE_CLEANUP_FAILED');
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.code, 'MEDIA_STORAGE_CLEANUP_FAILED');
+  assert.equal(body.message, '媒体对象清理失败，请重试删除');
+});
+
 test('respErr uses correct HTTP status for 400 errors', async () => {
   const res = respErr('VALIDATION_ERROR');
   assert.equal(res.status, 400);

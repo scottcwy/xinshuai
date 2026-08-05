@@ -10,9 +10,12 @@ import { paginateAllKeys } from './r2-list';
 
 type R2Error = Error & { code: string };
 
-function r2Error(message: string): R2Error {
+function r2Error(
+  message: string,
+  code: R2Error['code'] = 'MEDIA_STORAGE_UNAVAILABLE'
+): R2Error {
   const error = new Error(message) as R2Error;
-  error.code = 'MEDIA_STORAGE_UNAVAILABLE';
+  error.code = code;
   return error;
 }
 
@@ -32,6 +35,8 @@ export type R2ObjectDownloadInput = {
   filePath: string;
 };
 
+export type R2ObjectHeadInput = Pick<R2ObjectInput, 'bucketClass' | 'key'>;
+
 export type R2SignedGetInput = {
   bucketClass: R2BucketClass;
   key: string;
@@ -50,6 +55,10 @@ export type R2ObjectStore = {
   deleteObject(
     input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
   ): Promise<void>;
+  headObject(input: R2ObjectHeadInput): Promise<boolean>;
+  readObjectText(
+    input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
+  ): Promise<string>;
 };
 
 function bucketConfig(bucketClass: R2BucketClass) {
@@ -129,6 +138,7 @@ export async function listR2ObjectKeys(
   bucketClass: R2BucketClass,
   prefix: string
 ) {
+  if (!prefix.trim()) throw r2Error('R2 对象前缀无效');
   const client = await createR2ListClient(bucketClass);
   const result = await paginateAllKeys({
     fetch: client.fetch,
@@ -172,6 +182,21 @@ export const r2ObjectStore: R2ObjectStore = {
       throw r2Error(`R2 删除失败（${response.status}）`);
     }
   },
+
+  async headObject(input) {
+    const { url } = objectUrl(input.bucketClass, input.key);
+    const client = await clientFor(input.bucketClass);
+    const response = await client.fetch(new Request(url, { method: 'HEAD' }));
+    if (response.status === 404) return false;
+    if (!response.ok) {
+      throw r2Error(`R2 对象确认失败（${response.status}）`);
+    }
+    return true;
+  },
+
+  readObjectText(input) {
+    return readR2ObjectText(input);
+  },
 };
 
 export async function downloadR2Object(input: R2ObjectDownloadInput) {
@@ -179,7 +204,10 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
   const client = await clientFor(input.bucketClass);
   const response = await client.fetch(new Request(url, { method: 'GET' }));
   if (!response.ok || !response.body) {
-    throw r2Error(`R2 下载失败（${response.status}）`);
+    throw r2Error(
+      `R2 下载失败（${response.status}）`,
+      response.status === 404 ? 'MEDIA_OBJECT_NOT_FOUND' : undefined
+    );
   }
 
   await pipeline(
@@ -196,7 +224,10 @@ export async function readR2ObjectText(input: {
   const client = await clientFor(input.bucketClass);
   const response = await client.fetch(new Request(url, { method: 'GET' }));
   if (!response.ok) {
-    throw r2Error(`R2 读取失败（${response.status}）`);
+    throw r2Error(
+      `R2 读取失败（${response.status}）`,
+      response.status === 404 ? 'MEDIA_OBJECT_NOT_FOUND' : undefined
+    );
   }
   return response.text();
 }

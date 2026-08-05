@@ -11,6 +11,7 @@ import {
   writeAuditLogInTransaction,
   type AuditContext,
 } from '@/modules/audit/service';
+import { isManagedHlsAssetKeySet } from '@/modules/media/keys';
 import {
   assertPrivateVideoAsset,
   assertPublicImageAsset,
@@ -297,7 +298,11 @@ export async function getPublicPortfolio(caseId: string) {
     if (!row) throw portfolioError('NOT_FOUND', '案例不存在');
     const [video] = row.videoAssetId
       ? await tx
-          .select({ id: mediaAsset.id })
+          .select({
+            id: mediaAsset.id,
+            sourceKey: mediaAsset.sourceKey,
+            manifestKey: mediaAsset.manifestKey,
+          })
           .from(mediaAsset)
           .where(
             and(
@@ -316,7 +321,9 @@ export async function getPublicPortfolio(caseId: string) {
       coverImage: row.coverImageAssetId
         ? images.get(row.coverImageAssetId) || null
         : null,
-      hasVideo: Boolean(video),
+      hasVideo: Boolean(
+        video && isManagedHlsAssetKeySet({ assetId: video.id, ...video })
+      ),
     });
   });
 }

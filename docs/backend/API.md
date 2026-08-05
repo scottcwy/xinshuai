@@ -346,7 +346,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `PATCH /api/admin/social-accounts/:accountId`
 - `DELETE /api/admin/social-accounts/:accountId`
 
-案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有 `kind=video` 资产；公开封面必须是 ready 的公开图片。
+案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有课程 HLS 资产，其 source 与 manifest Key 必须归属同一资产；assignment 直传视频不能绑定。公开封面必须是 ready 的公开图片。
 
 团队成员写入字段固定为 `name, role, location, experience, education, honors, bio, experienceItems, portraitImageAssetId, portfolioCaseIds, sortOrder, isActive`。`experienceItems` 最多 20 项；`portfolioCaseIds` 最多 20 个且不可重复，只关联未删除案例。公开团队响应只内联当前 active 案例摘要，不直接公开裸媒体资产。
 
@@ -485,7 +485,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 发布态课程的 PATCH、软删除、章节/小节新增、修改、删除和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
 
-发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
+发布课程要求结构有效；关联视频必须为真实对象已确认的 `ready` 课程 HLS 资产，且 source 与 manifest Key 必须归属同一资产；assignment 直传视频不能绑定到课程小节。需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
 
 ## 学习与进度
 
@@ -852,7 +852,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 `POST /api/admin/media-assets` 需要 `media.write`、同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data`，字段固定为 `file, kind, title`。`kind` 只允许 `image/video`，`title` trim 后为 `1..200` 字符并拒绝控制字符和 HTML 标签；客户端不得提交 Bucket、对象 Key、状态、创建者或 MIME 探测结果。
 
 - `image` 只允许 JPEG、PNG、GIF、WebP，最大 10 MB，服务端固定写入 `public-assets`。扫描和 R2 写入成功后同步成为 `ready`，返回 HTTP `201`。
-- `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。
+- `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。每次 Worker 尝试写入包含 `jobId + attempt` 的独立 HLS generation；只有 GET 远端 manifest 并确认源对象、manifest 和其引用的全部分片后才转为 `ready`。
 - 所有文件流式写入临时文件并同步计算 SHA-256，禁止完整读入内存。ClamAV 不可用或超时统一 fail closed，不上传 R2、不创建可用资产。
 - V1 全局最多同时接收 1 个视频上传，图片和附件合计最多 4 个；槽位使用 PostgreSQL 带过期时间的租约。超限返回 `429 MEDIA_UPLOAD_BUSY` 和 `Retry-After`。
 - 视频开始接收前必须确认临时卷可用空间不少于请求体大小加 8 GB；不足返回 `503 MEDIA_TEMP_STORAGE_UNAVAILABLE`。
@@ -904,13 +904,13 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `GET /api/admin/media-assets` 需要 `media.read`，支持 `page, pageSize, kind=image|video, status=processing|ready|failed, createdBy`，按 `createdAt DESC, id DESC` 排序。管理员可读取全部；教师只能读取自己创建的资产，以及当前负责课程已引用资产的只读元数据。列表元素与上传响应中的 asset 字段一致。
 
-`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。无引用时先软删除并写 `media.asset_deleted` 审计，再删除 source 与完整 HLS 前缀；删除失败由 Worker 每日清理重试。
+`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。课程转码视频在返回详情前会重新确认真实 HLS 对象；确认对象缺失或 manifest 非法时返回 `status=failed`、错误原因和可重试任务历史，不继续返回 `ready`。临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE`，不把资产误降为 `failed`。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。删除与重试先锁定同一资产行，软删除资产不得留下 active job。无引用时先软删除并写 `media.asset_deleted` 审计，再同步删除 source 与该资产完整 HLS 前缀；对象清理失败返回 `503 MEDIA_STORAGE_CLEANUP_FAILED` 并写 critical 告警，重复 DELETE 会幂等重试，Worker 也会每日重试软删除资产的对象清理。
 
 `GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
 
-`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；先删除旧 HLS 前缀，再在事务中清空资产的旧 `manifestKey/errorCode/errorMessage`，将 failed asset 改为 processing，并创建新的 pending replacement job，不覆盖旧 failed job 历史。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计；客户端必须验证 replacement job 的 ID、assetId、kind 和状态，并刷新任务、资产和运维列表。replacement job 后续失败时，worker 会同时将该 job 与资产置为 `failed` 并清空 `manifestKey`，不会留下旧 ready 素材状态。
+`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing、清空旧 `manifest_key` 并创建新的 pending replacement job，不覆盖旧 job。旧 generation 由原 job 历史和路径可追踪，资产删除时按完整 HLS 前缀清理。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计，快速重复请求不会创建重复任务。
 
-`POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查。
+`POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许真实 HLS 对象完整的 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`；processing/failed 或确认对象缺失统一返回 `409 MEDIA_NOT_READY`，不签发无效播放结果。确认性对象损坏会把资产和追加的失败任务历史一并收敛为 `failed`；临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE` 且不修改资产状态。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查；学员和公开案例播放接口执行相同的真实对象确认，已软删除资产不能签发或读取播放结果。
 
 ### 学员附件
 
@@ -946,7 +946,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - `422`：`MEDIA_MALWARE_DETECTED`。
 - `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
 - `500`：`ASSIGNMENT_UPLOAD_SESSION_CREATE_FAILED`。
-- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_FFPROBE_UNAVAILABLE, COS_STS_UNAVAILABLE`。
+- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_STORAGE_CLEANUP_FAILED, MEDIA_FFPROBE_UNAVAILABLE, COS_STS_UNAVAILABLE`。
 - `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
