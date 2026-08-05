@@ -73,6 +73,16 @@ test('admin overview exposes a compact operations entry only for admins', async 
   assert.match(overview, /系统状态/);
 });
 
+test('admin overview distinguishes forbidden status access from service failures', async () => {
+  const overview = await read('src/routes/admin/index.tsx');
+
+  assert.match(
+    overview,
+    /statusQuery\.isError && \(\s*<AdminErrorState[\s\S]*?error=\{statusQuery\.error\}/
+  );
+  assert.match(overview, /title="系统状态获取失败"/);
+});
+
 test('monitoring service uses real project data and never fakes values', async () => {
   const service = await read('src/modules/operations/monitoring-service.ts');
   assert.match(service, /media_job/);

@@ -478,4 +478,7 @@ test('unified grading queue reuses the dashboard derived condition with scopes',
   );
   assert.match(route, /getManagedCourseIds\(current\.user\.id, isAdmin\)/);
   assert.match(route, /status = search\.get\('status'\)/);
+  assert.match(route, /courseId = search\.get\('courseId'\)/);
+  assert.match(service, /courseId\?: string/);
+  assert.match(service, /eq\(course\.id, input\.options\.courseId\)/);
 });

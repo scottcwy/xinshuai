@@ -707,7 +707,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 
 ### 批改队列
 
-`GET /api/admin/grading?status=pending|reviewed|superseded|late&page=&pageSize=` 返回统一跨课程待批改队列（需要 `submissions.read`）：管理员覆盖全部课程，教师按 `course_teacher` 收敛课程范围。状态为事实推导：每位学员最新提交在无有效批改时为 `pending`，存在有效批改为 `reviewed`，更早且未批改的提交为 `superseded`（不新增状态表）；默认 `pending`，排序为未批改优先、`submittedAt` 升序。队列行包含 `id, assignmentId, assignmentName, assignmentVersionId, courseId, courseTitle, userId, userName, userEmail, attemptNo, isLate, submittedAt, status`。非法 `status` 返回 `400 VALIDATION_ERROR`。Dashboard 待批改数量与队列使用同一派生条件。
+`GET /api/admin/grading?status=pending|reviewed|superseded|late&page=&pageSize=&courseId=` 返回统一跨课程待批改队列（需要 `submissions.read`）：管理员覆盖全部课程，教师按 `course_teacher` 收敛课程范围；提供 `courseId` 时只返回该课程，且仍受当前用户的课程对象权限约束。状态为事实推导：每位学员最新提交在无有效批改时为 `pending`，存在有效批改为 `reviewed`，更早且未批改的提交为 `superseded`（不新增状态表）；默认 `pending`，排序为未批改优先、`submittedAt` 升序。队列行包含 `id, assignmentId, assignmentName, assignmentVersionId, courseId, courseTitle, userId, userName, userEmail, attemptNo, isLate, submittedAt, status`。非法 `status` 返回 `400 VALIDATION_ERROR`。Dashboard 待批改数量与队列使用同一派生条件。
 
 `GET /api/admin/assignments/:assignmentId/submissions` 保留按作业查询（支持 `?status=pending|reviewed|superseded|late`，语义同上）；不携带 `status` 时保持原有提交列表行为。
 
