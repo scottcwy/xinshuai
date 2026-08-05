@@ -16,10 +16,14 @@ import {
   TableHeader,
   TableRow,
 } from '@tiptap/extension-table';
+import { Selection, type SelectionBookmark } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import {
   EditorContent,
+  NodeViewWrapper,
   ReactNodeViewRenderer,
   useEditor,
+  useEditorState,
   type NodeViewProps,
 } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -98,9 +102,105 @@ export function buildDefaultMediaContext(
 
 // ─── Asset nodes (frozen spec §6): only assetId + display attrs persist. ────
 
+type AssetNodeType = 'assetImage' | 'assetVideo' | 'assetFile';
+
+function assetKind(type: AssetNodeType) {
+  return type.replace('asset', '').toLowerCase();
+}
+
+function persistedAttr<T>(defaultValue: T) {
+  return { default: defaultValue, rendered: false };
+}
+
+function readDataAttr(element: Element, name: string) {
+  const value = element.getAttribute(name);
+  return value === null ? undefined : value;
+}
+
+function parseAssetAttrs(type: AssetNodeType, element: Element) {
+  const assetId = readDataAttr(element, 'data-asset-id')?.trim();
+  if (!assetId) return false;
+
+  if (type === 'assetImage') {
+    const attrs: Record<string, unknown> = { assetId };
+    const alt = readDataAttr(element, 'data-asset-alt');
+    const caption = readDataAttr(element, 'data-asset-caption');
+    const align = readDataAttr(element, 'data-asset-align');
+    const width = readDataAttr(element, 'data-asset-width');
+    if (alt) attrs.alt = alt;
+    if (caption) attrs.caption = caption;
+    if (align === 'left' || align === 'center' || align === 'right') {
+      attrs.align = align;
+    }
+    if (width !== undefined && width !== null && width !== '') {
+      const parsedWidth = Number(width);
+      if (!Number.isInteger(parsedWidth) || parsedWidth < 1) return false;
+      attrs.width = parsedWidth;
+    }
+    return attrs;
+  }
+
+  if (type === 'assetVideo') {
+    const attrs: Record<string, unknown> = { assetId };
+    const caption = readDataAttr(element, 'data-asset-caption');
+    if (caption) attrs.caption = caption;
+    return attrs;
+  }
+
+  const attrs: Record<string, unknown> = { assetId };
+  const label = readDataAttr(element, 'data-asset-label');
+  const displayMode = readDataAttr(element, 'data-asset-display-mode');
+  if (label) attrs.label = label;
+  if (displayMode === 'pdf' || displayMode === 'attachment') {
+    attrs.displayMode = displayMode;
+  }
+  return attrs;
+}
+
+function assetHTMLAttributes(
+  type: AssetNodeType,
+  node: { attrs: Record<string, unknown> }
+) {
+  const attrs = node.attrs;
+  const result: Record<string, string> = {
+    'data-asset-type': assetKind(type),
+    'data-asset-id': String(attrs.assetId || ''),
+  };
+  if (type === 'assetImage') {
+    if (typeof attrs.alt === 'string' && attrs.alt) {
+      result['data-asset-alt'] = attrs.alt;
+    }
+    if (typeof attrs.caption === 'string' && attrs.caption) {
+      result['data-asset-caption'] = attrs.caption;
+    }
+    if (
+      attrs.align === 'left' ||
+      attrs.align === 'center' ||
+      attrs.align === 'right'
+    ) {
+      result['data-asset-align'] = attrs.align;
+    }
+    if (Number.isInteger(attrs.width) && (attrs.width as number) > 0) {
+      result['data-asset-width'] = String(attrs.width);
+    }
+  } else if (type === 'assetVideo') {
+    if (typeof attrs.caption === 'string' && attrs.caption) {
+      result['data-asset-caption'] = attrs.caption;
+    }
+  } else {
+    if (typeof attrs.label === 'string' && attrs.label) {
+      result['data-asset-label'] = attrs.label;
+    }
+    if (attrs.displayMode === 'pdf' || attrs.displayMode === 'attachment') {
+      result['data-asset-display-mode'] = attrs.displayMode;
+    }
+  }
+  return result;
+}
+
 function AssetNodeView(props: NodeViewProps) {
-  const { node, updateAttributes, deleteNode, editor } = props;
-  const type = node.type.name as 'assetImage' | 'assetVideo' | 'assetFile';
+  const { node, deleteNode, editor } = props;
+  const type = node.type.name as AssetNodeType;
   const assetId = (node.attrs.assetId as string) || '';
   const label =
     node.attrs.label ||
@@ -114,8 +214,11 @@ function AssetNodeView(props: NodeViewProps) {
         ? Video
         : FileText;
   return (
-    <div
+    <NodeViewWrapper
+      as="div"
       contentEditable={false}
+      data-asset-type={assetKind(type)}
+      data-asset-id={assetId}
       className="border-border bg-muted/40 my-2 flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
     >
       <Icon className="text-muted-foreground size-4" />
@@ -130,26 +233,26 @@ function AssetNodeView(props: NodeViewProps) {
           <X className="size-4" />
         </button>
       ) : null}
-    </div>
+    </NodeViewWrapper>
   );
 }
 
-function assetNodeSpec(type: 'assetImage' | 'assetVideo' | 'assetFile') {
+function assetNodeSpec(type: AssetNodeType) {
   const attrs =
     type === 'assetImage'
       ? {
-          assetId: { default: '' },
-          alt: { default: '' },
-          caption: { default: '' },
-          align: { default: 'center' },
-          width: { default: null },
+          assetId: persistedAttr(''),
+          alt: persistedAttr(''),
+          caption: persistedAttr(''),
+          align: persistedAttr('center'),
+          width: persistedAttr<number | null>(null),
         }
       : type === 'assetVideo'
-        ? { assetId: { default: '' }, caption: { default: '' } }
+        ? { assetId: persistedAttr(''), caption: persistedAttr('') }
         : {
-            assetId: { default: '' },
-            label: { default: '' },
-            displayMode: { default: 'attachment' },
+            assetId: persistedAttr(''),
+            label: persistedAttr(''),
+            displayMode: persistedAttr('attachment'),
           };
   return Node.create({
     name: type,
@@ -161,16 +264,19 @@ function assetNodeSpec(type: 'assetImage' | 'assetVideo' | 'assetFile') {
     parseHTML() {
       return [
         {
-          tag: `[data-asset-type="${type.replace('asset', '').toLowerCase()}"]`,
+          tag: `div[data-asset-type="${assetKind(type)}"]`,
+          getAttrs: (element) => parseAssetAttrs(type, element),
+        },
+        {
+          tag: `figure[data-asset-type="${assetKind(type)}"]`,
+          getAttrs: (element) => parseAssetAttrs(type, element),
         },
       ];
     },
     renderHTML({ node, HTMLAttributes }) {
       return [
         'div',
-        mergeAttributes(HTMLAttributes, {
-          'data-asset-type': type.replace('asset', '').toLowerCase(),
-        }),
+        mergeAttributes(HTMLAttributes, assetHTMLAttributes(type, node)),
       ];
     },
     addNodeView() {
@@ -196,9 +302,88 @@ function buildExtensions(input: { allowStrike: boolean; placeholder: string }) {
     TableRow,
     TableHeader,
     TableCell,
+    assetNodeSpec('assetImage'),
+    assetNodeSpec('assetVideo'),
+    assetNodeSpec('assetFile'),
     Placeholder.configure({ placeholder: input.placeholder }),
   ];
   return base;
+}
+
+type ClipboardNode = {
+  type?: { name?: string };
+  attrs?: Record<string, unknown>;
+  content?: { forEach: (callback: (node: ClipboardNode) => void) => void };
+};
+
+type ClipboardSlice = {
+  content?: { forEach: (callback: (node: ClipboardNode) => void) => void };
+};
+
+function clipboardContains(
+  slice: ClipboardSlice | null | undefined,
+  predicate: (node: ClipboardNode) => boolean
+) {
+  let found = false;
+  const visit = (node: ClipboardNode) => {
+    if (found) return;
+    if (predicate(node)) {
+      found = true;
+      return;
+    }
+    node.content?.forEach(visit);
+  };
+  slice?.content?.forEach(visit);
+  return found;
+}
+
+function clipboardStructureError(
+  data: DataTransfer | null,
+  slice: ClipboardSlice | null | undefined
+) {
+  const html = data?.getData('text/html') || '';
+  const hasTable = /<table(?:\s|>)/i.test(html);
+  const hasAsset = /data-asset-type\s*=/i.test(html);
+  if (!hasTable && !hasAsset) return null;
+
+  if (
+    hasAsset &&
+    !clipboardContains(
+      slice,
+      (node) =>
+        (node.type?.name === 'assetImage' ||
+          node.type?.name === 'assetVideo' ||
+          node.type?.name === 'assetFile') &&
+        typeof node.attrs?.assetId === 'string' &&
+        node.attrs.assetId.trim().length > 0
+    )
+  ) {
+    return '无法粘贴媒体节点：当前编辑器不支持该剪贴板协议，媒体引用未保留。';
+  }
+  if (
+    hasTable &&
+    !clipboardContains(slice, (node) => node.type?.name === 'table')
+  ) {
+    return '无法粘贴表格：当前编辑器不支持该剪贴板协议，表格结构未保留。';
+  }
+  return null;
+}
+
+function tableCellInsertionPosition(selection: Selection | CellSelection) {
+  const resolved =
+    selection instanceof CellSelection
+      ? selection.$anchorCell
+      : selection.$from;
+  for (let depth = resolved.depth; depth > 0; depth -= 1) {
+    const cellNode = resolved.node(depth);
+    if (
+      cellNode.type.name === 'tableCell' ||
+      cellNode.type.name === 'tableHeader'
+    ) {
+      return resolved.start(depth) + cellNode.content.size;
+    }
+  }
+  return null;
 }
 
 // ─── Toolbar ────────────────────────────────────────────────────────────────
@@ -216,6 +401,7 @@ function ToolbarButton(props: {
       aria-label={props.label}
       title={props.label}
       disabled={props.disabled}
+      onMouseDown={(event) => event.preventDefault()}
       onClick={props.onClick}
       className={cn(
         'text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-8 items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40',
@@ -264,62 +450,9 @@ export function AssignmentEditor({
   const videoInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState('');
-
-  const editor = useEditor({
-    extensions: buildExtensions({ allowStrike, placeholder }),
-    content: (value as any) ?? emptyDoc(),
-    editable: !disabled,
-    immediatelyRender: false,
-    editorProps: {
-      attributes: {
-        class: cn(
-          markdownStyles,
-          'min-h-[220px] max-w-none p-4 focus:outline-none'
-        ),
-      },
-      // Frozen spec §5: paste/drop of local files enters the business upload
-      // flow; remote URLs are never fetched or embedded.
-      handlePaste: (view, event) => {
-        const files = event.clipboardData?.files;
-        if (files && files.length > 0) {
-          event.preventDefault();
-          handleFilesRef.current(Array.from(files));
-          return true;
-        }
-        return false;
-      },
-      handleDrop: (view, event) => {
-        const files = event.dataTransfer?.files;
-        if (files && files.length > 0) {
-          event.preventDefault();
-          handleFilesRef.current(Array.from(files));
-          return true;
-        }
-        return false;
-      },
-    },
-    onUpdate: ({ editor }) => {
-      const doc = sanitizeEditorDoc(editor.getJSON(), { allowStrike });
-      lastEmitted.current = JSON.stringify(doc);
-      onChange(doc as unknown as Record<string, unknown>);
-    },
-  });
-
-  useEffect(() => {
-    if (!editor) return;
-    const incoming = JSON.stringify(value ?? emptyDoc());
-    if (incoming === lastEmitted.current) return;
-    lastEmitted.current = incoming;
-    editor.commands.setContent((value as any) ?? emptyDoc());
-  }, [editor, value]);
-
-  useEffect(() => {
-    editor?.setEditable(!disabled);
-  }, [editor, disabled]);
-
-  useEffect(() => {
-    onBusyChange?.(uploadsApi.hasPendingUploads);
-  }, [uploadsApi.hasPendingUploads, onBusyChange]);
+  const contentErrorRef = useRef(false);
+  const handleFilesRef = useRef<(files: File[]) => void>(() => undefined);
+  const uploadSelectionRef = useRef<SelectionBookmark | null>(null);
 
   const reportError = useCallback(
     (message: string) => {
@@ -329,9 +462,93 @@ export function AssignmentEditor({
     [onUploadError]
   );
 
-  // Latest media handler kept in a ref so paste/drop editorProps never read
-  // a stale closure.
-  const handleFilesRef = useRef<(files: File[]) => void>(() => undefined);
+  const unsupportedInitialNode = findUnsupportedNodeType(value);
+
+  const editor = useEditor({
+    extensions: buildExtensions({ allowStrike, placeholder }),
+    content: unsupportedInitialNode
+      ? emptyDoc()
+      : ((value as any) ?? emptyDoc()),
+    editable: !disabled,
+    immediatelyRender: false,
+    enableContentCheck: true,
+    onContentError: ({ error }) => {
+      contentErrorRef.current = true;
+      reportError(formatEditorContentError(error));
+    },
+    editorProps: {
+      attributes: {
+        class: cn(
+          markdownStyles,
+          'min-h-[220px] max-w-none p-4 focus:outline-none'
+        ),
+      },
+      // Frozen spec §5: paste/drop of local files enters the business upload
+      // flow; remote URLs are never fetched or embedded.
+      handlePaste: (view, event, slice) => {
+        const files = event.clipboardData?.files;
+        if (files && files.length > 0) {
+          event.preventDefault();
+          uploadSelectionRef.current = view.state.selection.getBookmark();
+          handleFilesRef.current(Array.from(files));
+          return true;
+        }
+        const structureError = clipboardStructureError(
+          event.clipboardData,
+          slice
+        );
+        if (structureError) {
+          event.preventDefault();
+          reportError(structureError);
+          return true;
+        }
+        return false;
+      },
+      handleDrop: (view, event) => {
+        const files = event.dataTransfer?.files;
+        if (files && files.length > 0) {
+          event.preventDefault();
+          uploadSelectionRef.current = view.state.selection.getBookmark();
+          handleFilesRef.current(Array.from(files));
+          return true;
+        }
+        return false;
+      },
+    },
+    onUpdate: ({ editor }) => {
+      if (contentErrorRef.current) return;
+      const doc = sanitizeEditorDoc(editor.getJSON(), { allowStrike });
+      lastEmitted.current = JSON.stringify(doc);
+      onChange(doc as unknown as Record<string, unknown>);
+    },
+  });
+
+  useEditorState({
+    editor,
+    selector: ({ transactionNumber }) => transactionNumber,
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+    if (unsupportedInitialNode) {
+      contentErrorRef.current = true;
+      reportError(formatUnsupportedNodeError(unsupportedInitialNode));
+      return;
+    }
+    contentErrorRef.current = false;
+    const incoming = JSON.stringify(value ?? emptyDoc());
+    if (incoming === lastEmitted.current) return;
+    lastEmitted.current = incoming;
+    editor.commands.setContent((value as any) ?? emptyDoc());
+  }, [editor, value, unsupportedInitialNode, reportError]);
+
+  useEffect(() => {
+    editor?.setEditable(!disabled);
+  }, [editor, disabled]);
+
+  useEffect(() => {
+    onBusyChange?.(uploadsApi.hasPendingUploads);
+  }, [uploadsApi.hasPendingUploads, onBusyChange]);
 
   /**
    * Uploads local files (toolbar, paste or drop) and inserts the matching
@@ -342,6 +559,8 @@ export function AssignmentEditor({
     async (files: File[]) => {
       if (!editor || !media || files.length === 0) return;
       setUploadError('');
+      let pendingSelection = uploadSelectionRef.current;
+      uploadSelectionRef.current = null;
       for (const file of files) {
         const kind = file.type.startsWith('video/')
           ? ('video' as const)
@@ -352,39 +571,67 @@ export function AssignmentEditor({
           const ready = await uploadsApi.addFiles([file]);
           if (ready.length === 0) continue;
           const assetId = ready[0];
+          const savedSelection = pendingSelection;
+          pendingSelection = null;
+          let insertionPosition: number | null = null;
+          if (savedSelection) {
+            try {
+              const resolved = savedSelection.resolve(editor.state.doc);
+              insertionPosition = tableCellInsertionPosition(resolved);
+              if (insertionPosition === null) {
+                const insertionSelection =
+                  resolved instanceof CellSelection
+                    ? Selection.near(
+                        editor.state.doc.resolve(resolved.$anchorCell.pos + 1),
+                        1
+                      )
+                    : resolved;
+                editor.view.dispatch(
+                  editor.state.tr.setSelection(insertionSelection)
+                );
+              }
+            } catch {
+              reportError('无法恢复编辑器插入位置，媒体未插入。');
+              continue;
+            }
+          }
+          const chain = editor.chain().focus();
           if (kind === 'image') {
-            editor
-              .chain()
-              .focus()
-              .insertContent({
-                type: 'assetImage',
-                attrs: {
-                  assetId,
-                  alt: '',
-                  caption: '',
-                  align: 'center',
-                  width: null,
-                },
-              })
-              .run();
+            const content = {
+              type: 'assetImage',
+              attrs: {
+                assetId,
+                alt: '',
+                caption: '',
+                align: 'center',
+                width: null,
+              },
+            };
+            if (insertionPosition !== null) {
+              chain.insertContentAt(insertionPosition, content).run();
+            } else {
+              chain.insertContent(content).run();
+            }
           } else if (kind === 'video') {
-            editor
-              .chain()
-              .focus()
-              .insertContent({
-                type: 'assetVideo',
-                attrs: { assetId, caption: '' },
-              })
-              .run();
+            const content = {
+              type: 'assetVideo',
+              attrs: { assetId, caption: '' },
+            };
+            if (insertionPosition !== null) {
+              chain.insertContentAt(insertionPosition, content).run();
+            } else {
+              chain.insertContent(content).run();
+            }
           } else {
-            editor
-              .chain()
-              .focus()
-              .insertContent({
-                type: 'assetFile',
-                attrs: { assetId, label: file.name, displayMode: 'attachment' },
-              })
-              .run();
+            const content = {
+              type: 'assetFile',
+              attrs: { assetId, label: file.name, displayMode: 'attachment' },
+            };
+            if (insertionPosition !== null) {
+              chain.insertContentAt(insertionPosition, content).run();
+            } else {
+              chain.insertContent(content).run();
+            }
           }
         } catch (error) {
           reportError((error as { message?: string }).message || '上传失败');
@@ -403,9 +650,12 @@ export function AssignmentEditor({
   const insertMedia = useCallback(
     (type: 'image' | 'video' | 'file', files: FileList | null) => {
       if (!files || files.length === 0) return;
+      if (!uploadSelectionRef.current && editor) {
+        uploadSelectionRef.current = editor.state.selection.getBookmark();
+      }
       void uploadAndInsert(Array.from(files));
     },
-    [uploadAndInsert]
+    [editor, uploadAndInsert]
   );
 
   if (!editor) {
@@ -419,25 +669,70 @@ export function AssignmentEditor({
     );
   }
 
-  const chain = editor.chain().focus();
+  const chain = () => editor.chain().focus();
+  const tableChain = () => editor.chain();
+  // A text selection inside a cell is active in the cell paragraph, not in
+  // the table node. The table command availability is the reliable context
+  // check for showing row and column controls.
+  const tableContextActive =
+    editor.state.selection instanceof CellSelection ||
+    editor.can().addRowBefore();
   const tableCommands = [
     {
       label: '插入表格',
       icon: TableIcon,
       run: () =>
-        chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+        tableChain()
+          .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+          .run(),
       active: editor.isActive('table'),
     },
-    { label: '上方加行', icon: null, run: () => chain.addRowBefore().run() },
-    { label: '下方加行', icon: null, run: () => chain.addRowAfter().run() },
-    { label: '删除行', icon: null, run: () => chain.deleteRow().run() },
-    { label: '左加列', icon: null, run: () => chain.addColumnBefore().run() },
-    { label: '右加列', icon: null, run: () => chain.addColumnAfter().run() },
-    { label: '删除列', icon: null, run: () => chain.deleteColumn().run() },
-    { label: '合并单元格', icon: null, run: () => chain.mergeCells().run() },
-    { label: '拆分单元格', icon: null, run: () => chain.splitCell().run() },
-    { label: '切换表头', icon: null, run: () => chain.toggleHeaderRow().run() },
-    { label: '删除表格', icon: null, run: () => chain.deleteTable().run() },
+    {
+      label: '上方加行',
+      icon: null,
+      run: () => tableChain().addRowBefore().run(),
+    },
+    {
+      label: '下方加行',
+      icon: null,
+      run: () => tableChain().addRowAfter().run(),
+    },
+    { label: '删除行', icon: null, run: () => tableChain().deleteRow().run() },
+    {
+      label: '左加列',
+      icon: null,
+      run: () => tableChain().addColumnBefore().run(),
+    },
+    {
+      label: '右加列',
+      icon: null,
+      run: () => tableChain().addColumnAfter().run(),
+    },
+    {
+      label: '删除列',
+      icon: null,
+      run: () => tableChain().deleteColumn().run(),
+    },
+    {
+      label: '合并单元格',
+      icon: null,
+      run: () => tableChain().mergeCells().run(),
+    },
+    {
+      label: '拆分单元格',
+      icon: null,
+      run: () => tableChain().splitCell().run(),
+    },
+    {
+      label: '切换表头',
+      icon: null,
+      run: () => tableChain().toggleHeaderRow().run(),
+    },
+    {
+      label: '删除表格',
+      icon: null,
+      run: () => tableChain().deleteTable().run(),
+    },
   ];
 
   return (
@@ -452,7 +747,7 @@ export function AssignmentEditor({
           label="粗体"
           active={editor.isActive('bold')}
           disabled={disabled}
-          onClick={() => chain.toggleBold().run()}
+          onClick={() => chain().toggleBold().run()}
         >
           <Bold className="size-4" />
         </ToolbarButton>
@@ -460,7 +755,7 @@ export function AssignmentEditor({
           label="斜体"
           active={editor.isActive('italic')}
           disabled={disabled}
-          onClick={() => chain.toggleItalic().run()}
+          onClick={() => chain().toggleItalic().run()}
         >
           <Italic className="size-4" />
         </ToolbarButton>
@@ -469,7 +764,7 @@ export function AssignmentEditor({
             label="删除线"
             active={editor.isActive('strike')}
             disabled={disabled}
-            onClick={() => chain.toggleStrike().run()}
+            onClick={() => chain().toggleStrike().run()}
           >
             <Strikethrough className="size-4" />
           </ToolbarButton>
@@ -478,7 +773,7 @@ export function AssignmentEditor({
           label="行内代码"
           active={editor.isActive('code')}
           disabled={disabled}
-          onClick={() => chain.toggleCode().run()}
+          onClick={() => chain().toggleCode().run()}
         >
           <Code className="size-4" />
         </ToolbarButton>
@@ -517,7 +812,7 @@ export function AssignmentEditor({
           label="无序列表"
           active={editor.isActive('bulletList')}
           disabled={disabled}
-          onClick={() => chain.toggleBulletList().run()}
+          onClick={() => chain().toggleBulletList().run()}
         >
           <List className="size-4" />
         </ToolbarButton>
@@ -525,7 +820,7 @@ export function AssignmentEditor({
           label="有序列表"
           active={editor.isActive('orderedList')}
           disabled={disabled}
-          onClick={() => chain.toggleOrderedList().run()}
+          onClick={() => chain().toggleOrderedList().run()}
         >
           <ListOrdered className="size-4" />
         </ToolbarButton>
@@ -533,7 +828,7 @@ export function AssignmentEditor({
           label="引用"
           active={editor.isActive('blockquote')}
           disabled={disabled}
-          onClick={() => chain.toggleBlockquote().run()}
+          onClick={() => chain().toggleBlockquote().run()}
         >
           <Quote className="size-4" />
         </ToolbarButton>
@@ -541,90 +836,92 @@ export function AssignmentEditor({
           label="代码块"
           active={editor.isActive('codeBlock')}
           disabled={disabled}
-          onClick={() => chain.toggleCodeBlock().run()}
+          onClick={() => chain().toggleCodeBlock().run()}
         >
           <SquareCode className="size-4" />
         </ToolbarButton>
         <span className="bg-border mx-1 h-5 w-px" />
         <ToolbarButton
           label="表格"
-          active={editor.isActive('table')}
+          active={tableContextActive}
           disabled={disabled}
           onClick={() =>
-            chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+            tableChain()
+              .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+              .run()
           }
         >
           <TableIcon className="size-4" />
         </ToolbarButton>
-        {editor.isActive('table') ? (
+        {tableContextActive ? (
           <div className="flex items-center gap-0.5">
             <ToolbarButton
               label="上方加行"
               disabled={disabled}
-              onClick={() => chain.addRowBefore().run()}
+              onClick={() => tableChain().addRowBefore().run()}
             >
               +行
             </ToolbarButton>
             <ToolbarButton
               label="下方加行"
               disabled={disabled}
-              onClick={() => chain.addRowAfter().run()}
+              onClick={() => tableChain().addRowAfter().run()}
             >
               行+
             </ToolbarButton>
             <ToolbarButton
               label="删除行"
               disabled={disabled}
-              onClick={() => chain.deleteRow().run()}
+              onClick={() => tableChain().deleteRow().run()}
             >
               -行
             </ToolbarButton>
             <ToolbarButton
               label="左加列"
               disabled={disabled}
-              onClick={() => chain.addColumnBefore().run()}
+              onClick={() => tableChain().addColumnBefore().run()}
             >
               +列
             </ToolbarButton>
             <ToolbarButton
               label="右加列"
               disabled={disabled}
-              onClick={() => chain.addColumnAfter().run()}
+              onClick={() => tableChain().addColumnAfter().run()}
             >
               列+
             </ToolbarButton>
             <ToolbarButton
               label="删除列"
               disabled={disabled}
-              onClick={() => chain.deleteColumn().run()}
+              onClick={() => tableChain().deleteColumn().run()}
             >
               -列
             </ToolbarButton>
             <ToolbarButton
               label="合并单元格"
               disabled={disabled}
-              onClick={() => chain.mergeCells().run()}
+              onClick={() => tableChain().mergeCells().run()}
             >
               合并
             </ToolbarButton>
             <ToolbarButton
               label="拆分单元格"
               disabled={disabled}
-              onClick={() => chain.splitCell().run()}
+              onClick={() => tableChain().splitCell().run()}
             >
               拆分
             </ToolbarButton>
             <ToolbarButton
               label="切换表头"
               disabled={disabled}
-              onClick={() => chain.toggleHeaderRow().run()}
+              onClick={() => tableChain().toggleHeaderRow().run()}
             >
               表头
             </ToolbarButton>
             <ToolbarButton
               label="删除表格"
               disabled={disabled}
-              onClick={() => chain.deleteTable().run()}
+              onClick={() => tableChain().deleteTable().run()}
             >
               删表
             </ToolbarButton>
@@ -635,14 +932,14 @@ export function AssignmentEditor({
           label="插入链接"
           active={editor.isActive('link')}
           disabled={disabled}
-          onClick={() => setLink(editor, chain)}
+          onClick={() => setLink(editor, chain())}
         >
           <LinkIcon className="size-4" />
         </ToolbarButton>
         <ToolbarButton
           label="移除链接"
           disabled={disabled || !editor.isActive('link')}
-          onClick={() => chain.unsetLink().run()}
+          onClick={() => chain().unsetLink().run()}
         >
           <Unlink className="size-4" />
         </ToolbarButton>
@@ -652,21 +949,39 @@ export function AssignmentEditor({
             <ToolbarButton
               label="上传图片"
               disabled={disabled}
-              onClick={() => imageInput.current?.click()}
+              onClick={() => {
+                if (editor) {
+                  uploadSelectionRef.current =
+                    editor.state.selection.getBookmark();
+                }
+                imageInput.current?.click();
+              }}
             >
               <FileImage className="size-4" />
             </ToolbarButton>
             <ToolbarButton
               label="上传视频"
               disabled={disabled}
-              onClick={() => videoInput.current?.click()}
+              onClick={() => {
+                if (editor) {
+                  uploadSelectionRef.current =
+                    editor.state.selection.getBookmark();
+                }
+                videoInput.current?.click();
+              }}
             >
               <Video className="size-4" />
             </ToolbarButton>
             <ToolbarButton
               label="上传附件"
               disabled={disabled}
-              onClick={() => fileInput.current?.click()}
+              onClick={() => {
+                if (editor) {
+                  uploadSelectionRef.current =
+                    editor.state.selection.getBookmark();
+                }
+                fileInput.current?.click();
+              }}
             >
               <File className="size-4" />
             </ToolbarButton>
@@ -676,14 +991,14 @@ export function AssignmentEditor({
         <ToolbarButton
           label="撤销"
           disabled={disabled || !editor.can().undo()}
-          onClick={() => chain.undo().run()}
+          onClick={() => chain().undo().run()}
         >
           <Undo className="size-4" />
         </ToolbarButton>
         <ToolbarButton
           label="重做"
           disabled={disabled || !editor.can().redo()}
-          onClick={() => chain.redo().run()}
+          onClick={() => chain().redo().run()}
         >
           <Redo className="size-4" />
         </ToolbarButton>
@@ -848,6 +1163,32 @@ type DocNode = {
   text?: string;
 };
 
+function findUnsupportedNodeType(input: unknown): string | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const node = input as DocNode;
+  if (typeof node.type === 'string' && !DOC_NODE_TYPES.has(node.type)) {
+    return node.type;
+  }
+  if (!Array.isArray(node.content)) return null;
+  for (const child of node.content) {
+    const unsupported = findUnsupportedNodeType(child);
+    if (unsupported) return unsupported;
+  }
+  return null;
+}
+
+function formatUnsupportedNodeError(type: string) {
+  return `无法读取内容：编辑器不支持节点 ${type}，内容未被保存。`;
+}
+
+function formatEditorContentError(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  const match = message.match(/Unknown node type:\s*([^\s]+)/i);
+  return match
+    ? formatUnsupportedNodeError(match[1])
+    : '无法读取内容：编辑器协议不支持此内容，内容未被保存。';
+}
+
 function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
   const attrs = node.attrs ?? {};
   if (node.type === 'heading') {
@@ -877,6 +1218,17 @@ function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
       result.colspan = attrs.colspan;
     if (Number.isInteger(attrs.rowspan) && (attrs.rowspan as number) > 1)
       result.rowspan = attrs.rowspan;
+    if (
+      Array.isArray(attrs.colwidth) &&
+      attrs.colwidth.length > 0 &&
+      attrs.colwidth.length <= 20 &&
+      attrs.colwidth.every(
+        (item) =>
+          item === null || (Number.isInteger(item) && (item as number) >= 1)
+      )
+    ) {
+      result.colwidth = attrs.colwidth;
+    }
     if (typeof attrs.align === 'string') result.align = attrs.align;
     return Object.keys(result).length ? result : undefined;
   }
@@ -884,8 +1236,11 @@ function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
     };
-    if (typeof attrs.alt === 'string') result.alt = attrs.alt;
-    if (typeof attrs.caption === 'string') result.caption = attrs.caption;
+    if (typeof attrs.alt === 'string' && attrs.alt.trim())
+      result.alt = attrs.alt;
+    if (typeof attrs.caption === 'string' && attrs.caption.trim()) {
+      result.caption = attrs.caption;
+    }
     if (typeof attrs.align === 'string') result.align = attrs.align;
     if (Number.isInteger(attrs.width)) result.width = attrs.width;
     return result;
@@ -894,14 +1249,18 @@ function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
     };
-    if (typeof attrs.caption === 'string') result.caption = attrs.caption;
+    if (typeof attrs.caption === 'string' && attrs.caption.trim()) {
+      result.caption = attrs.caption;
+    }
     return result;
   }
   if (node.type === 'assetFile') {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
     };
-    if (typeof attrs.label === 'string') result.label = attrs.label;
+    if (typeof attrs.label === 'string' && attrs.label.trim()) {
+      result.label = attrs.label;
+    }
     if (attrs.displayMode === 'pdf' || attrs.displayMode === 'attachment') {
       result.displayMode = attrs.displayMode;
     }

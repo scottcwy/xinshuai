@@ -79,6 +79,7 @@
     "@tiptap/extension-table-cell": "3.25.0",
     "@tiptap/extension-table-header": "3.25.0",
     "@tiptap/extension-table-row": "3.25.0",
+    "@tiptap/pm": "3.25.0",
     "@tiptap/react": "^3.25.0",
     "@tiptap/starter-kit": "^3.25.0",
     "@types/mdx": "^2.0.13",
