@@ -25,7 +25,7 @@ export function VerifyEmail({
   return (
     <Html>
       <Head />
-      <Preview>{`Verify your email for ${appName}`}</Preview>
+      <Preview>{`验证你的邮箱 - ${appName}`}</Preview>
       <Body style={styles.body}>
         <Container style={styles.container}>
           <Section style={styles.card}>
@@ -44,34 +44,33 @@ export function VerifyEmail({
                 <Text style={styles.cardBrand}>{appName}</Text>
               </Section>
             )}
-            <Heading style={styles.h1}>Verify your email</Heading>
+            <Heading style={styles.h1}>验证你的邮箱</Heading>
             <Text style={styles.p}>
-              Click the button below to verify your email address and finish
-              signing in to <strong>{appName}</strong>.
+              点击下方按钮验证你的邮箱地址，完成 <strong>{appName}</strong>{' '}
+              的登录。
             </Text>
 
             <Section style={styles.buttonWrap}>
               <Button href={url} style={styles.button}>
-                Verify email
+                验证邮箱
               </Button>
             </Section>
 
             <Text style={styles.muted}>
-              This link will expire in <strong>24 hours</strong>.
+              此链接将在 <strong>24 小时</strong> 后失效。
             </Text>
 
             <Hr style={styles.hr} />
 
             <Text style={styles.small}>
-              If the button doesn&apos;t work, copy and paste this link into
-              your browser:
+              如果按钮无法点击，请复制以下链接到浏览器打开：
             </Text>
             <Link href={url} style={styles.link}>
               {url}
             </Link>
 
             <Text style={styles.footer}>
-              If you didn&apos;t request this email, you can safely ignore it.
+              如果你没有请求此邮件，可以放心忽略它。
             </Text>
           </Section>
         </Container>

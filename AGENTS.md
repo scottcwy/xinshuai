@@ -97,3 +97,11 @@ rtk pytest -q
 - 改变公共行为却不更新文档。
 - 写与代码现实不一致的文档。
 </forbidden>
+<!-- codex-harness:begin validation -->
+## 验证与交付
+
+- 环境：Node 22 / pnpm 10；命令以 `package.json` 为准。
+- 日常检查：`pnpm check`（format + typecheck + test）
+- 发布前验证：`pnpm verify`（db 迁移校验 + build + check + audit）
+- 交付收口：记录 `baseline`、`finalStatus`、`diffCheck`、`taskDiff`、`handoff` 实况；相关验证必须通过并绑定最终变更。
+<!-- codex-harness:end validation -->

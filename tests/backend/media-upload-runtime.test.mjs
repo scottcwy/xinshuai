@@ -189,3 +189,48 @@ test('multipart maps an unwritable temp directory to a storage error', async (t)
     await rm(tempDir, { recursive: true, force: true });
   }
 });
+
+test('multipart enforces total bytes, part count, and field count', async () => {
+  const boundary = '----codex-media-bounds';
+  const parts = [
+    { name: 'one', value: '1' },
+    { name: 'two', value: '2' },
+    {
+      name: 'file',
+      filename: 'note.txt',
+      contentType: 'text/plain',
+      value: Buffer.from('hello'),
+    },
+  ];
+  const body = multipartBody(boundary, parts);
+  const tempDir = await mkdtemp(join(tmpdir(), 'staraigc-multipart-'));
+  try {
+    await assert.rejects(
+      parseMultipartUpload(requestFor(body, boundary, [3, 5]), {
+        tempDir,
+        maxFileBytes: 1024,
+        maxTotalBytes: body.length - 1,
+      }),
+      (error) => error.code === 'MEDIA_SIZE_LIMIT'
+    );
+    await assert.rejects(
+      parseMultipartUpload(requestFor(body, boundary, [3, 5]), {
+        tempDir,
+        maxFileBytes: 1024,
+        maxParts: 2,
+      }),
+      (error) => error.code === 'MEDIA_UPLOAD_INVALID'
+    );
+    await assert.rejects(
+      parseMultipartUpload(requestFor(body, boundary, [3, 5]), {
+        tempDir,
+        maxFileBytes: 1024,
+        maxFields: 1,
+      }),
+      (error) => error.code === 'MEDIA_UPLOAD_INVALID'
+    );
+    assert.deepEqual(await readdir(tempDir), []);
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});

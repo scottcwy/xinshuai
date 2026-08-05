@@ -39,9 +39,17 @@ export function ContactForm({ initialValues, validate }: Props) {
   const [turnstileToken, setTurnstileToken] = useState('');
   const challengeRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | undefined>(undefined);
+  const submittingRef = useRef(false);
   const configQuery = usePublicConfig();
   const siteConfigQuery = usePublicSiteConfig();
   const turnstileSiteKey = configQuery.data?.turnstile_site_key || '';
+  const turnstileConfigMessage = configQuery.isPending
+    ? '安全验证配置加载中…'
+    : configQuery.isError
+      ? '安全验证配置加载失败，暂时无法提交。'
+      : turnstileSiteKey
+        ? '安全验证已配置，请完成安全验证。'
+        : '安全验证未配置，当前无法提交。';
   const inquiryServices = [
     ...(siteConfigQuery.data?.inquiryServices || []),
   ].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
@@ -88,16 +96,32 @@ export function ContactForm({ initialValues, validate }: Props) {
     setValues((current) => ({ ...current, [key]: value }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setStatus('validating');
     const nextErrors = validate(values);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
       setStatus('idle');
+      submittingRef.current = false;
+      return;
+    }
+    if (!turnstileSiteKey) {
+      setStatus('error');
+      setStatusMessage(
+        configQuery.isPending
+          ? '安全验证配置正在加载，请稍后重试'
+          : configQuery.isError
+            ? '安全验证配置加载失败，请稍后重试'
+            : '安全验证尚未配置，请联系管理员'
+      );
+      submittingRef.current = false;
       return;
     }
     if (!turnstileToken) {
       setStatus('error');
       setStatusMessage('请先完成安全验证');
+      submittingRef.current = false;
       return;
     }
     setStatus('submitting');
@@ -116,6 +140,8 @@ export function ContactForm({ initialValues, validate }: Props) {
       );
       setTurnstileToken('');
       window.turnstile?.reset(widgetIdRef.current);
+    } finally {
+      submittingRef.current = false;
     }
   };
   const field = (
@@ -194,7 +220,6 @@ export function ContactForm({ initialValues, validate }: Props) {
         disabled={
           status === 'validating' ||
           status === 'submitting' ||
-          !turnstileSiteKey ||
           siteConfigQuery.isLoading
         }
       >
@@ -208,6 +233,9 @@ export function ContactForm({ initialValues, validate }: Props) {
         </span>
       </button>
       <div ref={challengeRef} className="is-full" />
+      <p className="staraigc-form-status" role="status">
+        {turnstileConfigMessage}
+      </p>
       <div className="staraigc-form-status" aria-live="polite">
         {status === 'success' ? <p>{statusMessage}</p> : null}
         {status === 'error' ? (

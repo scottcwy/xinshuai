@@ -254,7 +254,6 @@ test('unfrozen contract pages do not invent stable error codes', async () => {
     'src/routes/admin/route.tsx',
     'src/routes/admin/brand.tsx',
     'src/routes/admin/courses/index.tsx',
-    'src/routes/admin/-grading-assignment-selector.tsx',
     'src/routes/admin/-grading-review-dialog.tsx',
     'src/routes/admin/-grading-shared.tsx',
     'src/routes/admin/grading.tsx',

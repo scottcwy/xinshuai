@@ -14,10 +14,13 @@ async function GET({
 }) {
   try {
     const current = await requireActiveSessionUser(request);
+    const courseVersionId =
+      new URL(request.url).searchParams.get('courseVersionId') || undefined;
     return respData(
       await listLearnerCourseAssignments({
         courseId: params.courseId,
         userId: current.user.id,
+        courseVersionId,
       })
     );
   } catch (error) {

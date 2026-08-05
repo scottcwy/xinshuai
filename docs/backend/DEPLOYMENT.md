@@ -21,7 +21,7 @@
 
 宿主机至少保留 1 GB 给操作系统、Docker、Caddy 和页缓存，配置 2-4 GB swap 作为故障缓冲； swap 不替代容量规划。
 
-数据库备份、对象存储容量采集和媒体清理不是 Compose 长驻服务。`pnpm backup:postgres`、`pnpm storage:capacity` 和清理任务由已审核的外部 scheduler/运维环境按周期调用；仓库当前没有内置调度器。
+数据库备份与对象存储容量采集不是 Compose 长驻服务，`pnpm backup:postgres` 和 `pnpm storage:capacity` 由已审核的外部 scheduler/运维环境按周期调用。长驻 `media-worker` 内建每日作业会话及软删除媒体对象清理；通用附件、全局临时目录、stale processing 与心跳告警仍需外部调度。
 
 `media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
 
@@ -136,13 +136,20 @@ R2_PUBLIC_REGION=ap-nanjing
 R2_PRIVATE_BUCKET=<private-bucket-appid>
 R2_PRIVATE_ENDPOINT=https://cos.ap-nanjing.myqcloud.com
 R2_PRIVATE_REGION=ap-nanjing
+COS_BUCKET=<private-bucket-appid>
+COS_REGION=ap-nanjing
+COS_SECRET_ID=<server-only-secret-id>
+COS_SECRET_KEY=<server-only-secret-key>
+COS_STS_ENDPOINT=sts.tencentcloudapi.com
 ```
 
 `R2_PUBLIC_DOMAIN` 只能填写已经允许公开读取的 COS 域名或 CDN 域名；私有
 Bucket 不填写公开域名，访问继续使用应用生成的短时签名 URL。`R2_PUBLIC_ACCESS_KEY`
 和 `R2_PRIVATE_ACCESS_KEY` 应使用最小权限的子账户密钥，不能把密钥提交到 GitHub
 仓库或镜像。备份任务使用独立的 `R2_BACKUP_*` 凭证和 `R2_BACKUP_REGION`，不注入
-Web/Worker。
+Web/Worker。作业视频直传要求 `COS_BUCKET` 与 `R2_PRIVATE_BUCKET` 相同且同时配置
+`COS_REGION`；缺失时接口返回 `503 COS_STS_UNAVAILABLE`，不会创建上传会话或媒体资产。
+`COS_SECRET_ID/COS_SECRET_KEY` 仅由服务端读取，不能返回浏览器、写入日志或硬编码进源码。
 
 - 应用凭证可按最小权限访问公开和私有业务 Bucket，不能访问备份 Bucket。
 - Worker 凭证只访问私有业务 Bucket。
@@ -223,7 +230,7 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 - `scripts/backup-postgres.mjs`（`pnpm backup:postgres`）调用 `pg_dump --format=custom`，用 `pg_restore --list` 校验产物，再使用独立 `R2_BACKUP_*` 凭据上传到 `R2_BACKUP_BUCKET/postgres/`；本地默认保留最近 3 份。旧的 `BACKUP_R2_*` 和 `BACKUP_BUCKET` 仅作为部署迁移兼容项。脚本失败返回非零状态且不打印连接串或 Secret。
 - `scripts/restore-check.mjs`（`pnpm backup:restore-check`）要求 `ALLOW_RESTORE_CHECK=true`、`BACKUP_FILE` 和临时 `RESTORE_DATABASE_URL`，先列出归档，再执行 `pg_restore --exit-on-error` 和 `psql select 1`。`NODE_ENV=production` 时硬拒绝执行；演练完成后由运维删除临时数据库和凭据。
 
-备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。仓库当前没有 backup、capacity 或 cleanup 的长驻 Compose 服务；这些脚本是一次性命令，生产每日备份、30 分钟容量采集、清理任务、失败告警和邮件通知必须由已审核的外部 scheduler/运维环境接线。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据；在真实调度和恢复证据形成前，不得宣称备份运维闭环已完成。
+备份脚本不读取应用 Bucket 凭据，也不自动连接生产数据库以外的目标。仓库当前没有 backup 或 capacity 的长驻 Compose 服务；这些脚本是一次性命令，生产每日备份、30 分钟容量采集、通用附件与全局临时目录清理、失败告警和邮件通知必须由已审核的外部 scheduler/运维环境接线。`media-worker` 自身负责每日作业会话及软删除媒体对象清理。演练结束后删除临时数据库和凭据，但保留不含 Secret 和业务正文的演练证据；在真实调度和恢复证据形成前，不得宣称备份运维闭环已完成。
 
 ## CI 质量门禁
 
@@ -237,7 +244,8 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 
 当前 CI 自动执行：
 
-1. `pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 全量测试。
+1. `pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 可移植测试套件；需要真实
+   PostgreSQL 的并发套件由 `pnpm test:backend` 在独立测试库中执行。
 2. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
 3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
 4. PR 的 App/Worker/Tools 三 target 镜像构建，或 main/tag 的三个 GHCR 镜像构建与推送。

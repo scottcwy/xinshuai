@@ -40,7 +40,7 @@ export default defineConfig({
     ? undefined
     : {
         command:
-          "sh -c 'export DATABASE_PROVIDER=sqlite DATABASE_URL=file:data/playwright.db AUTH_SECRET=playwright-only-secret VITE_APP_URL=http://127.0.0.1:4173 PORT=4173 HOST=127.0.0.1; node scripts/prepare-playwright-db.mjs && pnpm db:setup && pnpm db:push --force && pnpm build && exec pnpm start'",
+          "sh -c 'export DATABASE_PROVIDER=sqlite DATABASE_URL=file:data/playwright.db AUTH_SECRET=playwright-only-secret VITE_APP_URL=http://127.0.0.1:4173 PORT=4173 HOST=127.0.0.1 R2_PRIVATE_BUCKET=playwright-private R2_PRIVATE_ENDPOINT=http://127.0.0.1:4174 R2_PRIVATE_ACCESS_KEY=playwright-access R2_PRIVATE_SECRET_KEY=playwright-secret R2_PRIVATE_REGION=us-east-1 MEDIA_TEMP_DIR=data/playwright-media-temp MEDIA_CLAMAV_HOST=127.0.0.1 MEDIA_CLAMAV_PORT=3310; node scripts/prepare-playwright-db.mjs && pnpm db:setup && pnpm db:push --force && pnpm rbac:init --admin-email=e2e-admin@fixture.test --admin-password=E2ePass!2026 && tsx scripts/prepare-playwright-seed.mts && pnpm build && node scripts/playwright-server.mjs'",
         url: localBaseUrl,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,

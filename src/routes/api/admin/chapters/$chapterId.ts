@@ -30,11 +30,18 @@ async function PATCH({
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
+    const unlockDay = isRecord(body) ? body.unlockDay : undefined;
     if (
       !isRecord(body) ||
-      (body.title === undefined && body.sortOrder === undefined) ||
+      (body.title === undefined &&
+        body.sortOrder === undefined &&
+        body.unlockDay === undefined) ||
       (body.title !== undefined && typeof body.title !== 'string') ||
       (body.sortOrder !== undefined && !Number.isInteger(body.sortOrder)) ||
+      (unlockDay !== undefined &&
+        (typeof unlockDay !== 'number' ||
+          !Number.isInteger(unlockDay) ||
+          unlockDay < 1)) ||
       !Number.isInteger(body.expectedDraftVersion)
     ) {
       return respErr('VALIDATION_ERROR', '章节字段类型无效');
@@ -44,6 +51,7 @@ async function PATCH({
         chapterId: params.chapterId,
         title: body.title as string | undefined,
         sortOrder: body.sortOrder as number | undefined,
+        unlockDay: body.unlockDay as number | undefined,
         expectedDraftVersion: body.expectedDraftVersion,
         actorId: current.user.id,
         auditContext: requestAuditContext(request),

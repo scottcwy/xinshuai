@@ -104,12 +104,10 @@ async function getRoleOrThrow(tx: any, roleId: string) {
   return result;
 }
 
-async function getUserOrThrow(tx: any, userId: string) {
-  const [result] = await tx
-    .select()
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
+async function getUserOrThrow(tx: any, userId: string, lock = false) {
+  let query = tx.select().from(user).where(eq(user.id, userId)).limit(1);
+  if (lock) query = query.for('update');
+  const [result] = await query;
   if (!result) throw rbacError('NOT_FOUND', '用户不存在');
   return result;
 }
@@ -580,13 +578,18 @@ export async function replaceUserRoles(
   userId: string,
   roleIds: string[],
   requireEmailVerification: boolean,
-  audit?: RbacAudit
+  audit?: RbacAudit,
+  expectedRoleIds?: string[]
 ) {
   const ids = [...new Set(roleIds.filter(Boolean))];
+  const expectedIds =
+    expectedRoleIds === undefined
+      ? undefined
+      : [...new Set(expectedRoleIds.filter(Boolean))];
 
   return db().transaction(async (tx: any) => {
     await lockLastAdminInvariant(tx);
-    const targetUser = await getUserOrThrow(tx, userId);
+    const targetUser = await getUserOrThrow(tx, userId, true);
     const targetRoles = ids.length
       ? await tx
           .select()
@@ -610,6 +613,35 @@ export async function replaceUserRoles(
       .from(userRole)
       .innerJoin(role, eq(userRole.roleId, role.id))
       .where(eq(userRole.userId, userId));
+
+    if (expectedIds !== undefined) {
+      const observedAssignments = await tx
+        .select({ roleId: userRole.roleId })
+        .from(userRole)
+        .innerJoin(role, eq(userRole.roleId, role.id))
+        .where(
+          and(
+            eq(userRole.userId, userId),
+            eq(role.status, 'active'),
+            activeRoleAssignmentCondition()
+          )
+        );
+      const observedIds = [
+        ...new Set(
+          observedAssignments.map((assignment: any) => assignment.roleId)
+        ),
+      ].sort();
+      const expectedSorted = [...expectedIds].sort();
+      if (
+        observedIds.length !== expectedSorted.length ||
+        observedIds.some((roleId, index) => roleId !== expectedSorted[index])
+      ) {
+        throw rbacError(
+          'VERSION_CONFLICT',
+          '用户角色已被其他操作修改，请重新加载后再试'
+        );
+      }
+    }
 
     const nextIds = new Set(ids);
     const removed = existingAssignments.filter(

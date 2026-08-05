@@ -61,12 +61,19 @@
 8. 服务端按业务用途选择公开或私有业务 Bucket，客户端不得指定 Bucket 或对象 Key。
 9. 上传完成或失败后删除临时文件；R2 成功而数据库失败时通过确定性 Key 补偿清理。
 
-默认上限：图片 10 MB、作业附件 50 MB、视频 4 GB。V1 不允许 SVG。
+默认上限：图片 10 MB、作业附件 50 MB、课程视频 4 GB；作业媒体（Assignment Media）单独执行 frozen 上限（视频 5 个/单个 500 MB/合计 500 MB；图片、PDF、附件 5 个/单个 50 MB/合计 50 MB）。V1 不允许 SVG。
 
-- 管理端 `kind=image` 固定进入公开 Bucket，`kind=video` 固定进入私有业务 Bucket；学员附件只能通过 `/api/me/attachments` 创建并固定进入私有业务 Bucket。
+- 管理端 `kind=image` 固定进入公开 Bucket，`kind=video` 固定进入私有业务 Bucket；学员作业媒体只能通过 `/api/me/assignments/:assignmentId/media` 创建并固定进入私有业务 Bucket。遗留 `/api/me/attachments` 资产没有作业 scope，不允许绑定作业提交。
 - 管理员按权限管理全部媒体；教师只能管理自己创建的资产，并只读查看所授课程已引用资产。任何私有媒体响应都不得返回 source/manifest Key 或永久 URL。
-- 附件上传记录 owner，单次 submission 最多 5 个/200 MB；每用户 pending 最多 10 个/500 MB。24 小时清理是冻结要求，但当前没有生产 sweep scheduler。
+- 附件上传记录 owner；作业媒体按 actor + assignment 上传会话执行 frozen 限额（视频 5/500 MB/500 MB，图片、PDF、附件 5/50 MB/50 MB），同一作业的配额检查与预留由 assignment 行事务锁串行化。绑定保存/提交后资产退出在途计数，最终数量与大小在保存/提交时从 `contentDoc` 引用再次校验。每用户遗留附件 pending 最多 10 个/500 MB。24 小时清理 service 已覆盖作业媒体和遗留附件并保持幂等，生产调度由外部 scheduler 负责。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
+
+## 外部内容抓取（AI Hot RSS）
+
+- URL 来源：`AI_HOT_RSS_URL` 配置决定，默认 `https://aihot.virxact.com/feed.xml`；worker（`src/workers/ai-hot-sync.ts`）只接受 http/https 地址，非 http(s) 直接报错退出。
+- 协议白名单：feed 条目 link 在解析（`parseAiHotFeed`）与写入（`syncAiHotPosts`）两处都只接受 http/https，非 http(s) 条目跳过，防止 `javascript:`/`data:` 等危险协议写入 `post.categories` 原文链接；前端渲染 href 前再做一次 http(s) 校验（双保险）。
+- 响应约束：大小上限 2 MB（Content-Length 预检 + 流式读取计数，超限报错退出）、总超时 20 秒、最多跟随 3 次重定向且逐跳校验协议。
+- SSRF 说明：当前加固是协议级白名单 + 重定向限制，不解析 DNS、不阻止私有网段地址；feed URL 必须来自可信配置（默认官方地址），不应配置为不可信第三方 URL。
 
 ## Release Blockers
 
@@ -91,6 +98,16 @@
 - `/api/me/playback/:playbackToken/manifest.m3u8` 是 token 出现在 URL 中的唯一课程播放协议例外。`src/server.ts` 的实际 Web 请求日志入口必须先调用路径规范化，只记录 method 和 pathname，输出 `/api/me/playback/[REDACTED]/manifest.m3u8`。
 - 管理预览和公开案例 manifest 路径也执行同等 token 脱敏。日志不记录 query、Cookie、请求/响应 body、manifest 内容或 R2 签名分片 URL。
 - Caddy、宿主机代理、云平台和 CDN 的 access/error log 位于应用进程之外，必须按 `DEPLOYMENT.md` 单独验证脱敏；不能用应用内脱敏代替边缘日志配置。
+
+## 作业媒体安全（Assignment Media）
+
+- 视频直传使用腾讯 COS 分片直传：授权接口签发短期、最小权限 STS 临时凭据，只允许指定 Bucket、指定服务端 Key（或严格前缀）、必要上传动作（Put/Initiate/List/UploadPart/Complete/Abort），默认 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；永久 SecretId/SecretKey 只在服务端 TC3 签名中使用，不得出现在客户端、响应、日志或错误信息。
+- 依赖说明：`cos-js-sdk-v5@1.10.1` 发布产物内嵌 `fast-xml-parser@4.5.0`；`pnpm.overrides` 将其在依赖树中固定为 5.10.1，仅清除依赖树中的 4.5.0（audit 不再报），不改变 COS 运行时 bundle 行为。COS 解析对象为腾讯云可信响应，残余风险低；上游发布新版本后应升级并移除 override。
+- 客户端不能通过修改 Key、assetId、MIME、大小或 owner 绑定他人资源：对象 Key 由服务端生成并绑定上传者与资产 ID；保存/提交前服务端确认每个资产存在、`ready`、未删除、类型匹配且可被当前业务主体引用（学员只允许本人资产，发布端允许本人或媒体库资产）。
+- 非视频上传的 Node 流式校验（真实 MIME、ClamAV、扩展名、大小）与视频完成确认的 HEAD 核对（存在、大小、Content-Type）都不可由前端限制替代；前端限制只是体验优化。
+- 私有资源签名 URL 默认 10 分钟，播放/下载按需重新授权；临时 URL 不写入数据库、正文、日志或错误上报。新内容路径不使用未清洗的 `dangerouslySetInnerHTML`；表格与资产节点的可编辑属性经服务端白名单规范化。
+- 上传、确认、取消、保存、发布、批改与媒体删除写审计，审计不复制文件内容或临时 URL。
+- 被草稿、发布版本、历史版本或 Submission 引用的资产不得删除（`409 RESOURCE_IN_USE`）；COS 未完成分片由生命周期规则清理，未绑定资产由应用清理任务幂等清理并产生可观测失败。
 
 ## 限流
 

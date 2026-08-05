@@ -5,11 +5,13 @@ import {
   buildLearnerCallbackUrl,
   buildSignInHref,
   flattenCourseLessons,
+  formatUnlockHint,
   getCourseRequestPlan,
   mergeLessonProgress,
   shouldRenewPlaybackToken,
   shouldScheduleProgressSave,
   validateSubmissionFiles,
+  type CourseChapter,
 } from '../src/lib/learner-academy';
 import * as learnerAcademy from '../src/lib/learner-academy';
 
@@ -218,6 +220,9 @@ describe('course lesson progress', () => {
       id: 'chapter-b',
       title: 'Second chapter',
       sortOrder: 20,
+      unlockDay: 1,
+      unlockAt: null,
+      unlockState: 'unlocked' as const,
       lessons: [
         {
           id: 'lesson-b',
@@ -233,6 +238,9 @@ describe('course lesson progress', () => {
       id: 'chapter-a',
       title: 'First chapter',
       sortOrder: 10,
+      unlockDay: 1,
+      unlockAt: null,
+      unlockState: 'unlocked' as const,
       lessons: [
         {
           id: 'lesson-a',
@@ -255,6 +263,29 @@ describe('course lesson progress', () => {
     assert.equal(lessons[0]?.previousLessonId, null);
     assert.equal(lessons[0]?.nextLessonId, 'lesson-b');
     assert.equal(lessons[1]?.previousLessonId, 'lesson-a');
+  });
+
+  it('flattens locked chapters as non-clickable, title-only lessons', () => {
+    const lockedChapters: CourseChapter[] = [
+      {
+        id: 'chapter-locked',
+        title: 'Locked chapter',
+        sortOrder: 1,
+        unlockDay: 3,
+        unlockAt: '2026-08-05T16:00:00.000Z',
+        unlockState: 'locked',
+        lessons: [{ id: 'lesson-locked', title: 'Hidden lesson' }],
+      },
+    ];
+    const lessons = flattenCourseLessons(lockedChapters);
+    assert.equal(lessons.length, 1);
+    assert.equal(lessons[0]?.chapterUnlockState, 'locked');
+    assert.equal(lessons[0]?.assignmentIds?.length ?? 0, 0);
+    assert.equal(lessons[0]?.isRequired, false);
+    assert.equal(
+      formatUnlockHint(lockedChapters[0]),
+      '第 3 天 · 预计 2026/08/06 00:00 解锁 · 尚未解锁'
+    );
   });
 
   it('merges sparse server progress and preserves explicit completion', () => {

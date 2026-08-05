@@ -37,7 +37,7 @@ test('about page keeps the reference interactions and visual assets', async () =
 
   assert.match(source, /setActiveAward/);
   assert.match(source, /<CloudHero/);
-  assert.match(heroSource, /<CloudDrift\s*\/>/);
+  assert.match(heroSource, /<CloudDrift variant=\{variant\} \/>/);
   assert.match(source, /about-img\.jpg/);
   assert.match(source, /usePublicTeam/);
   assert.match(source, /member\.portraitImage\.url/);

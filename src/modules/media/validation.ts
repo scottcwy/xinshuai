@@ -69,7 +69,7 @@ export function assertMediaTitle(value: unknown) {
 }
 
 export function assertAllowedUploadMime(kind: string, mime: string) {
-  const normalized = typeof mime === 'string' ? mime.trim().toLowerCase() : '';
+  const normalized = normalizeMime(mime);
   const allowed =
     kind === 'image'
       ? ALLOWED_IMAGE_MIMES
@@ -96,7 +96,9 @@ export function assertAllowedUploadMime(kind: string, mime: string) {
 }
 
 function normalizeMime(value: string) {
-  return value.trim().toLowerCase();
+  return typeof value === 'string'
+    ? value.split(';', 1)[0].trim().toLowerCase()
+    : '';
 }
 
 export function assertRealMimeMatches(

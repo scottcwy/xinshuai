@@ -31,7 +31,7 @@ export function renderPortfolioFields(form: PortfolioCaseForm) {
             <Field>
               <FieldLabel htmlFor={field.name}>类别</FieldLabel>
               <Select
-                value={field.state.value}
+                value={field.state.value || CATEGORIES[0]}
                 onValueChange={(value) =>
                   field.handleChange(value as PortfolioCategory)
                 }
@@ -122,7 +122,7 @@ export function renderPortfolioFields(form: PortfolioCaseForm) {
             <Textarea
               id={field.name}
               name={field.name}
-              value={field.state.value}
+              value={field.state.value ?? ''}
               onChange={(event) => field.handleChange(event.target.value)}
               onBlur={field.handleBlur}
               rows={4}

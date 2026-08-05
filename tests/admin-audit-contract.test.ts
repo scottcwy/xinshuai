@@ -48,6 +48,19 @@ test('audit export renders an action failure state and validates date ranges', a
   assert.match(audit, /role="alert"/);
 });
 
+test('audit action and resource filters send canonical database values', async () => {
+  const audit = await read('src/routes/admin/audit-log.tsx');
+
+  assert.match(audit, /AUDIT_ACTION_FILTERS/);
+  assert.match(audit, /AUDIT_RESOURCE_FILTERS/);
+  assert.match(audit, /'role\.created': '新增角色'/);
+  assert.match(audit, /role: '角色'/);
+  assert.match(audit, /value=\{draftFilters\.action \|\| undefined\}/);
+  assert.match(audit, /value=\{draftFilters\.resourceType \|\| undefined\}/);
+  assert.doesNotMatch(audit, /\['action', '操作'\]/);
+  assert.doesNotMatch(audit, /\['resourceType', '对象'\]/);
+});
+
 test('audit export clears stale mutation feedback when the dialog opens', async () => {
   const audit = await read('src/routes/admin/audit-log.tsx');
 

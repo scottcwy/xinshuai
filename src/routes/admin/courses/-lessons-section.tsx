@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { z } from 'zod';
 
 import { TextField } from '@/components/form-field';
@@ -57,6 +58,17 @@ export type LessonPayload = {
   sortOrder: number;
 };
 
+export function lessonPayload(value: LessonFormValues) {
+  return {
+    title: value.title.trim(),
+    description: value.description.trim(),
+    videoAssetId: value.videoAssetId.trim() || null,
+    assignmentId: value.assignmentId || null,
+    isRequired: value.isRequired,
+    sortOrder: Number(value.sortOrder),
+  };
+}
+
 export type LessonForm = DashboardForm<LessonFormValues, typeof lessonSchema>;
 
 export function LessonCreateDialog({
@@ -65,12 +77,14 @@ export function LessonCreateDialog({
   form,
   mutation,
   assignments,
+  initialValues,
 }: {
   lessonChapter: AdminChapter | null;
   onDismiss: () => void;
   form: LessonForm;
   mutation: DashboardMutation<LessonPayload>;
   assignments: AdminCourseAssignment[];
+  initialValues: LessonFormValues;
 }) {
   return (
     <Dialog
@@ -96,6 +110,7 @@ export function LessonCreateDialog({
         >
           <LessonFormFields
             form={form}
+            initialValues={initialValues}
             assignments={assignments}
             disabled={mutation.isPending}
           />
@@ -115,13 +130,19 @@ export function LessonCreateDialog({
 
 export function LessonFormFields({
   form,
+  initialValues,
   assignments,
   disabled,
 }: {
   form: LessonForm;
+  initialValues: LessonFormValues;
   assignments: AdminCourseAssignment[];
   disabled: boolean;
 }) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
   return (
     <>
       <form.Field name="title">
@@ -140,7 +161,7 @@ export function LessonFormFields({
             <Label htmlFor={field.name}>小节描述</Label>
             <Textarea
               id={field.name}
-              value={field.state.value}
+              value={field.state.value ?? ''}
               onChange={(event) => field.handleChange(event.target.value)}
               onBlur={field.handleBlur}
               disabled={disabled}
@@ -169,9 +190,11 @@ export function LessonFormFields({
           <div className="flex flex-col gap-2">
             <Label htmlFor={field.name}>引用作业</Label>
             <Select
-              value={field.state.value || 'none'}
+              value={field.state.value ?? 'none'}
               onValueChange={(value) =>
-                field.handleChange(value && value !== 'none' ? value : '')
+                field.handleChange(
+                  value == null || value === 'none' ? '' : value
+                )
               }
               disabled={disabled}
             >

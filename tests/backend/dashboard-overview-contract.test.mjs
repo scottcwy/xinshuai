@@ -82,6 +82,24 @@ test('dashboard serializes the active learner cutoff for raw SQL parameters', as
   assert.equal(cutoff, '2026-06-28T09:00:00.000Z');
 });
 
+test('dashboard learner scopes use the actual column for each SQL alias', async () => {
+  const service = await read('src/modules/dashboard/service.ts');
+
+  assert.match(
+    service,
+    /const accessScope = aliasScope\(\s*sql\.raw\('cag'\),\s*'course_id'/
+  );
+  assert.match(
+    service,
+    /const lessonScope = aliasScope\(\s*sql\.raw\('c'\),\s*'id'/
+  );
+  assert.match(
+    service,
+    /const submissionScope = aliasScope\(\s*sql\.raw\('a'\),\s*'course_id'/
+  );
+  assert.doesNotMatch(service, /AND c\.course_id/);
+});
+
 test('dashboard route does not expose internal query errors', async () => {
   const route = await read('src/routes/api/admin/dashboard/overview.ts');
 

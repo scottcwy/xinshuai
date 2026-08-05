@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { z } from 'zod';
 
 import { MAX_ACCESS_DAYS } from '@/lib/access-days';
@@ -28,6 +29,7 @@ import type { AdminCourse } from '../-course-types';
 import { MediaAssetField } from '../-media-asset-picker';
 import {
   formatDate,
+  mutationError,
   type DashboardForm,
   type DashboardMutation,
 } from './-course-detail-shared';
@@ -161,11 +163,15 @@ export function CourseEditDialog({
   onEditingChange,
   form,
   mutation,
+  initialValues,
+  onReload,
 }: {
   editing: boolean;
   onEditingChange: (open: boolean) => void;
   form: CourseForm;
-  mutation: DashboardMutation<ReturnType<typeof coursePayload>>;
+  mutation: DashboardMutation<Partial<ReturnType<typeof coursePayload>>>;
+  initialValues: CourseFormValues;
+  onReload: () => void;
 }) {
   return (
     <Dialog
@@ -179,6 +185,16 @@ export function CourseEditDialog({
           <DialogTitle>编辑课程</DialogTitle>
           <DialogDescription>保存课程草稿不会自动发布。</DialogDescription>
         </DialogHeader>
+        {mutation.error &&
+          mutationError(
+            mutation.error,
+            '课程更新失败',
+            () => {
+              if (mutation.variables) mutation.mutate(mutation.variables);
+            },
+            onReload,
+            mutation.isPending
+          )}
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -187,7 +203,11 @@ export function CourseEditDialog({
             void form.handleSubmit();
           }}
         >
-          <CourseFormFields form={form} disabled={mutation.isPending} />
+          <CourseFormFields
+            form={form}
+            initialValues={initialValues}
+            disabled={mutation.isPending}
+          />
           <DialogFooter>
             <Button
               type="button"
@@ -208,11 +228,17 @@ export function CourseEditDialog({
 
 function CourseFormFields({
   form,
+  initialValues,
   disabled,
 }: {
   form: CourseForm;
+  initialValues: CourseFormValues;
   disabled: boolean;
 }) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
   return (
     <>
       <form.Field name="title">
@@ -236,7 +262,7 @@ function CourseFormFields({
             <Label htmlFor={field.name}>公开简介</Label>
             <Textarea
               id={field.name}
-              value={field.state.value}
+              value={field.state.value ?? ''}
               onChange={(event) => field.handleChange(event.target.value)}
               onBlur={field.handleBlur}
               disabled={disabled}
@@ -251,7 +277,7 @@ function CourseFormFields({
             <Label htmlFor={field.name}>课程正文</Label>
             <Textarea
               id={field.name}
-              value={field.state.value}
+              value={field.state.value ?? ''}
               onChange={(event) => field.handleChange(event.target.value)}
               onBlur={field.handleBlur}
               disabled={disabled}
@@ -269,10 +295,12 @@ function CourseFormFields({
             <div className="flex flex-col gap-2">
               <Label htmlFor={field.name}>访问策略</Label>
               <Select
-                value={field.state.value}
+                value={field.state.value ?? 'free'}
                 items={{ free: '免费', restricted: '受限' }}
                 onValueChange={(value) =>
-                  field.handleChange(value as 'free' | 'restricted')
+                  field.handleChange(
+                    value === 'restricted' ? 'restricted' : 'free'
+                  )
                 }
                 disabled={disabled}
               >

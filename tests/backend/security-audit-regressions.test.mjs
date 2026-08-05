@@ -132,18 +132,23 @@ test('legacy image upload is disabled and callers use scoped safe media pipeline
 });
 
 test('an active assignment has one unambiguous course authorization context', async () => {
-  const [schema, courseService, submissions, migration] = await Promise.all([
-    read('src/config/db/schema.postgres.ts'),
-    read('src/modules/courses/content-service.ts'),
-    read('src/modules/submissions/service.ts'),
-    read('drizzle/0010_secret_george_stacy.sql'),
-  ]);
+  const [schema, courseService, submissions, lifecycle, migration] =
+    await Promise.all([
+      read('src/config/db/schema.postgres.ts'),
+      read('src/modules/courses/content-service.ts'),
+      read('src/modules/submissions/service.ts'),
+      read('src/modules/courses/lifecycle-service.ts'),
+      read('drizzle/0010_secret_george_stacy.sql'),
+    ]);
 
   assert.match(schema, /uniqueIndex\('uq_lesson_assignment_active'\)/);
   assert.match(schema, /table\.deletedAt[\s\S]*?IS NULL/);
   assert.match(courseService, /ASSIGNMENT_IN_USE/);
   assert.match(courseService, /uq_lesson_assignment_active|isUniqueConflict/);
-  assert.match(submissions, /ASSIGNMENT_COURSE_CONFLICT/);
+  assert.match(submissions, /loadPublishedAssignmentContext/);
+  assert.match(lifecycle, /validatePublishedSnapshotReferences/);
+  assert.match(lifecycle, /row\?\.courseId !== input\.courseId/);
+  assert.match(lifecycle, /COURSE_SNAPSHOT_INVALID/);
   assert.match(migration, /HAVING count\(\*\) > 1/i);
   assert.match(migration, /RAISE EXCEPTION/);
   assert.match(migration, /uq_lesson_assignment_active/);

@@ -3,7 +3,11 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
 import { mediaAsset, portfolioCase } from '@/config/db/schema';
-import { hasActiveCourseAccess } from '@/modules/course-access/service';
+import {
+  getCourseElapsedDays,
+  hasActiveCourseAccess,
+  isCourseChapterUnlocked,
+} from '@/modules/course-access/service';
 import { findPublishedLesson } from '@/modules/courses/lifecycle-service';
 import { assertKeyBucketClass } from '@/modules/media/keys';
 import { canReadMediaAsset } from '@/modules/media/management-service';
@@ -77,6 +81,7 @@ async function getLearnerContext(tx: any, lessonId: string) {
     lessonId: publishedLesson.id,
     courseId: publishedLesson.courseId,
     accessPolicy: publishedLesson.accessPolicy,
+    chapterUnlockDay: publishedLesson.chapterUnlockDay,
     isPublished: true,
   };
 }
@@ -107,6 +112,15 @@ async function assertLearnerPlaybackAccess(
         'COURSE_ACCESS_REQUIRED',
         '受限课程需要有效课程访问资格'
       );
+    }
+    const elapsedDays = await getCourseElapsedDays(
+      tx,
+      userId,
+      context.courseId,
+      now
+    );
+    if (!isCourseChapterUnlocked(context.chapterUnlockDay, elapsedDays)) {
+      throw playbackError('LESSON_LOCKED', '章节尚未解锁');
     }
   } else if (context.accessPolicy !== 'free') {
     throw playbackError('COURSE_ACCESS_POLICY_INVALID', '课程访问策略无效');

@@ -14,7 +14,16 @@ async function GET({
 }) {
   try {
     const current = await requireActiveSessionUser(request);
-    return respData(await getLearnerCourse(current.user.id, params.courseId));
+    const courseVersionId =
+      new URL(request.url).searchParams.get('courseVersionId') || undefined;
+    return respData(
+      await getLearnerCourse(
+        current.user.id,
+        params.courseId,
+        new Date(),
+        courseVersionId
+      )
+    );
   } catch (error) {
     return learningErrorResponse(error);
   }

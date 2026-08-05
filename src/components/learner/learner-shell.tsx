@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, History, LogOut, Menu, User, X } from 'lucide-react';
+import { BookOpen, Eye, History, LogOut, Menu, User, X } from 'lucide-react';
 
 import { signOut, useSession } from '@/core/auth/client';
 import { Link, usePathname, useRouter } from '@/core/i18n/navigation';
@@ -8,12 +8,14 @@ import {
   buildSignInHref,
 } from '@/lib/learner-academy';
 import { m } from '@/paraglide/messages.js';
+import { useLearnerPreviewPermission } from '@/hooks/use-learner-preview';
 
 export function LearnerShell({ children }: { children: ReactNode }) {
   const { data: session, isPending } = useSession();
   const pathname = usePathname();
   const router = useRouter();
   const redirecting = useRef(false);
+  const { preview, isAdminPreview } = useLearnerPreviewPermission();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const firstMobileLinkRef = useRef<HTMLAnchorElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -56,10 +58,18 @@ export function LearnerShell({ children }: { children: ReactNode }) {
   }
 
   const nav = [
-    { href: '/learn', label: m['learner.nav.my_learning'](), icon: BookOpen },
-    { href: '/learn/access', label: m['learner.nav.access'](), icon: History },
     {
-      href: '/settings/profile',
+      href: preview ? '/learn?preview=1' : '/learn',
+      label: m['learner.nav.my_learning'](),
+      icon: BookOpen,
+    },
+    {
+      href: preview ? '/learn/access?preview=1' : '/learn/access',
+      label: m['learner.nav.access'](),
+      icon: History,
+    },
+    {
+      href: '/settings',
       label: m['learner.nav.profile'](),
       icon: User,
     },
@@ -72,9 +82,39 @@ export function LearnerShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="learner-page min-h-svh bg-[#09060e] font-[var(--font-landing)] text-[#d9d9eb]">
+      {isAdminPreview ? (
+        <div className="border-b border-[#f59e0b]/25 bg-[#f59e0b]/10 px-4 py-2">
+          <div className="mx-auto flex w-[min(100%-2rem,1320px)] flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-2 font-semibold text-white">
+              <Eye aria-hidden="true" className="size-3.5 text-[#f59e0b]" />
+              管理员预览模式（只读）
+            </span>
+            <span className="hidden text-white/50 sm:inline">
+              仅展示本人可见内容，不发起任何写入请求。
+            </span>
+            <span className="flex items-center gap-3">
+              <Link
+                href="/learn"
+                className="inline-flex min-h-8 items-center text-white/62 hover:text-white"
+              >
+                退出预览
+              </Link>
+              <Link
+                href="/admin"
+                className="inline-flex min-h-8 items-center rounded-md border border-white/14 px-3 font-semibold text-white hover:bg-white/6"
+              >
+                返回后台
+              </Link>
+            </span>
+          </div>
+        </div>
+      ) : null}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#09060e]/92 backdrop-blur-xl">
         <div className="mx-auto flex h-16 w-[min(100%-2rem,1320px)] items-center justify-between gap-4">
-          <Link href="/learn" className="flex min-w-0 items-center gap-3">
+          <Link
+            href={preview ? '/learn?preview=1' : '/learn'}
+            className="flex min-w-0 items-center gap-3"
+          >
             <img
               src="/logo.png"
               alt="浮光AIGC"

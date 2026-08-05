@@ -39,6 +39,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 
 import {
+  assertRetryMediaJobResponse,
   formatMediaBytes,
   formatMediaDate,
   normalizeAdminMediaAsset,
@@ -122,22 +123,46 @@ function MediaTasksPage() {
     retry: false,
   });
 
+  function invalidateMediaViews(jobIds: string[], assetId?: string) {
+    for (const id of jobIds) {
+      if (id) {
+        void queryClient.invalidateQueries({
+          queryKey: ['admin-media-job', id],
+        });
+      }
+    }
+    void queryClient.invalidateQueries({ queryKey: ['admin-media-jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin-media-assets'] });
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-operations-media'],
+    });
+    if (assetId) {
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-media-asset', assetId],
+      });
+    }
+  }
+
   const retryMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiPost<unknown>(`/api/admin/media-jobs/${encodeURIComponent(id)}/retry`),
-    onSuccess: () => {
+    mutationFn: async (id: string) => {
+      const result = await apiPost<unknown>(
+        `/api/admin/media-jobs/${encodeURIComponent(id)}/retry`
+      );
+      return assertRetryMediaJobResponse(result, job?.assetId || '');
+    },
+    onSuccess: (result) => {
+      const replacement = result;
+      const previousJobId = jobId;
+      const relatedAssetId = job?.assetId;
       toast.success('媒体任务已提交重试');
       setWriteError(null);
       setWriteConflict(null);
-      void queryClient.invalidateQueries({
-        queryKey: ['admin-media-job', jobId],
-      });
-      void queryClient.invalidateQueries({ queryKey: ['admin-media-jobs'] });
-      void queryClient.invalidateQueries({
-        queryKey: ['admin-media-asset', job?.assetId],
-      });
+      setJobId(replacement.id);
+      setDraftJobId(replacement.id);
+      invalidateMediaViews([previousJobId, replacement.id], relatedAssetId);
     },
     onError: (error: Error) => {
+      invalidateMediaViews([jobId], job?.assetId);
       if (error instanceof ApiError && error.isConflict) {
         setWriteConflict(error);
         setWriteError(null);
@@ -157,6 +182,7 @@ function MediaTasksPage() {
     setWriteConflict(null);
     retryMutation.reset();
     void jobQuery.refetch();
+    invalidateMediaViews([jobId], job?.assetId);
   }
 
   const canRetry =

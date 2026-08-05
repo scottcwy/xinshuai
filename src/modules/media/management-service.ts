@@ -14,6 +14,7 @@ import {
 
 import { db } from '@/core/db';
 import {
+  assignmentVersionAttachment,
   brand,
   chapter,
   course,
@@ -34,9 +35,11 @@ import {
   writeAuditLogInTransaction,
   type AuditContext,
 } from '@/modules/audit/service';
+import { mediaHlsObjectPrefixForManifest } from '@/modules/media/keys';
 import {
   deleteR2Object,
   getPublicAssetUrl,
+  listR2ObjectKeys,
   type R2BucketClass,
 } from '@/modules/media/r2';
 import { assertMediaTitle } from '@/modules/media/validation';
@@ -106,16 +109,54 @@ function serializeMediaJobForManagement(job: any) {
 
 /** Called by the retryable deleted-asset cleanup task, never by response serializers. */
 export async function deleteMediaAssetStorage(asset: {
+  id: string;
   bucketClass: string;
   sourceKey: string;
   manifestKey: string | null;
 }) {
-  const keys = [asset.sourceKey, asset.manifestKey].filter(
-    (key): key is string => Boolean(key)
-  );
-  await Promise.all(
-    keys.map((key) => deleteR2Object(asset.bucketClass as R2BucketClass, key))
-  );
+  await Promise.all([
+    deleteR2Object(asset.bucketClass as R2BucketClass, asset.sourceKey),
+    deleteMediaHlsStorage(asset),
+  ]);
+}
+
+async function deleteMediaHlsStorage(asset: {
+  id: string;
+  bucketClass: string;
+  manifestKey: string | null;
+}) {
+  if (!asset.manifestKey) return;
+  const bucketClass = asset.bucketClass as R2BucketClass;
+  const prefix = mediaHlsObjectPrefixForManifest(asset.id, asset.manifestKey);
+  const keys = await listR2ObjectKeys(bucketClass, prefix);
+  await Promise.all(keys.map((key) => deleteR2Object(bucketClass, key)));
+}
+
+export async function cleanupDeletedMediaAssets(input: {
+  now?: Date;
+  onError?: (error: unknown) => void;
+}) {
+  const now = input.now || new Date();
+  const errors: unknown[] = [];
+  const assets = await db()
+    .select()
+    .from(mediaAsset)
+    .where(isNotNull(mediaAsset.deletedAt))
+    .orderBy(asc(mediaAsset.updatedAt), asc(mediaAsset.id))
+    .limit(500);
+  for (const asset of assets) {
+    try {
+      await deleteMediaAssetStorage(asset);
+      await db()
+        .update(mediaAsset)
+        .set({ manifestKey: null, updatedAt: now })
+        .where(eq(mediaAsset.id, asset.id));
+    } catch (error) {
+      errors.push(error);
+      input.onError?.(error);
+    }
+  }
+  return { errors };
 }
 
 function activeRoleCondition(now: Date) {
@@ -356,6 +397,11 @@ async function findMediaReference(tx: any, assetId: string) {
       .where(eq(submissionAttachment.assetId, assetId))
       .limit(1),
     tx
+      .select({ id: assignmentVersionAttachment.id })
+      .from(assignmentVersionAttachment)
+      .where(eq(assignmentVersionAttachment.assetId, assetId))
+      .limit(1),
+    tx
       .select({ id: siteContentDocument.id })
       .from(siteContentDocument)
       .where(like(siteContentDocument.draftJson, `%${assetId}%`))
@@ -391,7 +437,7 @@ export async function deleteMediaAsset(input: {
   assetId: string;
   auditContext?: AuditContext;
 }) {
-  return db().transaction(async (tx: any) => {
+  const result = await db().transaction(async (tx: any) => {
     const asset = await getMediaAssetOrThrow(tx, input.assetId);
     const isAdmin = await hasAdminRole(tx, input.userId, new Date());
     if (isAdmin !== true && asset.createdBy !== input.userId) {
@@ -427,8 +473,21 @@ export async function deleteMediaAsset(input: {
       auditContext: input.auditContext,
       createdAt: now,
     });
-    return serializeMediaAssetForManagement(deleted);
+    return {
+      deleted,
+      response: serializeMediaAssetForManagement(deleted),
+    };
   });
+  try {
+    await deleteMediaAssetStorage(result.deleted);
+    await db()
+      .update(mediaAsset)
+      .set({ manifestKey: null, updatedAt: new Date() })
+      .where(eq(mediaAsset.id, result.deleted.id));
+  } catch {
+    // The daily worker cleanup retries storage deletion for soft-deleted rows.
+  }
+  return result.response;
 }
 
 async function getJobWithAsset(tx: any, jobId: string, lock = false) {
@@ -539,17 +598,27 @@ export async function retryMediaJob(input: {
       );
     }
 
-    await tx
+    await deleteMediaHlsStorage(result.asset);
+
+    const [updatedAsset] = await tx
       .update(mediaAsset)
       .set({
         status: 'processing',
+        manifestKey: null,
         errorCode: null,
         errorMessage: null,
         updatedAt: now,
       })
       .where(
         and(eq(mediaAsset.id, result.asset.id), eq(mediaAsset.status, 'failed'))
+      )
+      .returning();
+    if (!updatedAsset) {
+      throw mediaManagementError(
+        'MEDIA_STATE_CONFLICT',
+        '媒体资产状态已变化，请重新读取后重试'
       );
+    }
     const [replacement] = await tx
       .insert(mediaJob)
       .values({

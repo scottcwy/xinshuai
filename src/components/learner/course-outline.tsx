@@ -1,7 +1,12 @@
-import { Check, Circle, FileCheck2, Play, Timer } from 'lucide-react';
+import { Check, Circle, FileCheck2, Lock, Play, Timer } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
-import type { CourseChapter, LessonWithProgress } from '@/lib/learner-academy';
+import {
+  formatUnlockHint,
+  isChapterLocked,
+  type CourseChapter,
+  type LessonWithProgress,
+} from '@/lib/learner-academy';
 import {
   Accordion,
   AccordionContent,
@@ -11,6 +16,7 @@ import {
 
 export function CourseOutline({
   courseId,
+  courseVersionId,
   chapters,
   lessons,
   currentLessonId,
@@ -18,6 +24,7 @@ export function CourseOutline({
   onNavigate,
 }: {
   courseId: string;
+  courseVersionId?: string;
   chapters: CourseChapter[];
   lessons: LessonWithProgress[];
   currentLessonId?: string;
@@ -43,100 +50,121 @@ export function CourseOutline({
               : []
         }
       >
-        {sortedChapters.map((chapter, chapterIndex) => (
-          <AccordionItem
-            key={chapter.id}
-            value={chapter.id}
-            className="border-white/8"
-          >
-            <AccordionTrigger className="min-h-14 px-3 text-white hover:no-underline">
-              <span className="min-w-0 pr-3 text-left">
-                <span className="block text-[11px] font-semibold text-white/35">
-                  章节 {String(chapterIndex + 1).padStart(2, '0')}
+        {sortedChapters.map((chapter, chapterIndex) => {
+          const locked = isChapterLocked(chapter.unlockState);
+          return (
+            <AccordionItem
+              key={chapter.id}
+              value={chapter.id}
+              className="border-white/8"
+            >
+              <AccordionTrigger className="min-h-14 px-3 text-white hover:no-underline">
+                <span className="min-w-0 pr-3 text-left">
+                  <span className="block text-[11px] font-semibold text-white/35">
+                    章节 {String(chapterIndex + 1).padStart(2, '0')}
+                  </span>
+                  <span className="mt-1 block text-sm leading-5 break-words">
+                    {chapter.title}
+                  </span>
                 </span>
-                <span className="mt-1 block text-sm leading-5 break-words">
-                  {chapter.title}
-                </span>
-              </span>
-            </AccordionTrigger>
-            <AccordionContent className="pb-3">
-              <ol className="space-y-1">
-                {[...chapter.lessons]
-                  .sort((a, b) => a.sortOrder - b.sortOrder)
-                  .map((lesson, lessonIndex) => {
-                    const progress = progressById.get(lesson.id);
-                    const current = lesson.id === currentLessonId;
-                    const content = (
-                      <>
-                        <span
-                          className="mt-0.5 flex size-6 shrink-0 items-center justify-center"
-                          aria-hidden="true"
-                        >
-                          {progress?.state === 'completed' ? (
-                            <Check className="size-4 text-[#58cba4]" />
-                          ) : current ? (
-                            <Play className="size-4 fill-current text-[#f59e0b]" />
-                          ) : (
-                            <Circle className="size-3.5 text-white/30" />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm leading-5 break-words">
-                            {lessonIndex + 1}. {lesson.title}
-                          </span>
-                          <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-white/38">
-                            {lesson.isRequired ? (
-                              <span>必修</span>
+                {locked ? (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 border border-[#f59e0b]/25 bg-[#f59e0b]/7 px-2 py-1 text-[11px] font-semibold text-[#f8b84e]">
+                    <Lock aria-hidden="true" className="size-3" />第{' '}
+                    {chapter.unlockDay} 天 · 尚未解锁
+                  </span>
+                ) : null}
+              </AccordionTrigger>
+              <AccordionContent className="pb-3">
+                <ol className="space-y-1">
+                  {[...chapter.lessons]
+                    .sort(
+                      (a, b) =>
+                        (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+                        a.id.localeCompare(b.id)
+                    )
+                    .map((lesson, lessonIndex) => {
+                      const progress = progressById.get(lesson.id);
+                      const current = lesson.id === currentLessonId;
+                      const content = (
+                        <>
+                          <span
+                            className="mt-0.5 flex size-6 shrink-0 items-center justify-center"
+                            aria-hidden="true"
+                          >
+                            {locked ? (
+                              <Lock className="size-3.5 text-white/30" />
+                            ) : progress?.state === 'completed' ? (
+                              <Check className="size-4 text-[#58cba4]" />
+                            ) : current ? (
+                              <Play className="size-4 fill-current text-[#f59e0b]" />
                             ) : (
-                              <span>选修</span>
+                              <Circle className="size-3.5 text-white/30" />
                             )}
-                            {lesson.assignmentIds.length ? (
-                              <span className="inline-flex items-center gap-1">
-                                <FileCheck2 className="size-3" />
-                                作业
-                              </span>
-                            ) : null}
-                            {progress?.state === 'in-progress' ? (
-                              <span className="inline-flex items-center gap-1">
-                                <Timer className="size-3" />
-                                {formatPosition(progress.positionSeconds)}
-                              </span>
-                            ) : null}
-                            {progress?.state === 'completed' ? (
-                              <span>已完成</span>
-                            ) : null}
                           </span>
-                        </span>
-                      </>
-                    );
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm leading-5 break-words">
+                              {lessonIndex + 1}. {lesson.title}
+                            </span>
+                            <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-white/38">
+                              {locked ? (
+                                <span>{formatUnlockHint(chapter)}</span>
+                              ) : (
+                                <>
+                                  {lesson.isRequired ? (
+                                    <span>必修</span>
+                                  ) : (
+                                    <span>选修</span>
+                                  )}
+                                  {(lesson.assignmentIds ?? []).length ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      <FileCheck2 className="size-3" />
+                                      作业
+                                    </span>
+                                  ) : null}
+                                  {progress?.state === 'in-progress' ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Timer className="size-3" />
+                                      {formatPosition(progress.positionSeconds)}
+                                    </span>
+                                  ) : null}
+                                  {progress?.state === 'completed' ? (
+                                    <span>已完成</span>
+                                  ) : null}
+                                </>
+                              )}
+                            </span>
+                          </span>
+                        </>
+                      );
 
-                    if (historical) {
+                      if (historical || locked) {
+                        return (
+                          <li
+                            key={lesson.id}
+                            className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62"
+                          >
+                            {content}
+                          </li>
+                        );
+                      }
                       return (
-                        <li
-                          key={lesson.id}
-                          className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62"
-                        >
-                          {content}
+                        <li key={lesson.id}>
+                          <Link
+                            href={`/learn/courses/${courseId}/lessons/${lesson.id}${courseVersionId ? `?courseVersionId=${encodeURIComponent(courseVersionId)}` : ''}`}
+                            aria-current={current ? 'page' : undefined}
+                            className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62 transition hover:bg-white/5 hover:text-white aria-[current=page]:bg-[#f59e0b]/10 aria-[current=page]:text-white"
+                            onClick={onNavigate}
+                          >
+                            {content}
+                          </Link>
                         </li>
                       );
-                    }
-                    return (
-                      <li key={lesson.id}>
-                        <Link
-                          href={`/learn/courses/${courseId}/lessons/${lesson.id}`}
-                          aria-current={current ? 'page' : undefined}
-                          className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62 transition hover:bg-white/5 hover:text-white aria-[current=page]:bg-[#f59e0b]/10 aria-[current=page]:text-white"
-                          onClick={onNavigate}
-                        >
-                          {content}
-                        </Link>
-                      </li>
-                    );
-                  })}
-              </ol>
-            </AccordionContent>
-          </AccordionItem>
-        ))}
+                    })}
+                </ol>
+              </AccordionContent>
+            </AccordionItem>
+          );
+        })}
       </Accordion>
     </nav>
   );

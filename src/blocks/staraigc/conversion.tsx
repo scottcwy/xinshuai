@@ -10,7 +10,10 @@ import {
 } from '@/lib/staraigc-public-content';
 import { BackToTop } from '@/components/staraigc/back-to-top';
 
-import { footerColumns as fallbackFooterColumns } from './content';
+import {
+  ctaContent as fallbackCtaContent,
+  footerColumns as fallbackFooterColumns,
+} from './content';
 
 function ChannelsIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -57,7 +60,8 @@ export function ContactCTA({
   content?: PublicHomeContent['cta'];
 }) {
   const home = usePublicHomeContent();
-  const content = suppliedContent || home.data?.cta;
+  // SSR 首屏 / 数据未加载时先用静态内容兜底，避免页面底部 CTA 区域空白。
+  const content = suppliedContent || home.data?.cta || fallbackCtaContent;
   if (!content) return null;
 
   return (
@@ -107,10 +111,21 @@ export function ContactCTA({
   );
 }
 
+// 配置未加载完成（SSR 首屏或接口失败）时先用静态内容兜底，避免页脚变成空栏。
+const fallbackSiteConfig = {
+  brandName: '浮光AIGC',
+  logoImage: null,
+  footerText: '浮光AIGC',
+  contactEmail: 'hello@staraigc.cn',
+  address: null,
+  contactPhone: null,
+  footerSlogan: '让 AI 进入真实业务现场',
+} as const;
+
 export function StarAIGCFooter() {
   const siteConfig = usePublicSiteConfig();
   const socialAccounts = usePublicSocialAccounts();
-  // 配置未加载完成时先用静态内容兜底，避免页脚闪烁。
+  const site = siteConfig.data ?? fallbackSiteConfig;
   const footerColumns = siteConfig.data?.footerColumns ?? fallbackFooterColumns;
 
   return (
@@ -120,27 +135,25 @@ export function StarAIGCFooter() {
         <div className="staraigc-container">
           <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.8fr_1fr]">
             <div>
-              {siteConfig.data?.logoImage ? (
+              {site.logoImage ? (
                 <img
-                  src={siteConfig.data.logoImage.url}
-                  alt={siteConfig.data.brandName}
+                  src={site.logoImage.url}
+                  alt={site.brandName}
                   className="h-20 w-64 object-contain object-left"
                 />
-              ) : siteConfig.data ? (
-                <strong className="text-xl text-white">
-                  {siteConfig.data.brandName}
-                </strong>
-              ) : null}
+              ) : (
+                <strong className="text-xl text-white">{site.brandName}</strong>
+              )}
               <p className="mt-6 max-w-sm leading-7 text-[#b9b9cc]">
-                {siteConfig.data?.footerText}
+                {site.footerText}
               </p>
-              {siteConfig.data ? (
+              {site.contactEmail ? (
                 <a
-                  href={`mailto:${siteConfig.data.contactEmail}`}
+                  href={`mailto:${site.contactEmail}`}
                   className="mt-4 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-semibold text-white transition hover:text-[#a7a9ff]"
                 >
                   <Mail aria-hidden="true" className="size-4" />
-                  {siteConfig.data.contactEmail}
+                  {site.contactEmail}
                 </a>
               ) : null}
             </div>
@@ -168,7 +181,7 @@ export function StarAIGCFooter() {
             <div>
               <h3 className="mb-5 font-semibold text-white">联系我们</h3>
               <p className="text-sm leading-6 text-[#b9b9cc]">
-                {siteConfig.data?.address || siteConfig.data?.contactPhone}
+                {site.address || site.contactPhone}
               </p>
               <Link
                 href="/contact"
@@ -181,9 +194,7 @@ export function StarAIGCFooter() {
           </div>
 
           <div className="mt-14 flex flex-col items-center justify-between gap-5 pt-7 text-center md:flex-row md:text-left">
-            <p className="text-sm text-[#b9b9cc]">
-              {siteConfig.data?.footerText}
-            </p>
+            <p className="text-sm text-[#b9b9cc]">{site.footerText}</p>
             <nav aria-label="社交媒体" className="flex items-center gap-2">
               {(socialAccounts.data || []).map((social) => {
                 const Icon =
@@ -205,9 +216,7 @@ export function StarAIGCFooter() {
                 );
               })}
             </nav>
-            <p className="text-sm text-[#b9b9cc]">
-              {siteConfig.data?.footerSlogan}
-            </p>
+            <p className="text-sm text-[#b9b9cc]">{site.footerSlogan}</p>
           </div>
         </div>
       </footer>

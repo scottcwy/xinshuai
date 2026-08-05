@@ -40,6 +40,18 @@ const adminPagePermissions: AdminRoutePermissionRule[] = [
     href: '/admin/courses/:courseId/assignments',
     permissions: ['assignments.read'],
   },
+  {
+    href: '/admin/courses/:courseId/assignments/new',
+    permissions: ['assignments.write'],
+  },
+  {
+    href: '/admin/courses/:courseId/assignments/:assignmentId/edit',
+    permissions: ['assignments.write'],
+  },
+  {
+    href: '/admin/courses/:courseId/assignments/:assignmentId/versions/:versionId',
+    permissions: ['assignments.read'],
+  },
   { href: '/admin/grading', permissions: ['submissions.read'] },
   { href: '/admin/learner-progress', permissions: ['progress.read'] },
   { href: '/admin/users', permissions: ['users.read'] },
@@ -50,6 +62,8 @@ const adminPagePermissions: AdminRoutePermissionRule[] = [
   { href: '/admin/media-tasks', permissions: ['media.read'] },
   { href: '/admin/alerts', permissions: ['alerts.read'] },
   { href: '/admin/audit-log', permissions: ['audit.read'] },
+  { href: '/admin/operations', permissions: ['operations.read'] },
+  { href: '/admin/operations/media', permissions: ['operations.read'] },
   { href: '/admin/roles', permissions: ['roles.read'] },
   { href: '/admin/permissions', permissions: ['roles.read'] },
   { href: '/admin/settings', permissions: ['settings.read'] },
@@ -143,6 +157,11 @@ function AdminLayout() {
           label: m['admin.nav.learner_progress'](),
           requirePermission: 'progress.read',
         },
+        {
+          href: '/learn?preview=1',
+          label: m['admin.nav.learner_preview'](),
+          requirePermission: 'admin.access',
+        },
       ],
     },
 
@@ -207,6 +226,11 @@ function AdminLayout() {
           href: '/admin/audit-log',
           label: m['admin.nav.audit_log'](),
           requirePermission: 'audit.read',
+        },
+        {
+          href: '/admin/operations',
+          label: m['admin.nav.operations'](),
+          requirePermission: 'operations.read',
         },
       ],
     },

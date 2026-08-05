@@ -1,10 +1,22 @@
 import { apiPost } from '@/lib/api-client';
 
 type AdminImageUploadResponse = {
-  asset: {
-    publicUrl: string | null;
+  asset?: {
+    id?: string;
+    kind?: string;
+    status?: string;
+    mimeType?: string;
+    publicUrl?: string | null;
+    errorCode?: string | null;
+    errorMessage?: string | null;
   };
 };
+
+function normalizeMimeType(value: unknown) {
+  return typeof value === 'string'
+    ? value.split(';', 1)[0].trim().toLowerCase()
+    : '';
+}
 
 function createIdempotencyKey() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -22,10 +34,25 @@ async function uploadImage(file: File, endpoint: string) {
   const result = await apiPost<AdminImageUploadResponse>(endpoint, formData, {
     headers: { 'Idempotency-Key': createIdempotencyKey() },
   });
-  if (!result.asset.publicUrl) {
-    throw new Error('图片上传成功但未返回公开地址');
+  const asset = result.asset;
+  const expectedMimeType = normalizeMimeType(file.type);
+  const responseMimeType = normalizeMimeType(asset?.mimeType);
+  if (
+    typeof asset?.id !== 'string' ||
+    !asset.id ||
+    asset.kind !== 'image' ||
+    asset.status !== 'ready' ||
+    !expectedMimeType ||
+    responseMimeType !== expectedMimeType ||
+    !asset.publicUrl
+  ) {
+    throw new Error(
+      asset?.errorMessage ||
+        asset?.errorCode ||
+        '图片上传未完成，请检查文件类型后重试'
+    );
   }
-  return result.asset.publicUrl;
+  return asset.publicUrl;
 }
 
 export const uploadAdminImage = (file: File) =>

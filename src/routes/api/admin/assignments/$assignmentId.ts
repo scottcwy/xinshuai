@@ -64,7 +64,6 @@ async function PATCH({
         assignmentId: params.assignmentId,
         name: body.name,
         contentDoc: body.contentDoc,
-        attachments: body.attachments,
         changeNote:
           typeof body.changeNote === 'string' ? body.changeNote : null,
         expectedCurrentVersionId: body.expectedCurrentVersionId,

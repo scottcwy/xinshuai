@@ -263,15 +263,15 @@ export function getAuth(configs?: Record<string, string>) {
           return;
         }
         const appName = all.app_name || envConfigs.app_name;
-        const greeting = user.name ? `Hi ${user.name},` : 'Hi,';
+        const greeting = user.name ? `你好，${user.name}，` : '你好，';
         const result = await emailCtx.provider.sendEmail({
           to: user.email,
-          subject: `Reset your ${appName} password`,
-          text: `${greeting}\n\nYou recently requested to reset your password for ${appName}. Use the link below to choose a new one:\n\n${url}\n\nThis link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.`,
+          subject: `重置你的 ${appName} 密码`,
+          text: `${greeting}\n\n你刚刚请求重置 ${appName} 的登录密码。点击下面的链接设置新密码：\n\n${url}\n\n此链接将在 1 小时后失效。如果你没有请求重置密码，可以放心忽略这封邮件。`,
           html: `<p>${greeting}</p>
-<p>You recently requested to reset your password for <strong>${appName}</strong>. Click the link below to choose a new one:</p>
-<p><a href="${url}">Reset your password</a></p>
-<p>This link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.</p>`,
+<p>你刚刚请求重置 <strong>${appName}</strong> 的登录密码，点击下面的链接设置新密码：</p>
+<p><a href="${url}">重置密码</a></p>
+<p>此链接将在 1 小时后失效。如果你没有请求重置密码，可以放心忽略这封邮件。</p>`,
         });
         if (!result.success) {
           console.error('[auth] sendResetPassword failed:', result.error);
@@ -316,7 +316,7 @@ export function getAuth(configs?: Record<string, string>) {
               : undefined;
           const result = await emailCtx.provider.sendEmail({
             to: user.email,
-            subject: `Verify your email - ${appName}`,
+            subject: `验证你的邮箱 - ${appName}`,
             react: VerifyEmail({ appName, logoUrl, url }),
           });
           if (!result.success) {

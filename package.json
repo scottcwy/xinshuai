@@ -30,14 +30,14 @@
     "backup:restore-check": "node scripts/restore-check.mjs",
     "rbac:init": "tsx scripts/with-env.ts tsx scripts/init-rbac.ts",
     "rbac:assign": "tsx scripts/with-env.ts tsx scripts/assign-role.ts",
-    "test": "tsx --test 'tests/**/*.test.ts' 'tests/**/*.test.mjs' 'src/**/*.test.ts'",
+    "test": "node scripts/test-suite.mjs",
     "test:backend": "node scripts/backend-test.mjs",
     "test:edge": "tsx scripts/with-env.ts node tests/backend/run-edge-tests.mjs",
     "typecheck": "tsc --noEmit --pretty false",
     "audit:dependencies": "pnpm audit --audit-level=high",
     "check": "pnpm format:check && pnpm typecheck && pnpm test",
     "db:verify": "pnpm db:setup && pnpm db:migrate && pnpm exec drizzle-kit check --config=drizzle.config.ts",
-    "verify": "pnpm db:verify && pnpm build && pnpm check && pnpm audit:dependencies",
+    "verify": "pnpm db:verify && pnpm rbac:init && pnpm build && pnpm check && pnpm audit:dependencies",
     "integration:seed": "tsx scripts/with-env.ts tsx scripts/seed-integration.ts",
     "integration:smoke": "node scripts/integration-smoke.mjs",
     "test:e2e": "playwright test",
@@ -47,7 +47,9 @@
     "test:e2e:install": "playwright install chromium",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "ai-hot:sync": "tsx scripts/with-env.ts tsx src/workers/ai-hot-sync.ts",
+    "ops:local:up": "node scripts/prodlike-up.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,mjs,cjs}": "prettier --write",
@@ -70,8 +72,13 @@
     "@tanstack/react-router": "^1.170.11",
     "@tanstack/react-start": "^1.168.19",
     "@tanstack/react-table": "^8.21.3",
+    "@tiptap/core": "3.25.0",
     "@tiptap/extension-image": "^3.25.0",
     "@tiptap/extension-placeholder": "^3.25.0",
+    "@tiptap/extension-table": "3.25.0",
+    "@tiptap/extension-table-cell": "3.25.0",
+    "@tiptap/extension-table-header": "3.25.0",
+    "@tiptap/extension-table-row": "3.25.0",
     "@tiptap/react": "^3.25.0",
     "@tiptap/starter-kit": "^3.25.0",
     "@types/mdx": "^2.0.13",
@@ -79,7 +86,9 @@
     "better-auth": "^1.6.13",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.0",
+    "cos-js-sdk-v5": "^1.10.1",
     "drizzle-orm": "^0.45.2",
+    "fast-xml-parser": "^5.10.1",
     "hls.js": "^1.6.16",
     "lucide-react": "^0.511.0",
     "markdown-it": "^14.2.0",
@@ -138,10 +147,10 @@
       "sharp"
     ],
     "overrides": {
-      "brace-expansion": "5.0.8",
-      "fast-uri": "3.1.4",
+      "brace-expansion": "5.0.9",
+      "fast-uri": "3.1.5",
       "hono": "4.12.30",
-      "ip-address": "10.1.1",
+      "ip-address": "10.3.1",
       "js-yaml": "4.3.0",
       "kysely@^0.28.12": "0.28.17",
       "linkify-it": "5.0.2",
@@ -149,8 +158,9 @@
       "postcss": "8.5.18",
       "qs": "6.15.2",
       "sharp": "0.35.0",
-      "undici": "7.28.0",
-      "ws": "8.21.0"
+      "undici": "7.29.0",
+      "ws": "8.21.0",
+      "fast-xml-parser": "5.10.1"
     }
   }
 }

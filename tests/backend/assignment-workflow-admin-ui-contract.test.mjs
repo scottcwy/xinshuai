@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const root = process.cwd();
+const root = new URL('../../', import.meta.url);
+const read = (path) => readFile(new URL(path, root), 'utf8');
 
-function read(path) {
-  return readFileSync(join(root, path), 'utf8');
-}
-
-test('assignment doc editor mirrors the server whitelist policy', () => {
-  const source = read('src/components/assignment-doc-editor.tsx');
-  assert.match(source, /export function emptyAssignmentDoc/);
-  assert.match(source, /export function sanitizeAssignmentDoc/);
-  assert.match(source, /export function assignmentDocHasText/);
-  assert.match(source, /export function AssignmentDocEditor/);
-  // 与 policy.ts DOC_NODE_TYPES 对齐
+test('assignment doc editor mirrors the server whitelist policy', async () => {
+  const wrapper = await read('src/components/assignment-doc-editor.tsx');
+  assert.match(wrapper, /export function emptyAssignmentDoc/);
+  assert.match(wrapper, /export function sanitizeAssignmentDoc/);
+  assert.match(wrapper, /export function assignmentDocHasText/);
+  assert.match(wrapper, /export function AssignmentDocEditor/);
+  // 共享编辑器与 policy.ts DOC_NODE_TYPES 对齐（表格 + 资产节点）
+  const source = await read('src/components/editor/assignment-editor.tsx');
   for (const node of [
     'doc',
     'paragraph',
@@ -27,6 +24,13 @@ test('assignment doc editor mirrors the server whitelist policy', () => {
     'blockquote',
     'codeBlock',
     'hardBreak',
+    'table',
+    'tableRow',
+    'tableHeader',
+    'tableCell',
+    'assetImage',
+    'assetVideo',
+    'assetFile',
   ]) {
     assert.match(source, new RegExp(`'${node}'`), `missing node ${node}`);
   }
@@ -34,32 +38,183 @@ test('assignment doc editor mirrors the server whitelist policy', () => {
   assert.match(source, /horizontalRule:\s*false/);
   assert.match(source, /underline:\s*false/);
   // link 只允许 https
-  assert.match(source, /https:/i);
-  assert.doesNotMatch(source, /StarterKit\b(?![\s\S]*configure)/);
+  assert.match(source, /https:\/\/\S/);
+  // 场景化工具栏共享一份实现，禁止复制第二套编辑器
+  assert.match(source, /AssignmentEditorScene/);
+  assert.match(source, /scene: AssignmentEditorScene/);
 });
 
-test('course assignments admin page drives the versioned workflow', () => {
-  const source = read('src/routes/admin/courses/$courseId_/assignments.tsx');
+test('assignment media client rejects a video MIME mismatch even with an allowed extension', async () => {
+  const { validateAssignmentUploads } =
+    await import('../../src/components/editor/media-upload.ts');
+  const result = validateAssignmentUploads(
+    [],
+    [
+      new File([Buffer.from('not a video')], 'editor-short-video.mp4', {
+        type: 'video/avi',
+      }),
+    ]
+  );
+  assert.equal(result?.code, 'type-not-allowed');
+});
+
+test('assignment media client enforces MIME and extension pairs', async () => {
+  const { validateAssignmentUploads } =
+    await import('../../src/components/editor/media-upload.ts');
+  for (const file of [
+    new File(['x'], 'wrong.mp4', { type: 'video/webm' }),
+    new File(['x'], 'wrong.png', { type: 'image/jpeg' }),
+    new File(['x'], 'wrong.csv', { type: 'text/plain' }),
+  ]) {
+    assert.equal(
+      validateAssignmentUploads([], [file])?.code,
+      'type-not-allowed'
+    );
+  }
+});
+
+test('assignment video authorization response is validated at runtime', async () => {
+  const { assertAssignmentVideoAuthorization } =
+    await import('../../src/components/editor/media-upload.ts');
+  assert.throws(
+    () =>
+      assertAssignmentVideoAuthorization({
+        sessionId: 'session-1',
+        assetId: '',
+        key: 'assignment-media/u/a/original.mp4',
+        bucket: 'bucket-1',
+        region: 'ap-nanjing',
+        credentials: {},
+      }),
+    /授权响应无效/
+  );
+});
+
+test('assignment media client does not accept a failed or mismatched asset envelope', async () => {
+  const { assertAssignmentUploadReady } =
+    await import('../../src/components/editor/media-upload.ts');
+  assert.throws(
+    () =>
+      assertAssignmentUploadReady(
+        {
+          asset: {
+            id: 'asset-1',
+            kind: 'image',
+            status: 'failed',
+            mimeType: 'image/png',
+            errorMessage: 'MIME mismatch',
+          },
+        },
+        { kind: 'image', mimeType: 'image/png' }
+      ),
+    /MIME mismatch/
+  );
+  assert.throws(
+    () =>
+      assertAssignmentUploadReady(
+        {
+          asset: {
+            id: 'asset-1',
+            kind: 'attachment',
+            status: 'ready',
+            mimeType: 'application/pdf',
+          },
+        },
+        { kind: 'image', mimeType: 'image/png' }
+      ),
+    /上传未完成|MIME/
+  );
+  assert.equal(
+    assertAssignmentUploadReady(
+      {
+        asset: {
+          id: 'asset-1',
+          kind: 'image',
+          status: 'ready',
+          mimeType: 'image/png',
+        },
+      },
+      { kind: 'image', mimeType: 'image/png' }
+    ),
+    'asset-1'
+  );
+});
+
+test('assignment editor registers media node schemas before inserting uploaded assets', async () => {
+  const source = await read('src/components/editor/assignment-editor.tsx');
+  const extensionsStart = source.indexOf('function buildExtensions');
+  const toolbarStart = source.indexOf('// ─── Toolbar');
+  assert.ok(extensionsStart >= 0, 'editor extensions builder must exist');
+  assert.ok(
+    toolbarStart > extensionsStart,
+    'extensions builder boundary is invalid'
+  );
+  const extensions = source.slice(extensionsStart, toolbarStart);
+
+  for (const node of ['assetImage', 'assetVideo', 'assetFile']) {
+    assert.match(
+      extensions,
+      new RegExp(`assetNodeSpec\\('${node}'\\)`),
+      `missing registered media node ${node}`
+    );
+  }
   assert.match(
     source,
+    /<NodeViewWrapper[\s\S]*data-asset-type=/,
+    'media React node views must use the TipTap NodeViewWrapper contract'
+  );
+});
+
+test('learner submission remounts the editor after success to reset upload state', async () => {
+  const source = await read('src/components/learner/assignment-workspace.tsx');
+  assert.match(
+    source,
+    /const \[editorRevision, setEditorRevision\] = useState\(0\)/
+  );
+  assert.match(source, /setEditorRevision\(\(current\) => current \+ 1\)/);
+  assert.match(source, /<AssignmentEditor\s+key=\{editorRevision\}/s);
+});
+
+test('course assignments admin page drives the versioned workflow with independent pages', async () => {
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+  assert.match(
+    source,
+    /createFileRoute\('\/admin\/courses\/\$courseId_\/assignments\/'\)/
+  );
+  // 列表/表单拆分为布局路由 + index：父路由只渲染 Outlet，
+  // 子页面（/new、/edit、/versions）不再与列表同屏堆叠
+  const layout = await read(
+    'src/routes/admin/courses/$courseId_/assignments.tsx'
+  );
+  assert.match(
+    layout,
     /createFileRoute\('\/admin\/courses\/\$courseId_\/assignments'\)/
   );
-  // course-scoped 列表 + 创建
+  assert.match(layout, /<Outlet \/>/);
+  assert.doesNotMatch(layout, /useQuery/);
+  assert.doesNotMatch(layout, /useMutation/);
+  // course-scoped 列表；新建/编辑进入独立页面（spec §4）
   assert.match(
     source,
     /\/api\/admin\/courses\/\$\{encodeURIComponent\(courseId\)\}\/assignments/
   );
-  // 乐观锁：更新与发布都要带 expectedCurrentVersionId
+  assert.match(source, /assignments\/new/);
+  assert.match(source, /assignments\/\$\{assignment\.id\}\/edit/);
+  // 列表不再承载编辑表单（spec 验收 1）
+  assert.doesNotMatch(source, /AssignmentEditorDialog/);
+  assert.doesNotMatch(source, /AssignmentDocEditor/);
+  // 乐观锁：发布带 expectedCurrentVersionId
   assert.match(source, /expectedCurrentVersionId/);
-  // 版本历史 + 恢复
+  // 版本历史 + 恢复 + 发布端点
   assert.match(source, /\/versions/);
   assert.match(source, /\/restore/);
-  // 发布端点
   assert.match(source, /\/publish/);
   // 小节绑定 read-modify-write：GET 再 PUT 整体替换
   assert.match(
     source,
-    /apiGet<\{ assignmentIds: string\[\] \}>\(\s*`\/api\/admin\/lessons\//
+    /apiGet<\{\s*assignmentIds: string\[\];\s*updatedAt: string;\s*\}>\(\s*`\/api\/admin\/lessons\//
   );
   assert.match(source, /apiPut<unknown>\(\s*`\/api\/admin\/lessons\//);
   // 对象权限：页面用 assignments.read / assignments.write，而非 admin 角色
@@ -68,10 +223,136 @@ test('course assignments admin page drives the versioned workflow', () => {
   assert.doesNotMatch(source, /hasManagementRole\('admin'\)/);
   // 教师流程禁止依赖无课程范围的全局作业列表
   assert.doesNotMatch(source, /pageQuery\('\/api\/admin\/assignments'/);
+  // 独立编辑页存在并复用共享编辑器
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+  assert.match(form, /AssignmentEditor/);
+  assert.match(form, /scene="publisher"/);
+  assert.match(form, /保存为新版本/);
+  assert.match(form, /发布当前版本/);
 });
 
-test('course detail page no longer depends on the global assignment list', () => {
-  const source = read('src/routes/admin/courses/$courseId.tsx');
+test('assignment pages fail closed when the teacher is not bound to the course', async () => {
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+
+  assert.match(source, /enabled: canRead && courseQuery\.isSuccess/);
+  assert.match(
+    source,
+    /enabled: canRead && courseQuery\.isSuccess && !courseQuery\.isFetching/
+  );
+  assert.match(
+    source,
+    /if \(courseQuery\.isPending \|\| courseQuery\.isFetching\)/
+  );
+  assert.match(
+    source,
+    /courseQuery\.error instanceof ApiError\s*&&\s*courseQuery\.error\.isForbidden/
+  );
+  assert.doesNotMatch(source, /未命名课程/);
+
+  assert.match(form, /queryKey: \['admin-course', courseId\]/);
+  assert.match(form, /courseQuery\.isError/);
+  assert.match(
+    form,
+    /courseQuery\.error instanceof ApiError\s*&&\s*courseQuery\.error\.isForbidden/
+  );
+  assert.match(
+    form,
+    /enabled:\s*[\s\S]*?courseQuery\.isSuccess\s*&&\s*!courseQuery\.isFetching/
+  );
+  assert.match(
+    form,
+    /if \(courseQuery\.isPending \|\| courseQuery\.isFetching\)/
+  );
+});
+
+test('assignment deletion requires exact name confirmation', async () => {
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+
+  assert.match(source, /deleteConfirmation/);
+  assert.match(source, /deleteConfirmation === deleteTarget\.name/);
+  assert.match(source, /id="assignment-delete-confirm"/);
+  assert.match(source, /disabled=\{!canConfirmDelete\}/);
+});
+
+test('assignment writes lock rapid clicks and settle all versioned list caches', async () => {
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+
+  assert.match(source, /publishLockRef/);
+  assert.match(source, /restoreLockRef/);
+  assert.match(source, /deleteLockRef/);
+  assert.match(source, /setPublishFailure\(null\)/);
+  assert.match(source, /await invalidateAssignments\(/);
+  assert.match(source, /解绑/);
+  assert.match(form, /writeLockRef/);
+  assert.match(form, /await queryClient\.invalidateQueries/);
+});
+
+test('assignment reads do not render cached data during background refresh', async () => {
+  const detail = await read('src/routes/admin/courses/$courseId.tsx');
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+
+  assert.match(
+    detail,
+    /if \(courseQuery\.isPending \|\| courseQuery\.isFetching\)/
+  );
+  assert.match(
+    source,
+    /assignmentsQuery\.isSuccess\s*&&\s*!assignmentsQuery\.isFetching/
+  );
+  assert.match(
+    source,
+    /versionsQuery\.isSuccess\s*&&\s*!versionsQuery\.isFetching/
+  );
+  assert.match(source, /bindingContentReady/);
+  assert.match(
+    form,
+    /if \(\s*mode === 'edit'\s*&&\s*\(detailQuery\.isPending\s*\|\|\s*detailQuery\.isFetching\)\s*\)/
+  );
+});
+
+test('lesson assignment replacement uses an optimistic binding version', async () => {
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+  const route = await read(
+    'src/routes/api/admin/lessons/$lessonId/assignments.ts'
+  );
+  const service = await read('src/modules/assignments/service.ts');
+
+  assert.match(source, /expectedUpdatedAt: current\.updatedAt/);
+  assert.match(route, /typeof body\.expectedUpdatedAt !== 'string'/);
+  assert.match(route, /expectedUpdatedAt: body\.expectedUpdatedAt/);
+  assert.match(service, /expectedUpdatedAt/);
+  assert.match(service, /eq\(lesson\.updatedAt, expectedUpdatedAt\)/);
+  assert.match(service, /updatedAt: .*toISOString/);
+});
+
+test('restoring an assignment invalidates direct version detail caches', async () => {
+  const source = await read(
+    'src/routes/admin/courses/$courseId_/assignments/index.tsx'
+  );
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+
+  assert.match(
+    source,
+    /queryKey: \['admin-assignment-version', assignmentId\]/
+  );
+  assert.match(form, /queryKey: \['admin-assignment-version', assignmentId\]/);
+});
+
+test('course detail page no longer depends on the global assignment list', async () => {
+  const source = await read('src/routes/admin/courses/$courseId.tsx');
   assert.doesNotMatch(source, /pageQuery\('\/api\/admin\/assignments'/);
   assert.doesNotMatch(source, /AssignmentCreateForm/);
   assert.doesNotMatch(source, /assignmentOptionsFromChapters/);
@@ -82,18 +363,20 @@ test('course detail page no longer depends on the global assignment list', () =>
   assert.match(source, /\/admin\/courses\/\$\{courseId\}\/assignments/);
 });
 
-test('lesson assignment binding route supports GET for read-modify-write', () => {
-  const route = read('src/routes/api/admin/lessons/$lessonId/assignments.ts');
+test('lesson assignment binding route supports GET for read-modify-write', async () => {
+  const route = await read(
+    'src/routes/api/admin/lessons/$lessonId/assignments.ts'
+  );
   assert.match(route, /listLessonAssignmentIds/);
   assert.match(route, /'assignments\.read'/);
   assert.match(route, /handlers: \{ GET, PUT \}/);
 
-  const service = read('src/modules/assignments/service.ts');
+  const service = await read('src/modules/assignments/service.ts');
   assert.match(service, /export async function listLessonAssignmentIds/);
 });
 
-test('admin course types expose versioned assignment normalizers', () => {
-  const source = read('src/routes/admin/-course-types.ts');
+test('admin course types expose versioned assignment normalizers', async () => {
+  const source = await read('src/routes/admin/-course-types.ts');
   assert.match(source, /export interface AdminCourseAssignment/);
   assert.match(source, /export interface AdminAssignmentDetail/);
   assert.match(source, /export function normalizeAdminCourseAssignment/);
@@ -102,25 +385,19 @@ test('admin course types expose versioned assignment normalizers', () => {
   assert.match(source, /hasUnpublishedChanges/);
 });
 
-test('grading page consumes the derived queue and review invalidation contract', () => {
-  const source = read('src/routes/admin/grading.tsx');
-  const selector = read('src/routes/admin/-grading-assignment-selector.tsx');
-  const dialog = read('src/routes/admin/-grading-review-dialog.tsx');
-  const shared = read('src/routes/admin/-grading-shared.tsx');
-  // 统一 course-scoped 路径：教师与管理员共用，无全局作业列表
-  for (const file of [source, selector, dialog, shared]) {
-    assert.doesNotMatch(file, /pageQuery\('\/api\/admin\/assignments'/);
-    assert.doesNotMatch(file, /courseStructureQueries/);
-    assert.doesNotMatch(file, /isTeacherScopeBlocked/);
-  }
-  assert.match(source, /pageQuery\('\/api\/admin\/courses'/);
-  assert.match(
-    source,
-    /\/api\/admin\/courses\/\$\{encodeURIComponent\(selectedCourseId!\)\}\/assignments/
-  );
-  assert.match(source, /normalizeAdminCourseAssignment/);
-  // 事实推导批改队列：?status= 可选筛选
-  assert.match(source, /status=\$\{statusFilter\}/);
+test('grading page consumes the unified derived queue and review invalidation contract', async () => {
+  const source = await read('src/routes/admin/grading.tsx');
+  const dialog = await read('src/routes/admin/-grading-review-dialog.tsx');
+  const shared = await read('src/routes/admin/-grading-shared.tsx');
+  // 统一队列：跨课程 /api/admin/grading，课程筛选只使用 managed course options
+  assert.doesNotMatch(source, /pageQuery\('\/api\/admin\/assignments'/);
+  assert.doesNotMatch(source, /courseStructureQueries/);
+  assert.doesNotMatch(source, /isTeacherScopeBlocked/);
+  assert.match(source, /aria-label="课程筛选"/);
+  assert.match(source, /params\.set\('courseId', courseIdFilter\)/);
+  assert.match(source, /api\/admin\/grading\?\$\{params\}/);
+  // 事实推导批改队列：默认 pending，保留四类筛选
+  assert.match(source, /statusFilter = statusParam \?\? 'pending'/);
   for (const status of ['pending', 'reviewed', 'superseded', 'late']) {
     assert.match(
       shared,
@@ -140,10 +417,16 @@ test('grading page consumes the derived queue and review invalidation contract',
   );
   assert.match(source, /reason: input\.reason/);
   assert.match(source, /invalidationReason/);
+  // 提交详情 + 原作业版本链接
+  assert.match(
+    source,
+    /\/api\/admin\/submissions\/\$\{encodeURIComponent\(activeSubmission!\.id\)\}/
+  );
+  assert.match(dialog, /查看原作业/);
 });
 
-test('dead global-assignment option helpers are removed from admin types', () => {
-  const source = read('src/routes/admin/-course-types.ts');
+test('dead global-assignment option helpers are removed from admin types', async () => {
+  const source = await read('src/routes/admin/-course-types.ts');
   assert.doesNotMatch(source, /AdminAssignmentOption/);
   assert.doesNotMatch(source, /mergeAdminAssignmentOptions/);
   assert.doesNotMatch(source, /filterAdminAssignmentOptionsByCourse/);

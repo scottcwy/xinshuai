@@ -13,10 +13,10 @@ test('learner lesson and assignment projections expose published M:N version fac
 
   assert.match(learning, /assignments: context\.assignments/);
   assert.match(learning, /assignmentVersion\.contentDoc/);
-  assert.match(
-    submissions,
-    /publishedVersionId: match\.binding\.assignmentVersionId/
-  );
+  assert.match(submissions, /publishedVersionId: binding\.assignmentVersionId/);
+  assert.match(submissions, /loadPublishedAssignmentContext/);
+  assert.match(submissions, /currentAccessPolicy/);
+  assert.match(submissions, /isCurrentCourseVersion/);
   assert.match(submissions, /contentDoc/);
   assert.match(submissions, /assignmentVersionAttachment/);
   assert.match(submissions, /attachments/);
@@ -34,11 +34,19 @@ test('learner submission requires and forwards the expected assignment version',
     route,
     /expectedAssignmentVersionId: body\.expectedAssignmentVersionId/
   );
+  assert.match(route, /body\.courseVersionId !== undefined/);
+  assert.match(route, /typeof body\.courseVersionId !== 'string'/);
+  assert.match(route, /body\.lessonId !== undefined/);
+  assert.match(route, /typeof body\.lessonId !== 'string'/);
+  assert.match(route, /courseVersionId:\s*body\.courseVersionId/);
+  assert.match(route, /lessonId:\s*body\.lessonId/);
   assert.match(
     service,
     /typeof input\.expectedAssignmentVersionId !== 'string'/
   );
   assert.match(workspace, /expectedAssignmentVersionId: assignment\.versionId/);
+  assert.match(workspace, /courseVersionId,/);
+  assert.match(workspace, /lessonId,/);
   assert.match(workspace, /ASSIGNMENT_VERSION_CHANGED/);
 });
 
@@ -96,8 +104,110 @@ test('learner lesson page renders every ordered assignment independently', async
   ]);
 
   assert.match(types, /assignments: LearnerAssignment\[\]/);
-  assert.match(types, /assignmentIds: string\[\]/);
+  // 冻结 Spec：锁定章课时仅返回标题，assignmentIds 变为可选；目录用空数组兜底渲染。
+  assert.match(types, /assignmentIds\?: string\[\]/);
   assert.match(route, /lesson\.assignments\.map/);
-  assert.match(outline, /lesson\.assignmentIds\.length/);
+  assert.match(outline, /\(lesson\.assignmentIds \?\? \[\]\)\.length/);
   assert.doesNotMatch(route, /lesson\.assignment\.id/);
+});
+
+test('active learner course page exposes the same published assignment projection', async () => {
+  const [
+    route,
+    lifecycle,
+    learning,
+    submissions,
+    lessonRoute,
+    assignmentRoute,
+    assignmentApiRoute,
+    submissionRoute,
+    workspace,
+  ] = await Promise.all([
+    read('src/routes/learn/courses/$courseId/index.tsx'),
+    read('src/modules/courses/lifecycle-service.ts'),
+    read('src/modules/learning/service.ts'),
+    read('src/modules/submissions/service.ts'),
+    read('src/routes/learn/courses/$courseId/lessons/$lessonId.tsx'),
+    read('src/routes/learn/assignments/$assignmentId.tsx'),
+    read('src/routes/api/me/assignments/$assignmentId.ts'),
+    read('src/routes/api/me/assignments/$assignmentId/submissions.ts'),
+    read('src/components/learner/assignment-workspace.tsx'),
+  ]);
+
+  assert.match(
+    route,
+    /queryKey: \[\s*'learner-course-assignments',\s*courseId,\s*historical \? 'historical' : 'available',\s*loadedCourseVersionId \?\? 'pending',\s*\]/s
+  );
+  assert.doesNotMatch(
+    route,
+    /queryKey: \['learner-course-assignments', courseId\]/
+  );
+  assert.match(
+    route,
+    /enabled:\s*Boolean\(\s*summary && loadedCourseVersionId && !detailQuery\.isFetching\s*\)/s
+  );
+  assert.match(route, /assignments\?courseVersionId=/);
+  assert.match(route, /item\.assignment\.versionId/);
+  assert.match(
+    route,
+    /href=\{`\/learn\/assignments\/\$\{item\.assignment\.id\}\?courseVersionId=\$\{encodeURIComponent\(item\.courseVersionId\)\}&lessonId=\$\{encodeURIComponent\(item\.lessonId\)\}`\}/
+  );
+  assert.match(route, /refetchOnMount: 'always'/);
+  assert.match(lessonRoute, /refetchOnMount: 'always'/);
+  assert.match(lessonRoute, /lessons\/\$\{lessonId\}\?courseVersionId=/);
+  assert.match(
+    lessonRoute,
+    /learn\/assignments\/\$\{assignment\.id\}\?courseVersionId=/
+  );
+  assert.match(assignmentRoute, /refetchOnMount: 'always'/);
+  assert.match(assignmentRoute, /requestedCourseVersionId/);
+  assert.match(assignmentRoute, /requestedLessonId/);
+  assert.match(assignmentRoute, /requestedLessonId \?\? 'canonical'/);
+  assert.match(
+    assignmentRoute,
+    /assignments\/\$\{assignmentId\}.*courseVersionId=/s
+  );
+  assert.match(
+    assignmentRoute,
+    /learn\/courses\/\$\{assignmentQuery\.data\.courseId\}\?courseVersionId=/
+  );
+  assert.match(lifecycle, /export async function findPublishedAssignment/);
+  assert.match(lifecycle, /validatePublishedSnapshotReferences/);
+  assert.match(
+    lifecycle,
+    /existing\.assignmentVersionId !== binding\.assignmentVersionId/
+  );
+  assert.match(lifecycle, /existing\.availableFrom !== binding\.availableFrom/);
+  assert.match(lifecycle, /existing\.dueAt !== binding\.dueAt/);
+  assert.match(lifecycle, /existing\.maxAttempts !== binding\.maxAttempts/);
+  assert.match(learning, /findPublishedAssignmentInSnapshot/);
+  assert.match(submissions, /loadPublishedAssignmentContext/);
+  assert.match(submissions, /resolveLearnerAssignmentContext/);
+  assert.match(submissions, /currentAccessPolicy/);
+  assert.match(submissions, /isCurrentCourseVersion/);
+  assert.match(submissions, /let visibleRows = rows/);
+  assert.match(submissions, /visibleRows = visibleRows\.filter/);
+  assert.match(assignmentApiRoute, /searchParams\.get\('lessonId'\)/);
+  assert.match(assignmentApiRoute, /lessonId,/);
+  assert.match(submissionRoute, /courseVersionId:\s*body\.courseVersionId/);
+  assert.match(submissionRoute, /lessonId:\s*body\.lessonId/);
+  assert.match(workspace, /courseVersionId,/);
+  assert.match(workspace, /lessonId,/);
+  assert.match(
+    assignmentRoute,
+    /!assignmentQuery\.data\.isCurrentCourseVersion/
+  );
+});
+
+test('snapshot corruption keeps its HTTP error contract', async () => {
+  const [responses, submissions] = await Promise.all([
+    read('src/lib/resp.ts'),
+    read('src/modules/submissions/service.ts'),
+  ]);
+
+  assert.match(responses, /COURSE_SNAPSHOT_INVALID:\s*500/);
+  assert.doesNotMatch(
+    submissions,
+    /COURSE_SNAPSHOT_INVALID[\s\S]{0,200}ASSIGNMENT_COURSE_CONFLICT/
+  );
 });

@@ -141,7 +141,7 @@ function FixedSettingsGroup({
           <CardDescription>{group.description}</CardDescription>
         )}
       </CardHeader>
-      <CardContent className="grid gap-5 md:grid-cols-2">
+      <CardContent className="grid max-w-2xl gap-5">
         {settings.map((setting) => (
           <SettingField
             key={setting.name}
@@ -274,8 +274,7 @@ function AdminSettingsPage() {
                   <CardHeader>
                     <CardTitle>自定义配置</CardTitle>
                     <CardDescription>
-                      仅用于没有固定 Schema
-                      的扩展键，不能覆盖已注册或环境变量键。
+                      仅用于没有固定结构的扩展键，不能覆盖已注册或环境变量键。
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">

@@ -1,0 +1,1 @@
+ALTER TABLE "chapter" ADD COLUMN "unlock_day" integer DEFAULT 1 NOT NULL;

@@ -25,7 +25,7 @@ import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
 function uploadErrorResponse(error: unknown) {
-  const typed = error as { code?: unknown } | null;
+  const typed = error as { code?: unknown; message?: unknown } | null;
   const rawCode = typeof typed?.code === 'string' ? typed.code : '';
   const code =
     rawCode === 'MEDIA_UPLOAD_INVALID' ? 'MEDIA_KIND_INVALID' : rawCode;
