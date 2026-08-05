@@ -125,6 +125,20 @@ test('assignment content policy enforces the extended Tiptap whitelist with tabl
   policy.assertFeedbackDoc(doc([paragraph('ok', [{ type: 'bold' }])]));
 });
 
+test('one asset cannot be referenced through conflicting media node types', async () => {
+  const policy = await import('../../src/modules/assignments/policy.ts');
+  const conflicting = doc([
+    paragraph('conflicting media'),
+    assetNode('assetImage', { assetId: 'shared-asset' }),
+    assetNode('assetVideo', { assetId: 'shared-asset' }),
+  ]);
+
+  assert.throws(
+    () => policy.extractAssetReferences(conflicting),
+    (error) => error?.code === 'ASSIGNMENT_CONTENT_INVALID'
+  );
+});
+
 test('asset references are extracted in first-occurrence order and deduplicated', async () => {
   const policy = await import('../../src/modules/assignments/policy.ts');
   const input = doc([
@@ -425,6 +439,29 @@ test('assignment service owns versioning, publish gating, M:N bindings, and revi
   // Queue status is derived from facts (spec §16), never persisted.
   assert.doesNotMatch(service, /grading_queue|submission_status/);
   assert.match(service, /NOT EXISTS \(SELECT 1 FROM \$\{submission\} s2/);
+});
+
+test('assignment versions validate upload scope and pending lifetime on update, publish, and restore', async () => {
+  const service = await read('src/modules/assignments/service.ts');
+  assert.match(service, /mediaUploadSession/);
+  assert.match(service, /mediaUploadSession\.scopeId/);
+  assert.match(service, /assignmentVersionAttachment\.assetId/);
+  assert.match(service, /asset\.pendingExpiresAt/);
+
+  for (const marker of [
+    'export async function updateAssignment',
+    'export async function publishAssignment',
+    'export async function restoreAssignmentVersion',
+  ]) {
+    const start = service.indexOf(marker);
+    assert.ok(start >= 0, marker);
+    const nextExport = service.indexOf('\nexport async function ', start + 1);
+    const section = service.slice(
+      start,
+      nextExport < 0 ? undefined : nextExport
+    );
+    assert.match(section, /assertAssignmentMediaScope\(/, marker);
+  }
 });
 
 test('assignment workflow error codes are registered with correct statuses', async () => {

@@ -22,6 +22,7 @@ async function POST({
     return respData(
       await issueAdminAssignmentMediaAccess({
         assignmentId: params.assignmentId,
+        expectedCourseId: params.courseId,
         assetId: params.assetId,
         disposition,
       })

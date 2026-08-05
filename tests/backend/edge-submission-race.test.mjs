@@ -12,6 +12,7 @@
  * - dueAt boundary (late submission flagging)
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -300,64 +301,111 @@ test('Phase 4: submission and attachment race conditions', async (t) => {
   // ── 7. Concurrent submissions with overlapping attachment lists ─────────
   await t.test(
     'concurrent submissions with same attachment — one wins',
-    async (t2) => {
-      // Find a ready attachment owned by the learner
-      const attachments = await database
-        .select({ id: schema.mediaAsset.id })
-        .from(schema.mediaAsset)
-        .where(
-          and(
-            eq(schema.mediaAsset.kind, 'attachment'),
-            eq(schema.mediaAsset.status, 'ready'),
-            eq(schema.mediaAsset.ownerUserId, learnerUserId),
-            sql`${schema.mediaAsset.deletedAt} IS NULL`,
-            sql`${schema.mediaAsset.pendingExpiresAt} IS NOT NULL`
-          )
-        )
-        .limit(1);
+    async () => {
+      const assetId = randomUUID();
+      const sessionId = randomUUID();
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 60 * 60 * 1000);
+      await database.insert(schema.mediaAsset).values({
+        id: assetId,
+        kind: 'attachment',
+        bucketClass: 'private-business',
+        title: 'race.pdf',
+        sourceKey: `assignment-media/${learnerUserId}/${assetId}/original.pdf`,
+        manifestKey: null,
+        originalName: 'race.pdf',
+        mimeType: 'application/pdf',
+        sha256: 'race-sha',
+        createdBy: learnerUserId,
+        ownerUserId: learnerUserId,
+        pendingExpiresAt: expiresAt,
+        status: 'ready',
+        errorCode: null,
+        errorMessage: null,
+        durationSeconds: null,
+        sizeBytes: 8,
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await database.insert(schema.mediaUploadSession).values({
+        id: sessionId,
+        actorId: learnerUserId,
+        kind: 'attachment',
+        assetId,
+        bucketClass: 'private-business',
+        sourceKey: `assignment-media/${learnerUserId}/${assetId}/original.pdf`,
+        originalName: 'race.pdf',
+        mimeType: 'application/pdf',
+        declaredSizeBytes: 8,
+        status: 'completed',
+        uploadId: null,
+        scopeType: 'assignment',
+        scopeId: targetAssignment.id,
+        expiresAt,
+        confirmedAt: now,
+        errorCode: null,
+        errorMessage: null,
+        createdAt: now,
+        updatedAt: now,
+      });
 
-      if (!attachments.length) {
-        t2.skip('No pending learner attachment fixture');
-        return;
+      try {
+        const contentDoc = (label) => ({
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text: label }],
+            },
+            { type: 'assetFile', attrs: { assetId, label: 'race.pdf' } },
+          ],
+        });
+        const results = await concurrentAll([
+          () =>
+            api('/api/me/assignments/' + targetAssignment.id + '/submissions', {
+              method: 'POST',
+              cookie: learnerCookie,
+              body: JSON.stringify({
+                contentDoc: contentDoc('attachment race A'),
+                expectedAssignmentVersionId: targetVersionId,
+              }),
+            }),
+          () =>
+            api('/api/me/assignments/' + targetAssignment.id + '/submissions', {
+              method: 'POST',
+              cookie: learnerCookie,
+              body: JSON.stringify({
+                contentDoc: contentDoc('attachment race B'),
+                expectedAssignmentVersionId: targetVersionId,
+              }),
+            }),
+        ]);
+
+        const statuses = results.map((r) => (r.ok ? r.value.status : 500));
+        assert.equal(
+          statuses.filter((status) => status === 201).length,
+          1,
+          'same pending asset must create exactly one submission'
+        );
+        assert.ok(
+          !statuses.includes(500),
+          'no unhandled 500s: ' + JSON.stringify(statuses)
+        );
+        const relations = await database
+          .select({ id: schema.submissionAttachment.id })
+          .from(schema.submissionAttachment)
+          .where(eq(schema.submissionAttachment.assetId, assetId));
+        assert.equal(relations.length, 1);
+      } finally {
+        await clearTargetSubmissions();
+        await database
+          .delete(schema.mediaUploadSession)
+          .where(eq(schema.mediaUploadSession.id, sessionId));
+        await database
+          .delete(schema.mediaAsset)
+          .where(eq(schema.mediaAsset.id, assetId));
       }
-
-      const assetId = attachments[0].id;
-      const results = await concurrentAll([
-        () =>
-          api('/api/me/assignments/' + targetAssignment.id + '/submissions', {
-            method: 'POST',
-            cookie: learnerCookie,
-            body: JSON.stringify({
-              contentHtml: '<p>attachment race A</p>',
-              expectedAssignmentVersionId: targetVersionId,
-              attachmentAssetIds: [assetId],
-            }),
-          }),
-        () =>
-          api('/api/me/assignments/' + targetAssignment.id + '/submissions', {
-            method: 'POST',
-            cookie: learnerCookie,
-            body: JSON.stringify({
-              contentHtml: '<p>attachment race B</p>',
-              expectedAssignmentVersionId: targetVersionId,
-              attachmentAssetIds: [assetId],
-            }),
-          }),
-      ]);
-
-      const statuses = results.map((r) => (r.ok ? r.value.status : 500));
-      // At most one can succeed with the same attachment
-      const successes = statuses.filter((s) => s === 201);
-      assert.ok(
-        successes.length <= 1,
-        'same attachment cannot bind to two submissions: ' +
-          JSON.stringify(statuses)
-      );
-      // No 500s
-      assert.ok(
-        !statuses.includes(500),
-        'no unhandled 500s: ' + JSON.stringify(statuses)
-      );
     }
   );
 

@@ -44,6 +44,41 @@ test('assignment doc editor mirrors the server whitelist policy', async () => {
   assert.match(source, /scene: AssignmentEditorScene/);
 });
 
+test('assignment editor registers media node schemas before inserting uploaded assets', async () => {
+  const source = await read('src/components/editor/assignment-editor.tsx');
+  const extensionsStart = source.indexOf('function buildExtensions');
+  const toolbarStart = source.indexOf('// ─── Toolbar');
+  assert.ok(extensionsStart >= 0, 'editor extensions builder must exist');
+  assert.ok(
+    toolbarStart > extensionsStart,
+    'extensions builder boundary is invalid'
+  );
+  const extensions = source.slice(extensionsStart, toolbarStart);
+
+  for (const node of ['assetImage', 'assetVideo', 'assetFile']) {
+    assert.match(
+      extensions,
+      new RegExp(`assetNodeSpec\\('${node}'\\)`),
+      `missing registered media node ${node}`
+    );
+  }
+  assert.match(
+    source,
+    /<NodeViewWrapper[\s\S]*data-asset-type=/,
+    'media React node views must use the TipTap NodeViewWrapper contract'
+  );
+});
+
+test('learner submission remounts the editor after success to reset upload state', async () => {
+  const source = await read('src/components/learner/assignment-workspace.tsx');
+  assert.match(
+    source,
+    /const \[editorRevision, setEditorRevision\] = useState\(0\)/
+  );
+  assert.match(source, /setEditorRevision\(\(current\) => current \+ 1\)/);
+  assert.match(source, /<AssignmentEditor\s+key=\{editorRevision\}/s);
+});
+
 test('course assignments admin page drives the versioned workflow with independent pages', async () => {
   const source = await read(
     'src/routes/admin/courses/$courseId_/assignments/index.tsx'

@@ -189,3 +189,25 @@ test('assignment media error codes are registered with correct statuses', async 
     assert.match(resp, new RegExp(entry), entry);
   }
 });
+
+test('upload quota is assignment scoped, size aware, and serialized', async () => {
+  const service = await read('src/modules/media/assignment-upload.ts');
+  const quotaStart = service.indexOf('async function countScopeUnboundAssets');
+  const quotaEnd = service.indexOf('async function writeAssignmentMediaAudit');
+  const quota = service.slice(quotaStart, quotaEnd);
+
+  assert.match(quota, /mediaUploadSession\.scopeType/);
+  assert.match(quota, /mediaUploadSession\.scopeId/);
+  assert.match(quota, /input\.assignmentId/);
+  assert.match(quota, /SUM\(/i);
+  assert.match(quota, /ASSIGNMENT_NON_VIDEO_TOTAL_BYTES/);
+  assert.match(quota, /for\('update'\)/);
+});
+
+test('pending cleanup includes legacy private attachments', async () => {
+  const service = await read('src/modules/media/assignment-upload.ts');
+  const cleanup = service.slice(
+    service.indexOf('export async function cleanupAssignmentMedia')
+  );
+  assert.match(cleanup, /startsWith\('attachments\/'\)/);
+});

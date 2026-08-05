@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import {
   ChevronLeft,
@@ -19,6 +19,7 @@ import {
   AssignmentDocEditor,
   assignmentDocHasText,
 } from '@/components/assignment-doc-editor';
+import type { AssignmentEditorMediaContext } from '@/components/editor/assignment-editor';
 import { ReadonlyDoc } from '@/components/editor/readonly-doc';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
@@ -99,6 +100,25 @@ export function GradingReviewDialog({
   invalidatePending: boolean;
   onOpenInvalidateDialog: (review: AdminSubmissionReview) => void;
 }) {
+  const submissionMedia = useMemo<AssignmentEditorMediaContext | null>(() => {
+    if (!activeSubmission?.courseId || !activeSubmission.assignmentId) {
+      return null;
+    }
+    const { courseId, assignmentId } = activeSubmission;
+    return {
+      scope: { scope: 'admin', courseId, assignmentId },
+      assignmentId,
+      getMediaUrl: async (assetId, disposition = 'inline') => {
+        const { apiPost } = await import('@/lib/api-client');
+        const result = await apiPost<{ url: string }>(
+          `/api/admin/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}/media/${encodeURIComponent(assetId)}/access`,
+          { disposition }
+        );
+        return result.url;
+      },
+    };
+  }, [activeSubmission?.courseId, activeSubmission?.assignmentId]);
+
   // ── Reviews list render ──────────────────────────────────────
 
   function renderReviews() {
@@ -291,22 +311,7 @@ export function GradingReviewDialog({
               {activeSubmission.contentDoc ? (
                 <ReadonlyDoc
                   doc={activeSubmission.contentDoc}
-                  media={{
-                    scope: {
-                      scope: 'admin',
-                      courseId: activeSubmission.courseId || '',
-                      assignmentId: activeSubmission.assignmentId,
-                    },
-                    assignmentId: activeSubmission.assignmentId,
-                    getMediaUrl: async (assetId, disposition = 'inline') => {
-                      const { apiPost } = await import('@/lib/api-client');
-                      const result = await apiPost<{ url: string }>(
-                        `/api/admin/courses/${encodeURIComponent(activeSubmission.courseId || '')}/assignments/${encodeURIComponent(activeSubmission.assignmentId)}/media/${encodeURIComponent(assetId)}/access`,
-                        { disposition }
-                      );
-                      return result.url;
-                    },
-                  }}
+                  media={submissionMedia}
                 />
               ) : (
                 <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">

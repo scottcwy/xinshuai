@@ -698,7 +698,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - 正文为受限 Tiptap JSON（`contentDoc`）：节点白名单 `doc/paragraph/heading/text/bulletList/orderedList/listItem/blockquote/codeBlock/hardBreak/table/tableRow/tableHeader/tableCell/assetImage/assetVideo/assetFile`，标记白名单 `bold/italic/strike/code/link`（link 仅 https）；序列化后最长 100000 字符、嵌套至多 20 层；作业名最长 200 字符。非法文档返回 `400 ASSIGNMENT_CONTENT_INVALID`。表格单元格只允许 `colspan/rowspan/colwidth/align` 白名单属性；资产节点只保存 `assetId` 与展示属性（alt/caption/align/width/label/displayMode），禁止 URL、对象 Key、Bucket 或 Base64。
 - 版本不可变：`POST` 创建作业和版本 1；`PATCH` 不改历史版本，而是复制出新草稿版本，必须携带 `expectedCurrentVersionId` 乐观锁，不匹配返回 `409 ASSIGNMENT_VERSION_CONFLICT`。
 - `POST …/publish` 将 `published_version_id` 指向当前版本（可带 `expectedCurrentVersionId`）；`POST …/versions/:versionId/restore` 把历史版本复制为新的当前草稿版本，不回写旧行。
-- 媒体必须出现在正文具体位置；保存时服务端遍历规范化后的 `contentDoc`，按首次出现顺序提取并去重 `assetId`（客户端附件列表不是安全真源）。每版本/每次提交：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB（仅 MP4/WebM）；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB（仅 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV）。保存、发布与提交前必须确认每个资产存在、`ready`、类型匹配且可被当前业务主体引用。
+- 媒体必须出现在正文具体位置；保存时服务端遍历规范化后的 `contentDoc`，按首次出现顺序提取并去重 `assetId`，同一资产使用不同节点类型时拒绝（客户端附件列表不是安全真源）。每版本/每次提交：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB（仅 MP4/WebM）；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB（仅 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV）。保存新版本时，用户所有的媒体必须来自当前作业、当前用户、未过期的 completed assignment 上传会话；已绑定媒体只可在同一作业的后续版本、发布和恢复中复用。保存、发布与提交前必须确认每个资产存在、`ready`、类型匹配且可被当前业务主体引用。
 - 调度字段 `availableFrom / dueAt / maxAttempts` 存于 assignment 行；`availableFrom` 不得晚于 `dueAt`。
 - 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds }`，`PUT` 以整体替换语义写入，只接受同课程作业。
 - 创建、修改、发布、恢复、删除和绑定变更均写审计。
@@ -726,8 +726,8 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - `contentDoc` 为必填受限 Tiptap JSON（与作业正文同一白名单：文本、表格、资产节点），服务端校验后保存并作为提交正文真源；旧 HTML 客户端由服务端转换为安全段落投影写入 `contentHtml` 兼容列。
 - `documentSchemaVersion` 可选，缺省 1。
 - `expectedAssignmentVersionId` 为必填字符串，必须等于当前课程发布快照绑定的作业版本；版本变化返回 `409 ASSIGNMENT_VERSION_CHANGED`，客户端必须保留正文和已完成上传并刷新后重试。
-- 服务端从 `contentDoc` 提取媒体引用（客户端不传附件列表），只能引用当前用户拥有、私有业务 Bucket、状态 `ready` 且 Key 位于 `assignment-media/{userId}/`（或遗留 `attachments/{userId}/`）的资产。不存在、已删除、非本人、未 ready 或已绑定的资产统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。旧版请求体携带非空 `attachmentAssetIds` 会显式返回 `400 SUBMISSION_ATTACHMENT_INVALID`（提示将附件作为正文媒体节点），不会静默丢弃。
-- 视频与图片/附件数量、单个与合计大小限制与作业版本相同（视频 5/500 MB/500 MB；非视频 5/50 MB/50 MB），ID 不得重复。这些业务限制在同一数据库事务内、完成资产所有权、ready 状态和 `sizeBytes` 查询之后、写入 `submission` 之前校验。重复、超过 5 个或超过 200 MB 均返回 `400 SUBMISSION_ATTACHMENT_INVALID`，message 分别包含“重复”、“最多 5 个”或“不得超过 200 MB”。附件必须仍处于未绑定状态，创建 submission 时写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。单文件 50 MB 和每用户未绑定附件 10 个/500 MB 仍是上传阶段的独立限制。
+- 服务端从 `contentDoc` 提取媒体引用（客户端不传附件列表），只能引用当前用户拥有、私有业务 Bucket、状态 `ready` 且 Key 位于 `assignment-media/{userId}/` 的资产；对应上传会话必须属于当前作业、状态为 `completed` 且未过期。遗留 `attachments/{userId}/` 资产不具备作业 scope，不能绑定提交。不存在、已删除、非本人、未 ready、跨作业、已过期或已绑定的资产统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。旧版请求体携带非空 `attachmentAssetIds` 会显式返回 `400 SUBMISSION_ATTACHMENT_INVALID`，不会静默丢弃。
+- 视频与图片/附件数量、单个与合计大小限制与作业版本相同（视频 5/500 MB/500 MB；非视频 5/50 MB/50 MB）。同一资产使用不同节点类型时拒绝；同类型重复节点按首次出现去重。业务限制、资产 pending 认领、`submission` 和 `submission_attachment` 写入处于同一数据库事务；认领失败时提交整体回滚，不复制或移动对象。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, assignmentVersionId, userId, attemptNo, contentHtml, contentDoc, documentSchemaVersion, isLate, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, mimeType, kind, status, createdAt`（来自 `media_asset`，不靠扩展名猜测）。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
 
@@ -910,7 +910,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - 历史版本附件：只有当前用户存在绑定同一 `assignmentVersionId` 的历史提交时可访问，资格失效后仍保留该历史读取语义。
 - 草稿版本、他人提交和不属于当前发布课程的附件统一拒绝；不得返回永久 R2 URL，也不得提供裸 `media_asset` 查询/下载接口。
 
-`POST /api/me/attachments` 要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP、PDF、MP4 和 WebM，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。视频作为提交附件原文件保存，不进入课程视频转码链路。成功返回 HTTP `201`：
+`POST /api/me/attachments` 是遗留的用户私有附件上传端点。它要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP、PDF、MP4 和 WebM，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。该端点不建立 assignment scope，其资产不能绑定作业版本或提交；作业编辑器必须使用 `/api/me/assignments/:assignmentId/media`。成功返回 HTTP `201`：
 
 ```json
 {
@@ -923,7 +923,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 }
 ```
 
-附件资产记录 `ownerUserId`，上传后先处于未绑定状态。每名用户同时最多 10 个未绑定附件且总计不超过 500 MB，滚动 1 小时最多发起 20 次上传，失败尝试也计数；超限分别返回 `409 ATTACHMENT_PENDING_LIMIT` 或 `429 ATTACHMENT_RATE_LIMITED`。24 小时未绑定附件由目标清理任务软删除并清除 R2 对象，但当前 pending sweep 尚未接线。幂等语义与管理媒体上传一致。
+附件资产记录 `ownerUserId`，上传后先处于未绑定状态。每名用户同时最多 10 个未绑定附件且总计不超过 500 MB，滚动 1 小时最多发起 20 次上传，失败尝试也计数；超限分别返回 `409 ATTACHMENT_PENDING_LIMIT` 或 `429 ATTACHMENT_RATE_LIMITED`。清理 service 会对超过 24 小时且未被引用的遗留附件执行数据库软删除和对象删除；生产调度仍由外部 scheduler 负责。幂等语义与管理媒体上传一致。
 
 `POST /api/me/submission-attachments/:attachmentId/download-token` 和 `POST /api/admin/submission-attachments/:attachmentId/download-token` 请求体为空，成功返回 `{ downloadUrl, expiresAt }`，R2 URL 有效期 10 分钟并设置安全的下载文件名。`/api/me` 只允许 submission 所有者下载，资格结束后仍按历史提交读取语义允许；`/api/admin` 需要 `submissions.read`，管理员可全局访问，教师必须仍负责对应课程。不得提供裸 `media_asset` 通用下载接口。
 

@@ -31,6 +31,11 @@ const CHAPTER_TITLE = `E2E 章节 ${RUN}`;
 const LESSON_TITLE = `E2E 小节 ${RUN}`;
 const ASSIGNMENT_NAME = `E2E 作业 ${RUN}`;
 const SUBMISSION_TEXT = `这是我的作业提交 ${RUN}`;
+const SUBMISSION_IMAGE_NAME = `submission-${RUN}.png`;
+const SUBMISSION_IMAGE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
 const REVIEW_FEEDBACK = `批改意见 ${RUN}`;
 const GRADE = '92';
 
@@ -206,8 +211,66 @@ test('learner 访问课程→打开作业→提交内容', async ({ page }) => {
   await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
 
   await fillEditor(page, SUBMISSION_TEXT, { index: 0 });
+  const uploadResponsePromise = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().includes('/api/me/assignments/') &&
+      response.url().endsWith('/media')
+  );
+  const fileChooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '上传图片' }).click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: SUBMISSION_IMAGE_NAME,
+    mimeType: 'image/png',
+    buffer: SUBMISSION_IMAGE,
+  });
+  const uploadResponse = await uploadResponsePromise;
+  expect(uploadResponse.status()).toBe(201);
+  await expect(page.getByText(SUBMISSION_IMAGE_NAME)).toBeVisible();
+  await expect(page.getByText('就绪', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-asset-type="image"]')).toBeVisible();
+
+  const submissionResponsePromise = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().includes('/api/me/assignments/') &&
+      response.url().endsWith('/submissions')
+  );
   await page.getByRole('button', { name: '提交作业' }).click();
+  const submissionResponse = await submissionResponsePromise;
+  const submissionResponseText = await submissionResponse.text();
+  expect(
+    submissionResponse.status(),
+    `submission request: ${submissionResponse.request().postData()}\nsubmission response: ${submissionResponseText}`
+  ).toBe(201);
+  const submissionBody = JSON.parse(submissionResponseText) as {
+    data: { attachments: Array<{ originalName: string }> };
+  };
+  expect(submissionBody.data.attachments).toHaveLength(1);
+  expect(submissionBody.data.attachments[0]?.originalName).toBe(
+    SUBMISSION_IMAGE_NAME
+  );
   await expect(page.getByText('第 1 次提交').first()).toBeVisible();
+
+  const submissionCard = page
+    .locator('article')
+    .filter({ hasText: '第 1 次提交' })
+    .first();
+  await submissionCard.getByRole('button').first().click();
+  const historyImage = submissionCard.getByRole('img', { name: '图片' });
+  await expect(historyImage).toBeVisible();
+  await expect
+    .poll(() =>
+      historyImage.evaluate((image: HTMLImageElement) => image.naturalWidth)
+    )
+    .toBeGreaterThan(0);
+  const learnerDownloadPromise = page.waitForEvent('download');
+  await submissionCard
+    .getByRole('button', { name: SUBMISSION_IMAGE_NAME })
+    .click();
+  const learnerDownload = await learnerDownloadPromise;
+  expect(learnerDownload.suggestedFilename()).toBe(SUBMISSION_IMAGE_NAME);
 });
 
 test('teacher 评分队列→提交评审', async ({ page }) => {
@@ -224,6 +287,10 @@ test('teacher 评分队列→提交评审', async ({ page }) => {
   const reviewDialog = page.getByRole('dialog');
   // The review dialog shows the learner's actual submitted content.
   await expect(reviewDialog.getByText(SUBMISSION_TEXT).first()).toBeVisible();
+  const adminDownloadPromise = page.waitForEvent('download');
+  await reviewDialog.getByRole('button', { name: '下载附件' }).click();
+  const adminDownload = await adminDownloadPromise;
+  expect(adminDownload.suggestedFilename()).toBe(SUBMISSION_IMAGE_NAME);
   await reviewDialog.locator('#grade').fill(GRADE);
   await fillEditor(page, REVIEW_FEEDBACK, { index: 0 });
   await reviewDialog.getByRole('button', { name: '提交批改' }).click();

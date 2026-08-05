@@ -458,10 +458,14 @@ export function extractAssetReferences(input: unknown): MediaAssetReference[] {
   const texts: string[] = [];
   const refs: MediaAssetReference[] = [];
   walkDoc(input, 0, CONTENT_MARK_TYPES, fail, texts, null, refs);
-  const seen = new Set<string>();
+  const seen = new Map<string, AssetNodeType>();
   return refs.filter((ref) => {
-    if (seen.has(ref.assetId)) return false;
-    seen.add(ref.assetId);
+    const existingType = seen.get(ref.assetId);
+    if (existingType && existingType !== ref.nodeType) {
+      fail('同一媒体资产不能使用不同节点类型');
+    }
+    if (existingType) return false;
+    seen.set(ref.assetId, ref.nodeType);
     return true;
   });
 }

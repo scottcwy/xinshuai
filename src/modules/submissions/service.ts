@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import {
@@ -11,6 +11,7 @@ import {
   courseVersion,
   lesson,
   mediaAsset,
+  mediaUploadSession,
   submission,
   submissionAttachment,
   submissionReview,
@@ -586,6 +587,72 @@ function isAttachmentUniqueConflict(error: unknown) {
   ]);
 }
 
+async function assertSubmissionMediaScope(
+  query: any,
+  input: {
+    assignmentId: string;
+    userId: string;
+    assets: any[];
+    now: Date;
+  }
+) {
+  const assignmentMediaIds = input.assets
+    .filter((asset) =>
+      asset.sourceKey.startsWith(`assignment-media/${input.userId}/`)
+    )
+    .map((asset) => asset.id);
+  if (!assignmentMediaIds.length) return;
+
+  const sessions = await query
+    .select({
+      assetId: mediaUploadSession.assetId,
+      actorId: mediaUploadSession.actorId,
+      scopeType: mediaUploadSession.scopeType,
+      scopeId: mediaUploadSession.scopeId,
+      status: mediaUploadSession.status,
+      expiresAt: mediaUploadSession.expiresAt,
+    })
+    .from(mediaUploadSession)
+    .where(
+      and(
+        inArray(mediaUploadSession.assetId, assignmentMediaIds),
+        eq(mediaUploadSession.scopeType, 'assignment')
+      )
+    );
+  const sessionByAssetId = new Map<
+    string,
+    { actorId: string; scopeId: string; status: string; expiresAt: Date }
+  >(
+    sessions.map(
+      (session: any) =>
+        [session.assetId, session] as [
+          string,
+          {
+            actorId: string;
+            scopeId: string;
+            status: string;
+            expiresAt: Date;
+          },
+        ]
+    )
+  );
+  for (const assetId of assignmentMediaIds) {
+    const session = sessionByAssetId.get(assetId);
+    if (
+      !session ||
+      session.actorId !== input.userId ||
+      session.scopeId !== input.assignmentId ||
+      session.status !== 'completed' ||
+      session.expiresAt <= input.now
+    ) {
+      throw submissionError(
+        'SUBMISSION_ATTACHMENT_INVALID',
+        '提交附件不属于当前用户或当前作业'
+      );
+    }
+  }
+}
+
 export async function createSubmission(input: {
   assignmentId: string;
   userId: string;
@@ -705,20 +772,59 @@ export async function createSubmission(input: {
         requireReady: true,
       });
       for (const asset of assets) {
-        const legacyAttachment =
-          asset.sourceKey.startsWith(`attachments/${input.userId}/`) &&
-          asset.kind === 'attachment';
         const assignmentMedia = asset.sourceKey.startsWith(
           `assignment-media/${input.userId}/`
         );
         if (
           asset.bucketClass !== 'private-business' ||
           asset.ownerUserId !== input.userId ||
-          (!legacyAttachment && !assignmentMedia)
+          !assignmentMedia
         ) {
           throw submissionError(
             'SUBMISSION_ATTACHMENT_INVALID',
             '提交附件不是当前用户可用的作业媒体'
+          );
+        }
+        const pendingExpiresAt = asset.pendingExpiresAt
+          ? new Date(asset.pendingExpiresAt)
+          : null;
+        if (
+          !pendingExpiresAt ||
+          !Number.isFinite(pendingExpiresAt.getTime()) ||
+          pendingExpiresAt <= submittedAt
+        ) {
+          throw submissionError(
+            'SUBMISSION_ATTACHMENT_INVALID',
+            '提交附件已绑定或已过期，请重新上传'
+          );
+        }
+      }
+
+      await assertSubmissionMediaScope(tx, {
+        assignmentId: input.assignmentId,
+        userId: input.userId,
+        assets,
+        now: submittedAt,
+      });
+
+      if (assets.length) {
+        const claimedAssets = await tx
+          .update(mediaAsset)
+          .set({ pendingExpiresAt: null, updatedAt: submittedAt })
+          .where(
+            and(
+              inArray(mediaAsset.id, uniqueAttachmentAssetIds),
+              eq(mediaAsset.ownerUserId, input.userId),
+              eq(mediaAsset.status, 'ready'),
+              isNull(mediaAsset.deletedAt),
+              gt(mediaAsset.pendingExpiresAt, submittedAt)
+            )
+          )
+          .returning({ id: mediaAsset.id });
+        if (claimedAssets.length !== uniqueAttachmentAssetIds.length) {
+          throw submissionError(
+            'SUBMISSION_ATTACHMENT_INVALID',
+            '提交附件已被其他请求使用或已过期，请重新上传'
           );
         }
       }
@@ -749,10 +855,6 @@ export async function createSubmission(input: {
             createdAt: submittedAt,
           }))
         );
-        await tx
-          .update(mediaAsset)
-          .set({ pendingExpiresAt: null, updatedAt: submittedAt })
-          .where(inArray(mediaAsset.id, uniqueAttachmentAssetIds));
       }
 
       await tx.insert(auditLog).values({
