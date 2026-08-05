@@ -39,7 +39,7 @@ test('brand edit uses PATCH /api/admin/brands/:brandId with frozen fields', asyn
 
   assert.match(
     source,
-    /apiPatch<AdminBrand>\(buildBrandUrl\(brandId\), body\)/
+    /apiPatch<unknown>\(buildBrandUrl\(brandId\), body\)\.then\(\(response\) =>\s*parseAdminMutationResponse\(response, parseAdminBrand\)\s*\)/
   );
   assert.match(source, /const \{ brandId, \.\.\.body \} = input/);
 });
@@ -55,7 +55,7 @@ test('brand visibility toggle sends PATCH with only isActive', async () => {
 
   assert.match(
     source,
-    /apiPatch<AdminBrand>\(buildBrandUrl\(input\.brandId\), \{\s*isActive: input\.isActive\s*,?\s*\}\)/
+    /apiPatch<unknown>\(buildBrandUrl\(input\.brandId\), \{\s*isActive: input\.isActive\s*,?\s*\}\)\.then\(\(response\) =>\s*parseAdminMutationResponse\(response, parseAdminBrand\)\s*\)/
   );
 });
 
@@ -105,7 +105,8 @@ test('brand type mirrors the frozen admin response shape', async () => {
   ]) {
     assert.match(types, new RegExp(field));
   }
-  assert.doesNotMatch(types, /\bfetch\b|apiGet|export function/);
+  assert.doesNotMatch(types, /\bfetch\b|apiGet/);
+  assert.match(types, /parseAdminBrand/);
 });
 
 test('brand page sends only the frozen brand fields and avoids fixtures', async () => {

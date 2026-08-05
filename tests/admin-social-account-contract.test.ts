@@ -12,7 +12,10 @@ test('social-accounts page consumes frozen paginated list with isActive filter',
   assert.match(source, /\/api\/admin\/social-accounts\?/);
   assert.match(source, /\/api\/admin\/social-accounts\/\$\{/);
   assert.match(source, /apiPost\('\/api\/admin\/social-accounts'/);
-  assert.match(source, /apiPatch\([^)]*\/api\/admin\/social-accounts\/\$\{/);
+  assert.match(
+    source,
+    /apiPatch(?:<[^>]+>)?\([^)]*\/api\/admin\/social-accounts\/\$\{/
+  );
   assert.match(source, /apiDelete\([^)]*\/api\/admin\/social-accounts\/\$\{/);
 
   // Query key and pagination
@@ -59,7 +62,7 @@ test('social-accounts page uses api-client, not raw fetch', async () => {
   assert.match(source, /from '@\/lib\/api-client'/);
   assert.match(source, /apiGet</);
   assert.match(source, /apiPost\(/);
-  assert.match(source, /apiPatch\(/);
+  assert.match(source, /apiPatch(?:<[^>]+>)?\(/);
   assert.match(source, /apiDelete\(/);
 });
 
@@ -121,7 +124,10 @@ test('social-accounts page preserves form on failure and prevents duplicate subm
   assert.match(source, /createMutation\.isPending/);
   assert.match(source, /editMutation\.isPending/);
   assert.match(source, /disabled=\{createMutation\.isPending\}/);
-  assert.match(source, /disabled=\{editMutation\.isPending\}/);
+  assert.match(
+    source,
+    /disabled=\{\s*editMutation\.isPending\s*\|\|\s*!editFormReady\s*\}/
+  );
 });
 
 test('social-accounts page does not use mocked or fixture data', async () => {
@@ -150,8 +156,8 @@ test('social-account types file exports the contract shape', async () => {
   ]) {
     assert.match(types, new RegExp(field));
   }
-  // Types file must not contain runtime code beyond the interface
+  // The runtime adapter validates detail payloads without adding transport code.
   assert.doesNotMatch(types, /\bfetch\b/);
   assert.doesNotMatch(types, /\bapiGet\b/);
-  assert.doesNotMatch(types, /\bexport function\b/);
+  assert.match(types, /parseAdminSocialAccount/);
 });

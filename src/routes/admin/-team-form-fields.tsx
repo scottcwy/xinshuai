@@ -61,7 +61,7 @@ export function renderTeamFields(
               <Textarea
                 id={field.name}
                 name={field.name}
-                value={field.state.value}
+                value={field.state.value ?? ''}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
                 rows={4}
@@ -77,7 +77,7 @@ export function renderTeamFields(
               <Textarea
                 id={field.name}
                 name={field.name}
-                value={field.state.value}
+                value={field.state.value ?? ''}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
                 rows={4}
@@ -95,7 +95,7 @@ export function renderTeamFields(
               <Textarea
                 id={field.name}
                 name={field.name}
-                value={field.state.value}
+                value={field.state.value ?? ''}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
                 rows={4}
@@ -111,7 +111,7 @@ export function renderTeamFields(
               <Textarea
                 id={field.name}
                 name={field.name}
-                value={field.state.value}
+                value={field.state.value ?? ''}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
                 rows={4}
