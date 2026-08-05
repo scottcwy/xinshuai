@@ -85,3 +85,34 @@ test('media job retry keeps historical jobs and creates a pending replacement', 
   assert.match(service, /MEDIA_JOB_STATE_CONFLICT/);
   assert.match(service, /active.*job|pending.*running/s);
 });
+
+test('media ready lists reconcile only the selected page before serialization', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  const listBody = service.slice(
+    service.indexOf('export async function listAdminMediaAssets'),
+    service.indexOf('export async function getAdminMediaAsset')
+  );
+  assert.match(listBody, /loadVerifiedMediaAssetPage/);
+  assert.match(listBody, /\.limit\(input\.pageSize\)/);
+  assert.match(listBody, /\.offset\(\(input\.page - 1\) \* input\.pageSize\)/);
+  const helperBody = service.slice(
+    service.indexOf('export async function loadVerifiedMediaAssetPage'),
+    service.indexOf('/** Deletes only objects')
+  );
+  const pagination = helperBody.indexOf('await input.loadPage()');
+  const reconciliation = helperBody.indexOf('await reconcileReadyVideoAssets');
+  assert.ok(
+    reconciliation > pagination,
+    'list reads must not scan every ready object before count/offset pagination'
+  );
+});
+
+test('media detail locks the asset while reconciling HLS readiness', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  const detailBody = service.slice(
+    service.indexOf('export async function getAdminMediaAsset'),
+    service.indexOf('export async function updateMediaAssetTitle')
+  );
+  assert.match(detailBody, /getMediaAssetOrThrow\(tx, assetId, true\)/);
+  assert.match(detailBody, /reconcileReadyVideoAsset\(asset, undefined, tx\)/);
+});

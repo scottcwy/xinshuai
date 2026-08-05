@@ -12,6 +12,7 @@ import {
 } from './r2';
 
 export const HLS_SEGMENT_URL_TTL_SECONDS = 15 * 60;
+export const HLS_OBJECT_VERIFY_CONCURRENCY = 8;
 
 type ManifestError = Error & { code: string };
 
@@ -124,21 +125,31 @@ export async function assertHlsObjectSet(input: {
     throw manifestError('MEDIA_HLS_OBJECT_MISSING', 'HLS manifest 对象不存在');
   }
 
-  const segmentExists = await Promise.all(
-    segmentNames.map(async (segmentName) => ({
-      segmentName,
-      exists: await input.objectStore.headObject({
-        bucketClass: 'private-business',
-        key: mediaJobSegmentObjectKey(input.manifestKey, segmentName),
-      }),
-    }))
-  );
-  const missing = segmentExists.find((segment) => !segment.exists);
-  if (missing) {
-    throw manifestError(
-      'MEDIA_HLS_OBJECT_MISSING',
-      `HLS 分片对象不存在：${missing.segmentName}`
+  for (
+    let offset = 0;
+    offset < segmentNames.length;
+    offset += HLS_OBJECT_VERIFY_CONCURRENCY
+  ) {
+    const batch = segmentNames.slice(
+      offset,
+      offset + HLS_OBJECT_VERIFY_CONCURRENCY
     );
+    const segmentExists = await Promise.all(
+      batch.map(async (segmentName) => ({
+        segmentName,
+        exists: await input.objectStore.headObject({
+          bucketClass: 'private-business',
+          key: mediaJobSegmentObjectKey(input.manifestKey, segmentName),
+        }),
+      }))
+    );
+    const missing = segmentExists.find((segment) => !segment.exists);
+    if (missing) {
+      throw manifestError(
+        'MEDIA_HLS_OBJECT_MISSING',
+        `HLS 分片对象不存在：${missing.segmentName}`
+      );
+    }
   }
   return segmentNames;
 }

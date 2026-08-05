@@ -210,6 +210,8 @@ if (!isBackendTestRuntime) {
     await import('../../src/modules/media/service.ts');
   const { deleteMediaAsset, reconcileReadyVideoAsset, retryMediaJob } =
     await import('../../src/modules/media/management-service.ts');
+  const { issueAdminPlaybackToken } =
+    await import('../../src/modules/media/playback-service.ts');
   const { db } = await import('../../src/core/db/index.ts');
   const { envConfigs } = await import('../../src/config/index.ts');
   const { mediaAsset, mediaJob, systemAlert } =
@@ -1193,6 +1195,87 @@ if (!isBackendTestRuntime) {
         assert.equal(asset.errorCode, null);
       });
 
+      test('a ready video with a null manifest key is downgraded with failure history', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({
+            status: 'ready',
+            manifestKey: null,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: now,
+          })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+        const [readyAsset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+
+        const reconciled = await reconcileReadyVideoAsset(readyAsset);
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId))
+          .orderBy(asc(mediaJob.createdAt), asc(mediaJob.id));
+
+        assert.equal(reconciled.status, 'failed');
+        assert.equal(reconciled.errorCode, 'MEDIA_HLS_MANIFEST_KEY_INVALID');
+        assert.equal(jobs.length, 2);
+        assert.equal(jobs[0].status, 'succeeded');
+        assert.equal(jobs[1].status, 'failed');
+        assert.equal(jobs[1].errorCode, 'MEDIA_HLS_MANIFEST_KEY_INVALID');
+      });
+
+      test('playback reconciliation completes outside the single-connection authorization transaction', async () => {
+        const actorId = testActorId();
+        const { assetId, jobId } = await seedVideoJob({ createdBy: actorId });
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'ready', manifestKey: null, updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+
+        let timeout;
+        try {
+          await assert.rejects(
+            Promise.race([
+              issueAdminPlaybackToken(actorId, assetId),
+              new Promise((_, reject) => {
+                timeout = setTimeout(
+                  () => reject(new Error('playback reconciliation deadlocked')),
+                  2_000
+                );
+              }),
+            ]),
+            (error) => error?.code === 'MEDIA_NOT_READY'
+          );
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId));
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId));
+        assert.equal(asset.status, 'failed');
+        assert.equal(jobs.length, 2);
+      });
+
       test('reconciliation does not return a stale ready asset deleted during storage verification', async () => {
         const { assetId, jobId } = await seedVideoJob();
         const now = new Date();
@@ -1243,6 +1326,65 @@ if (!isBackendTestRuntime) {
           reconciliation,
           (error) => error?.code === 'NOT_FOUND'
         );
+      });
+
+      test('a stale manifest failure cannot downgrade a newer ready generation', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const oldManifestKey = `media/hls/${assetId}/job-${jobId}/attempt-1/index.m3u8`;
+        const newManifestKey = `media/hls/${assetId}/job-${jobId}/attempt-2/index.m3u8`;
+        const now = new Date();
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'ready', manifestKey: oldManifestKey, updatedAt: now })
+          .where(eq(mediaAsset.id, assetId));
+        await db()
+          .update(mediaJob)
+          .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+          .where(eq(mediaJob.id, jobId));
+        const [oldReadyAsset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        let releaseRead;
+        let markReadStarted;
+        const readStarted = new Promise(
+          (resolve) => (markReadStarted = resolve)
+        );
+        const continueRead = new Promise((resolve) => (releaseRead = resolve));
+        const reconciliation = reconcileReadyVideoAsset(oldReadyAsset, {
+          async readObjectText() {
+            markReadStarted();
+            await continueRead;
+            throw Object.assign(new Error('old manifest disappeared'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+          async headObject() {
+            return true;
+          },
+        });
+
+        await readStarted;
+        await db()
+          .update(mediaAsset)
+          .set({
+            status: 'ready',
+            manifestKey: newManifestKey,
+            updatedAt: new Date(),
+          })
+          .where(eq(mediaAsset.id, assetId));
+        releaseRead();
+
+        const reconciled = await reconciliation;
+        const jobs = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.assetId, assetId));
+        assert.equal(reconciled.status, 'ready');
+        assert.equal(reconciled.manifestKey, newManifestKey);
+        assert.equal(jobs.length, 1);
+        assert.equal(jobs[0].status, 'succeeded');
       });
 
       test('deleting an asset removes its source and HLS generation objects', async () => {

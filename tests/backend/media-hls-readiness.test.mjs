@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
@@ -79,6 +80,107 @@ test('a missing referenced segment fails the HLS invariant', async () => {
     }),
     (error) => error?.code === 'MEDIA_HLS_OBJECT_MISSING'
   );
+});
+
+test('HLS object verification bounds concurrent segment HEAD requests', async () => {
+  const segmentNames = Array.from(
+    { length: 25 },
+    (_, index) => `segment-${String(index).padStart(5, '0')}.ts`
+  );
+  const largeManifest = ['#EXTM3U', ...segmentNames].join('\n');
+  let active = 0;
+  let maximum = 0;
+
+  await assertHlsObjectSet({
+    assetId,
+    sourceKey,
+    manifestKey,
+    manifest: largeManifest,
+    objectStore: {
+      async headObject(input) {
+        if (!input.key.endsWith('.ts')) return true;
+        active += 1;
+        maximum = Math.max(maximum, active);
+        await new Promise((resolve) => setImmediate(resolve));
+        active -= 1;
+        return true;
+      },
+    },
+  });
+
+  assert.ok(maximum > 1);
+  assert.ok(maximum <= 8, `segment HEAD concurrency was ${maximum}`);
+});
+
+test('asset reconciliation uses a low bounded concurrency', async () => {
+  const { reconcileReadyVideoAssets } =
+    await import('../../src/modules/media/management-service.ts');
+  assert.equal(typeof reconcileReadyVideoAssets, 'function');
+  let active = 0;
+  let maximum = 0;
+  const assets = Array.from({ length: 7 }, (_, index) => ({ id: index }));
+
+  const reconciled = await reconcileReadyVideoAssets(
+    assets,
+    async (item, unexpectedArgument) => {
+      assert.equal(unexpectedArgument, undefined);
+      active += 1;
+      maximum = Math.max(maximum, active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active -= 1;
+      return item;
+    }
+  );
+
+  assert.deepEqual(reconciled, assets);
+  assert.ok(maximum > 1);
+  assert.ok(maximum <= 2, `asset reconciliation concurrency was ${maximum}`);
+});
+
+test('ready pagination refills a page after stale assets are downgraded', async () => {
+  const { loadVerifiedMediaAssetPage } =
+    await import('../../src/modules/media/management-service.ts');
+  assert.equal(typeof loadVerifiedMediaAssetPage, 'function');
+  const assets = [
+    { id: 'A', status: 'ready', stale: true },
+    { id: 'B', status: 'ready' },
+    { id: 'C', status: 'ready' },
+    { id: 'D', status: 'ready' },
+  ];
+  const loadPage = (page) => async () => {
+    const ready = assets.filter((asset) => asset.status === 'ready');
+    return {
+      rows: ready.slice((page - 1) * 2, page * 2),
+      total: ready.length,
+    };
+  };
+  const reconcile = async (asset) => {
+    if (!asset.stale) return asset;
+    asset.status = 'failed';
+    return asset;
+  };
+
+  const first = await loadVerifiedMediaAssetPage({
+    readyOnly: true,
+    loadPage: loadPage(1),
+    reconcile,
+  });
+  const second = await loadVerifiedMediaAssetPage({
+    readyOnly: true,
+    loadPage: loadPage(2),
+    reconcile,
+  });
+
+  assert.deepEqual(
+    first.rows.map((asset) => asset.id),
+    ['B', 'C']
+  );
+  assert.deepEqual(
+    second.rows.map((asset) => asset.id),
+    ['D']
+  );
+  assert.equal(first.total, 3);
+  assert.equal(second.total, 3);
 });
 
 test('a database manifest key that is not the deterministic HLS key is rejected', async () => {
@@ -215,4 +317,16 @@ test('assignment direct-upload videos are not treated as HLS assets', async () =
   });
 
   assert.equal(reconciled, asset);
+});
+
+test('media documentation describes traceable HLS generations only', async () => {
+  const documentation = await readFile(
+    new URL('../../docs/backend/MEDIA.md', import.meta.url),
+    'utf8'
+  );
+  assert.match(
+    documentation,
+    /media\/hls\/\{assetId\}\/job-\{jobId\}\/attempt-\{attempt\}\/index\.m3u8/
+  );
+  assert.doesNotMatch(documentation, /FFmpeg 输出使用资产 ID 的确定性路径/);
 });

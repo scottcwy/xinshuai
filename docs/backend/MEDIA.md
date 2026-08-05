@@ -64,8 +64,8 @@ site/brands/{brandId}/{random}.{ext}
 
 # private-business bucket
 media/source/{assetId}/original.{ext}
-media/hls/{assetId}/index.m3u8
-media/hls/{assetId}/segment-00000.ts
+media/hls/{assetId}/job-{jobId}/attempt-{attempt}/index.m3u8
+media/hls/{assetId}/job-{jobId}/attempt-{attempt}/segment-00000.ts
 attachments/{userId}/{assetId}/original.{ext}
 assignment-media/{userId}/{assetId}/original.{ext}
 
@@ -84,8 +84,9 @@ postgres/{date}/staraigc.dump
 - 单码率 H.264/AAC、MPEG-TS 分片，目标分片时长约 6 秒。
 - 视频最高 `1920x1080`、最高 30fps，不放大低分辨率源文件；AAC 固定 128kbps。
 - 不生成 master playlist，不做自适应码率、DRM、AES 内容加密或水印。
-- FFmpeg 输出使用资产 ID 的确定性路径，重试不产生无法追踪的新对象。
+- FFmpeg 输出使用 `assetId + jobId + attempt` 的可追踪 generation 路径；租约接管和人工重试不会复用其他 Worker 的 HLS 对象。
 - 数据库只在确认源对象、manifest 和 manifest 引用的每个分片存在后写入 `manifest_key` 并转为 `ready`；manifest 或分片缺失时补偿删除已上传 HLS 对象。
+- 管理列表只复核当前分页中的对象，发现损坏资产时降级并重读同一页，避免跨页漏项和扫描整个媒体库；`total` 是该页稳定后的数据库状态计数，不表示未访问页面已重新扫描对象。详情、预览、播放和课程发布在使用资产前复核对象并持久化失败状态。
 - Worker 固定并发 `1`，不根据队列长度自动提高并发。
 
 ## 播放授权

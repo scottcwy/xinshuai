@@ -22,6 +22,7 @@ import {
   lessonAssignment,
   mediaAsset,
 } from '@/config/db/schema';
+import { reconcileReadyVideoAssets } from '@/modules/media/management-service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { isValidAccessDays } from '@/lib/access-days';
 import { getUuid } from '@/lib/hash';
@@ -726,12 +727,58 @@ export async function softDeleteLesson(input: {
   });
 }
 
+async function reconcileCourseReadyVideoAssets(courseId: string) {
+  const readyMediaAssets = await db().transaction(async (tx: any) => {
+    const chapters = await tx
+      .select({ id: chapter.id })
+      .from(chapter)
+      .where(and(eq(chapter.courseId, courseId), isNull(chapter.deletedAt)));
+    if (!chapters.length) return [];
+
+    const lessons = await tx
+      .select({ videoAssetId: lesson.videoAssetId })
+      .from(lesson)
+      .where(
+        and(
+          inArray(
+            lesson.chapterId,
+            chapters.map((item: { id: string }) => item.id)
+          ),
+          isNull(lesson.deletedAt)
+        )
+      );
+    const assetIds: string[] = [
+      ...new Set<string>(
+        lessons
+          .map((item: { videoAssetId: string | null }) => item.videoAssetId)
+          .filter((assetId: string | null): assetId is string =>
+            Boolean(assetId)
+          )
+      ),
+    ];
+    if (!assetIds.length) return [];
+
+    return tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          inArray(mediaAsset.id, assetIds),
+          eq(mediaAsset.status, 'ready'),
+          isNull(mediaAsset.deletedAt)
+        )
+      );
+  });
+  await reconcileReadyVideoAssets(readyMediaAssets);
+}
+
 export async function publishCourse(input: {
   courseId: string;
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
 }) {
+  await reconcileCourseReadyVideoAssets(input.courseId);
   return db().transaction(async (tx: any) => {
     const targetCourse = await getCourseOrThrow(tx, input.courseId);
     const [chapterCount] = await tx
@@ -786,7 +833,7 @@ export async function publishCourse(input: {
     ];
     const readyMediaAssets = uniqueVideoAssetIds.length
       ? await tx
-          .select({ id: mediaAsset.id })
+          .select()
           .from(mediaAsset)
           .where(
             and(
@@ -798,7 +845,7 @@ export async function publishCourse(input: {
       : [];
     const allVideosReady = areLinkedMediaAssetsReady(
       linkedVideoAssetIds,
-      readyMediaAssets.map((item: { id: string }) => item.id)
+      readyMediaAssets.map((asset: { id: string }) => asset.id)
     );
     assertCoursePublishable({
       title: targetCourse.title,

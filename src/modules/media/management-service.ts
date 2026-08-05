@@ -127,7 +127,8 @@ export async function reconcileReadyVideoAsset(
       bucketClass: 'private-business';
       key: string;
     }) => Promise<string>;
-  }
+  },
+  transaction?: any
 ) {
   if (
     asset.kind !== 'video' ||
@@ -163,7 +164,7 @@ export async function reconcileReadyVideoAsset(
     const message =
       error instanceof Error ? error.message : 'HLS 对象不完整，无法播放';
     const now = new Date();
-    return db().transaction(async (tx: any) => {
+    const persistFailure = async (tx: any) => {
       const [current] = await tx
         .select()
         .from(mediaAsset)
@@ -174,6 +175,11 @@ export async function reconcileReadyVideoAsset(
         throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
       }
       if (current.status !== 'ready') return current;
+      if (current.manifestKey !== asset.manifestKey) return current;
+      const manifestKeyMatches =
+        asset.manifestKey === null
+          ? isNull(mediaAsset.manifestKey)
+          : eq(mediaAsset.manifestKey, asset.manifestKey);
 
       const [updated] = await tx
         .update(mediaAsset)
@@ -188,6 +194,7 @@ export async function reconcileReadyVideoAsset(
           and(
             eq(mediaAsset.id, asset.id),
             eq(mediaAsset.status, 'ready'),
+            manifestKeyMatches,
             isNull(mediaAsset.deletedAt)
           )
         )
@@ -218,7 +225,55 @@ export async function reconcileReadyVideoAsset(
         });
       }
       return updated;
-    });
+    };
+    return transaction
+      ? persistFailure(transaction)
+      : db().transaction(persistFailure);
+  }
+}
+
+export const MEDIA_ASSET_VERIFY_CONCURRENCY = 2;
+
+export async function reconcileReadyVideoAssets(
+  assets: any[],
+  reconcile: (asset: any) => Promise<any> = reconcileReadyVideoAsset
+) {
+  const reconciled: any[] = [];
+  for (
+    let offset = 0;
+    offset < assets.length;
+    offset += MEDIA_ASSET_VERIFY_CONCURRENCY
+  ) {
+    reconciled.push(
+      ...(await Promise.all(
+        assets
+          .slice(offset, offset + MEDIA_ASSET_VERIFY_CONCURRENCY)
+          .map((asset) => reconcile(asset))
+      ))
+    );
+  }
+  return reconciled;
+}
+
+export async function loadVerifiedMediaAssetPage(input: {
+  readyOnly: boolean;
+  loadPage: () => Promise<{ rows: any[]; total: number }>;
+  reconcile?: (asset: any) => Promise<any>;
+}) {
+  while (true) {
+    const page = await input.loadPage();
+    const reconciledRows = await reconcileReadyVideoAssets(
+      page.rows,
+      input.reconcile
+    );
+    if (!input.readyOnly) return { ...page, rows: reconciledRows };
+
+    const readyRows = reconciledRows.filter(
+      (asset: any) => asset.status === 'ready'
+    );
+    if (readyRows.length === page.rows.length) {
+      return { ...page, rows: readyRows };
+    }
   }
 }
 
@@ -403,53 +458,70 @@ export async function listAdminMediaAssets(input: {
   status?: 'processing' | 'ready' | 'failed';
   createdBy?: string;
 }) {
-  return db().transaction(async (tx: any) => {
+  const visibility = await db().transaction(async (tx: any) => {
     const now = new Date();
     const isAdmin = await hasAdminRole(tx, input.userId, now);
-    const referencedIds = isAdmin
-      ? []
-      : await getTeacherReferencedAssetIds(tx, input.userId);
-    const conditions = [
+    return {
+      isAdmin,
+      referencedIds: isAdmin
+        ? []
+        : await getTeacherReferencedAssetIds(tx, input.userId),
+    };
+  });
+  const conditions = () => {
+    const values = [
       isNull(mediaAsset.deletedAt),
       inArray(mediaAsset.kind, ['image', 'video']),
     ];
-    const visible = visibleAssetCondition(input.userId, isAdmin, referencedIds);
-    if (visible) conditions.push(visible);
-    if (input.kind) conditions.push(eq(mediaAsset.kind, input.kind));
-    if (input.status) conditions.push(eq(mediaAsset.status, input.status));
+    const visible = visibleAssetCondition(
+      input.userId,
+      visibility.isAdmin,
+      visibility.referencedIds
+    );
+    if (visible) values.push(visible);
+    if (input.kind) values.push(eq(mediaAsset.kind, input.kind));
+    if (input.status) values.push(eq(mediaAsset.status, input.status));
     if (input.createdBy) {
-      conditions.push(eq(mediaAsset.createdBy, input.createdBy));
+      values.push(eq(mediaAsset.createdBy, input.createdBy));
     }
-    const where = and(...conditions);
-    const [totalResult] = await tx
-      .select({ count: count() })
-      .from(mediaAsset)
-      .where(where);
-    const rows = await tx
-      .select()
-      .from(mediaAsset)
-      .where(where)
-      .orderBy(desc(mediaAsset.createdAt), desc(mediaAsset.id))
-      .limit(input.pageSize)
-      .offset((input.page - 1) * input.pageSize);
-    return {
-      items: rows.map(serializeMediaAssetForManagement),
-      total: Number(totalResult?.count || 0),
-    };
+    return values;
+  };
+
+  const result = await loadVerifiedMediaAssetPage({
+    readyOnly: input.status === 'ready',
+    loadPage: () =>
+      db().transaction(async (tx: any) => {
+        const where = and(...conditions());
+        const [totalResult] = await tx
+          .select({ count: count() })
+          .from(mediaAsset)
+          .where(where);
+        const rows = await tx
+          .select()
+          .from(mediaAsset)
+          .where(where)
+          .orderBy(desc(mediaAsset.createdAt), desc(mediaAsset.id))
+          .limit(input.pageSize)
+          .offset((input.page - 1) * input.pageSize);
+        return { rows, total: Number(totalResult?.count || 0) };
+      }),
   });
+  return {
+    items: result.rows.map(serializeMediaAssetForManagement),
+    total: result.total,
+  };
 }
 
 export async function getAdminMediaAsset(userId: string, assetId: string) {
-  const asset = await db().transaction(async (tx: any) => {
-    const asset = await getMediaAssetOrThrow(tx, assetId);
+  return db().transaction(async (tx: any) => {
+    const asset = await getMediaAssetOrThrow(tx, assetId, true);
     if (!(await canReadMediaAsset(tx, userId, asset, new Date()))) {
       throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
     }
-    return asset;
+    return serializeMediaAssetForManagement(
+      await reconcileReadyVideoAsset(asset, undefined, tx)
+    );
   });
-  return serializeMediaAssetForManagement(
-    await reconcileReadyVideoAsset(asset)
-  );
 }
 
 export async function updateMediaAssetTitle(input: {
