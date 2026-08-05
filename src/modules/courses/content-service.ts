@@ -22,6 +22,7 @@ import {
   lessonAssignment,
   mediaAsset,
 } from '@/config/db/schema';
+import { isManagedHlsAssetKeySet } from '@/modules/media/keys';
 import { reconcileReadyVideoAssets } from '@/modules/media/management-service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { isValidAccessDays } from '@/lib/access-days';
@@ -94,6 +95,30 @@ async function getLessonOrThrow(query: any, lessonId: string) {
     .limit(1);
   if (!result) throw contentError('NOT_FOUND', '小节不存在');
   return result;
+}
+
+async function assertCourseVideoAsset(tx: any, assetId: string | null) {
+  if (!assetId) return;
+  const [asset] = await tx
+    .select({
+      id: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
+      manifestKey: mediaAsset.manifestKey,
+    })
+    .from(mediaAsset)
+    .where(
+      and(
+        eq(mediaAsset.id, assetId),
+        eq(mediaAsset.kind, 'video'),
+        eq(mediaAsset.bucketClass, 'private-business'),
+        eq(mediaAsset.status, 'ready'),
+        isNull(mediaAsset.deletedAt)
+      )
+    )
+    .limit(1);
+  if (!asset || !isManagedHlsAssetKeySet({ assetId, ...asset })) {
+    throw contentError('MEDIA_NOT_READY', '课程视频尚未准备完成');
+  }
 }
 
 export async function listCoursesForUser(
@@ -530,6 +555,7 @@ export async function createLesson(input: {
     return await db().transaction(async (tx: any) => {
       const targetChapter = await getChapterOrThrow(tx, input.chapterId);
       await getCourseOrThrow(tx, targetChapter.courseId);
+      await assertCourseVideoAsset(tx, input.videoAssetId ?? null);
       if (input.assignmentId) {
         const [targetAssignment] = await tx
           .select({ id: assignment.id, courseId: assignment.courseId })
@@ -624,6 +650,9 @@ export async function updateLesson(input: {
     return await db().transaction(async (tx: any) => {
       const targetLesson = await getLessonOrThrow(tx, input.lessonId);
       const targetChapter = await getChapterOrThrow(tx, targetLesson.chapterId);
+      if (input.videoAssetId !== undefined) {
+        await assertCourseVideoAsset(tx, input.videoAssetId);
+      }
       if (input.assignmentId) {
         const [targetAssignment] = await tx
           .select({ id: assignment.id, courseId: assignment.courseId })
@@ -845,7 +874,15 @@ export async function publishCourse(input: {
       : [];
     const allVideosReady = areLinkedMediaAssetsReady(
       linkedVideoAssetIds,
-      readyMediaAssets.map((asset: { id: string }) => asset.id)
+      readyMediaAssets
+        .filter(
+          (asset: {
+            id: string;
+            sourceKey: string;
+            manifestKey: string | null;
+          }) => isManagedHlsAssetKeySet({ assetId: asset.id, ...asset })
+        )
+        .map((asset: { id: string }) => asset.id)
     );
     assertCoursePublishable({
       title: targetCourse.title,

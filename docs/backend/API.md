@@ -346,7 +346,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `PATCH /api/admin/social-accounts/:accountId`
 - `DELETE /api/admin/social-accounts/:accountId`
 
-案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有 `kind=video` 资产；公开封面必须是 ready 的公开图片。
+案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有课程 HLS 资产，其 source 与 manifest Key 必须归属同一资产；assignment 直传视频不能绑定。公开封面必须是 ready 的公开图片。
 
 团队成员写入字段固定为 `name, role, location, experience, education, honors, bio, experienceItems, portraitImageAssetId, portfolioCaseIds, sortOrder, isActive`。`experienceItems` 最多 20 项；`portfolioCaseIds` 最多 20 个且不可重复，只关联未删除案例。公开团队响应只内联当前 active 案例摘要，不直接公开裸媒体资产。
 
@@ -485,7 +485,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 发布态课程的 PATCH、软删除、章节/小节新增、修改、删除和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
 
-发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
+发布课程要求结构有效；关联视频必须为真实对象已确认的 `ready` 课程 HLS 资产，且 source 与 manifest Key 必须归属同一资产；assignment 直传视频不能绑定到课程小节。需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
 
 ## 学习与进度
 

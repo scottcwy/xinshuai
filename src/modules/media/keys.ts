@@ -138,6 +138,30 @@ export function mediaHlsObjectPrefixForManifest(
   return `${prefix}${generation}/`;
 }
 
+export function isManagedHlsAssetKeySet(input: {
+  assetId: string;
+  sourceKey: string;
+  manifestKey: string | null;
+}) {
+  try {
+    const sourceParts = input.sourceKey.split('/');
+    if (
+      sourceParts.length !== 4 ||
+      sourceParts[0] !== 'media' ||
+      sourceParts[1] !== 'source' ||
+      sourceParts[2] !== safeSegment(input.assetId, 'assetId') ||
+      !/^original\.[a-z0-9]+$/.test(sourceParts[3]) ||
+      !input.manifestKey
+    ) {
+      return false;
+    }
+    mediaHlsObjectPrefixForManifest(input.assetId, input.manifestKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function assignmentMediaObjectKey(
   actorId: string,
   assetId: string,

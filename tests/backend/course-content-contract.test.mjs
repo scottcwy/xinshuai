@@ -85,6 +85,22 @@ test('course publish verifies linked ready media assets against HLS storage', as
   assert.match(service, /eq\(mediaAsset\.status, ['"]ready['"]\)/);
   assert.match(service, /isNull\(mediaAsset\.deletedAt\)/);
   assert.match(service, /reconcileReadyVideoAsset/);
+  assert.match(service, /isManagedHlsAssetKeySet/);
+});
+
+test('course lesson writes reject non-HLS ready video assets', async () => {
+  const service = await read('src/modules/courses/content-service.ts');
+  const createBody = service.slice(
+    service.indexOf('export async function createLesson'),
+    service.indexOf('export async function updateLesson')
+  );
+  const updateBody = service.slice(
+    service.indexOf('export async function updateLesson'),
+    service.indexOf('export async function softDeleteLesson')
+  );
+
+  assert.match(createBody, /assertCourseVideoAsset/);
+  assert.match(updateBody, /assertCourseVideoAsset/);
 });
 
 test('course publish reconciles storage before opening its publishing transaction', async () => {

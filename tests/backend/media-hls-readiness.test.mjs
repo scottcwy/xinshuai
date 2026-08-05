@@ -402,6 +402,37 @@ test('assignment direct-upload videos are not treated as HLS assets', async () =
   assert.equal(reconciled, asset);
 });
 
+test('playable HLS references reject assignment uploads and mismatched manifests', async () => {
+  const { isManagedHlsAssetKeySet } =
+    await import('../../src/modules/media/keys.ts');
+  assert.equal(typeof isManagedHlsAssetKeySet, 'function');
+
+  assert.equal(
+    isManagedHlsAssetKeySet({
+      assetId,
+      sourceKey,
+      manifestKey,
+    }),
+    true
+  );
+  assert.equal(
+    isManagedHlsAssetKeySet({
+      assetId,
+      sourceKey: `assignment-media/user-1/${assetId}/original.mp4`,
+      manifestKey: null,
+    }),
+    false
+  );
+  assert.equal(
+    isManagedHlsAssetKeySet({
+      assetId,
+      sourceKey,
+      manifestKey: 'media/hls/another-asset/index.m3u8',
+    }),
+    false
+  );
+});
+
 test('media documentation describes traceable HLS generations only', async () => {
   const documentation = await readFile(
     new URL('../../docs/backend/MEDIA.md', import.meta.url),

@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { mediaAsset } from '@/config/db/schema';
+import { isManagedHlsAssetKeySet } from '@/modules/media/keys';
 import { getPublicAssetUrl } from '@/modules/media/r2';
 
 export type PublicImage = { id: string; url: string };
@@ -16,7 +17,11 @@ function publicAssetError(message = '公开图片资产无效'): PublicAssetErro
 export async function assertPublicImageAsset(tx: any, assetId: string | null) {
   if (!assetId) return;
   const [asset] = await tx
-    .select({ id: mediaAsset.id })
+    .select({
+      id: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
+      manifestKey: mediaAsset.manifestKey,
+    })
     .from(mediaAsset)
     .where(
       and(
@@ -46,13 +51,19 @@ export async function assertPrivateVideoAsset(tx: any, assetId: string | null) {
       )
     )
     .limit(1);
-  if (!asset) throw publicAssetError('公开视频资产无效');
+  if (!asset || !isManagedHlsAssetKeySet({ assetId, ...asset })) {
+    throw publicAssetError('公开视频资产无效');
+  }
 }
 
 export async function listReadyPrivateVideoIds(tx: any, assetIds: string[]) {
   if (assetIds.length === 0) return new Set<string>();
   const rows = await tx
-    .select({ id: mediaAsset.id })
+    .select({
+      id: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
+      manifestKey: mediaAsset.manifestKey,
+    })
     .from(mediaAsset)
     .where(
       and(
@@ -63,7 +74,17 @@ export async function listReadyPrivateVideoIds(tx: any, assetIds: string[]) {
         isNull(mediaAsset.deletedAt)
       )
     );
-  return new Set(rows.map((row: { id: string }) => row.id));
+  return new Set(
+    rows
+      .filter(
+        (asset: {
+          id: string;
+          sourceKey: string;
+          manifestKey: string | null;
+        }) => isManagedHlsAssetKeySet({ assetId: asset.id, ...asset })
+      )
+      .map((row: { id: string }) => row.id)
+  );
 }
 
 export async function publicImageMap(tx: any, assetIds: string[]) {
