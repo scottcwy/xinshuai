@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import {
   keepPreviousData,
@@ -22,6 +22,7 @@ import {
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
+import { changedFields } from '@/lib/form-utils';
 import { m } from '@/paraglide/messages.js';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import { adminTableLabels } from '@/components/admin/admin-labels';
@@ -56,6 +57,7 @@ import {
   type AdminRole,
   type AdminRolePermissions,
 } from './-identity-types';
+import type { DashboardForm } from './courses/-course-detail-shared';
 
 type Role = AdminRole;
 type Permission = AdminPermission;
@@ -70,6 +72,66 @@ const roleSchema = z.object({
 });
 type RoleForm = z.infer<typeof roleSchema>;
 const emptyForm: RoleForm = { name: '', title: '', description: '' };
+type RoleFormApi = DashboardForm<RoleForm, typeof roleSchema>;
+
+function rolePayload(value: RoleForm): RoleForm {
+  return {
+    name: value.name.trim(),
+    title: value.title.trim(),
+    description: value.description.trim(),
+  };
+}
+
+function RoleFormFields({
+  form,
+  initialValues,
+  disabled,
+  nameDisabled = false,
+}: {
+  form: RoleFormApi;
+  initialValues: RoleForm;
+  disabled: boolean;
+  nameDisabled?: boolean;
+}) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
+  return (
+    <div className="space-y-4 py-4">
+      <form.Field name="name">
+        {(field) => (
+          <TextField
+            field={field}
+            label={m['admin.roles.name_field']()}
+            placeholder={m['admin.roles.name_placeholder']()}
+            disabled={disabled || nameDisabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="title">
+        {(field) => (
+          <TextField
+            field={field}
+            label={m['admin.roles.title_field']()}
+            placeholder={m['admin.roles.title_placeholder']()}
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="description">
+        {(field) => (
+          <TextField
+            field={field}
+            label={m['admin.roles.description_field']()}
+            placeholder={m['admin.roles.description_placeholder']()}
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+    </div>
+  );
+}
 
 function RolesPage() {
   const queryClient = useQueryClient();
@@ -91,6 +153,7 @@ function RolesPage() {
   const [deletePassword, setDeletePassword] = useState('');
   const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
   const [writeError, setWriteError] = useState<Error | null>(null);
+  const editValuesRef = useRef<RoleForm | null>(null);
 
   const currentUserPermissions = useUserPermissions();
   const canWriteRoles =
@@ -214,7 +277,16 @@ function RolesPage() {
     validators: { onSubmit: roleSchema },
     onSubmit: async ({ value }) => {
       if (!editingRole) return;
-      await editMutation.mutateAsync({ id: editingRole.id, ...value });
+      if (!editValuesRef.current) return;
+      const changed = changedFields(
+        rolePayload(editValuesRef.current),
+        rolePayload(value)
+      );
+      if (Object.keys(changed).length === 0) {
+        setEditingRole(null);
+        return;
+      }
+      await editMutation.mutateAsync({ id: editingRole.id, ...changed });
     },
   });
 
@@ -232,12 +304,10 @@ function RolesPage() {
   });
 
   const editMutation = useMutation({
-    mutationFn: (value: RoleForm & { id: string }) =>
-      apiPatch(`/api/admin/roles/${encodeURIComponent(value.id)}`, {
-        name: value.name,
-        title: value.title,
-        description: value.description,
-      }),
+    mutationFn: (value: Partial<RoleForm> & { id: string }) => {
+      const { id, ...payload } = value;
+      return apiPatch(`/api/admin/roles/${encodeURIComponent(id)}`, payload);
+    },
     onSuccess: () => {
       toast.success(m['admin.roles.updated']());
       setEditingRole(null);
@@ -294,11 +364,11 @@ function RolesPage() {
 
   function openEdit(r: Role) {
     clearWriteFeedback();
-    editForm.reset({
+    editValuesRef.current = {
       name: r.name,
       title: r.title,
       description: r.description || '',
-    });
+    };
     setEditingRole(r);
   }
 
@@ -439,7 +509,10 @@ function RolesPage() {
             <Dialog
               open={createOpen}
               onOpenChange={(open) => {
-                if (open) clearWriteFeedback();
+                if (open) {
+                  clearWriteFeedback();
+                  createMutation.reset();
+                }
                 setCreateOpen(open);
               }}
             >
@@ -478,37 +551,11 @@ function RolesPage() {
                     createForm.handleSubmit();
                   }}
                 >
-                  <div className="space-y-4 py-4">
-                    <createForm.Field name="name">
-                      {(field) => (
-                        <TextField
-                          field={field}
-                          label={m['admin.roles.name_field']()}
-                          placeholder={m['admin.roles.name_placeholder']()}
-                        />
-                      )}
-                    </createForm.Field>
-                    <createForm.Field name="title">
-                      {(field) => (
-                        <TextField
-                          field={field}
-                          label={m['admin.roles.title_field']()}
-                          placeholder={m['admin.roles.title_placeholder']()}
-                        />
-                      )}
-                    </createForm.Field>
-                    <createForm.Field name="description">
-                      {(field) => (
-                        <TextField
-                          field={field}
-                          label={m['admin.roles.description_field']()}
-                          placeholder={m[
-                            'admin.roles.description_placeholder'
-                          ]()}
-                        />
-                      )}
-                    </createForm.Field>
-                  </div>
+                  <RoleFormFields
+                    form={createForm}
+                    initialValues={emptyForm}
+                    disabled={createMutation.isPending}
+                  />
                   <DialogFooter>
                     <Button
                       type="button"
@@ -616,36 +663,12 @@ function RolesPage() {
               editForm.handleSubmit();
             }}
           >
-            <div className="space-y-4 py-4">
-              <editForm.Field name="name">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label={m['admin.roles.name_field']()}
-                    placeholder={m['admin.roles.name_placeholder']()}
-                    disabled={editingRole?.isSystem === true}
-                  />
-                )}
-              </editForm.Field>
-              <editForm.Field name="title">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label={m['admin.roles.title_field']()}
-                    placeholder={m['admin.roles.title_placeholder']()}
-                  />
-                )}
-              </editForm.Field>
-              <editForm.Field name="description">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label={m['admin.roles.description_field']()}
-                    placeholder={m['admin.roles.description_placeholder']()}
-                  />
-                )}
-              </editForm.Field>
-            </div>
+            <RoleFormFields
+              form={editForm}
+              initialValues={editValuesRef.current ?? emptyForm}
+              disabled={editMutation.isPending}
+              nameDisabled={editingRole?.isSystem === true}
+            />
             <DialogFooter>
               <Button
                 type="button"

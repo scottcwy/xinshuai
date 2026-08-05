@@ -56,6 +56,14 @@ export const emptyChapterForm: ChapterFormValues = {
   unlockDay: '1',
 };
 
+export function chapterPayload(value: ChapterFormValues) {
+  return {
+    title: value.title.trim(),
+    sortOrder: Number(value.sortOrder),
+    unlockDay: Number(value.unlockDay),
+  };
+}
+
 export type ChapterForm = DashboardForm<
   ChapterFormValues,
   typeof chapterSchema
@@ -302,7 +310,6 @@ function ChapterCreateForm({
         size="sm"
         onClick={() => {
           mutation.reset();
-          form.reset();
           setOpen(true);
         }}
       >
@@ -335,7 +342,11 @@ function ChapterCreateForm({
             void form.handleSubmit();
           }}
         >
-          <ChapterFormFields form={form} disabled={mutation.isPending} />
+          <ChapterFormFields
+            form={form}
+            initialValues={emptyChapterForm}
+            disabled={mutation.isPending}
+          />
           <DialogFooter>
             <Button
               type="button"
@@ -356,11 +367,17 @@ function ChapterCreateForm({
 
 export function ChapterFormFields({
   form,
+  initialValues,
   disabled,
 }: {
   form: ChapterForm;
+  initialValues: ChapterFormValues;
   disabled: boolean;
 }) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
   return (
     <>
       <form.Field name="title">
