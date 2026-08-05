@@ -23,10 +23,11 @@ async function GET({ request }: { request: Request }) {
     const search = new URL(request.url).searchParams;
     const { page, pageSize } = parsePageParams(search);
     const status = search.get('status') || undefined;
+    const courseId = search.get('courseId')?.trim() || undefined;
     const result = await listGradingQueue({
       courseIds,
       isAdmin,
-      options: { page, pageSize, status },
+      options: { page, pageSize, status, courseId },
     });
     return respPage(result.items, result.total, page, pageSize);
   } catch (error) {

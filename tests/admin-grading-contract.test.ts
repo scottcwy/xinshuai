@@ -11,11 +11,10 @@ const readShared = () => read('src/routes/admin/-grading-shared.tsx');
 test('grading page uses only the frozen unified queue endpoints', async () => {
   const source = await read();
 
-  // GET /api/admin/grading?status=… (cross-course unified queue)
-  assert.match(
-    source,
-    /\/api\/admin\/grading\?status=\$\{statusFilter\}&page=\$\{page\}&pageSize=\$\{PAGE_SIZE\}/
-  );
+  // GET /api/admin/grading?status=…&courseId=… (cross-course unified queue)
+  assert.match(source, /new URLSearchParams/);
+  assert.match(source, /params\.set\('courseId', courseIdFilter\)/);
+  assert.match(source, /api\/admin\/grading\?\$\{params\}/);
 
   // GET /api/admin/submissions/:submissionId (detail)
   assert.match(
@@ -52,10 +51,14 @@ test('grading queue derives status server-side and paginates', async () => {
   const source = await read();
   const shared = await readShared();
 
-  assert.match(source, /'admin-grading-queue', statusFilter, page/);
+  assert.match(
+    source,
+    /'admin-grading-queue', statusFilter, courseIdFilter, page/
+  );
   assert.match(source, /pageSize=\$\{PAGE_SIZE\}/);
   assert.match(source, /placeholderData: keepPreviousData/);
-  assert.match(source, /status=\$\{statusFilter\}/);
+  assert.match(source, /courseIdFilter/);
+  assert.match(source, /statusFilter/);
   assert.match(source, /setPage\(1\)/);
   assert.match(source, /statusFilter === 'pending'/);
   // Frozen derived filters: pending / reviewed / late / superseded
@@ -63,6 +66,19 @@ test('grading queue derives status server-side and paginates', async () => {
     assert.match(shared, new RegExp(`'${value}'`));
     assert.match(source, new RegExp(`'${value}'`));
   }
+});
+
+test('grading queue exposes a managed course selector without weakening scope', async () => {
+  const source = await read();
+
+  assert.match(source, /courseId: z\.string\(\)\.trim\(\)\.optional\(\)/);
+  assert.match(source, /fetchAllPages/);
+  assert.match(source, /pageQuery\('\/api\/admin\/courses'/);
+  assert.match(source, /aria-label="课程筛选"/);
+  assert.match(
+    source,
+    /navigate\(\{\s*search:\s*\{\s*status: statusParam \?\? undefined,\s*courseId:/
+  );
 });
 
 test('grading queue surfaces derived status and late badges', async () => {

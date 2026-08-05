@@ -138,15 +138,13 @@ test('grading page consumes the unified derived queue and review invalidation co
   const source = await read('src/routes/admin/grading.tsx');
   const dialog = await read('src/routes/admin/-grading-review-dialog.tsx');
   const shared = await read('src/routes/admin/-grading-shared.tsx');
-  // 统一队列：跨课程 /api/admin/grading，无课程/作业选择器，无全局作业列表
+  // 统一队列：跨课程 /api/admin/grading，课程筛选只使用 managed course options
   assert.doesNotMatch(source, /pageQuery\('\/api\/admin\/assignments'/);
   assert.doesNotMatch(source, /courseStructureQueries/);
   assert.doesNotMatch(source, /isTeacherScopeBlocked/);
-  assert.doesNotMatch(source, /grading-course-select/);
-  assert.match(
-    source,
-    /\/api\/admin\/grading\?status=\$\{statusFilter\}&page=\$\{page\}&pageSize=\$\{PAGE_SIZE\}/
-  );
+  assert.match(source, /aria-label="课程筛选"/);
+  assert.match(source, /params\.set\('courseId', courseIdFilter\)/);
+  assert.match(source, /api\/admin\/grading\?\$\{params\}/);
   // 事实推导批改队列：默认 pending，保留四类筛选
   assert.match(source, /statusFilter = statusParam \?\? 'pending'/);
   for (const status of ['pending', 'reviewed', 'superseded', 'late']) {

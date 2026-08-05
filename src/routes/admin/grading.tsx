@@ -11,7 +11,13 @@ import { Inbox, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
-import { apiGet, apiPost, type PageResult } from '@/lib/api-client';
+import {
+  apiGet,
+  apiPost,
+  fetchAllPages,
+  pageQuery,
+  type PageResult,
+} from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminErrorState,
@@ -26,6 +32,13 @@ import {
 } from '@/components/assignment-doc-editor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 import {
   normalizeAdminSubmission,
@@ -49,7 +62,13 @@ import {
 const QUEUE_STATUSES = ['pending', 'reviewed', 'late', 'superseded'] as const;
 const searchSchema = z.object({
   status: z.enum(QUEUE_STATUSES).optional(),
+  courseId: z.string().trim().optional(),
 });
+
+type CourseOption = {
+  id: string;
+  title: string;
+};
 
 type GradingQueueItem = {
   id: string;
@@ -97,8 +116,9 @@ function normalizeQueueItem(input: unknown): GradingQueueItem {
 function GradingPage() {
   const queryClient = useQueryClient();
   const navigate = Route.useNavigate();
-  const { status: statusParam } = Route.useSearch();
+  const { status: statusParam, courseId: courseIdParam } = Route.useSearch();
   const statusFilter = statusParam ?? 'pending';
+  const courseIdFilter = courseIdParam ?? '';
   const [page, setPage] = useState(1);
 
   const permissionsQuery = useUserPermissions();
@@ -106,6 +126,20 @@ function GradingPage() {
     permissionsQuery.data?.hasPermission('submissions.read') ?? false;
   const canReview =
     permissionsQuery.data?.hasPermission('submissions.review') ?? false;
+
+  const courseOptionsQuery = useQuery({
+    queryKey: ['admin-grading-course-options'],
+    queryFn: () =>
+      fetchAllPages(
+        (page, pageSize) =>
+          apiGet<PageResult<CourseOption>>(
+            pageQuery('/api/admin/courses', { page, pageSize })
+          ),
+        100
+      ),
+    enabled: canReadSubmissions,
+    retry: false,
+  });
 
   const [activeSubmission, setActiveSubmission] =
     useState<AdminSubmission | null>(null);
@@ -118,10 +152,16 @@ function GradingPage() {
   const [invalidationReason, setInvalidationReason] = useState('');
 
   const queueQuery = useQuery({
-    queryKey: ['admin-grading-queue', statusFilter, page],
+    queryKey: ['admin-grading-queue', statusFilter, courseIdFilter, page],
     queryFn: async () => {
+      const params = new URLSearchParams({
+        status: statusFilter,
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (courseIdFilter) params.set('courseId', courseIdFilter);
       const result = await apiGet<PageResult<unknown>>(
-        `/api/admin/grading?status=${statusFilter}&page=${page}&pageSize=${PAGE_SIZE}`
+        `/api/admin/grading?${params}`
       );
       return {
         items: result.items.map(normalizeQueueItem),
@@ -327,6 +367,16 @@ function GradingPage() {
 
       {!canReview && <AdminReadOnlyNotice resource="批改" />}
 
+      {courseOptionsQuery.isError && (
+        <AdminErrorState
+          error={courseOptionsQuery.error}
+          onRetry={() => courseOptionsQuery.refetch()}
+          retrying={courseOptionsQuery.isFetching}
+          title="课程筛选加载失败"
+          compact
+        />
+      )}
+
       {statusFilter === 'pending' && total > 0 ? (
         <div
           role="status"
@@ -350,7 +400,12 @@ function GradingPage() {
             aria-selected={statusFilter === value}
             onClick={() => {
               setPage(1);
-              void navigate({ search: { status: value } });
+              void navigate({
+                search: {
+                  status: value,
+                  courseId: courseIdFilter || undefined,
+                },
+              });
             }}
             className={
               statusFilter === value
@@ -365,6 +420,31 @@ function GradingPage() {
           </button>
         ))}
       </div>
+
+      <Select
+        value={courseIdFilter || 'all'}
+        onValueChange={(value) => {
+          setPage(1);
+          void navigate({
+            search: {
+              status: statusParam ?? undefined,
+              courseId: value === 'all' ? undefined : (value ?? undefined),
+            },
+          });
+        }}
+      >
+        <SelectTrigger className="w-full sm:w-72" aria-label="课程筛选">
+          <SelectValue placeholder="全部课程" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">全部课程</SelectItem>
+          {courseOptionsQuery.data?.items.map((course) => (
+            <SelectItem key={course.id} value={course.id}>
+              {course.title}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
       {queueQuery.isPending && <AdminLoadingState label="正在加载队列" />}
       {queueQuery.isError && (

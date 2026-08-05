@@ -22,7 +22,6 @@ import {
   AdminPageHeader,
 } from '@/components/admin/admin-state';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 import type { OperationsStatus } from './-operations-types';
@@ -133,19 +132,13 @@ function AdminPage() {
               <p className="text-muted-foreground text-sm">正在加载系统状态…</p>
             )}
             {statusQuery.isError && (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="text-destructive text-sm" role="alert">
-                  系统状态获取失败
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => statusQuery.refetch()}
-                  disabled={statusQuery.isFetching}
-                >
-                  重试
-                </Button>
-              </div>
+              <AdminErrorState
+                error={statusQuery.error}
+                onRetry={() => statusQuery.refetch()}
+                retrying={statusQuery.isFetching}
+                title="系统状态获取失败"
+                compact
+              />
             )}
             {statusQuery.isSuccess && statusQuery.data && (
               <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-6">

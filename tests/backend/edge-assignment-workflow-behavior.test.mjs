@@ -65,11 +65,12 @@ test('learner submission: content_doc accepted, version conflict 409, legacy att
   assert.equal(legacy.json.code, 'SUBMISSION_ATTACHMENT_INVALID');
 });
 
-test('grading queue derives pending/reviewed with admin/teacher scopes', async (t) => {
+test('grading queue derives statuses and enforces course filters with admin/teacher scopes', async (t) => {
   if (skipIfNoServer(t)) return;
   const fixture = await ensureAssignmentFixture();
   const {
     courseAId,
+    courseBId,
     assignmentBId,
     adminCookie,
     teacherACookie,
@@ -110,6 +111,44 @@ test('grading queue derives pending/reviewed with admin/teacher scopes', async (
   assert.ok(
     !teacherIds.includes(courseBSubmissionId),
     'teacher A must not see course B submission'
+  );
+
+  const adminCourseB = await api(
+    `/api/admin/grading?status=pending&courseId=${encodeURIComponent(courseBId)}&page=1&pageSize=50`,
+    { cookie: adminCookie }
+  );
+  assert.equal(adminCourseB.status, 200, adminCourseB.text);
+  assert.ok(
+    adminCourseB.json.data.items.some(
+      (item) => item.id === courseBSubmissionId
+    ),
+    'admin course filter must include course B submission'
+  );
+
+  const teacherCourseB = await api(
+    `/api/admin/grading?status=pending&courseId=${encodeURIComponent(courseBId)}&page=1&pageSize=50`,
+    { cookie: teacherACookie }
+  );
+  assert.equal(teacherCourseB.status, 200, teacherCourseB.text);
+  assert.equal(
+    teacherCourseB.json.data.total,
+    0,
+    'teacher course filter must remain inside course_teacher scope'
+  );
+
+  const teacherDashboard = await api('/api/admin/dashboard/overview', {
+    cookie: teacherACookie,
+  });
+  assert.equal(teacherDashboard.status, 200, teacherDashboard.text);
+  assert.equal(
+    teacherDashboard.json.data.courses.total,
+    1,
+    'teacher dashboard must count only the bound course'
+  );
+  assert.equal(
+    teacherDashboard.json.data.learners.total,
+    1,
+    'teacher dashboard learner SQL must use c.id for lesson facts'
   );
 
   const forbidden = await api(`/api/admin/submissions/${courseBSubmissionId}`, {

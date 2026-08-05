@@ -1074,7 +1074,12 @@ export async function listAssignmentSubmissionsForGrading(
 export async function listGradingQueue(input: {
   courseIds: string[];
   isAdmin: boolean;
-  options: { page: number; pageSize: number; status?: string };
+  options: {
+    page: number;
+    pageSize: number;
+    status?: string;
+    courseId?: string;
+  };
 }) {
   if (
     input.options.status !== undefined &&
@@ -1092,6 +1097,9 @@ export async function listGradingQueue(input: {
     } else {
       conditions.push(inArray(assignment.courseId, input.courseIds));
     }
+  }
+  if (input.options.courseId) {
+    conditions.push(eq(course.id, input.options.courseId));
   }
   if (input.options.status === 'pending') {
     conditions.push(sql`(${latestSql}) AND NOT (${reviewedSql})`);
