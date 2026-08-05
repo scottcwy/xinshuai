@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   sql,
@@ -21,6 +22,7 @@ import {
   lesson,
   lessonAssignment,
   mediaAsset,
+  mediaUploadSession,
   submission,
   submissionAttachment,
   submissionReview,
@@ -147,6 +149,8 @@ async function loadMediaAssetsByRefs(tx: any, refs: MediaAssetReference[]) {
       createdBy: mediaAsset.createdBy,
       mimeType: mediaAsset.mimeType,
       bucketClass: mediaAsset.bucketClass,
+      sourceKey: mediaAsset.sourceKey,
+      pendingExpiresAt: mediaAsset.pendingExpiresAt,
     })
     .from(mediaAsset)
     .where(
@@ -160,6 +164,100 @@ async function loadMediaAssetsByRefs(tx: any, refs: MediaAssetReference[]) {
     );
 }
 
+async function assertAssignmentMediaScope(
+  tx: any,
+  input: {
+    assignmentId: string;
+    actorId: string;
+    assets: any[];
+    now: Date;
+  }
+) {
+  const ownedAssets = input.assets.filter(
+    (asset) => asset.ownerUserId !== null
+  );
+  if (!ownedAssets.length) return [];
+
+  for (const asset of ownedAssets) {
+    if (
+      asset.ownerUserId !== input.actorId ||
+      asset.bucketClass !== 'private-business' ||
+      !asset.sourceKey.startsWith(`assignment-media/${input.actorId}/`)
+    ) {
+      throw assignmentError(
+        'ASSIGNMENT_MEDIA_FORBIDDEN',
+        '媒体资产不属于当前作业上传范围'
+      );
+    }
+  }
+
+  const assetIds = ownedAssets.map((asset) => asset.id);
+  const [sessions, boundRefs] = await Promise.all([
+    tx
+      .select({
+        assetId: mediaUploadSession.assetId,
+        status: mediaUploadSession.status,
+        expiresAt: mediaUploadSession.expiresAt,
+      })
+      .from(mediaUploadSession)
+      .where(
+        and(
+          inArray(mediaUploadSession.assetId, assetIds),
+          eq(mediaUploadSession.actorId, input.actorId),
+          eq(mediaUploadSession.scopeType, 'assignment'),
+          eq(mediaUploadSession.scopeId, input.assignmentId)
+        )
+      ),
+    tx
+      .select({ assetId: assignmentVersionAttachment.assetId })
+      .from(assignmentVersionAttachment)
+      .innerJoin(
+        assignmentVersion,
+        eq(
+          assignmentVersion.id,
+          assignmentVersionAttachment.assignmentVersionId
+        )
+      )
+      .where(
+        and(
+          eq(assignmentVersion.assignmentId, input.assignmentId),
+          inArray(assignmentVersionAttachment.assetId, assetIds)
+        )
+      ),
+  ]);
+  const sessionByAssetId = new Map(
+    sessions.map((session: any) => [session.assetId, session])
+  );
+  const boundAssetIds = new Set(
+    boundRefs.map((reference: any) => reference.assetId)
+  );
+  const pendingAssetIds: string[] = [];
+
+  for (const asset of ownedAssets) {
+    if (boundAssetIds.has(asset.id)) continue;
+    const session = sessionByAssetId.get(asset.id) as
+      | { status: string; expiresAt: Date }
+      | undefined;
+    const pendingExpiresAt = asset.pendingExpiresAt
+      ? new Date(asset.pendingExpiresAt)
+      : null;
+    if (
+      !session ||
+      session.status !== 'completed' ||
+      session.expiresAt <= input.now ||
+      !pendingExpiresAt ||
+      pendingExpiresAt <= input.now
+    ) {
+      throw assignmentError(
+        'ASSIGNMENT_MEDIA_NOT_READY',
+        '媒体上传会话已失效或不属于当前作业'
+      );
+    }
+    pendingAssetIds.push(asset.id);
+  }
+  return pendingAssetIds;
+}
+
 async function insertVersion(
   tx: any,
   input: {
@@ -169,6 +267,8 @@ async function insertVersion(
     changeNote: string | null;
     createdBy: string;
     mediaRefs: MediaAssetReference[];
+    pendingAssetIds?: string[];
+    now?: Date;
   }
 ) {
   const [maxRow] = await tx
@@ -201,14 +301,26 @@ async function insertVersion(
   }
   // Frozen spec §10/§14: binding clears the pending TTL so the asset is no
   // longer counted as "in flight" for the upload quota.
-  const boundAssetIds = input.mediaRefs.map((ref) => ref.assetId);
-  if (boundAssetIds.length) {
-    await tx
+  const pendingAssetIds = input.pendingAssetIds || [];
+  if (pendingAssetIds.length) {
+    const claimedAt = input.now || new Date();
+    const claimed = await tx
       .update(mediaAsset)
-      .set({ pendingExpiresAt: null, updatedAt: new Date() })
+      .set({ pendingExpiresAt: null, updatedAt: claimedAt })
       .where(
-        and(inArray(mediaAsset.id, boundAssetIds), isNull(mediaAsset.deletedAt))
+        and(
+          inArray(mediaAsset.id, pendingAssetIds),
+          gt(mediaAsset.pendingExpiresAt, claimedAt),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .returning({ id: mediaAsset.id });
+    if (claimed.length !== pendingAssetIds.length) {
+      throw assignmentError(
+        'ASSIGNMENT_MEDIA_NOT_READY',
+        '媒体上传会话已失效，请重新上传'
       );
+    }
   }
   return { versionId, versionNo };
 }
@@ -500,6 +612,13 @@ export async function updateAssignment(input: {
         actorId: input.actorId,
         requireReady: true,
       });
+      const now = new Date();
+      const pendingAssetIds = await assertAssignmentMediaScope(tx, {
+        assignmentId: input.assignmentId,
+        actorId: input.actorId,
+        assets,
+        now,
+      });
       const created = await insertVersion(tx, {
         assignmentId: input.assignmentId,
         name,
@@ -507,6 +626,8 @@ export async function updateAssignment(input: {
         changeNote: input.changeNote?.trim() || null,
         createdBy: input.actorId,
         mediaRefs,
+        pendingAssetIds,
+        now,
       });
       newVersionId = created.versionId;
       await tx
@@ -626,6 +747,12 @@ export async function publishAssignment(input: {
       actorId: input.actorId,
       requireReady: true,
     });
+    await assertAssignmentMediaScope(tx, {
+      assignmentId: input.assignmentId,
+      actorId: input.actorId,
+      assets,
+      now: new Date(),
+    });
 
     await tx
       .update(assignment)
@@ -681,6 +808,19 @@ export async function restoreAssignmentVersion(input: {
     }
     // Spec §3: restoring copies the old version; pointers never move backwards.
     const mediaRefs = extractAssetReferences(source.contentDoc);
+    const assets = await loadMediaAssetsByRefs(tx, mediaRefs);
+    assertMediaReferences({
+      refs: mediaRefs,
+      assets,
+      actorId: input.actorId,
+      requireReady: true,
+    });
+    await assertAssignmentMediaScope(tx, {
+      assignmentId: input.assignmentId,
+      actorId: input.actorId,
+      assets,
+      now: new Date(),
+    });
     const created = await insertVersion(tx, {
       assignmentId: input.assignmentId,
       name: source.name,

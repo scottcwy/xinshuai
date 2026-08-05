@@ -49,6 +49,7 @@ export function AssignmentWorkspace({
 }) {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const [editorRevision, setEditorRevision] = useState(0);
   const [doc, setDoc] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -92,6 +93,7 @@ export function AssignmentWorkspace({
     onSuccess: (submission) => {
       setLastSubmitted(submission);
       setDoc(null);
+      setEditorRevision((current) => current + 1);
       setSubmitError('');
       queryClient.invalidateQueries({
         queryKey: ['learner-assignment-submissions', assignmentId],
@@ -197,6 +199,7 @@ export function AssignmentWorkspace({
           </label>
           <div className="mt-2">
             <AssignmentEditor
+              key={editorRevision}
               scene="learner-submission"
               value={doc}
               onChange={setDoc}

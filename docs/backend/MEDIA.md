@@ -122,7 +122,7 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 管理媒体无引用时先软删除，再在同一 DELETE 请求中删除 source 与该资产 HLS 前缀对象；清理失败保留软删除记录并告警，重复 DELETE 幂等重试对象清理。
 - 视频清理按 `media/hls/{assetId}/` 前缀列举并删除 manifest 与全部分片，同时删除数据库记录的源对象，避免只依赖 `manifest_key` 遗漏残片。
 - 单次上传请求和 Worker 单任务结束时会清理临时文件；超过 24 小时的全局临时目录清理需要外部 scheduler 或显式维护任务，仓库没有每日 sweep。
-- 未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`，目标语义是 24 小时后由清理任务删除；当前没有 pending 附件 sweep。绑定 submission 时只写数据库关系并清除到期时间，不复制或移动 R2 对象。绑定和清除与 submission 创建处于同一事务。
+- 遗留未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`；它们没有 assignment scope，不能再绑定作业版本或提交。清理 service 会在 24 小时后对未引用资产执行软删除和对象删除，生产调度由外部 scheduler 负责。作业提交只认领 `assignment-media/{userId}/` 资产，并在同一事务写入 submission 与附件关系、清除到期时间。
 - 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
 
