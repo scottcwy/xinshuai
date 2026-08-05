@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { afterEach, describe } from 'node:test';
+import test, { after, afterEach, describe } from 'node:test';
 
 import {
   createBarrier,
@@ -212,7 +212,7 @@ if (!isBackendTestRuntime) {
     await import('../../src/modules/media/management-service.ts');
   const { issueAdminPlaybackToken } =
     await import('../../src/modules/media/playback-service.ts');
-  const { db } = await import('../../src/core/db/index.ts');
+  const { closeDb, db } = await import('../../src/core/db/index.ts');
   const { envConfigs } = await import('../../src/config/index.ts');
   const { mediaAsset, mediaJob, systemAlert } =
     await import('../../src/config/db/schema.ts');
@@ -221,6 +221,10 @@ if (!isBackendTestRuntime) {
   const { MEDIA_MAX_JOB_ATTEMPTS } =
     await import('../../src/modules/media/policy.ts');
   const fakeProbeVideoSource = createFakeFfprobeInspector().inspect;
+
+  after(async () => {
+    await closeDb();
+  });
 
   // Helper: seed a processing video asset with a pending job
   async function seedVideoJob(options = {}) {
