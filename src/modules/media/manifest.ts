@@ -1,8 +1,8 @@
 import {
   assertKeyBucketClass,
-  mediaJobSegmentObjectKey,
-  mediaManifestObjectKey,
+  mediaHlsObjectPrefixForManifest,
   mediaSegmentObjectKey,
+  mediaSegmentObjectKeyForManifest,
 } from './keys';
 import {
   createR2SignedGetUrl,
@@ -82,16 +82,9 @@ function assertHlsKeys(input: {
       '媒体 manifest 对象 Key 无效'
     );
   }
-  const legacyManifestKey = mediaManifestObjectKey(input.assetId);
-  const generationPrefix = `media/hls/${input.assetId}/job-`;
-  const generationSuffix = /\/attempt-[1-9]\d*\/index\.m3u8$/;
-  if (
-    input.manifestKey !== legacyManifestKey &&
-    !(
-      input.manifestKey.startsWith(generationPrefix) &&
-      generationSuffix.test(input.manifestKey)
-    )
-  ) {
+  try {
+    mediaHlsObjectPrefixForManifest(input.assetId, input.manifestKey);
+  } catch {
     throw manifestError(
       'MEDIA_HLS_MANIFEST_KEY_INVALID',
       '媒体 manifest 对象 Key 与资产不一致'
@@ -139,7 +132,11 @@ export async function assertHlsObjectSet(input: {
         segmentName,
         exists: await input.objectStore.headObject({
           bucketClass: 'private-business',
-          key: mediaJobSegmentObjectKey(input.manifestKey, segmentName),
+          key: mediaSegmentObjectKeyForManifest(
+            input.assetId,
+            input.manifestKey,
+            segmentName
+          ),
         }),
       }))
     );
@@ -213,13 +210,14 @@ export async function rewriteHlsManifest(input: {
       continue;
     }
     const segmentName = assertSegmentName(trimmed);
-    rewritten.push(
-      await signSegment(
-        input.manifestKey
-          ? mediaJobSegmentObjectKey(input.manifestKey, segmentName)
-          : mediaSegmentObjectKey(input.assetId, segmentName)
-      )
-    );
+    const segmentKey = input.manifestKey
+      ? mediaSegmentObjectKeyForManifest(
+          input.assetId,
+          input.manifestKey,
+          segmentName
+        )
+      : mediaSegmentObjectKey(input.assetId, segmentName);
+    rewritten.push(await signSegment(segmentKey));
   }
   return rewritten.join('\n');
 }

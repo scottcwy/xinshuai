@@ -81,3 +81,76 @@ test('image upload supports Idempotency-Key replay returning same response', asy
   assert.match(uploadRequests, /state: 'replay'/);
   assert.match(uploadRequests, /status === 'succeeded'/);
 });
+
+test('image client does not report a failed asset as a successful upload', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: 0,
+        message: 'ok',
+        data: {
+          asset: {
+            kind: 'image',
+            status: 'failed',
+            publicUrl: 'https://cdn.example.invalid/image.png',
+            errorMessage: 'MIME mismatch',
+          },
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  try {
+    const { uploadAdminImage } =
+      await import('../../src/lib/media-upload-client.ts');
+    await assert.rejects(
+      () =>
+        uploadAdminImage(
+          new File([Buffer.from('not an image')], 'broken.png', {
+            type: 'image/png',
+          })
+        ),
+      /MIME mismatch|上传未完成/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('image client rejects a ready asset with a mismatched MIME or missing ID', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: 0,
+        message: 'ok',
+        data: {
+          asset: {
+            id: '',
+            kind: 'image',
+            status: 'ready',
+            mimeType: 'image/jpeg',
+            publicUrl: 'https://cdn.example.invalid/image.png',
+          },
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  try {
+    const { uploadAdminImage } =
+      await import('../../src/lib/media-upload-client.ts');
+    await assert.rejects(
+      () =>
+        uploadAdminImage(
+          new File([Buffer.from('not an image')], 'broken.png', {
+            type: 'image/png',
+          })
+        ),
+      /上传未完成/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

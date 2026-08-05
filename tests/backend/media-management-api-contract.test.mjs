@@ -116,3 +116,30 @@ test('media detail locks the asset while reconciling HLS readiness', async () =>
   assert.match(detailBody, /getMediaAssetOrThrow\(tx, assetId, true\)/);
   assert.match(detailBody, /reconcileReadyVideoAsset\(asset, undefined, tx\)/);
 });
+
+test('media job retry clears stale database state before creating the replacement', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  const retry = service.slice(
+    service.indexOf('export async function retryMediaJob')
+  );
+  assert.match(retry, /manifestKey:\s*null/);
+  assert.match(retry, /replacementJobId/);
+  assert.doesNotMatch(retry, /deleteMediaAssetStorage/);
+});
+
+test('media deletion removes the complete HLS prefix and has retryable cleanup', async () => {
+  const [service, r2] = await Promise.all([
+    read('src/modules/media/management-service.ts'),
+    read('src/modules/media/r2.ts'),
+  ]);
+  const storageDelete = service.slice(
+    service.indexOf('export async function deleteMediaAssetStorage'),
+    service.indexOf('function activeRoleCondition')
+  );
+  assert.match(storageDelete, /listObjectKeys/);
+  assert.match(storageDelete, /mediaManifestObjectKey/);
+  assert.match(storageDelete, /hlsPrefix/);
+  assert.match(storageDelete, /filter\(belongsToAsset\)/);
+  assert.match(service, /export async function cleanupDeletedMediaAssets/);
+  assert.match(r2, /export async function listR2ObjectKeys/);
+});

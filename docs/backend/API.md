@@ -409,7 +409,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 `id, title, category, excerpt, coverAssetId, accessPolicy`；`accessPolicy` 只能为
 `free/restricted`。`coverAssetId` 仅为公开资源实体 ID，接口不返回 URL。
 
-`GET /api/public/courses/:courseId` 只返回已发布课程的公开介绍和目录摘要：
+`GET /api/public/courses/:courseId[?courseVersionId=:courseVersionId]` 只返回已发布课程的公开介绍和目录摘要。传入 `courseVersionId` 时，接口固定读取该课程的历史发布快照；版本不存在、归属其他课程或快照损坏时拒绝投影内容：
 
 ```json
 {
@@ -419,6 +419,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   "excerpt": "公开简介",
   "coverAssetId": null,
   "accessPolicy": "restricted",
+  "courseVersionId": "course-version-id",
   "chapters": [
     {
       "id": "chapter-id",
@@ -436,6 +437,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   ]
 }
 ```
+
+`courseVersionId` 是课程目录、课程小节和独立作业入口复用的发布版本锚点。
 
 目录摘要不包含小节描述、`contentHtml`、`assignmentId`、作业答案、`videoAssetId`、
 `accessDays`、永久媒体 URL、HLS 地址或播放 token。不存在、未发布或已软删除的课程统一返回
@@ -478,7 +481,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节的 `PATCH` 通过 `sortOrder` 维护顺序，`DELETE` 为软删除；删除章节会在同一事务中软删除其有效小节。四个写请求都必须携带 `expectedDraftVersion`，冲突返回 `409 VERSION_CONFLICT`。
 
-小节专用的 `GET/PUT /api/admin/lessons/:lessonId/assignments` 已提供 M:N 整体替换接口；但当前课程详情的普通小节新增/编辑仍读写 legacy `lesson.assignmentId`，管理端尚未把 `assignmentIds[]` 作为唯一编辑来源。迁移完成前，不能把 legacy 字段描述成仅供数据库迁移使用。
+小节专用的 `GET/PUT /api/admin/lessons/:lessonId/assignments` 已提供 M:N 整体替换接口；GET 返回 `{ lessonId, assignmentIds, updatedAt }`，PUT 必须回传 GET 得到的 `expectedUpdatedAt`，服务端在同一事务中按该版本条件更新，版本已变化返回 `409 VERSION_CONFLICT`，避免并发整体替换丢更新。但当前课程详情的普通小节新增/编辑仍读写 legacy `lesson.assignmentId`，管理端尚未把 `assignmentIds[]` 作为唯一编辑来源。迁移完成前，不能把 legacy 字段描述成仅供数据库迁移使用。
 
 发布态课程的 PATCH、软删除、章节/小节新增、修改、删除和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
 
@@ -700,7 +703,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - `POST …/publish` 将 `published_version_id` 指向当前版本（可带 `expectedCurrentVersionId`）；`POST …/versions/:versionId/restore` 把历史版本复制为新的当前草稿版本，不回写旧行。
 - 媒体必须出现在正文具体位置；保存时服务端遍历规范化后的 `contentDoc`，按首次出现顺序提取并去重 `assetId`（客户端附件列表不是安全真源）。每版本/每次提交：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB（仅 MP4/WebM）；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB（仅 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV）。保存、发布与提交前必须确认每个资产存在、`ready`、类型匹配且可被当前业务主体引用。
 - 调度字段 `availableFrom / dueAt / maxAttempts` 存于 assignment 行；`availableFrom` 不得晚于 `dueAt`。
-- 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds }`，`PUT` 以整体替换语义写入，只接受同课程作业。
+- 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds, updatedAt }`，`PUT` 以整体替换语义写入并必须携带 `expectedUpdatedAt`；版本冲突返回 `409 VERSION_CONFLICT`，只接受同课程作业。
 - 创建、修改、发布、恢复、删除和绑定变更均写审计。
 
 当前实现限制：作业 `publish` 只推进 Assignment 的 `publishedVersionId`，不会推进所属课程 `draftVersion` 或生成新的 `course_version`；已发布课程的学员读取仍以已有课程快照为准。快照加载会校验课程版本、快照根、章节、小节、作业和作业版本的完整归属图；同一快照中同一作业的版本与调度事实必须一致。引用图损坏统一 fail closed 为 `500 COURSE_SNAPSHOT_INVALID`。
@@ -784,8 +787,8 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 
 作业媒体分两类通道（frozen spec §9/§10）：
 
-- 非视频（图片、PDF、普通附件）：浏览器 `multipart/form-data` 上传到 `POST /api/admin/courses/:courseId/assignments/:assignmentId/media`（管理端，需要 `assignments.write` + 课程对象权限）或 `POST /api/me/assignments/:assignmentId/media`（学员端，需要已发布作业、有效资格且未到开放时间）。服务端流式落盘校验真实 MIME、ClamAV、扩展名与大小，写入 `media_asset`（`private-business`，Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`），创建 `media_upload_session(completed)` 并返回 `{ asset: { id, kind, originalName, mimeType, sizeBytes, status } }`。
-- 视频（MP4/WebM）：严格走 COS 分片直传，Node 不接收视频字节、不保存视频临时文件。流程：`POST …/media/video/authorize`（请求体 `{ filename, mimeType, sizeBytes }`）→ 服务端校验登录、业务权限、扩展名/MIME/声明大小与业务归属，创建 `media_upload_session(pending)` 与 `media_asset(processing)`，生成确定性 Key，签发仅绑定该 Bucket + 该 Key 的短期 STS 临时凭据（默认 2 小时，不暴露永久 SecretId/SecretKey）；授权时服务端断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；浏览器用腾讯 COS 官方 SDK 分片上传（建议 8 MB 分片、并发 3，SDK 可刷新凭据）；上传完成 `POST …/media/video/confirm`（`{ sessionId }`）→ 服务端对预期 Key 执行 HEAD，核对存在、大小与 Content-Type 后把资产置为 `ready`、会话置为 `completed`；失败或取消 `POST …/media/video/cancel`（`{ sessionId, reason? }`）终止会话并软删除预留资产。授权、确认、取消都写审计，审计不含文件内容或临时 URL。
+- 非视频（图片、PDF、普通附件）：浏览器 `multipart/form-data` 上传到 `POST /api/admin/courses/:courseId/assignments/:assignmentId/media`（管理端，需要 `assignments.write` + 课程对象权限）或 `POST /api/me/assignments/:assignmentId/media`（学员端，需要已发布作业、有效资格且未到开放时间）。服务端流式落盘校验真实 MIME、ClamAV、扩展名与大小，写入 `media_asset`（`private-business`，Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`），创建 `media_upload_session(completed)` 并返回 `{ asset: { id, kind, originalName, mimeType, sizeBytes, status } }`。客户端只有在 `kind`、`mimeType` 与 `status=ready` 一致时才将上传项标记为成功。
+- 视频（MP4/WebM）：严格走 COS 分片直传，Node 不接收视频字节、不保存视频临时文件。流程：`POST …/media/video/authorize`（请求体 `{ filename, mimeType, sizeBytes }`）→ 服务端校验登录、业务权限、扩展名/MIME/声明大小与业务归属、`COS_BUCKET/COS_REGION` 及私有 Bucket 一致性，先签发仅绑定该 Bucket + 该 Key 的短期 STS 临时凭据（默认 2 小时，不暴露永久 SecretId/SecretKey），STS 成功后才创建 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回 `503 COS_STS_UNAVAILABLE`，不写入上传会话或资产。授权时服务端断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；浏览器用腾讯 COS 官方 SDK 分片上传（建议 8 MB 分片、并发 3，SDK 可刷新凭据）；上传完成 `POST …/media/video/confirm`（`{ sessionId }`）→ 服务端对预期 Key 执行 HEAD，核对存在、大小与 Content-Type 后把资产置为 `ready`、会话置为 `completed`；HEAD、大小或 MIME 不匹配时会话置为 `failed/expired`，资产置为 `failed` 并软删除，不能返回成功。失败或取消 `POST …/media/video/cancel`（`{ sessionId, reason? }`）会终止会话、软删除预留资产并尝试删除 COS 源对象，删除失败由 Worker 每日清理重试。授权、确认、取消都写审计，审计不含文件内容或临时 URL。
 - 同一作业作用域上传额度：视频与图片/附件各最多 5 个在途/已完成会话；最终数量与大小在保存/提交时从正文引用再次校验。
 
 媒体读取：`POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/access`（`assignments.read` + 课程对象权限）与 `POST /api/me/assignments/:assignmentId/media/:assetId/access`（学员本人资格 + 发布版本/本人提交引用）返回 `{ url, disposition, expiresAt, mimeType, kind }`，签名 URL 默认 10 分钟、可请求 `{ disposition: "download" }`；不写入数据库、日志或正文。批改页与学员提交页的内嵌播放使用原生 `<video controls playsInline preload="metadata">` + 短期 inline URL；播放失败保留下载兜底，不接入转码。
@@ -901,11 +904,11 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `GET /api/admin/media-assets` 需要 `media.read`，支持 `page, pageSize, kind=image|video, status=processing|ready|failed, createdBy`，按 `createdAt DESC, id DESC` 排序。管理员可读取全部；教师只能读取自己创建的资产，以及当前负责课程已引用资产的只读元数据。列表元素与上传响应中的 asset 字段一致。
 
-`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。课程转码视频在返回详情前会重新确认真实 HLS 对象；确认对象缺失或 manifest 非法时返回 `status=failed`、错误原因和可重试任务历史，不继续返回 `ready`。临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE`，不把资产误降为 `failed`。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。删除与重试先锁定同一资产行，软删除资产不得留下 active job。无引用时先软删除并写 `media.asset_deleted` 审计，再同步删除 source 与该资产 HLS 前缀下的对象；对象清理失败返回 `503 MEDIA_STORAGE_CLEANUP_FAILED` 并写 critical 告警，重复 DELETE 会沿用软删除记录幂等重试清理且不重复审计。
+`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。课程转码视频在返回详情前会重新确认真实 HLS 对象；确认对象缺失或 manifest 非法时返回 `status=failed`、错误原因和可重试任务历史，不继续返回 `ready`。临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE`，不把资产误降为 `failed`。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。删除与重试先锁定同一资产行，软删除资产不得留下 active job。无引用时先软删除并写 `media.asset_deleted` 审计，再同步删除 source 与该资产完整 HLS 前缀；对象清理失败返回 `503 MEDIA_STORAGE_CLEANUP_FAILED` 并写 critical 告警，重复 DELETE 会幂等重试，Worker 也会每日重试软删除资产的对象清理。
 
 `GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
 
-`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing、清空旧 `manifest_key` 并创建新的 pending job，不覆盖旧 job。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计，快速重复请求不会创建重复任务。
+`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing、清空旧 `manifest_key` 并创建新的 pending replacement job，不覆盖旧 job。旧 generation 由原 job 历史和路径可追踪，资产删除时按完整 HLS 前缀清理。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计，快速重复请求不会创建重复任务。
 
 `POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许真实 HLS 对象完整的 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`；processing/failed 或确认对象缺失统一返回 `409 MEDIA_NOT_READY`，不签发无效播放结果。确认性对象损坏会把资产和追加的失败任务历史一并收敛为 `failed`；临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE` 且不修改资产状态。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查；学员和公开案例播放接口执行相同的真实对象确认，已软删除资产不能签发或读取播放结果。
 
@@ -943,7 +946,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - `422`：`MEDIA_MALWARE_DETECTED`。
 - `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
 - `500`：`ASSIGNMENT_UPLOAD_SESSION_CREATE_FAILED`。
-- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_STORAGE_CLEANUP_FAILED, COS_STS_UNAVAILABLE`。
+- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_STORAGE_CLEANUP_FAILED, MEDIA_FFPROBE_UNAVAILABLE, COS_STS_UNAVAILABLE`。
 - `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。

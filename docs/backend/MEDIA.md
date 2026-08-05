@@ -6,7 +6,7 @@
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
 - 课程转码视频的 source Key 保持确定性；每次 Worker 尝试使用 `media/hls/{assetId}/job-{jobId}/attempt-{attempt}/...` 隔离产物，旧 Worker 只能补偿清理自己的 generation。Worker GET 远端 manifest，并 HEAD 确认 source、manifest 和其引用的全部分片后才进入 `ready`；检查失败保留资产错误原因和 `media_job` 历史，不写入 `ready`。读取仍兼容历史 `media/hls/{assetId}/index.m3u8`。
-- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权和附件下载授权已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实对象存储、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。未绑定附件清理、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环；管理媒体软删除后的对象清理由 DELETE 同步执行并支持同端点幂等重试。字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权和附件下载授权已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实对象存储、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。管理媒体 DELETE 同步清理对象，Worker 每日重试软删除资产的失败清理，并清理过期作业上传会话。未绑定通用附件清理、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环。字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 - Submission 绑定时清除 `media_asset.pendingExpiresAt`，并在同一事务内完成附件数量、总大小和重复 ID 校验；该生命周期已实现并有后端回归测试。
 
 ## V1 目标
@@ -17,9 +17,9 @@
 
 frozen spec §8-§10/§13-§14 的作业媒体语义：
 
-- 每个后台 Assignment Version 或每次学员 Submission：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB，仅接受 MP4/WebM；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB，仅接受 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV，明确禁止 ZIP/RAR 等压缩包。历史内容超过新限制时保持只读可访问；再次保存/提交必须满足当前限制。
+- 每个后台 Assignment Version 或每次学员 Submission：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB，仅接受 MP4/WebM；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB，仅接受 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV，明确禁止 ZIP/RAR 等压缩包。MIME、真实文件签名与扩展名必须匹配（例如 `video/mp4` 只接受 `.mp4`，`text/plain` 只接受 `.txt`）；历史内容超过新限制时保持只读可访问，再次保存/提交必须满足当前限制。
 - 图片、PDF、附件继续走 Node 流式上传（`multipart/form-data`，ClamAV + 真实 MIME 校验，服务端决定 Bucket 与 Key），返回 `assetId` 而非永久 URL。
-- 视频严格走腾讯 COS 分片直传：授权接口签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件、不接入转码；确认接口对预期 Key 执行 HEAD，核对对象存在、大小与 Content-Type 后才把资产置为 `ready`。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
+- 视频严格走腾讯 COS 分片直传：授权接口先校验 `COS_BUCKET/COS_REGION`、私有 Bucket 一致性并签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），STS 成功后才写入 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回可恢复的 `503 COS_STS_UNAVAILABLE`，不留下持久化预留状态。浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件、不接入转码；确认接口对预期 Key 执行 HEAD，核对对象存在、大小与 Content-Type 后才把资产置为 `ready`。HEAD 失败、大小或 MIME 不匹配时会话和资产同步进入失败状态，资产清除 `manifestKey` 并软删除，不能显示为成功。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
 - 作业媒体对象 Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`，由服务端生成并绑定上传者与资产 ID，不可覆盖、不可目录穿越、不可跨用户伪造。
 - 媒体引用以 `media_asset` 为真源；正文只保存 `assetId` 与展示属性。草稿、发布版本、历史版本与 Submission 引用的资产不可删除（删除返回 `409 RESOURCE_IN_USE`）；移除编辑器节点只影响下一次保存产生的新版本。
 - 私有资产读取一律使用短期签名 URL（默认 10 分钟），播放用原生 `<video controls playsInline preload="metadata">`，播放失败保留下载兜底。
@@ -107,14 +107,15 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - Worker 每 3 秒查询可领取任务，使用 `FOR UPDATE SKIP LOCKED`。
 - 领取时写 `lease_owner` 和 `lease_expires_at`，每 30 秒续租，初始租约 2 分钟。
 - 单任务最长运行 2 小时，超时终止 FFmpeg 并进入重试。
-- 自动最多尝试 3 次；人工重试创建新的 `pending` 任务记录，不覆盖原失败记录；连续点击在存在 active job 时复用该任务。
+- 自动最多尝试 3 次；人工重试清空资产旧 manifest 和错误字段，创建新的 pending replacement job，不覆盖原失败任务记录；连续点击在存在 active job 时复用该任务。
+- 每次租约执行使用独立的 `media/hls/{assetId}/job-{jobId}/attempt-{attempt}/` 输出前缀；只有持有未过期租约的 Worker 可以发布 `manifestKey`。失去租约的 Worker 只清理自己的 generation，不能覆盖或删除接管 Worker 的 HLS 对象。读取兼容历史无 generation 路径和随机 attempt 路径。
 - `running` 任务必须同时有非空 `lease_owner` 和未过期 `lease_expires_at`；进入 `pending/succeeded/failed` 时清理租约。
 - 目标运维语义是 Worker 超过 2 分钟无心跳时生成系统告警和邮件通知；当前 Worker 只会定期写入 `worker_heartbeat`，stale 检测、告警和邮件通知尚未在仓库内接线。
 - FFmpeg 输出配置固定为本文单码率规格；单实例并发为 1，不根据队列长度自动扩容。
 
 ## 删除和清理
 
-以下是冻结的清理语义。管理媒体已实现引用检查、软删除、同步对象清理、幂等重试和失败告警；其他到期资源仍没有完整 cleanup scheduler，生产环境必须显式调度并验证幂等、重试和告警。
+以下是冻结的清理语义。管理媒体已实现引用检查、软删除、同步对象清理、幂等重试和失败告警；长驻 Worker 每日重试失败的软删除清理，并处理过期作业上传会话。通用附件、全局临时目录和告警检测仍需要外部 scheduler。
 
 - 删除前检查课程小节、案例、站点内容、团队、品牌、社交账号和提交附件引用。
 - 有引用时返回 `409 RESOURCE_IN_USE`，不自动解除业务关系。

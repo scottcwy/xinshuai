@@ -96,6 +96,7 @@ async function getActiveLessonWithCourse(query: any, lessonId: string) {
       chapterId: chapter.id,
       courseId: chapter.courseId,
       legacyAssignmentId: lesson.assignmentId,
+      updatedAt: lesson.updatedAt,
     })
     .from(lesson)
     .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
@@ -837,7 +838,7 @@ export async function softDeleteAssignment(input: {
 }
 
 export async function listLessonAssignmentIds(lessonId: string) {
-  await getActiveLessonWithCourse(db(), lessonId);
+  const target = await getActiveLessonWithCourse(db(), lessonId);
   const rows = await db()
     .select({ assignmentId: lessonAssignment.assignmentId })
     .from(lessonAssignment)
@@ -852,12 +853,14 @@ export async function listLessonAssignmentIds(lessonId: string) {
   return {
     lessonId,
     assignmentIds: rows.map((row: any) => row.assignmentId),
+    updatedAt: target.updatedAt.toISOString(),
   };
 }
 
 export async function updateLessonAssignments(input: {
   lessonId: string;
   assignmentIds: unknown;
+  expectedUpdatedAt: unknown;
   actorId: string;
   auditContext?: AssignmentAuditContext;
 }) {
@@ -869,6 +872,16 @@ export async function updateLessonAssignments(input: {
     throw assignmentError('LESSON_ASSIGNMENT_INVALID', '作业绑定列表无效');
   }
   const assignmentIds = input.assignmentIds as string[];
+  if (
+    typeof input.expectedUpdatedAt !== 'string' ||
+    Number.isNaN(new Date(input.expectedUpdatedAt).valueOf())
+  ) {
+    throw assignmentError(
+      'VALIDATION_ERROR',
+      'expectedUpdatedAt 必须是有效的时间版本'
+    );
+  }
+  const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
 
   return db().transaction(async (tx: any) => {
     const target = await getActiveLessonWithCourse(tx, input.lessonId);
@@ -896,6 +909,25 @@ export async function updateLessonAssignments(input: {
           );
         }
       }
+    }
+
+    const now = new Date();
+    const [claimed] = await tx
+      .update(lesson)
+      .set({ updatedAt: now })
+      .where(
+        and(
+          eq(lesson.id, input.lessonId),
+          eq(lesson.updatedAt, expectedUpdatedAt),
+          isNull(lesson.deletedAt)
+        )
+      )
+      .returning({ id: lesson.id });
+    if (!claimed) {
+      throw assignmentError(
+        'VERSION_CONFLICT',
+        '小节作业绑定已被其他操作修改，请刷新后重试'
+      );
     }
 
     const before = await tx
@@ -934,7 +966,7 @@ export async function updateLessonAssignments(input: {
     }
     await tx
       .update(lesson)
-      .set({ assignmentId: legacyAssignmentId })
+      .set({ assignmentId: legacyAssignmentId, updatedAt: now })
       .where(eq(lesson.id, input.lessonId));
 
     await tx.insert(auditLog).values({
@@ -951,7 +983,12 @@ export async function updateLessonAssignments(input: {
       ip: input.auditContext?.ip || null,
       userAgent: input.auditContext?.userAgent || null,
     });
-    return { lessonId: input.lessonId, assignmentIds, legacyAssignmentId };
+    return {
+      lessonId: input.lessonId,
+      assignmentIds,
+      legacyAssignmentId,
+      updatedAt: now.toISOString(),
+    };
   });
 }
 

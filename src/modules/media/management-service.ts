@@ -311,11 +311,21 @@ export async function deleteMediaAssetStorage(
     } catch {
       return false;
     }
-    if (key.startsWith('media/source/')) {
-      return key.startsWith(`media/source/${asset.id}/`);
+    const segments = key.split('/');
+    if (segments[0] === 'media') {
+      return (
+        (segments[1] === 'source' || segments[1] === 'hls') &&
+        segments[2] === asset.id
+      );
     }
-    if (key.startsWith('media/hls/')) return key.startsWith(hlsPrefix);
-    return key.split('/').includes(asset.id);
+    if (
+      segments[0] === 'attachments' ||
+      segments[0] === 'assignment-media' ||
+      segments[0] === 'site'
+    ) {
+      return segments[2] === asset.id;
+    }
+    return false;
   };
   const knownKeys = [asset.sourceKey, asset.manifestKey].filter(
     (key): key is string =>
@@ -345,6 +355,34 @@ export async function deleteMediaAssetStorage(
     )
   );
   if (listError) throw listError;
+}
+
+/** Retries cleanup for soft-deleted assets after a synchronous DELETE failure. */
+export async function cleanupDeletedMediaAssets(input: {
+  now?: Date;
+  onError?: (error: unknown) => void;
+}) {
+  const now = input.now || new Date();
+  const errors: unknown[] = [];
+  const assets = await db()
+    .select()
+    .from(mediaAsset)
+    .where(isNotNull(mediaAsset.deletedAt))
+    .orderBy(asc(mediaAsset.updatedAt), asc(mediaAsset.id))
+    .limit(500);
+  for (const asset of assets) {
+    try {
+      await deleteMediaAssetStorage(asset);
+      await db()
+        .update(mediaAsset)
+        .set({ manifestKey: null, updatedAt: now })
+        .where(eq(mediaAsset.id, asset.id));
+    } catch (error) {
+      errors.push(error);
+      input.onError?.(error);
+    }
+  }
+  return { errors };
 }
 
 function activeRoleCondition(now: Date) {

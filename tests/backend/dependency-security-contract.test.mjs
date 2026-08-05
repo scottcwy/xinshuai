@@ -49,17 +49,17 @@ test('transitive dependencies are pinned to compatible patched security versions
   const packageJson = await readPackageJson();
   const overrides = packageJson.pnpm?.overrides ?? {};
 
-  assert.equal(overrides['fast-uri'], '3.1.4');
-  assert.equal(overrides['ip-address'], '10.1.1');
+  assert.equal(overrides['fast-uri'], '3.1.5');
+  assert.equal(overrides['ip-address'], '10.3.1');
   assert.equal(overrides.hono, '4.12.30');
   assert.equal(overrides.qs, '6.15.2');
-  assert.equal(overrides['brace-expansion'], '5.0.8');
+  assert.equal(overrides['brace-expansion'], '5.0.9');
   assert.equal(overrides['js-yaml'], '4.3.0');
   assert.equal(overrides['kysely@^0.28.12'], '0.28.17');
   assert.equal(overrides['linkify-it'], '5.0.2');
   assert.equal(overrides.next, '16.2.6');
   assert.equal(overrides.postcss, '8.5.18');
-  assert.equal(overrides.undici, '7.28.0');
+  assert.equal(overrides.undici, '7.29.0');
   assert.equal(overrides.sharp, '0.35.0');
   assert.equal(overrides.ws, '8.21.0');
 });

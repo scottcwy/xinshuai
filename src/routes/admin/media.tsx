@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Filter, Info, Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -57,7 +62,55 @@ function parseMediaTitle(value: string) {
   return result.data;
 }
 
+type AdminMediaUploadResult = {
+  asset?: {
+    id?: unknown;
+    kind?: unknown;
+    status?: unknown;
+    mimeType?: unknown;
+    errorCode?: unknown;
+    errorMessage?: unknown;
+  };
+};
+
+function normalizeMediaMime(value: unknown) {
+  return typeof value === 'string'
+    ? value.split(';', 1)[0].trim().toLowerCase()
+    : '';
+}
+
+function assertMediaUploadAccepted(
+  result: AdminMediaUploadResult,
+  expectedKind: 'image' | 'video',
+  expectedMimeType: string
+) {
+  const asset = result.asset;
+  const acceptedStatuses =
+    expectedKind === 'video' ? ['processing', 'ready'] : ['ready'];
+  const normalizedExpectedMime = normalizeMediaMime(expectedMimeType);
+  const normalizedResponseMime = normalizeMediaMime(asset?.mimeType);
+  if (
+    typeof asset?.id !== 'string' ||
+    !asset.id ||
+    asset?.kind !== expectedKind ||
+    typeof asset.status !== 'string' ||
+    !acceptedStatuses.includes(asset.status) ||
+    !normalizedExpectedMime ||
+    normalizedResponseMime !== normalizedExpectedMime
+  ) {
+    const message =
+      typeof asset?.errorMessage === 'string'
+        ? asset.errorMessage
+        : typeof asset?.errorCode === 'string'
+          ? asset.errorCode
+          : '媒体上传未完成，请检查文件类型后重试';
+    throw new Error(message);
+  }
+  return result;
+}
+
 function MediaPage() {
+  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite = permissionsQuery.data?.hasPermission('media.write') ?? false;
   const [page, setPage] = useState(1);
@@ -92,8 +145,16 @@ function MediaPage() {
     invalidateAfterMutation: invalidate,
     retryWrite,
   } = useAdminWriteFeedback({
-    reloadKeys: [['admin-media-assets']],
-    invalidateKeys: [['admin-media-assets']],
+    reloadKeys: [
+      ['admin-media-assets'],
+      ['admin-media-jobs'],
+      ['admin-operations-media'],
+    ],
+    invalidateKeys: [
+      ['admin-media-assets'],
+      ['admin-media-jobs'],
+      ['admin-operations-media'],
+    ],
     onReloadAfterConflict: () => {
       uploadMutation.reset();
       editMutation.reset();
@@ -149,9 +210,13 @@ function MediaPage() {
       body.append('file', input.file);
       body.append('kind', input.kind);
       body.append('title', parsedTitle);
-      return apiPost('/api/admin/media-assets', body, {
-        headers: { 'Idempotency-Key': input.idempotencyKey },
-      });
+      return assertMediaUploadAccepted(
+        await apiPost<AdminMediaUploadResult>('/api/admin/media-assets', body, {
+          headers: { 'Idempotency-Key': input.idempotencyKey },
+        }),
+        input.kind,
+        input.file.type
+      );
     },
     onSuccess: () => {
       toast.success('媒体上传已提交');
@@ -175,11 +240,14 @@ function MediaPage() {
         }
       );
     },
-    onSuccess: () => {
+    onSuccess: (_result, input) => {
       toast.success('媒体标题已更新');
       setEditingAsset(null);
       clearFeedback();
       invalidate();
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-media-asset', input.id],
+      });
     },
     onError: handleWriteError,
   });
@@ -187,12 +255,16 @@ function MediaPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) =>
       apiDelete(`/api/admin/media-assets/${encodeURIComponent(id)}`),
-    onSuccess: () => {
+    onSuccess: (_result, id) => {
       toast.success('媒体资产已删除');
       setDeletingAsset(null);
       setDeleteConfirmText('');
       clearFeedback();
       invalidate();
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-media-asset', id],
+      });
+      if (selectedAsset?.id === id) setSelectedAsset(null);
     },
     onError: handleWriteError,
   });

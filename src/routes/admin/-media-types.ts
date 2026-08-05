@@ -98,6 +98,25 @@ export function normalizeAdminMediaJob(input: unknown): AdminMediaJob {
   };
 }
 
+export function assertRetryMediaJobResponse(
+  input: unknown,
+  expectedAssetId: string
+) {
+  const job = normalizeAdminMediaJob(input);
+  if (
+    !job.id ||
+    !expectedAssetId ||
+    job.assetId !== expectedAssetId ||
+    job.kind !== 'transcode' ||
+    (job.status !== 'pending' && job.status !== 'running') ||
+    !Number.isInteger(job.attempts) ||
+    job.attempts < 0
+  ) {
+    throw new Error('媒体任务重试响应无效');
+  }
+  return job;
+}
+
 export function normalizeAdminMediaJobList(input: unknown): {
   items: AdminMediaJob[];
   total: number;

@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { sql } from 'drizzle-orm';
 
 import {
+  assertDedicatedDatabaseTestRuntime,
   Barrier,
   createTestClient,
   dropTestSchema,
@@ -28,6 +29,7 @@ process.env.AUTH_SECRET = 'test-secret-inquiry';
 process.env.VITE_APP_URL = 'http://localhost:3000';
 process.env.TURNSTILE_SECRET = 'test-turnstile-secret';
 process.env.TURNSTILE_EXPECTED_HOSTNAME = 'localhost';
+assertDedicatedDatabaseTestRuntime();
 
 const { db, closeDb } = await import('../../src/core/db/index.ts');
 
@@ -190,9 +192,7 @@ function validInquiryBody(overrides = {}) {
 describe(
   'Phase 2: inquiry concurrency and edge cases',
   {
-    skip: !process.env.DATABASE_URL?.trim()
-      ? 'DATABASE_URL not set - requires real PostgreSQL (pnpm test:edge)'
-      : false,
+    skip: false,
   },
   () => {
     before(async () => {

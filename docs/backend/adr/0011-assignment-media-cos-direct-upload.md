@@ -13,11 +13,10 @@
 ## 决策
 
 1. 视频采用腾讯 COS 官方 SDK 浏览器分片直传：
-   - 服务端 `POST …/media/video/authorize` 创建 `media_upload_session(pending)` + `media_asset(processing)`，
-     生成确定性 Key `assignment-media/{userId}/{assetId}/original.{ext}`，并用 TC3-HMAC-SHA256 调用
-     STS `GetFederationToken` 签发只绑定该 Bucket + 该 Key 的临时凭据（默认 2 小时）；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`，二者必须指向同一私有 Bucket（R2*PRIVATE*\* 是既有 S3 兼容命名，实际指向 COS）。
+   - 服务端 `POST …/media/video/authorize` 先校验 COS 配置，生成确定性 Key `assignment-media/{userId}/{assetId}/original.{ext}`，并用 TC3-HMAC-SHA256 调用
+     STS `GetFederationToken` 签发只绑定该 Bucket + 该 Key 的临时凭据（默认 2 小时）；只有 STS 成功后才创建 `media_upload_session(pending)` + `media_asset(processing)`。授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`，二者必须指向同一私有 Bucket（R2*PRIVATE*\* 是既有 S3 兼容命名，实际指向 COS）；配置缺失或 STS 失败返回可恢复错误，不留下预留状态。
    - 浏览器 `cos-js-sdk-v5` 分片上传（8 MB 分片、并发 3，SDK 按需刷新凭据）。
-   - `POST …/media/video/confirm` 对预期 Key 执行 HEAD（S3 兼容签名），核对存在、大小、Content-Type 后资产置 `ready`。
+   - `POST …/media/video/confirm` 对预期 Key 执行 HEAD（S3 兼容签名），核对存在、大小、Content-Type 后资产置 `ready`；确认失败同步会话和资产失败状态并清理旧 manifest，不得返回成功。
    - `POST …/media/video/cancel` 终止会话并软删除预留资产。
    - Node 不接收视频字节、不保存视频临时文件。
 2. 非视频（图片/PDF/DOCX/XLSX/PPTX/TXT/CSV）继续 Node 流式上传，复用现有 multipart/ClamAV/真实 MIME 校验，

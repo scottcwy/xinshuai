@@ -134,6 +134,21 @@ export async function createR2ListClient(
   };
 }
 
+export async function listR2ObjectKeys(
+  bucketClass: R2BucketClass,
+  prefix: string
+) {
+  if (!prefix.trim()) throw r2Error('R2 对象前缀无效');
+  const client = await createR2ListClient(bucketClass);
+  const result = await paginateAllKeys({
+    fetch: client.fetch,
+    endpoint: client.endpoint,
+    bucket: client.bucket,
+    prefix,
+  });
+  return result.objects.map((object) => object.key);
+}
+
 export const r2ObjectStore: R2ObjectStore = {
   async putObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
@@ -240,21 +255,6 @@ export async function createR2SignedGetUrl(input: R2SignedGetInput) {
     aws: { signQuery: true },
   });
   return signed.url.toString();
-}
-
-export async function listR2ObjectKeys(
-  bucketClass: R2BucketClass,
-  prefix: string
-) {
-  if (!prefix.trim()) throw r2Error('R2 对象前缀无效');
-  const client = await createR2ListClient(bucketClass);
-  const result = await paginateAllKeys({
-    fetch: client.fetch,
-    endpoint: client.endpoint,
-    bucket: client.bucket,
-    prefix,
-  });
-  return result.objects.map((object) => object.key);
 }
 
 export function getPublicAssetUrl(key: string) {

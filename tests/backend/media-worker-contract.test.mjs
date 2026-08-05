@@ -57,3 +57,79 @@ test('media worker records heartbeat and does not expose private lease ownership
   const api = await read('docs/backend/API.md');
   assert.match(api, /不返回 `leaseOwner`/);
 });
+
+test('media worker keeps failed asset state aligned and surfaces coordination errors', async () => {
+  const worker = await read('src/modules/media/worker.ts');
+  const failureHandler = worker.slice(
+    worker.indexOf('async function failMediaJob'),
+    worker.indexOf('export type ProcessMediaWorkerInput')
+  );
+  const processHandler = worker.slice(
+    worker.indexOf('export async function processNextMediaJob'),
+    worker.indexOf('export const MEDIA_WORKER_CLEANUP_INTERVAL_MS')
+  );
+
+  assert.match(failureHandler, /manifestKey:\s*null/);
+  assert.match(
+    failureHandler,
+    /status:\s*finalFailure \? 'failed' : 'processing'/
+  );
+  assert.doesNotMatch(processHandler, /failMediaJob\([\s\S]*?\.catch\(/);
+});
+
+test('media worker clears stale asset errors when re-claiming a retry', async () => {
+  const worker = await read('src/modules/media/worker.ts');
+  const claimHandler = worker.slice(
+    worker.indexOf('export async function claimNextMediaJob'),
+    worker.indexOf('export async function renewMediaJobLease')
+  );
+
+  assert.match(
+    claimHandler,
+    /const \[asset\] = await tx\s+\.update\(mediaAsset\)\s+\.set\(\{\s*(?:manifestKey: null,\s*)?errorCode: null,\s*errorMessage: null/
+  );
+});
+
+test('media worker isolates HLS output per lease attempt and fences completion', async () => {
+  const worker = await read('src/modules/media/worker.ts');
+  const uploadHandler = worker.slice(
+    worker.indexOf('async function uploadHlsOutput'),
+    worker.indexOf('async function completeMediaJob')
+  );
+  const completionHandler = worker.slice(
+    worker.indexOf('async function completeMediaJob'),
+    worker.indexOf('async function failMediaJob')
+  );
+  const processHandler = worker.slice(
+    worker.indexOf('export async function processNextMediaJob'),
+    worker.indexOf('export const MEDIA_WORKER_CLEANUP_INTERVAL_MS')
+  );
+
+  assert.match(uploadHandler, /jobId/);
+  assert.match(uploadHandler, /attempt/);
+  assert.match(uploadHandler, /mediaJobManifestObjectKey/);
+  assert.match(uploadHandler, /uploadedKeys/);
+  assert.match(
+    completionHandler,
+    /gte\(mediaJob\.leaseExpiresAt, input\.now\)/
+  );
+  assert.match(processHandler, /claimed\.job\.id/);
+  assert.match(processHandler, /isLeaseCoordinationError/);
+});
+
+test('daily worker cleanup includes soft-deleted management media', async () => {
+  const worker = await read('src/modules/media/worker.ts');
+  assert.match(worker, /cleanupDeletedMediaAssets/);
+  assert.match(worker, /defaultMediaCleanup/);
+});
+
+test('FFprobe dependency failures are distinct from invalid video streams', async () => {
+  const [worker, upload, resp] = await Promise.all([
+    read('src/modules/media/worker.ts'),
+    read('src/modules/media/upload-service.ts'),
+    read('src/lib/resp.ts'),
+  ]);
+  assert.match(worker, /MEDIA_FFPROBE_UNAVAILABLE/);
+  assert.match(upload, /MEDIA_FFPROBE_UNAVAILABLE/);
+  assert.match(resp, /MEDIA_FFPROBE_UNAVAILABLE:\s*503/);
+});

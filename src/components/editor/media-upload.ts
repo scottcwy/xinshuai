@@ -24,6 +24,24 @@ export const ALLOWED_NON_VIDEO_MIMES = new Set([
   'text/plain',
   'text/csv',
 ]);
+const MIME_EXTENSIONS: Record<string, readonly string[]> = {
+  'video/mp4': ['mp4'],
+  'video/webm': ['webm'],
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/gif': ['gif'],
+  'image/webp': ['webp'],
+  'application/pdf': ['pdf'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': [
+    'docx',
+  ],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': [
+    'pptx',
+  ],
+  'text/plain': ['txt'],
+  'text/csv': ['csv'],
+};
 
 export type UploadScope =
   | { scope: 'admin'; courseId: string; assignmentId: string }
@@ -39,6 +57,87 @@ export type UploadItem = {
   message?: string;
   abort?: AbortController;
 };
+
+type AssignmentUploadResponse = {
+  asset?: {
+    id?: unknown;
+    kind?: unknown;
+    status?: unknown;
+    mimeType?: unknown;
+    errorCode?: unknown;
+    errorMessage?: unknown;
+  };
+};
+
+type AssignmentVideoAuthorization = {
+  sessionId: string;
+  assetId: string;
+  key: string;
+  bucket: string;
+  region: string;
+  credentials: { tmpSecretId: string; tmpSecretKey: string; token: string };
+};
+
+export function assertAssignmentVideoAuthorization(
+  input: unknown
+): AssignmentVideoAuthorization {
+  const value =
+    input && typeof input === 'object' && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const credentials =
+    value.credentials &&
+    typeof value.credentials === 'object' &&
+    !Array.isArray(value.credentials)
+      ? (value.credentials as Record<string, unknown>)
+      : {};
+  const fields = [
+    value.sessionId,
+    value.assetId,
+    value.key,
+    value.bucket,
+    value.region,
+    credentials.tmpSecretId,
+    credentials.tmpSecretKey,
+    credentials.token,
+  ];
+  if (!fields.every((field) => typeof field === 'string' && field.trim())) {
+    throw new Error('视频上传授权响应无效，请重新发起上传');
+  }
+  return input as AssignmentVideoAuthorization;
+}
+
+function normalizeMimeType(value: string) {
+  return value.split(';', 1)[0].trim().toLowerCase();
+}
+
+export function assertAssignmentUploadReady(
+  result: unknown,
+  expected: { kind: 'image' | 'attachment' | 'video'; mimeType: string }
+) {
+  const asset = (result as AssignmentUploadResponse | null)?.asset;
+  const expectedMimeType = normalizeMimeType(expected.mimeType);
+  const responseMimeType =
+    typeof asset?.mimeType === 'string'
+      ? normalizeMimeType(asset.mimeType)
+      : '';
+  if (
+    typeof asset?.id !== 'string' ||
+    !asset.id ||
+    asset.kind !== expected.kind ||
+    asset.status !== 'ready' ||
+    responseMimeType !== expectedMimeType
+  ) {
+    const message =
+      typeof asset?.errorMessage === 'string' && asset.errorMessage.trim()
+        ? asset.errorMessage
+        : typeof asset?.errorCode === 'string' && asset.errorCode.trim()
+          ? asset.errorCode
+          : '媒体上传未完成，请检查文件类型后重试';
+    throw new Error(message);
+  }
+  return asset.id;
+}
 
 export type UploadValidationError = {
   code:
@@ -115,17 +214,23 @@ export function validateAssignmentUploads(
   }
   for (const item of next) {
     const ext = extensionOf(item.file.name);
+    const mimeType = normalizeMimeType(item.file.type);
+    const extensions = MIME_EXTENSIONS[mimeType];
     if (item.kind === 'video') {
       if (
-        !ALLOWED_VIDEO_MIMES.has(item.file.type) &&
-        !ALLOWED_VIDEO_EXTENSIONS.has(ext)
+        !ALLOWED_VIDEO_MIMES.has(mimeType) ||
+        !ALLOWED_VIDEO_EXTENSIONS.has(ext) ||
+        !extensions?.includes(ext)
       ) {
         return {
           code: 'type-not-allowed',
           message: `${item.file.name} 仅支持 MP4/WebM 视频`,
         };
       }
-    } else if (!ALLOWED_NON_VIDEO_MIMES.has(item.file.type)) {
+    } else if (
+      !ALLOWED_NON_VIDEO_MIMES.has(mimeType) ||
+      !extensions?.includes(ext)
+    ) {
       return {
         code: 'type-not-allowed',
         message: `${item.file.name} 格式不支持`,
@@ -149,13 +254,17 @@ async function uploadNonVideo(
 ) {
   const form = new FormData();
   form.append('file', file);
-  const result = await apiPost<{ asset: { id: string } }>(
+  const result = await apiPost<AssignmentUploadResponse>(
     mediaBaseUrl(scope),
     form,
     { headers: { 'Idempotency-Key': crypto.randomUUID() }, signal }
   );
+  const assetId = assertAssignmentUploadReady(result, {
+    kind: file.type.startsWith('image/') ? 'image' : 'attachment',
+    mimeType: file.type,
+  });
   onProgress(100);
-  return result.asset.id;
+  return assetId;
 }
 
 async function uploadVideo(
@@ -165,18 +274,13 @@ async function uploadVideo(
   signal: AbortSignal
 ) {
   const base = mediaBaseUrl(scope);
-  const authorization = await apiPost<{
-    sessionId: string;
-    assetId: string;
-    key: string;
-    bucket: string;
-    region: string;
-    credentials: { tmpSecretId: string; tmpSecretKey: string; token: string };
-  }>(`${base}/video/authorize`, {
-    filename: file.name,
-    mimeType: file.type || 'video/mp4',
-    sizeBytes: file.size,
-  });
+  const authorization = assertAssignmentVideoAuthorization(
+    await apiPost<unknown>(`${base}/video/authorize`, {
+      filename: file.name,
+      mimeType: file.type || 'video/mp4',
+      sizeBytes: file.size,
+    })
+  );
   try {
     await sliceUploadToCos({
       bucket: authorization.bucket,
@@ -186,6 +290,14 @@ async function uploadVideo(
       file,
       onProgress,
       signal,
+    });
+    const result = await apiPost<AssignmentUploadResponse>(
+      `${base}/video/confirm`,
+      { sessionId: authorization.sessionId }
+    );
+    assertAssignmentUploadReady(result, {
+      kind: 'video',
+      mimeType: file.type || 'video/mp4',
     });
   } catch (error) {
     await apiPost(`${base}/video/cancel`, {
@@ -197,9 +309,6 @@ async function uploadVideo(
     }).catch(() => undefined);
     throw error;
   }
-  await apiPost(`${base}/video/confirm`, {
-    sessionId: authorization.sessionId,
-  });
   return authorization.assetId;
 }
 

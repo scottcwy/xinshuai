@@ -241,6 +241,20 @@ describe('manifest segment path validation', () => {
     assert.ok(result.includes('https://cdn.example.com/'));
   });
 
+  test('attempt-scoped manifests sign segments from the published manifest prefix', async () => {
+    const signed = [];
+    await rewriteHlsManifest({
+      manifest: '#EXTM3U\nsegment-00000.ts\n',
+      assetId: 'asset-1',
+      manifestKey: 'media/hls/asset-1/attempt-2/index.m3u8',
+      signSegment: async (key) => {
+        signed.push(key);
+        return `signed:${key}`;
+      },
+    });
+    assert.deepEqual(signed, ['media/hls/asset-1/attempt-2/segment-00000.ts']);
+  });
+
   test('../ traversal in segment name is rejected', async () => {
     const manifest = '#EXTM3U\n../../../etc/passwd\n#EXT-X-ENDLIST';
     await assert.rejects(

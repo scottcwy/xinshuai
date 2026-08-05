@@ -12,12 +12,26 @@ export function makeQueryClient() {
   });
 }
 
-// Fresh client per SSR request (never share cache across users);
-// singleton in the browser so client-side navigation reuses the cache.
-let browserClient: QueryClient | undefined;
+export function authQueryScope(
+  userId: string | null | undefined,
+  sessionPending: boolean
+) {
+  if (sessionPending) return 'session-pending';
+  return userId ? `user:${userId}` : 'anonymous';
+}
 
-export function getQueryClient() {
+// Fresh client per SSR request (never share cache across users);
+// singleton in the browser so client-side navigation reuses the cache for the
+// active authenticated user only.
+let browserClient: QueryClient | undefined;
+let browserScope: string | undefined;
+
+export function getQueryClient(scope = 'anonymous') {
   if (typeof window === 'undefined') return makeQueryClient();
-  if (!browserClient) browserClient = makeQueryClient();
+  if (!browserClient || browserScope !== scope) {
+    browserClient?.clear();
+    browserClient = makeQueryClient();
+    browserScope = scope;
+  }
   return browserClient;
 }

@@ -16,6 +16,7 @@ import { getUuid } from '@/lib/hash';
 
 import { cleanupAssignmentMedia as defaultAssignmentMediaCleanup } from './assignment-upload';
 import { mediaJobManifestObjectKey, mediaJobSegmentObjectKey } from './keys';
+import { cleanupDeletedMediaAssets } from './management-service';
 import { parseHlsSegmentNames, readVerifiedHlsManifest } from './manifest';
 import { assertAutomaticRetryAllowed, MEDIA_MAX_JOB_ATTEMPTS } from './policy';
 import { downloadR2Object, r2ObjectStore, type R2ObjectStore } from './r2';
@@ -71,6 +72,11 @@ function errorMessage(error: unknown) {
   );
 }
 
+function isLeaseCoordinationError(error: unknown) {
+  const code = (error as WorkerError | null)?.code;
+  return code === 'MEDIA_LEASE_REQUIRED' || code === 'MEDIA_STATE_CONFLICT';
+}
+
 function parseProbeRate(value?: string) {
   if (!value || value === '0/0') return null;
   const [numerator, denominator] = value.split('/').map(Number);
@@ -83,8 +89,9 @@ function parseProbeRate(value?: string) {
 export async function probeVideoSource(
   filePath: string
 ): Promise<FfprobeResult> {
+  let stdout: string;
   try {
-    const { stdout } = await execFile(envConfigs.media_ffprobe_path, [
+    ({ stdout } = await execFile(envConfigs.media_ffprobe_path, [
       '-v',
       'error',
       '-select_streams',
@@ -94,7 +101,15 @@ export async function probeVideoSource(
       '-of',
       'json',
       filePath,
-    ]);
+    ]));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM') {
+      throw workerError('MEDIA_FFPROBE_UNAVAILABLE', '视频检测服务暂不可用');
+    }
+    throw workerError('MEDIA_VIDEO_STREAM_MISSING', '文件不包含有效视频流');
+  }
+  try {
     const parsed = JSON.parse(stdout) as ProbeJson;
     const stream = parsed.streams?.find(
       (candidate) => candidate.codec_type === 'video'
@@ -127,7 +142,7 @@ export async function probeVideoSource(
     if ((error as WorkerError)?.code) {
       throw error;
     }
-    throw workerError('MEDIA_VIDEO_STREAM_MISSING', 'FFprobe 校验失败');
+    throw workerError('MEDIA_FFPROBE_UNAVAILABLE', '视频检测服务返回无效结果');
   }
 }
 
@@ -199,7 +214,7 @@ export async function claimNextMediaJob(input: {
     if (!candidate) return null;
     const currentAttempts = Number(candidate.job.attempts || 0);
     if (currentAttempts >= MEDIA_MAX_JOB_ATTEMPTS) {
-      await tx
+      const [failedJob] = await tx
         .update(mediaJob)
         .set({
           status: 'failed',
@@ -215,8 +230,12 @@ export async function claimNextMediaJob(input: {
             eq(mediaJob.id, candidate.job.id),
             eq(mediaJob.status, candidate.job.status)
           )
-        );
-      await tx
+        )
+        .returning({ id: mediaJob.id });
+      if (!failedJob) {
+        throw workerError('MEDIA_STATE_CONFLICT', '媒体任务状态已变化');
+      }
+      const [failedAsset] = await tx
         .update(mediaAsset)
         .set({
           status: 'failed',
@@ -231,7 +250,11 @@ export async function claimNextMediaJob(input: {
             eq(mediaAsset.status, 'processing'),
             isNull(mediaAsset.deletedAt)
           )
-        );
+        )
+        .returning({ id: mediaAsset.id });
+      if (!failedAsset) {
+        throw workerError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
+      }
       await tx.insert(systemAlert).values({
         id: getUuid(),
         type: 'media_failure',
@@ -273,7 +296,26 @@ export async function claimNextMediaJob(input: {
       )
       .returning();
     if (!job) return null;
-    return { job, asset: candidate.asset };
+    const [asset] = await tx
+      .update(mediaAsset)
+      .set({
+        manifestKey: null,
+        errorCode: null,
+        errorMessage: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(mediaAsset.id, candidate.asset.id),
+          eq(mediaAsset.status, 'processing'),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .returning();
+    if (!asset) {
+      throw workerError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
+    }
+    return { job, asset };
   });
 }
 
@@ -409,8 +451,8 @@ async function uploadHlsOutput(
 
   const uploadedKeys: string[] = [];
   try {
+    const manifestKey = mediaJobManifestObjectKey(assetId, jobId, attempt);
     for (const segmentName of segmentNames) {
-      const manifestKey = mediaJobManifestObjectKey(assetId, jobId, attempt);
       const key = mediaJobSegmentObjectKey(manifestKey, segmentName);
       uploadedKeys.push(key);
       await objectStore.putObject({
@@ -420,7 +462,6 @@ async function uploadHlsOutput(
         contentType: 'video/mp2t',
       });
     }
-    const manifestKey = mediaJobManifestObjectKey(assetId, jobId, attempt);
     uploadedKeys.push(manifestKey);
     await objectStore.putObject({
       bucketClass: 'private-business',
@@ -681,7 +722,7 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
         now: new Date(),
       });
     } catch (failureError) {
-      if ((failureError as WorkerError)?.code !== 'MEDIA_STATE_CONFLICT') {
+      if (!isLeaseCoordinationError(failureError)) {
         throw failureError;
       }
     }
@@ -696,6 +737,19 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
 }
 
 export const MEDIA_WORKER_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+async function defaultMediaCleanup(input: { now: Date }) {
+  const [assignmentResult, managementResult] = await Promise.all([
+    defaultAssignmentMediaCleanup(input),
+    cleanupDeletedMediaAssets(input),
+  ]);
+  return {
+    errors: [
+      ...(assignmentResult.errors || []),
+      ...(managementResult.errors || []),
+    ],
+  };
+}
 
 export async function runMediaWorker(input?: {
   workerId?: string;
@@ -735,7 +789,7 @@ export async function runMediaWorker(input?: {
     // Frozen spec §14: expire stale upload sessions and remove unreferenced
     // assignment media at least once a day, without external cron.
     if (now - lastCleanup >= cleanupIntervalMs) {
-      const runCleanup = input?.runCleanup ?? defaultAssignmentMediaCleanup;
+      const runCleanup = input?.runCleanup ?? defaultMediaCleanup;
       try {
         const result = (await runCleanup({ now: new Date(now) })) as {
           errors?: unknown[];

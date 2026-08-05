@@ -82,19 +82,27 @@ async function requestStsToken(input: {
     `Signature=${signature}`,
   ].join(', ');
 
-  const response = await fetch(`https://${host}`, {
-    method: 'POST',
-    headers: {
-      Authorization: authorization,
-      'Content-Type': 'application/json; charset=utf-8',
-      Host: host,
-      'X-TC-Action': 'GetFederationToken',
-      'X-TC-Version': '2018-08-13',
-      'X-TC-Timestamp': String(timestamp),
-      'X-TC-Region': input.region,
-    },
-    body: payload,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`https://${host}`, {
+      method: 'POST',
+      headers: {
+        Authorization: authorization,
+        'Content-Type': 'application/json; charset=utf-8',
+        Host: host,
+        'X-TC-Action': 'GetFederationToken',
+        'X-TC-Version': '2018-08-13',
+        'X-TC-Timestamp': String(timestamp),
+        'X-TC-Region': input.region,
+      },
+      body: payload,
+    });
+  } catch {
+    throw cosStsError(
+      'COS_STS_UNAVAILABLE',
+      'COS 临时凭据服务暂不可用，请检查 COS 配置后重试'
+    );
+  }
 
   const body = (await response.json().catch(() => null)) as {
     Response?: {
@@ -115,7 +123,7 @@ async function requestStsToken(input: {
   ) {
     throw cosStsError(
       'COS_STS_UNAVAILABLE',
-      body?.Response?.Error?.Message || 'COS 临时凭据签发失败'
+      'COS 临时凭据签发失败，请检查 COS 配置后重试'
     );
   }
   return {

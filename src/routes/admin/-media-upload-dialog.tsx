@@ -48,7 +48,7 @@ export function MediaUploadDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  mutation: UseMutationResult<void, Error, MediaUploadInput>;
+  mutation: UseMutationResult<unknown, Error, MediaUploadInput>;
   onRetry: () => void;
   onReload: () => void;
   uploadKind: 'image' | 'video';
@@ -117,7 +117,11 @@ export function MediaUploadDialog({
               ref={fileInputRef}
               id="media-upload-file"
               type="file"
-              accept={uploadKind === 'image' ? 'image/*' : 'video/*'}
+              accept={
+                uploadKind === 'image'
+                  ? 'image/jpeg,image/png,image/gif,image/webp'
+                  : 'video/mp4,video/webm'
+              }
               onChange={(event) =>
                 setSelectedFile(event.target.files?.[0] ?? null)
               }

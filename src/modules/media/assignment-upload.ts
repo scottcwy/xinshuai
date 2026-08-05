@@ -8,6 +8,7 @@ import {
   isNull,
   like,
   lt,
+  ne,
   sql,
 } from 'drizzle-orm';
 
@@ -97,6 +98,12 @@ const IMAGE_MIMES = new Set([
   'image/gif',
   'image/webp',
 ]);
+const IMAGE_MIME_EXTENSIONS: Record<string, readonly string[]> = {
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/gif': ['gif'],
+  'image/webp': ['webp'],
+};
 const OFFICE_MIME_EXTENSIONS: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
     'docx',
@@ -128,7 +135,7 @@ export function assertAssignmentNonVideoMime(input: {
   filename: string;
   header: Uint8Array;
 }) {
-  const declared = input.declaredMime.trim().toLowerCase();
+  const declared = input.declaredMime.split(';', 1)[0].trim().toLowerCase();
   assertMediaAssetMimeAllowed('attachment', declared);
   const extension = fileExtension(input.filename);
   const startsWith = (...bytes: number[]) =>
@@ -152,6 +159,12 @@ export function assertAssignmentNonVideoMime(input: {
         '图片真实类型与声明不一致'
       );
     }
+    if (!IMAGE_MIME_EXTENSIONS[declared]?.includes(extension)) {
+      throw assignmentMediaError(
+        'ASSIGNMENT_MEDIA_INVALID',
+        '图片扩展名与声明类型不一致'
+      );
+    }
     return { kind: 'image' as const, mimeType: declared, extension };
   }
   if (declared === 'application/pdf') {
@@ -159,6 +172,12 @@ export function assertAssignmentNonVideoMime(input: {
       throw assignmentMediaError(
         'ASSIGNMENT_MEDIA_INVALID',
         'PDF 文件签名无效'
+      );
+    }
+    if (extension !== 'pdf') {
+      throw assignmentMediaError(
+        'ASSIGNMENT_MEDIA_INVALID',
+        'PDF 扩展名与声明类型不一致'
       );
     }
     return { kind: 'attachment' as const, mimeType: declared, extension };
@@ -185,10 +204,11 @@ export function assertAssignmentNonVideoMime(input: {
         '文本文件包含二进制内容'
       );
     }
-    if (extension !== 'txt' && extension !== 'csv') {
+    const expectedExtension = declared === 'text/plain' ? 'txt' : 'csv';
+    if (extension !== expectedExtension) {
       throw assignmentMediaError(
         'ASSIGNMENT_MEDIA_INVALID',
-        '文本文件扩展名无效'
+        '文本文件扩展名与声明类型不一致'
       );
     }
     return { kind: 'attachment' as const, mimeType: declared, extension };
@@ -207,6 +227,7 @@ async function countScopeUnboundAssets(
     assignmentId: string;
     category: 'video' | 'nonVideo';
     now: Date;
+    excludeAssetId?: string;
   }
 ) {
   const kindFilter =
@@ -216,13 +237,23 @@ async function countScopeUnboundAssets(
   const [row] = await tx
     .select({ value: count() })
     .from(mediaAsset)
+    .innerJoin(
+      mediaUploadSession,
+      eq(mediaUploadSession.assetId, mediaAsset.id)
+    )
     .where(
       and(
         eq(mediaAsset.ownerUserId, input.actorId),
+        eq(mediaUploadSession.actorId, input.actorId),
+        eq(mediaUploadSession.scopeType, 'assignment'),
+        eq(mediaUploadSession.scopeId, input.assignmentId),
         eq(mediaAsset.bucketClass, 'private-business'),
         isNull(mediaAsset.deletedAt),
         gt(mediaAsset.pendingExpiresAt, input.now),
         kindFilter,
+        ...(input.excludeAssetId
+          ? [ne(mediaAsset.id, input.excludeAssetId)]
+          : []),
         like(mediaAsset.sourceKey, `assignment-media/${input.actorId}/%`),
         sql`NOT EXISTS (SELECT 1 FROM ${assignmentVersionAttachment} ava WHERE ava.asset_id = ${mediaAsset.id})`,
         sql`NOT EXISTS (SELECT 1 FROM ${submissionAttachment} sa WHERE sa.asset_id = ${mediaAsset.id})`
@@ -246,6 +277,7 @@ async function assertAssignmentMediaQuota(
     assignmentId: string;
     kind: 'image' | 'attachment' | 'video';
     now: Date;
+    excludeAssetId?: string;
   }
 ) {
   const category = mediaCategory(input.kind);
@@ -254,6 +286,7 @@ async function assertAssignmentMediaQuota(
     assignmentId: input.assignmentId,
     category,
     now: input.now,
+    excludeAssetId: input.excludeAssetId,
   });
   const limit =
     category === 'video'
@@ -337,25 +370,26 @@ export async function createAssignmentNonVideoUpload(
   const now = input.now || new Date();
   const objectStore = input.objectStore || r2ObjectStore;
   const parsed = input.parsed;
-  if (parsed.file.sizeBytes > ASSIGNMENT_NON_VIDEO_MAX_BYTES) {
-    throw assignmentMediaError(
-      'ASSIGNMENT_MEDIA_LIMIT',
-      '单个图片或附件不得超过 50 MB'
-    );
-  }
-  const header = await readFileHeader(parsed.file.tempPath);
-  const { kind, mimeType, extension } = assertAssignmentNonVideoMime({
-    declaredMime: parsed.file.mimeType,
-    filename: parsed.file.filename,
-    header,
-  });
-  const scanner = input.clamav || createClamAvScanner();
-  assertClamAvClean(await scanner.scan(parsed.file.tempPath));
-
-  const assetId = getUuid();
-  const sourceKey = assignmentMediaObjectKey(input.actorId, assetId, extension);
+  let sourceKey: string | null = null;
   let objectUploaded = false;
   try {
+    if (parsed.file.sizeBytes > ASSIGNMENT_NON_VIDEO_MAX_BYTES) {
+      throw assignmentMediaError(
+        'ASSIGNMENT_MEDIA_LIMIT',
+        '单个图片或附件不得超过 50 MB'
+      );
+    }
+    const header = await readFileHeader(parsed.file.tempPath);
+    const { kind, mimeType, extension } = assertAssignmentNonVideoMime({
+      declaredMime: parsed.file.mimeType,
+      filename: parsed.file.filename,
+      header,
+    });
+    const scanner = input.clamav || createClamAvScanner();
+    assertClamAvClean(await scanner.scan(parsed.file.tempPath));
+
+    const assetId = getUuid();
+    sourceKey = assignmentMediaObjectKey(input.actorId, assetId, extension);
     await putObjectWithCompensation(objectStore, {
       bucketClass: 'private-business',
       key: sourceKey,
@@ -465,7 +499,7 @@ export async function createAssignmentNonVideoUpload(
       };
     });
   } catch (error) {
-    if (objectUploaded) {
+    if (objectUploaded && sourceKey) {
       await objectStore
         .deleteObject({ bucketClass: 'private-business', key: sourceKey })
         .catch(() => undefined);
@@ -499,15 +533,15 @@ export type AuthorizeAssignmentVideoUploadInput = {
 };
 
 /**
- * Frozen spec §10: authorization step for direct COS video upload. Creates a
- * pending session + processing asset, then issues least-privilege STS
- * credentials bound to one server-generated object key.
+ * Frozen spec §10: authorization step for direct COS video upload. Validate
+ * configuration and obtain least-privilege STS credentials before creating
+ * persistent pending state, so an unavailable COS service cannot orphan it.
  */
 export async function authorizeAssignmentVideoUpload(
   input: AuthorizeAssignmentVideoUploadInput
 ): Promise<AssignmentVideoAuthorization> {
   const now = input.now || new Date();
-  const mimeType = input.mimeType.trim().toLowerCase();
+  const mimeType = input.mimeType.split(';', 1)[0].trim().toLowerCase();
   assertMediaAssetMimeAllowed('video', mimeType);
   if (
     !Number.isSafeInteger(input.declaredSizeBytes) ||
@@ -522,7 +556,13 @@ export async function authorizeAssignmentVideoUpload(
     );
   }
   const extension = fileExtension(input.filename);
-  if (!['mp4', 'webm'].includes(extension)) {
+  const expectedExtension =
+    mimeType === 'video/mp4'
+      ? 'mp4'
+      : mimeType === 'video/webm'
+        ? 'webm'
+        : null;
+  if (!expectedExtension || extension !== expectedExtension) {
     throw assignmentMediaError(
       'ASSIGNMENT_MEDIA_INVALID',
       '视频仅支持 MP4 和 WebM'
@@ -551,6 +591,13 @@ export async function authorizeAssignmentVideoUpload(
   const assetId = getUuid();
   const sourceKey = assignmentMediaObjectKey(input.actorId, assetId, extension);
   const expiresAt = new Date(now.getTime() + ASSIGNMENT_MEDIA_PENDING_TTL_MS);
+
+  const issued = await issueCosUploadCredentials({
+    bucket,
+    region,
+    key: sourceKey,
+    now,
+  });
 
   const sessionId = await db().transaction(async (tx: any) => {
     await assertAssignmentActive(
@@ -637,13 +684,6 @@ export async function authorizeAssignmentVideoUpload(
     return session.id;
   });
 
-  const issued = await issueCosUploadCredentials({
-    bucket,
-    region,
-    key: sourceKey,
-    now,
-  });
-
   return {
     sessionId,
     assetId,
@@ -660,6 +700,39 @@ export type HeadObjectResult = {
   sizeBytes: number | null;
   contentType: string | null;
 };
+
+export function assertAssignmentVideoObjectMatches(input: {
+  head: HeadObjectResult;
+  declaredSizeBytes: number | null;
+  mimeType: string;
+}) {
+  if (!input.head.exists) {
+    throw assignmentMediaError(
+      'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
+      '私有对象存储对象不存在，上传未完成'
+    );
+  }
+  if (
+    input.head.sizeBytes === null ||
+    input.declaredSizeBytes === null ||
+    input.head.sizeBytes !== input.declaredSizeBytes
+  ) {
+    throw assignmentMediaError(
+      'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
+      '私有对象存储对象大小与声明不一致'
+    );
+  }
+  const normalized = input.head.contentType
+    ?.split(';', 1)[0]
+    .trim()
+    .toLowerCase();
+  if (!normalized || normalized !== input.mimeType) {
+    throw assignmentMediaError(
+      'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
+      '私有对象存储对象 Content-Type 与声明不一致'
+    );
+  }
+}
 
 export async function headAssignmentMediaObject(input: {
   key: string;
@@ -726,7 +799,26 @@ export type ConfirmAssignmentVideoUploadInput = {
   /** Expected session scope; routes pass the assignmentId from the URL. */
   assignmentId: string;
   now?: Date;
+  objectStore?: R2ObjectStore;
 };
+
+function isAssignmentVideoSession(
+  session: any,
+  input: {
+    actorId: string;
+    assignmentId: string;
+  }
+) {
+  return Boolean(
+    session &&
+    session.actorId === input.actorId &&
+    session.scopeType === 'assignment' &&
+    session.scopeId === input.assignmentId &&
+    session.kind === 'video' &&
+    session.bucketClass === 'private-business' &&
+    session.assetId
+  );
+}
 
 async function loadUploadSession(sessionId: string) {
   const [session] = await db()
@@ -735,6 +827,96 @@ async function loadUploadSession(sessionId: string) {
     .where(eq(mediaUploadSession.id, sessionId))
     .limit(1);
   return session || null;
+}
+
+async function settleFailedVideoUpload(input: {
+  session: any;
+  actorId: string;
+  assignmentId: string;
+  status: 'failed' | 'expired';
+  error: unknown;
+  now: Date;
+  objectStore: R2ObjectStore;
+}) {
+  const typed = input.error as { code?: unknown; message?: unknown } | null;
+  const code =
+    typeof typed?.code === 'string' && typed.code.trim()
+      ? typed.code.trim().slice(0, 100)
+      : 'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH';
+  const message =
+    typeof typed?.message === 'string' && typed.message.trim()
+      ? typed.message.trim().slice(0, 2000)
+      : '视频上传确认失败，请重新发起上传';
+
+  const settled = await db().transaction(async (tx: any) => {
+    const [session] = await tx
+      .update(mediaUploadSession)
+      .set({
+        status: input.status,
+        errorCode: code,
+        errorMessage: message,
+        updatedAt: input.now,
+      })
+      .where(
+        and(
+          eq(mediaUploadSession.id, input.session.id),
+          eq(mediaUploadSession.actorId, input.actorId),
+          eq(mediaUploadSession.scopeId, input.assignmentId),
+          eq(mediaUploadSession.status, 'pending')
+        )
+      )
+      .returning({ id: mediaUploadSession.id });
+    if (!session) return false;
+
+    if (input.session.assetId) {
+      const [asset] = await tx
+        .update(mediaAsset)
+        .set({
+          status: 'failed',
+          manifestKey: null,
+          errorCode: code,
+          errorMessage: message,
+          deletedAt: input.now,
+          updatedAt: input.now,
+        })
+        .where(
+          and(
+            eq(mediaAsset.id, input.session.assetId),
+            eq(mediaAsset.status, 'processing'),
+            isNull(mediaAsset.deletedAt)
+          )
+        )
+        .returning({ id: mediaAsset.id });
+      if (!asset) {
+        throw assignmentMediaError(
+          'ASSIGNMENT_UPLOAD_SESSION_INVALID',
+          '上传失败且媒体资产状态未能同步，请重新发起上传'
+        );
+      }
+    }
+
+    await writeAssignmentMediaAudit(tx, {
+      actorId: input.actorId,
+      action: 'assignment.media.video.confirm_failed',
+      resourceId: input.assignmentId,
+      after: {
+        assetId: input.session.assetId,
+        sessionId: input.session.id,
+        status: input.status,
+        errorCode: code,
+      },
+      now: input.now,
+    });
+    return true;
+  });
+  if (settled) {
+    await input.objectStore
+      .deleteObject({
+        bucketClass: 'private-business',
+        key: input.session.sourceKey,
+      })
+      .catch(() => undefined);
+  }
 }
 
 /**
@@ -748,12 +930,9 @@ export async function confirmAssignmentVideoUpload(
   input: ConfirmAssignmentVideoUploadInput
 ) {
   const now = input.now || new Date();
+  const objectStore = input.objectStore || r2ObjectStore;
   const session = await loadUploadSession(input.sessionId);
-  if (
-    !session ||
-    session.actorId !== input.actorId ||
-    session.scopeId !== input.assignmentId
-  ) {
+  if (!isAssignmentVideoSession(session, input)) {
     throw assignmentMediaError(
       'ASSIGNMENT_UPLOAD_SESSION_INVALID',
       '上传会话不存在'
@@ -775,149 +954,179 @@ export async function confirmAssignmentVideoUpload(
       .from(mediaAsset)
       .where(eq(mediaAsset.id, session.assetId))
       .limit(1);
-    return { session, asset };
-  }
-  if (session.expiresAt <= now) {
-    await db()
-      .update(mediaUploadSession)
-      .set({ status: 'expired', updatedAt: now })
-      .where(eq(mediaUploadSession.id, session.id));
-    throw assignmentMediaError(
-      'ASSIGNMENT_UPLOAD_SESSION_EXPIRED',
-      '上传会话已过期，请重新发起上传'
-    );
-  }
-
-  const head = await headAssignmentMediaObject({ key: session.sourceKey });
-  if (!head.exists) {
-    throw assignmentMediaError(
-      'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
-      '私有对象存储对象不存在，上传未完成'
-    );
-  }
-  if (
-    head.sizeBytes !== null &&
-    session.declaredSizeBytes !== null &&
-    head.sizeBytes !== session.declaredSizeBytes
-  ) {
-    throw assignmentMediaError(
-      'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
-      '私有对象存储对象大小与声明不一致'
-    );
-  }
-  if (head.contentType) {
-    const normalized = head.contentType.split(';')[0].trim().toLowerCase();
-    if (normalized !== session.mimeType) {
-      throw assignmentMediaError(
-        'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
-        '私有对象存储对象 Content-Type 与声明不一致'
-      );
-    }
-  }
-
-  return db().transaction(async (tx: any) => {
-    const [current] = await tx
-      .select()
-      .from(mediaUploadSession)
-      .where(eq(mediaUploadSession.id, input.sessionId))
-      .limit(1);
     if (
-      !current ||
-      current.actorId !== input.actorId ||
-      current.scopeId !== input.assignmentId
+      !asset ||
+      asset.status !== 'ready' ||
+      asset.deletedAt ||
+      asset.kind !== 'video' ||
+      asset.bucketClass !== 'private-business' ||
+      asset.sourceKey !== session.sourceKey
     ) {
       throw assignmentMediaError(
         'ASSIGNMENT_UPLOAD_SESSION_INVALID',
-        '上传会话不存在'
+        '已完成上传的媒体资产状态无效'
       );
     }
-    if (current.status !== 'pending') {
-      throw assignmentMediaError(
-        'ASSIGNMENT_UPLOAD_SESSION_INVALID',
-        '上传会话状态已变化'
-      );
-    }
-
-    // Frozen spec §10: the confirm step re-checks count and aggregate size.
-    await assertAssignmentMediaQuota(tx, {
+    return { session, asset };
+  }
+  if (session.expiresAt <= now) {
+    const error = assignmentMediaError(
+      'ASSIGNMENT_UPLOAD_SESSION_EXPIRED',
+      '上传会话已过期，请重新发起上传'
+    );
+    await settleFailedVideoUpload({
+      session,
       actorId: input.actorId,
       assignmentId: input.assignmentId,
-      kind: 'video',
+      status: 'expired',
+      error,
       now,
+      objectStore,
     });
-    const [aggregate] = await tx
-      .select({
-        total: sql<number>`COALESCE(SUM(${mediaAsset.sizeBytes}), 0)`,
-      })
-      .from(mediaAsset)
-      .where(
-        and(
-          eq(mediaAsset.ownerUserId, input.actorId),
-          eq(mediaAsset.kind, 'video'),
-          eq(mediaAsset.bucketClass, 'private-business'),
-          isNull(mediaAsset.deletedAt),
-          gt(mediaAsset.pendingExpiresAt, now),
-          like(mediaAsset.sourceKey, `assignment-media/${input.actorId}/%`),
-          sql`NOT EXISTS (SELECT 1 FROM ${assignmentVersionAttachment} ava WHERE ava.asset_id = ${mediaAsset.id})`,
-          sql`NOT EXISTS (SELECT 1 FROM ${submissionAttachment} sa WHERE sa.asset_id = ${mediaAsset.id})`
-        )
-      );
-    if (Number(aggregate?.total || 0) > ASSIGNMENT_VIDEO_TOTAL_BYTES) {
-      throw assignmentMediaError(
-        'ASSIGNMENT_MEDIA_LIMIT',
-        '视频合计不得超过 500 MB'
-      );
-    }
+    throw error;
+  }
 
-    const [updatedAsset] = await tx
-      .update(mediaAsset)
-      .set({ status: 'ready', updatedAt: now })
-      .where(
-        and(
-          eq(mediaAsset.id, current.assetId),
-          eq(mediaAsset.status, 'processing'),
-          isNull(mediaAsset.deletedAt)
-        )
-      )
-      .returning();
-    if (!updatedAsset) {
-      throw assignmentMediaError(
-        'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
-        '媒体资产状态已变化，请重新发起上传'
-      );
-    }
-    const [updatedSession] = await tx
-      .update(mediaUploadSession)
-      .set({ status: 'completed', confirmedAt: now, updatedAt: now })
-      .where(
-        and(
-          eq(mediaUploadSession.id, current.id),
-          eq(mediaUploadSession.status, 'pending')
-        )
-      )
-      .returning();
-    if (!updatedSession) {
-      throw assignmentMediaError(
-        'ASSIGNMENT_UPLOAD_SESSION_INVALID',
-        '上传会话状态已变化'
-      );
-    }
-    await writeAssignmentMediaAudit(tx, {
-      actorId: input.actorId,
-      action: 'assignment.media.video.confirm',
-      resourceId: current.scopeId,
-      after: {
-        assetId: updatedAsset.id,
-        sessionId: current.id,
-        sizeBytes: head.sizeBytes,
-      },
-      now,
+  let head: HeadObjectResult;
+  try {
+    head = await headAssignmentMediaObject({ key: session.sourceKey });
+    assertAssignmentVideoObjectMatches({
+      head,
+      declaredSizeBytes: session.declaredSizeBytes,
+      mimeType: session.mimeType,
     });
-    return {
-      session: updatedSession,
-      asset: updatedAsset,
-    };
-  });
+  } catch (error) {
+    await settleFailedVideoUpload({
+      session,
+      actorId: input.actorId,
+      assignmentId: input.assignmentId,
+      status: 'failed',
+      error,
+      now,
+      objectStore,
+    });
+    throw error;
+  }
+
+  try {
+    return await db().transaction(async (tx: any) => {
+      const [current] = await tx
+        .select()
+        .from(mediaUploadSession)
+        .where(eq(mediaUploadSession.id, input.sessionId))
+        .limit(1);
+      if (!isAssignmentVideoSession(current, input)) {
+        throw assignmentMediaError(
+          'ASSIGNMENT_UPLOAD_SESSION_INVALID',
+          '上传会话不存在'
+        );
+      }
+      if (current.status !== 'pending') {
+        throw assignmentMediaError(
+          'ASSIGNMENT_UPLOAD_SESSION_INVALID',
+          '上传会话状态已变化'
+        );
+      }
+
+      // Frozen spec §10: the confirm step re-checks count and aggregate size.
+      await assertAssignmentMediaQuota(tx, {
+        actorId: input.actorId,
+        assignmentId: input.assignmentId,
+        kind: 'video',
+        now,
+        excludeAssetId: current.assetId,
+      });
+      const [aggregate] = await tx
+        .select({
+          total: sql<number>`COALESCE(SUM(${mediaAsset.sizeBytes}), 0)`,
+        })
+        .from(mediaAsset)
+        .innerJoin(
+          mediaUploadSession,
+          eq(mediaUploadSession.assetId, mediaAsset.id)
+        )
+        .where(
+          and(
+            eq(mediaAsset.ownerUserId, input.actorId),
+            eq(mediaUploadSession.actorId, input.actorId),
+            eq(mediaUploadSession.scopeType, 'assignment'),
+            eq(mediaUploadSession.scopeId, input.assignmentId),
+            eq(mediaAsset.kind, 'video'),
+            eq(mediaAsset.bucketClass, 'private-business'),
+            isNull(mediaAsset.deletedAt),
+            gt(mediaAsset.pendingExpiresAt, now),
+            like(mediaAsset.sourceKey, `assignment-media/${input.actorId}/%`),
+            sql`NOT EXISTS (SELECT 1 FROM ${assignmentVersionAttachment} ava WHERE ava.asset_id = ${mediaAsset.id})`,
+            sql`NOT EXISTS (SELECT 1 FROM ${submissionAttachment} sa WHERE sa.asset_id = ${mediaAsset.id})`
+          )
+        );
+      if (Number(aggregate?.total || 0) > ASSIGNMENT_VIDEO_TOTAL_BYTES) {
+        throw assignmentMediaError(
+          'ASSIGNMENT_MEDIA_LIMIT',
+          '视频合计不得超过 500 MB'
+        );
+      }
+
+      const [updatedAsset] = await tx
+        .update(mediaAsset)
+        .set({ status: 'ready', updatedAt: now })
+        .where(
+          and(
+            eq(mediaAsset.id, current.assetId),
+            eq(mediaAsset.status, 'processing'),
+            isNull(mediaAsset.deletedAt)
+          )
+        )
+        .returning();
+      if (!updatedAsset) {
+        throw assignmentMediaError(
+          'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH',
+          '媒体资产状态已变化，请重新发起上传'
+        );
+      }
+      const [updatedSession] = await tx
+        .update(mediaUploadSession)
+        .set({ status: 'completed', confirmedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(mediaUploadSession.id, current.id),
+            eq(mediaUploadSession.status, 'pending')
+          )
+        )
+        .returning();
+      if (!updatedSession) {
+        throw assignmentMediaError(
+          'ASSIGNMENT_UPLOAD_SESSION_INVALID',
+          '上传会话状态已变化'
+        );
+      }
+      await writeAssignmentMediaAudit(tx, {
+        actorId: input.actorId,
+        action: 'assignment.media.video.confirm',
+        resourceId: current.scopeId,
+        after: {
+          assetId: updatedAsset.id,
+          sessionId: current.id,
+          sizeBytes: head.sizeBytes,
+        },
+        now,
+      });
+      return {
+        session: updatedSession,
+        asset: updatedAsset,
+      };
+    });
+  } catch (error) {
+    await settleFailedVideoUpload({
+      session,
+      actorId: input.actorId,
+      assignmentId: input.assignmentId,
+      status: 'failed',
+      error,
+      now,
+      objectStore,
+    });
+    throw error;
+  }
 }
 
 export type CancelAssignmentVideoUploadInput = {
@@ -927,23 +1136,21 @@ export type CancelAssignmentVideoUploadInput = {
   assignmentId: string;
   reason?: string;
   now?: Date;
+  objectStore?: R2ObjectStore;
 };
 
 export async function cancelAssignmentVideoUpload(
   input: CancelAssignmentVideoUploadInput
 ) {
   const now = input.now || new Date();
-  return db().transaction(async (tx: any) => {
+  const objectStore = input.objectStore || r2ObjectStore;
+  const result = await db().transaction(async (tx: any) => {
     const [session] = await tx
       .select()
       .from(mediaUploadSession)
       .where(eq(mediaUploadSession.id, input.sessionId))
       .limit(1);
-    if (
-      !session ||
-      session.actorId !== input.actorId ||
-      session.scopeId !== input.assignmentId
-    ) {
+    if (!isAssignmentVideoSession(session, input)) {
       throw assignmentMediaError(
         'ASSIGNMENT_UPLOAD_SESSION_INVALID',
         '上传会话不存在'
@@ -955,7 +1162,7 @@ export async function cancelAssignmentVideoUpload(
         '已完成的上传不能取消'
       );
     }
-    const updated = await tx
+    const [updated] = await tx
       .update(mediaUploadSession)
       .set({
         status: 'cancelled',
@@ -995,8 +1202,15 @@ export async function cancelAssignmentVideoUpload(
       },
       now,
     });
-    return updated;
+    return { updated, sourceKey: session.sourceKey };
   });
+  await objectStore
+    .deleteObject({
+      bucketClass: 'private-business',
+      key: result.sourceKey,
+    })
+    .catch(() => undefined);
+  return result.updated;
 }
 
 async function isAssetReferenced(tx: any, assetId: string) {
@@ -1044,16 +1258,24 @@ export async function cleanupAssignmentMedia(input: {
         .where(
           and(
             eq(mediaUploadSession.scopeType, 'assignment'),
-            inArray(mediaUploadSession.status, ['pending', 'completed']),
+            inArray(mediaUploadSession.status, [
+              'pending',
+              'completed',
+              'failed',
+              'expired',
+              'cancelled',
+            ]),
             lt(mediaUploadSession.expiresAt, now)
           )
         )
         .limit(500);
       for (const session of expiredSessions) {
-        await tx
-          .update(mediaUploadSession)
-          .set({ status: 'expired', updatedAt: now })
-          .where(eq(mediaUploadSession.id, session.id));
+        if (session.status === 'pending' || session.status === 'completed') {
+          await tx
+            .update(mediaUploadSession)
+            .set({ status: 'expired', updatedAt: now })
+            .where(eq(mediaUploadSession.id, session.id));
+        }
         if (session.assetId) {
           const referenced = await isAssetReferenced(tx, session.assetId);
           if (!referenced) {
@@ -1076,8 +1298,10 @@ export async function cleanupAssignmentMedia(input: {
                   isNull(mediaAsset.deletedAt)
                 )
               );
-            if (asset?.sourceKey)
-              sessionDeletedObjectKeys.push(asset.sourceKey);
+            if (asset?.sourceKey || session.sourceKey)
+              sessionDeletedObjectKeys.push(
+                asset?.sourceKey || session.sourceKey
+              );
           }
         }
       }

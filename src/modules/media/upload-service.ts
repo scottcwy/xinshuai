@@ -218,8 +218,9 @@ export function createClamAvScanner(config?: {
 function defaultFfprobeInspector(): FfprobeInspector {
   return {
     async inspect(filePath): Promise<FfprobeResult> {
+      let stdout: string;
       try {
-        const { stdout } = await execFile(envConfigs.media_ffprobe_path, [
+        ({ stdout } = await execFile(envConfigs.media_ffprobe_path, [
           '-v',
           'error',
           '-select_streams',
@@ -229,7 +230,18 @@ function defaultFfprobeInspector(): FfprobeInspector {
           '-of',
           'json',
           filePath,
-        ]);
+        ]));
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM') {
+          throw uploadError(
+            'MEDIA_FFPROBE_UNAVAILABLE',
+            '视频检测服务暂不可用'
+          );
+        }
+        throw uploadError('MEDIA_VIDEO_STREAM_MISSING', '文件不包含有效视频流');
+      }
+      try {
         const parsed = JSON.parse(stdout) as {
           streams?: Array<{
             codec_type?: string;
@@ -276,7 +288,10 @@ function defaultFfprobeInspector(): FfprobeInspector {
           sourceFps: parseRate(stream?.avg_frame_rate || stream?.r_frame_rate),
         };
       } catch {
-        throw uploadError('MEDIA_VIDEO_STREAM_MISSING', 'FFprobe 校验失败');
+        throw uploadError(
+          'MEDIA_FFPROBE_UNAVAILABLE',
+          '视频检测服务返回无效结果'
+        );
       }
     },
   };

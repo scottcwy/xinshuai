@@ -233,6 +233,52 @@ test('manifest rewriting signs segments from the stored manifest generation', as
   ]);
 });
 
+test('dev random attempt generations remain readable and rewritable', async () => {
+  const { readVerifiedHlsManifest, rewriteHlsManifest } =
+    await import('../../src/modules/media/manifest.ts');
+  const randomGeneration = 'attempt-2-6d9f75c8';
+  const randomManifestKey = mediaManifestObjectKey(assetId, randomGeneration);
+  const randomSegmentKeys = segmentKeys.map((_, index) =>
+    mediaSegmentObjectKey(
+      assetId,
+      `segment-${String(index).padStart(5, '0')}.ts`,
+      randomGeneration
+    )
+  );
+  const existing = new Set([
+    sourceKey,
+    randomManifestKey,
+    ...randomSegmentKeys,
+  ]);
+
+  const verified = await readVerifiedHlsManifest({
+    assetId,
+    sourceKey,
+    manifestKey: randomManifestKey,
+    objectStore: {
+      async readObjectText(input) {
+        assert.equal(input.key, randomManifestKey);
+        return manifest;
+      },
+      async headObject(input) {
+        return existing.has(input.key);
+      },
+    },
+  });
+  const signedKeys = [];
+  await rewriteHlsManifest({
+    assetId,
+    manifestKey: randomManifestKey,
+    manifest: verified,
+    async signSegment(key) {
+      signedKeys.push(key);
+      return `signed:${key}`;
+    },
+  });
+
+  assert.deepEqual(signedKeys, randomSegmentKeys);
+});
+
 test('video storage cleanup removes the source, manifest, and every HLS object', async () => {
   const { deleteMediaAssetStorage } =
     await import('../../src/modules/media/management-service.ts');
@@ -293,6 +339,43 @@ test('video storage cleanup never deletes keys owned by another asset', async ()
   assert.deepEqual(deleted.sort(), [manifestKey, ...segmentKeys].sort());
   assert.equal(deleted.includes(foreignSource), false);
   assert.equal(deleted.includes(foreignManifest), false);
+});
+
+test('storage cleanup requires the asset id in the namespace asset segment', async () => {
+  const { deleteMediaAssetStorage } =
+    await import('../../src/modules/media/management-service.ts');
+  const deleted = [];
+  const actualAssetId = 'actual-asset';
+  const misleadingOwnerId = 'misleading-owner';
+
+  const misleadingKeys = [
+    `assignment-media/${misleadingOwnerId}/${actualAssetId}/original.mp4`,
+    `attachments/${misleadingOwnerId}/${actualAssetId}/original.pdf`,
+    `site/${misleadingOwnerId}/${actualAssetId}/image.png`,
+  ];
+  for (const misleadingKey of misleadingKeys) {
+    await deleteMediaAssetStorage(
+      {
+        id: misleadingOwnerId,
+        kind: 'attachment',
+        bucketClass: misleadingKey.startsWith('site/')
+          ? 'public-assets'
+          : 'private-business',
+        sourceKey: misleadingKey,
+        manifestKey: null,
+      },
+      {
+        async listObjectKeys() {
+          return [];
+        },
+        async deleteObject(input) {
+          deleted.push(input.key);
+        },
+      }
+    );
+  }
+
+  assert.deepEqual(deleted, []);
 });
 
 test('assignment direct-upload videos are not treated as HLS assets', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, LoaderCircle, Save, Send } from 'lucide-react';
@@ -79,13 +79,25 @@ export function AssignmentFormPage({
   const canWrite =
     permissionsQuery.data?.codes?.includes('assignments.write') ?? false;
 
+  const courseQuery = useQuery({
+    queryKey: ['admin-course', courseId],
+    queryFn: () => apiGet(`/api/admin/courses/${encodeURIComponent(courseId)}`),
+    enabled: Boolean(courseId) && canWrite,
+    retry: false,
+  });
+
   const detailQuery = useQuery({
     queryKey: ['admin-assignment-detail', assignmentId],
     queryFn: () =>
       apiGet<AdminAssignmentDetail>(
         `/api/admin/assignments/${encodeURIComponent(assignmentId!)}`
       ),
-    enabled: mode === 'edit' && Boolean(assignmentId),
+    enabled:
+      mode === 'edit' &&
+      Boolean(assignmentId) &&
+      courseQuery.isSuccess &&
+      !courseQuery.isFetching,
+    retry: false,
   });
 
   const detail = detailQuery.data;
@@ -100,6 +112,7 @@ export function AssignmentFormPage({
   const [changeNote, setChangeNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [validation, setValidation] = useState('');
+  const writeLockRef = useRef(false);
 
   useEffect(() => {
     if (mode !== 'edit' || !detail) return;
@@ -177,8 +190,22 @@ export function AssignmentFormPage({
     },
     onSuccess: async () => {
       toast.success(mode === 'edit' ? '已保存为新版本' : '草稿已创建');
-      queryClient.invalidateQueries({ queryKey: ['admin-course-assignments'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-assignment-detail'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['admin-course-assignments', courseId],
+      });
+      if (assignmentId) {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ['admin-assignment-detail', assignmentId],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ['admin-assignment-versions', assignmentId],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ['admin-assignment-version', assignmentId],
+          }),
+        ]);
+      }
       // The unsaved-guard blocker still sees the form as dirty right after a
       // successful save (state is not reset, detail not refetched yet), so a
       // plain navigate gets silently blocked. Content is persisted at this
@@ -192,6 +219,9 @@ export function AssignmentFormPage({
     onError: (error: Error) => {
       toast.error(error.message);
     },
+    onSettled: () => {
+      writeLockRef.current = false;
+    },
   });
 
   const publishMutation = useMutation({
@@ -204,7 +234,20 @@ export function AssignmentFormPage({
       ),
     onSuccess: async () => {
       toast.success('作业已发布');
-      queryClient.invalidateQueries({ queryKey: ['admin-course-assignments'] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['admin-course-assignments', courseId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['admin-assignment-detail', assignmentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['admin-assignment-versions', assignmentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['admin-assignment-version', assignmentId],
+        }),
+      ]);
       // Same reason as saveMutation above: bypass the unsaved-guard blocker.
       await navigate({
         to: '/admin/courses/$courseId/assignments',
@@ -214,6 +257,9 @@ export function AssignmentFormPage({
     },
     onError: (error: Error) => {
       toast.error(error.message);
+    },
+    onSettled: () => {
+      writeLockRef.current = false;
     },
   });
 
@@ -234,7 +280,34 @@ export function AssignmentFormPage({
       </div>
     );
   }
-  if (mode === 'edit' && detailQuery.isPending) {
+  if (courseQuery.isPending || courseQuery.isFetching) {
+    return (
+      <div className="flex flex-col gap-6 p-6 lg:p-8">
+        <AdminLoadingState label="正在加载课程" />
+      </div>
+    );
+  }
+  if (courseQuery.isError || !courseQuery.data) {
+    return (
+      <div className="flex flex-col gap-6 p-6 lg:p-8">
+        {courseQuery.error instanceof ApiError &&
+        courseQuery.error.isForbidden ? (
+          <AdminForbiddenState
+            title="无权访问课程"
+            description="该课程不在当前账号的管理范围内，无法创建或编辑作业。"
+          />
+        ) : (
+          <AdminErrorState
+            error={courseQuery.error ?? new Error('课程加载失败')}
+            onRetry={() => courseQuery.refetch()}
+            retrying={courseQuery.isFetching}
+            title="课程加载失败"
+          />
+        )}
+      </div>
+    );
+  }
+  if (mode === 'edit' && (detailQuery.isPending || detailQuery.isFetching)) {
     return (
       <div className="flex flex-col gap-6 p-6 lg:p-8">
         <AdminLoadingState label="正在加载作业" />
@@ -256,6 +329,7 @@ export function AssignmentFormPage({
   const pending = saveMutation.isPending || publishMutation.isPending;
 
   const submit = (action: 'save' | 'publish') => {
+    if (writeLockRef.current || pending) return;
     setValidation('');
     if (!name.trim()) {
       setValidation('作业名称不能为空');
@@ -273,6 +347,7 @@ export function AssignmentFormPage({
       setValidation('请先保存草稿，再发布');
       return;
     }
+    writeLockRef.current = true;
     if (action === 'save') saveMutation.mutate();
     else publishMutation.mutate();
   };

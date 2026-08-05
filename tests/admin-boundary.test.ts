@@ -4,6 +4,49 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 
+test('query cache scope changes whenever the authenticated user changes', async () => {
+  const { authQueryScope } = await import('../src/lib/query-client');
+
+  assert.equal(authQueryScope(undefined, true), 'session-pending');
+  assert.equal(authQueryScope(null, false), 'anonymous');
+  assert.equal(authQueryScope('admin-1', false), 'user:admin-1');
+  assert.notEqual(
+    authQueryScope('admin-1', false),
+    authQueryScope('student-1', false)
+  );
+});
+
+test('root query provider is keyed by the authenticated user scope', async () => {
+  const rootRoute = await readFile(
+    new URL('../src/routes/__root.tsx', import.meta.url),
+    'utf8'
+  );
+
+  assert.match(rootRoute, /useSession/);
+  assert.match(rootRoute, /authQueryScope\(/);
+  assert.match(rootRoute, /getQueryClient\(queryScope\)/);
+  assert.match(rootRoute, /key=\{queryScope\}/);
+});
+
+test('current-user queries include the authenticated user identity', async () => {
+  const hook = await readFile(
+    new URL('../src/hooks/use-user-permissions.ts', import.meta.url),
+    'utf8'
+  );
+  const layout = await readFile(
+    new URL('../src/components/app-layout.tsx', import.meta.url),
+    'utf8'
+  );
+
+  assert.match(hook, /useSession/);
+  assert.match(hook, /queryKey: \['user-permissions', userId, endpoint\]/);
+  assert.match(
+    hook,
+    /enabled: enabled && !sessionPending && Boolean\(userId\)/
+  );
+  assert.match(layout, /queryKey: \['user-info', session\?\.user\?\.id\]/);
+});
+
 test('Dashboard-specific components do not import backend modules', async () => {
   const directory = new URL('../src/components/admin/', import.meta.url);
   const entries = await readdir(directory, { withFileTypes: true });
@@ -34,6 +77,22 @@ test('AppLayout loads permissions for page-only permission gates', async () => {
   assert.match(
     layout,
     /\(permissionGate \|\| pagePermissionGate\) && permissionsQuery\.isError/
+  );
+});
+
+test('AppLayout locks the unauthorized admin redirect to one navigation', async () => {
+  const layout = await readFile(
+    new URL('../src/components/app-layout.tsx', import.meta.url),
+    'utf8'
+  );
+  const unauthorizedBranch = layout.slice(
+    layout.indexOf('if (!hasRequiredPermission)'),
+    layout.indexOf('}, [', layout.indexOf('if (!hasRequiredPermission)'))
+  );
+
+  assert.match(
+    unauthorizedBranch,
+    /if \(!redirectingRef\.current\) \{\s*redirectingRef\.current = true;\s*router\.push\(unauthorizedRedirect\);\s*\}/
   );
 });
 
