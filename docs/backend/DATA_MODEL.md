@@ -4,7 +4,7 @@
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
-Submission 附件绑定已在同一事务内执行重复附件拒绝、最多 5 个、总计 200 MB 以及绑定后清除 `media_asset.pending_expires_at` 的数据完整性规则。
+Submission 媒体绑定与 Assignment Version 共用限制：视频最多 5 个/合计 500 MB，非视频最多 5 个/合计 50 MB；资产 pending 认领、submission 和 `submission_attachment` 写入在同一事务完成。
 
 ## Schema 原则
 
@@ -201,7 +201,7 @@ pending --cancel---> cancelled
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
 - `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
 - `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
-- 附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`。未绑定附件具有 `pending_expires_at`；绑定 submission 时在同一事务中写 `submission_attachment` 并清空该字段，不移动 R2 对象。
+- 遗留附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`，具有 `pending_expires_at` 但没有 assignment scope，因此不能绑定作业提交。可提交媒体使用 `assignment-media/{userId}/{assetId}/original.{ext}`，由 `media_upload_session(scope_type='assignment', scope_id=assignmentId)` 记录归属；创建 submission 时在同一事务认领资产、写 `submission_attachment` 并清空 pending TTL，不移动对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
 - `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert。目标监控根据 `last_seen_at` 判定超过 2 分钟无心跳，但仓库当前只写入心跳，stale 检测、告警和通知尚未接线。
 - 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持内部运维分析；30 分钟周期调用由外部 scheduler 负责。

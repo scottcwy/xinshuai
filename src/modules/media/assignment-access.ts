@@ -76,6 +76,20 @@ export async function issueAdminAssignmentMediaAccess(input: {
   disposition?: 'inline' | 'download';
 }) {
   return db().transaction(async (tx: any) => {
+    const [assignmentRow] = await tx
+      .select({ id: assignment.id })
+      .from(assignment)
+      .where(
+        and(
+          eq(assignment.id, input.assignmentId),
+          eq(assignment.courseId, input.courseId),
+          isNull(assignment.deletedAt)
+        )
+      )
+      .limit(1);
+    if (!assignmentRow) {
+      throw accessError('NOT_FOUND', '作业不存在');
+    }
     const asset = await loadReferencedAsset(tx, {
       assignmentId: input.assignmentId,
       assetId: input.assetId,

@@ -18,6 +18,7 @@ import {
 } from '@tiptap/extension-table';
 import {
   EditorContent,
+  NodeViewWrapper,
   ReactNodeViewRenderer,
   useEditor,
   type NodeViewProps,
@@ -99,7 +100,7 @@ export function buildDefaultMediaContext(
 // ─── Asset nodes (frozen spec §6): only assetId + display attrs persist. ────
 
 function AssetNodeView(props: NodeViewProps) {
-  const { node, updateAttributes, deleteNode, editor } = props;
+  const { node, deleteNode, editor } = props;
   const type = node.type.name as 'assetImage' | 'assetVideo' | 'assetFile';
   const assetId = (node.attrs.assetId as string) || '';
   const label =
@@ -114,7 +115,9 @@ function AssetNodeView(props: NodeViewProps) {
         ? Video
         : FileText;
   return (
-    <div
+    <NodeViewWrapper
+      as="div"
+      data-asset-type={type.replace('asset', '').toLowerCase()}
       contentEditable={false}
       className="border-border bg-muted/40 my-2 flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
     >
@@ -130,7 +133,7 @@ function AssetNodeView(props: NodeViewProps) {
           <X className="size-4" />
         </button>
       ) : null}
-    </div>
+    </NodeViewWrapper>
   );
 }
 
@@ -198,7 +201,12 @@ function buildExtensions(input: { allowStrike: boolean; placeholder: string }) {
     TableCell,
     Placeholder.configure({ placeholder: input.placeholder }),
   ];
-  return base;
+  return [
+    ...base,
+    assetNodeSpec('assetImage'),
+    assetNodeSpec('assetVideo'),
+    assetNodeSpec('assetFile'),
+  ];
 }
 
 // ─── Toolbar ────────────────────────────────────────────────────────────────
@@ -884,8 +892,12 @@ function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
     };
-    if (typeof attrs.alt === 'string') result.alt = attrs.alt;
-    if (typeof attrs.caption === 'string') result.caption = attrs.caption;
+    if (typeof attrs.alt === 'string' && attrs.alt.trim()) {
+      result.alt = attrs.alt;
+    }
+    if (typeof attrs.caption === 'string' && attrs.caption.trim()) {
+      result.caption = attrs.caption;
+    }
     if (typeof attrs.align === 'string') result.align = attrs.align;
     if (Number.isInteger(attrs.width)) result.width = attrs.width;
     return result;
@@ -894,14 +906,18 @@ function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
     };
-    if (typeof attrs.caption === 'string') result.caption = attrs.caption;
+    if (typeof attrs.caption === 'string' && attrs.caption.trim()) {
+      result.caption = attrs.caption;
+    }
     return result;
   }
   if (node.type === 'assetFile') {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
     };
-    if (typeof attrs.label === 'string') result.label = attrs.label;
+    if (typeof attrs.label === 'string' && attrs.label.trim()) {
+      result.label = attrs.label;
+    }
     if (attrs.displayMode === 'pdf' || attrs.displayMode === 'attachment') {
       result.displayMode = attrs.displayMode;
     }

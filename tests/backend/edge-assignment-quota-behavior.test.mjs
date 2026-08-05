@@ -16,12 +16,13 @@ test('assignment media quota counts unbound assets only; binding releases slots 
   const { and, eq, inArray, isNull, like, sql } = await import('drizzle-orm');
   const { cleanupAssignmentMedia, createAssignmentNonVideoUpload } =
     await import('../../src/modules/media/assignment-upload.ts');
-  const { updateAssignment } =
+  const { publishAssignment, restoreAssignmentVersion, updateAssignment } =
     await import('../../src/modules/assignments/service.ts');
   const database = db();
 
+  process.env.AUTH_SECRET ||= 'edge-assignment-quota-test-secret-32-bytes';
   const fixture = await ensureAssignmentFixture();
-  const { teacherAId, assignmentAId } = fixture;
+  const { teacherAId, assignmentAId, assignmentBId } = fixture;
   const [assignmentA] = await database
     .select()
     .from(schema.assignment)
@@ -94,6 +95,7 @@ test('assignment media quota counts unbound assets only; binding releases slots 
   const assetIds = [];
   let againAssetId = null;
   let orphanId = null;
+  let legacyOrphanId = null;
   try {
     // 5 unbound uploads succeed.
     for (let i = 0; i < 5; i++) {
@@ -141,6 +143,39 @@ test('assignment media quota counts unbound assets only; binding releases slots 
       expectedCurrentVersionId: assignmentA.currentVersionId,
       actorId: teacherAId,
     });
+    const [updatedAssignmentA] = await database
+      .select({ currentVersionId: schema.assignment.currentVersionId })
+      .from(schema.assignment)
+      .where(eq(schema.assignment.id, assignmentAId))
+      .limit(1);
+    assert.ok(updatedAssignmentA.currentVersionId);
+
+    await database
+      .update(schema.mediaAsset)
+      .set({ status: 'failed' })
+      .where(eq(schema.mediaAsset.id, assetIds[0]));
+    await assert.rejects(
+      () =>
+        publishAssignment({
+          assignmentId: assignmentAId,
+          expectedCurrentVersionId: updatedAssignmentA.currentVersionId,
+          actorId: teacherAId,
+        }),
+      (error) => error?.code === 'ASSIGNMENT_MEDIA_NOT_READY'
+    );
+    await assert.rejects(
+      () =>
+        restoreAssignmentVersion({
+          assignmentId: assignmentAId,
+          versionId: updatedAssignmentA.currentVersionId,
+          actorId: teacherAId,
+        }),
+      (error) => error?.code === 'ASSIGNMENT_MEDIA_NOT_READY'
+    );
+    await database
+      .update(schema.mediaAsset)
+      .set({ status: 'ready' })
+      .where(eq(schema.mediaAsset.id, assetIds[0]));
 
     // Binding cleared pendingExpiresAt (asset drops out of the in-flight count).
     const bound = await database
@@ -166,6 +201,32 @@ test('assignment media quota counts unbound assets only; binding releases slots 
     });
     assert.ok(again.asset.id);
     againAssetId = again.asset.id;
+
+    const [assignmentB] = await database
+      .select({
+        name: schema.assignment.name,
+        currentVersionId: schema.assignment.currentVersionId,
+      })
+      .from(schema.assignment)
+      .where(eq(schema.assignment.id, assignmentBId))
+      .limit(1);
+    await assert.rejects(
+      () =>
+        updateAssignment({
+          assignmentId: assignmentBId,
+          name: assignmentB.name,
+          contentDoc: {
+            type: 'doc',
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'B' }] },
+              { type: 'assetImage', attrs: { assetId: again.asset.id } },
+            ],
+          },
+          expectedCurrentVersionId: assignmentB.currentVersionId,
+          actorId: teacherAId,
+        }),
+      (error) => error?.code === 'ASSIGNMENT_MEDIA_NOT_READY'
+    );
 
     // Cleanup: seed an expired unbound asset + stale session, then run the
     // daily task. Referenced (bound) assets must stay untouched.
@@ -223,6 +284,53 @@ test('assignment media quota counts unbound assets only; binding releases slots 
       createdAt: past,
       updatedAt: past,
     });
+    await assert.rejects(
+      () =>
+        updateAssignment({
+          assignmentId: assignmentAId,
+          name: assignmentA.name,
+          contentDoc: {
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'expired media' }],
+              },
+              { type: 'assetFile', attrs: { assetId: orphanId } },
+            ],
+          },
+          expectedCurrentVersionId: updatedAssignmentA.currentVersionId,
+          actorId: teacherAId,
+        }),
+      (error) => error?.code === 'ASSIGNMENT_MEDIA_NOT_READY'
+    );
+    legacyOrphanId = 'legacy-orphan-asset-' + counter;
+    const legacyOrphanKey = `attachments/${teacherAId}/${legacyOrphanId}/original.pdf`;
+    await database
+      .delete(schema.mediaAsset)
+      .where(eq(schema.mediaAsset.id, legacyOrphanId));
+    await database.insert(schema.mediaAsset).values({
+      id: legacyOrphanId,
+      kind: 'attachment',
+      bucketClass: 'private-business',
+      title: '',
+      sourceKey: legacyOrphanKey,
+      manifestKey: null,
+      originalName: 'legacy.pdf',
+      mimeType: 'application/pdf',
+      sha256: 'sha-legacy-orphan',
+      createdBy: teacherAId,
+      ownerUserId: teacherAId,
+      pendingExpiresAt: past,
+      status: 'ready',
+      errorCode: null,
+      errorMessage: null,
+      durationSeconds: null,
+      sizeBytes: 8,
+      deletedAt: null,
+      createdAt: past,
+      updatedAt: past,
+    });
 
     const cleanupResult = await cleanupAssignmentMedia({
       now,
@@ -247,6 +355,18 @@ test('assignment media quota counts unbound assets only; binding releases slots 
       .from(schema.mediaUploadSession)
       .where(eq(schema.mediaUploadSession.id, sessionId));
     assert.equal(session.status, 'expired');
+    const [legacyOrphan] = await database
+      .select()
+      .from(schema.mediaAsset)
+      .where(eq(schema.mediaAsset.id, legacyOrphanId));
+    assert.ok(
+      legacyOrphan.deletedAt,
+      'expired legacy attachment must be soft-deleted'
+    );
+    assert.ok(
+      deletes.includes(legacyOrphanKey),
+      'expired legacy object must be deleted from storage'
+    );
 
     const stillBound = await database
       .select()
@@ -265,6 +385,7 @@ test('assignment media quota counts unbound assets only; binding releases slots 
     const cleanupAssetIds = [...assetIds];
     if (againAssetId) cleanupAssetIds.push(againAssetId);
     if (orphanId) cleanupAssetIds.push(orphanId);
+    if (legacyOrphanId) cleanupAssetIds.push(legacyOrphanId);
     if (cleanupAssetIds.length) {
       await database
         .delete(schema.assignmentVersionAttachment)
@@ -277,6 +398,104 @@ test('assignment media quota counts unbound assets only; binding releases slots 
       await database
         .delete(schema.mediaAsset)
         .where(inArray(schema.mediaAsset.id, cleanupAssetIds));
+    }
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('assignment upload quota is isolated by assignment and atomic under concurrency', async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip('DATABASE_URL not set');
+    return;
+  }
+  process.env.AUTH_SECRET ||= 'edge-assignment-quota-test-secret-32-bytes';
+  const { db } = await import('../../src/core/db/index.ts');
+  const schema = await import('../../src/config/db/schema.ts');
+  const { inArray } = await import('drizzle-orm');
+  const { createAssignmentNonVideoUpload } =
+    await import('../../src/modules/media/assignment-upload.ts');
+  const database = db();
+  const fixture = await ensureAssignmentFixture();
+  const { teacherBId, assignmentAId, assignmentBId } = fixture;
+  const objectStore = {
+    putObject: async () => undefined,
+    deleteObject: async () => undefined,
+  };
+  const clamav = { scan: async () => ({ status: 'clean' }) };
+  const tempDir = await mkdtemp(join(tmpdir(), 'assignment-quota-race-'));
+  const assetIds = [];
+  let counter = 0;
+
+  async function makeParsed(sizeBytes = 8) {
+    const name = `race-${counter++}.png`;
+    const tempPath = join(tempDir, name);
+    await writeFile(
+      tempPath,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    );
+    return {
+      file: {
+        filename: name,
+        mimeType: 'image/png',
+        tempPath,
+        sizeBytes,
+        sha256: `sha-${name}`,
+      },
+    };
+  }
+
+  async function upload(assignmentId, sizeBytes = 8) {
+    const result = await createAssignmentNonVideoUpload({
+      actorId: teacherBId,
+      assignmentId,
+      parsed: await makeParsed(sizeBytes),
+      clamav,
+      objectStore,
+    });
+    assetIds.push(result.asset.id);
+    return result;
+  }
+
+  try {
+    for (let index = 0; index < 5; index++) {
+      await upload(assignmentAId);
+    }
+    await upload(assignmentBId);
+
+    const concurrent = await Promise.allSettled(
+      Array.from({ length: 5 }, () => upload(assignmentBId))
+    );
+    assert.equal(
+      concurrent.filter((result) => result.status === 'fulfilled').length,
+      4
+    );
+    const rejected = concurrent.filter(
+      (result) => result.status === 'rejected'
+    );
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.code, 'ASSIGNMENT_MEDIA_LIMIT');
+
+    await database
+      .delete(schema.mediaUploadSession)
+      .where(inArray(schema.mediaUploadSession.assetId, assetIds));
+    await database
+      .delete(schema.mediaAsset)
+      .where(inArray(schema.mediaAsset.id, assetIds));
+    assetIds.length = 0;
+
+    await upload(assignmentAId, 30 * 1024 * 1024);
+    await assert.rejects(
+      () => upload(assignmentAId, 20 * 1024 * 1024 + 1),
+      (error) => error?.code === 'ASSIGNMENT_MEDIA_LIMIT'
+    );
+  } finally {
+    if (assetIds.length) {
+      await database
+        .delete(schema.mediaUploadSession)
+        .where(inArray(schema.mediaUploadSession.assetId, assetIds));
+      await database
+        .delete(schema.mediaAsset)
+        .where(inArray(schema.mediaAsset.id, assetIds));
     }
     await rm(tempDir, { recursive: true, force: true });
   }

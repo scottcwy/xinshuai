@@ -46,3 +46,39 @@ test('download authorization is submission-scoped and uses short R2 URLs', async
   assert.match(service, /expiresAt/);
   assert.match(r2, /createR2SignedGetUrl/);
 });
+
+test('assignment media access selects bucket class and supports file attachments', async () => {
+  const [accessService, downloadService] = await Promise.all([
+    read('src/modules/media/assignment-access.ts'),
+    read('src/modules/media/download-service.ts'),
+  ]);
+
+  assert.match(accessService, /bucketClass:\s*mediaAsset\.bucketClass/);
+  assert.doesNotMatch(
+    accessService,
+    /asset as typeof asset & \{ bucketClass: string \}/
+  );
+  assert.match(downloadService, /context\.attachment\.type !== 'attachment'/);
+  assert.match(downloadService, /context\.asset\.kind !== 'attachment'/);
+});
+
+test('admin assignment media routes pass the route course into every service boundary', async () => {
+  const routes = [
+    [
+      'src/routes/api/admin/courses/$courseId/assignments/$assignmentId/media/$assetId/access.ts',
+      /courseId:\s*params\.courseId/,
+    ],
+    [
+      'src/routes/api/admin/courses/$courseId/assignments/$assignmentId/media/video/confirm.ts',
+      /expectedCourseId:\s*params\.courseId/,
+    ],
+    [
+      'src/routes/api/admin/courses/$courseId/assignments/$assignmentId/media/video/cancel.ts',
+      /expectedCourseId:\s*params\.courseId/,
+    ],
+  ];
+  for (const [path, contract] of routes) {
+    const route = await read(path);
+    assert.match(route, contract, path);
+  }
+});

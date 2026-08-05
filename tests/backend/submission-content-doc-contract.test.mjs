@@ -94,6 +94,51 @@ test('submission service persists content_doc and extracts media from the doc', 
     /innerJoin\(mediaAsset, eq\(mediaAsset\.id, submissionAttachment\.assetId\)\)/
   );
   assert.match(service, /assignment-media\/\$\{input\.userId\}\//);
+  assert.doesNotMatch(service, /attachments\/\$\{input\.userId\}\//);
   // Client HTML is never the security source for new submissions.
   assert.doesNotMatch(service, /attachmentAssetIds/);
+});
+
+test('submission binding is restricted to the current assignment and unexpired pending assets', async () => {
+  const service = await read('src/modules/submissions/service.ts');
+  const createStart = service.indexOf('export async function createSubmission');
+  const createEnd = service.indexOf(
+    'export async function listSubmissionsForLearner',
+    createStart
+  );
+  const createSection = service.slice(createStart, createEnd);
+
+  assert.ok(createStart >= 0, 'submission creation service must exist');
+  assert.ok(createEnd > createStart, 'submission creation boundary is invalid');
+  assert.match(service, /mediaUploadSession/);
+  assert.match(service, /eq\(mediaUploadSession\.scopeType, 'assignment'\)/);
+  assert.match(service, /session\.scopeId !== input\.assignmentId/);
+  assert.match(service, /session\.status !== 'completed'/);
+  assert.match(createSection, /eq\(mediaAsset\.ownerUserId, input\.userId\)/);
+  assert.match(createSection, /eq\(mediaAsset\.status, 'ready'\)/);
+  assert.match(
+    createSection,
+    /gt\(mediaAsset\.pendingExpiresAt, submittedAt\)/
+  );
+
+  const pendingCheck = createSection.indexOf('const pendingExpiresAt');
+  const scopeCheck = createSection.indexOf(
+    'await assertSubmissionMediaScope(tx'
+  );
+  const claim = createSection.indexOf('.update(mediaAsset)');
+  const submissionInsert = createSection.indexOf('tx.insert(submission)');
+  const attachmentInsert = createSection.indexOf(
+    'tx.insert(submissionAttachment)'
+  );
+  assert.ok(pendingCheck >= 0, 'pending expiration must be checked');
+  assert.ok(scopeCheck > pendingCheck, 'scope must follow pending validation');
+  assert.ok(claim > scopeCheck, 'asset claim must follow scope validation');
+  assert.ok(
+    submissionInsert > claim,
+    'submission must be inserted only after the asset claim'
+  );
+  assert.ok(
+    attachmentInsert > submissionInsert,
+    'attachment relations must be inserted with the submission'
+  );
 });

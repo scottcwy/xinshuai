@@ -199,8 +199,11 @@ async function getAssignmentAttachmentContext(tx: any, attachmentId: string) {
   if (
     !context?.courseId ||
     (context.attachment.type !== 'image' &&
-      context.attachment.type !== 'video') ||
-    (context.asset.kind !== 'image' && context.asset.kind !== 'video') ||
+      context.attachment.type !== 'video' &&
+      context.attachment.type !== 'attachment') ||
+    (context.asset.kind !== 'image' &&
+      context.asset.kind !== 'video' &&
+      context.asset.kind !== 'attachment') ||
     context.asset.bucketClass !== 'private-business' ||
     context.asset.status !== 'ready' ||
     typeof context.asset.sourceKey !== 'string'

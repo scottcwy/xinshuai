@@ -34,6 +34,7 @@ async function POST({
         sessionId: body.sessionId,
         actorId: current.user.id,
         assignmentId: params.assignmentId,
+        expectedCourseId: params.courseId,
       })
     );
   } catch (error) {

@@ -235,7 +235,10 @@ async function countScopeUnboundAssets(
       ? eq(mediaAsset.kind, 'video')
       : inArray(mediaAsset.kind, ['image', 'attachment']);
   const [row] = await tx
-    .select({ value: count() })
+    .select({
+      value: count(),
+      totalBytes: sql<number>`COALESCE(SUM(${mediaAsset.sizeBytes}), 0)`,
+    })
     .from(mediaAsset)
     .innerJoin(
       mediaUploadSession,
@@ -247,6 +250,8 @@ async function countScopeUnboundAssets(
         eq(mediaUploadSession.actorId, input.actorId),
         eq(mediaUploadSession.scopeType, 'assignment'),
         eq(mediaUploadSession.scopeId, input.assignmentId),
+        inArray(mediaUploadSession.status, ['pending', 'completed']),
+        gt(mediaUploadSession.expiresAt, input.now),
         eq(mediaAsset.bucketClass, 'private-business'),
         isNull(mediaAsset.deletedAt),
         gt(mediaAsset.pendingExpiresAt, input.now),
@@ -259,7 +264,10 @@ async function countScopeUnboundAssets(
         sql`NOT EXISTS (SELECT 1 FROM ${submissionAttachment} sa WHERE sa.asset_id = ${mediaAsset.id})`
       )
     );
-  return Number(row?.value || 0);
+  return {
+    count: Number(row?.value || 0),
+    totalBytes: Number(row?.totalBytes || 0),
+  };
 }
 
 /**
@@ -277,6 +285,8 @@ async function assertAssignmentMediaQuota(
     assignmentId: string;
     kind: 'image' | 'attachment' | 'video';
     now: Date;
+    additionalCount: 0 | 1;
+    additionalSizeBytes: number;
     excludeAssetId?: string;
   }
 ) {
@@ -292,12 +302,24 @@ async function assertAssignmentMediaQuota(
     category === 'video'
       ? ASSIGNMENT_VIDEO_MAX_COUNT
       : ASSIGNMENT_NON_VIDEO_MAX_COUNT;
-  if (current >= limit) {
+  if (current.count + input.additionalCount > limit) {
     throw assignmentMediaError(
       'ASSIGNMENT_MEDIA_LIMIT',
       category === 'video'
         ? `每个作业版本最多 ${ASSIGNMENT_VIDEO_MAX_COUNT} 个视频`
         : `图片和附件合计最多 ${ASSIGNMENT_NON_VIDEO_MAX_COUNT} 个`
+    );
+  }
+  const totalLimit =
+    category === 'video'
+      ? ASSIGNMENT_VIDEO_TOTAL_BYTES
+      : ASSIGNMENT_NON_VIDEO_TOTAL_BYTES;
+  if (current.totalBytes + input.additionalSizeBytes > totalLimit) {
+    throw assignmentMediaError(
+      'ASSIGNMENT_MEDIA_LIMIT',
+      category === 'video'
+        ? '视频合计不得超过 500 MB'
+        : '图片和附件合计不得超过 50 MB'
     );
   }
 }
@@ -311,15 +333,13 @@ async function assertAssignmentActive(
     .select({ id: assignment.id, courseId: assignment.courseId })
     .from(assignment)
     .where(and(eq(assignment.id, assignmentId), isNull(assignment.deletedAt)))
-    .limit(1);
+    .limit(1)
+    .for('update');
   if (!row) {
     throw assignmentMediaError('ASSIGNMENT_NOT_FOUND', '作业不存在');
   }
   if (expectedCourseId && row.courseId !== expectedCourseId) {
-    throw assignmentMediaError(
-      'ASSIGNMENT_COURSE_CONFLICT',
-      '作业与课程路由归属不一致'
-    );
+    throw assignmentMediaError('ASSIGNMENT_NOT_FOUND', '作业不存在');
   }
 }
 
@@ -413,6 +433,8 @@ export async function createAssignmentNonVideoUpload(
         assignmentId: input.assignmentId,
         kind,
         now,
+        additionalCount: 1,
+        additionalSizeBytes: parsed.file.sizeBytes,
       });
 
       const [asset] = await tx
@@ -610,6 +632,8 @@ export async function authorizeAssignmentVideoUpload(
       assignmentId: input.assignmentId,
       kind: 'video',
       now,
+      additionalCount: 1,
+      additionalSizeBytes: input.declaredSizeBytes,
     });
     const [asset] = await tx
       .insert(mediaAsset)
@@ -798,6 +822,8 @@ export type ConfirmAssignmentVideoUploadInput = {
   actorId: string;
   /** Expected session scope; routes pass the assignmentId from the URL. */
   assignmentId: string;
+  /** Admin routes bind assignmentId to their course route. */
+  expectedCourseId?: string;
   now?: Date;
   objectStore?: R2ObjectStore;
 };
@@ -931,6 +957,11 @@ export async function confirmAssignmentVideoUpload(
 ) {
   const now = input.now || new Date();
   const objectStore = input.objectStore || r2ObjectStore;
+  await assertAssignmentActive(
+    db(),
+    input.assignmentId,
+    input.expectedCourseId
+  );
   const session = await loadUploadSession(input.sessionId);
   if (!isAssignmentVideoSession(session, input)) {
     throw assignmentMediaError(
@@ -1009,6 +1040,11 @@ export async function confirmAssignmentVideoUpload(
 
   try {
     return await db().transaction(async (tx: any) => {
+      await assertAssignmentActive(
+        tx,
+        input.assignmentId,
+        input.expectedCourseId
+      );
       const [current] = await tx
         .select()
         .from(mediaUploadSession)
@@ -1033,38 +1069,10 @@ export async function confirmAssignmentVideoUpload(
         assignmentId: input.assignmentId,
         kind: 'video',
         now,
+        additionalCount: 1,
+        additionalSizeBytes: head.sizeBytes || 0,
         excludeAssetId: current.assetId,
       });
-      const [aggregate] = await tx
-        .select({
-          total: sql<number>`COALESCE(SUM(${mediaAsset.sizeBytes}), 0)`,
-        })
-        .from(mediaAsset)
-        .innerJoin(
-          mediaUploadSession,
-          eq(mediaUploadSession.assetId, mediaAsset.id)
-        )
-        .where(
-          and(
-            eq(mediaAsset.ownerUserId, input.actorId),
-            eq(mediaUploadSession.actorId, input.actorId),
-            eq(mediaUploadSession.scopeType, 'assignment'),
-            eq(mediaUploadSession.scopeId, input.assignmentId),
-            eq(mediaAsset.kind, 'video'),
-            eq(mediaAsset.bucketClass, 'private-business'),
-            isNull(mediaAsset.deletedAt),
-            gt(mediaAsset.pendingExpiresAt, now),
-            like(mediaAsset.sourceKey, `assignment-media/${input.actorId}/%`),
-            sql`NOT EXISTS (SELECT 1 FROM ${assignmentVersionAttachment} ava WHERE ava.asset_id = ${mediaAsset.id})`,
-            sql`NOT EXISTS (SELECT 1 FROM ${submissionAttachment} sa WHERE sa.asset_id = ${mediaAsset.id})`
-          )
-        );
-      if (Number(aggregate?.total || 0) > ASSIGNMENT_VIDEO_TOTAL_BYTES) {
-        throw assignmentMediaError(
-          'ASSIGNMENT_MEDIA_LIMIT',
-          '视频合计不得超过 500 MB'
-        );
-      }
 
       const [updatedAsset] = await tx
         .update(mediaAsset)
@@ -1134,6 +1142,8 @@ export type CancelAssignmentVideoUploadInput = {
   actorId: string;
   /** Expected session scope; routes pass the assignmentId from the URL. */
   assignmentId: string;
+  /** Admin routes bind assignmentId to their course route. */
+  expectedCourseId?: string;
   reason?: string;
   now?: Date;
   objectStore?: R2ObjectStore;
@@ -1145,6 +1155,11 @@ export async function cancelAssignmentVideoUpload(
   const now = input.now || new Date();
   const objectStore = input.objectStore || r2ObjectStore;
   const result = await db().transaction(async (tx: any) => {
+    await assertAssignmentActive(
+      tx,
+      input.assignmentId,
+      input.expectedCourseId
+    );
     const [session] = await tx
       .select()
       .from(mediaUploadSession)
@@ -1330,7 +1345,12 @@ export async function cleanupAssignmentMedia(input: {
       return [];
     });
   for (const asset of pendingAssets) {
-    if (!asset.sourceKey.startsWith('assignment-media/')) continue;
+    if (
+      !asset.sourceKey.startsWith('assignment-media/') &&
+      !asset.sourceKey.startsWith('attachments/')
+    ) {
+      continue;
+    }
     const referenced = await isAssetReferenced(db(), asset.id).catch(
       (error) => {
         report(error);
