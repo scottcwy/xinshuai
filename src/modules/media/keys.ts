@@ -60,6 +60,30 @@ export function mediaManifestObjectKey(assetId: string) {
   return `media/hls/${safeSegment(assetId, 'assetId')}/index.m3u8`;
 }
 
+export function mediaJobManifestObjectKey(
+  assetId: string,
+  jobId: string,
+  attempt: number
+) {
+  if (!Number.isInteger(attempt) || attempt < 1) {
+    throw mediaKeyError('媒体任务尝试次数无效');
+  }
+  return `media/hls/${safeSegment(assetId, 'assetId')}/job-${safeSegment(jobId, 'jobId')}/attempt-${attempt}/index.m3u8`;
+}
+
+export function mediaJobSegmentObjectKey(
+  manifestKey: string,
+  segmentName: string
+) {
+  if (!/^segment-\d{5}\.ts$/.test(segmentName)) {
+    throw mediaKeyError('HLS 分片路径无效');
+  }
+  if (!manifestKey.endsWith('/index.m3u8')) {
+    throw mediaKeyError('HLS manifest 路径无效');
+  }
+  return `${manifestKey.slice(0, -'index.m3u8'.length)}${segmentName}`;
+}
+
 export function mediaSegmentObjectKey(assetId: string, segmentName: string) {
   if (!/^segment-\d{5}\.ts$/.test(segmentName)) {
     throw mediaKeyError('HLS 分片路径无效');

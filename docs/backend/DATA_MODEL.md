@@ -200,6 +200,9 @@ pending --cancel---> cancelled
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
 - `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
+- 对 `source_key` 属于 `media/source/{assetId}/...` 的课程转码视频，`ready` 是对象状态不变量：远端 manifest 必须可读取，源对象、`manifest_key` 指向的对象和 manifest 引用的全部 HLS 分片都必须存在且可确认。HLS generation 包含 `jobId + attempt`，使租约接管前后的产物与补偿清理互不覆盖，并可追溯到任务历史；读取兼容历史确定性路径。检查失败时 `manifest_key` 清空，资产保持 `processing` 或进入 `failed`，`error_code/error_message` 与对应 `media_job` 历史同时保留。
+- `media_job` 是追加历史；自动重试沿用同一任务的 attempts，人工重试追加新的 `pending` 任务，不覆盖失败任务。任务耗尽时资产保持 `failed` 并追加 `media_failure` 告警。
+- `assignment-media/{userId}/{assetId}/...` 是作业视频原文件直传命名空间，不进入课程 HLS Worker；其 `ready` 语义仍由作业上传确认流程负责，不能被课程 HLS reconciliation 改写。
 - `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
 - 附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`。未绑定附件具有 `pending_expires_at`；绑定 submission 时在同一事务中写 `submission_attachment` 并清空该字段，不移动 R2 对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。

@@ -28,6 +28,7 @@ import {
   siteContentVersion,
   socialAccount,
   submissionAttachment,
+  systemAlert,
   teamMember,
   userRole,
 } from '@/config/db/schema';
@@ -36,9 +37,16 @@ import {
   type AuditContext,
 } from '@/modules/audit/service';
 import {
+  assertKeyBucketClass,
+  mediaManifestObjectKey,
+} from '@/modules/media/keys';
+import { readVerifiedHlsManifest } from '@/modules/media/manifest';
+import {
   deleteR2Object,
   getPublicAssetUrl,
+  listR2ObjectKeys,
   type R2BucketClass,
+  type R2ObjectStore,
 } from '@/modules/media/r2';
 import { assertMediaTitle } from '@/modules/media/validation';
 import { getUuid } from '@/lib/hash';
@@ -105,18 +113,183 @@ function serializeMediaJobForManagement(job: any) {
   };
 }
 
-/** Called by the retryable deleted-asset cleanup task, never by response serializers. */
-export async function deleteMediaAssetStorage(asset: {
-  bucketClass: string;
-  sourceKey: string;
-  manifestKey: string | null;
-}) {
-  const keys = [asset.sourceKey, asset.manifestKey].filter(
-    (key): key is string => Boolean(key)
+const HLS_READINESS_FAILURE_CODES = new Set([
+  'MEDIA_HLS_OBJECT_MISSING',
+  'MEDIA_HLS_SOURCE_KEY_INVALID',
+  'MEDIA_HLS_MANIFEST_KEY_INVALID',
+  'MEDIA_MANIFEST_INVALID',
+]);
+
+export async function reconcileReadyVideoAsset(
+  asset: any,
+  objectStore?: Pick<R2ObjectStore, 'headObject'> & {
+    readObjectText?: (input: {
+      bucketClass: 'private-business';
+      key: string;
+    }) => Promise<string>;
+  }
+) {
+  if (
+    asset.kind !== 'video' ||
+    asset.status !== 'ready' ||
+    asset.bucketClass !== 'private-business'
+  ) {
+    return asset;
+  }
+  // Assignment videos are direct-upload originals, not course HLS assets.
+  if (
+    typeof asset.sourceKey === 'string' &&
+    asset.sourceKey.startsWith('assignment-media/')
+  ) {
+    return asset;
+  }
+
+  try {
+    await readVerifiedHlsManifest({
+      assetId: asset.id,
+      sourceKey: asset.sourceKey,
+      manifestKey: asset.manifestKey,
+      objectStore,
+    });
+    return asset;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (!HLS_READINESS_FAILURE_CODES.has(code || '')) {
+      throw mediaManagementError(
+        'MEDIA_STORAGE_UNAVAILABLE',
+        '媒体对象暂时无法确认，请稍后重试'
+      );
+    }
+    const message =
+      error instanceof Error ? error.message : 'HLS 对象不完整，无法播放';
+    const now = new Date();
+    return db().transaction(async (tx: any) => {
+      const [current] = await tx
+        .select()
+        .from(mediaAsset)
+        .where(and(eq(mediaAsset.id, asset.id), isNull(mediaAsset.deletedAt)))
+        .limit(1)
+        .for('update');
+      if (!current) {
+        throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
+      }
+      if (current.status !== 'ready') return current;
+
+      const [updated] = await tx
+        .update(mediaAsset)
+        .set({
+          status: 'failed',
+          manifestKey: null,
+          errorCode: code,
+          errorMessage: message,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(mediaAsset.id, asset.id),
+            eq(mediaAsset.status, 'ready'),
+            isNull(mediaAsset.deletedAt)
+          )
+        )
+        .returning();
+      if (!updated) return current;
+
+      const [latestJob] = await tx
+        .select()
+        .from(mediaJob)
+        .where(eq(mediaJob.assetId, asset.id))
+        .orderBy(desc(mediaJob.createdAt), desc(mediaJob.id))
+        .limit(1);
+      if (!latestJob || latestJob.status === 'succeeded') {
+        await tx.insert(mediaJob).values({
+          id: getUuid(),
+          assetId: asset.id,
+          kind: latestJob?.kind || 'transcode',
+          status: 'failed',
+          attempts: latestJob?.attempts || 0,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          errorCode: code,
+          errorMessage: message,
+          startedAt: null,
+          finishedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      return updated;
+    });
+  }
+}
+
+/** Deletes only objects whose keys are owned by the supplied asset. */
+type MediaStorageCleanupStore = Pick<R2ObjectStore, 'deleteObject'> & {
+  listObjectKeys(input: {
+    bucketClass: R2BucketClass;
+    prefix: string;
+  }): Promise<string[]>;
+};
+
+const defaultMediaStorageCleanupStore: MediaStorageCleanupStore = {
+  listObjectKeys: ({ bucketClass, prefix }) =>
+    listR2ObjectKeys(bucketClass, prefix),
+  deleteObject: ({ bucketClass, key }) => deleteR2Object(bucketClass, key),
+};
+
+export async function deleteMediaAssetStorage(
+  asset: {
+    id: string;
+    kind: string;
+    bucketClass: string;
+    sourceKey: string;
+    manifestKey: string | null;
+  },
+  inputStore: MediaStorageCleanupStore = defaultMediaStorageCleanupStore
+) {
+  const hlsPrefix = mediaManifestObjectKey(asset.id).replace(
+    /index\.m3u8$/,
+    ''
   );
+  const belongsToAsset = (key: string) => {
+    try {
+      assertKeyBucketClass(key, asset.bucketClass);
+    } catch {
+      return false;
+    }
+    if (key.startsWith('media/source/')) {
+      return key.startsWith(`media/source/${asset.id}/`);
+    }
+    if (key.startsWith('media/hls/')) return key.startsWith(hlsPrefix);
+    return key.split('/').includes(asset.id);
+  };
+  const knownKeys = [asset.sourceKey, asset.manifestKey].filter(
+    (key): key is string =>
+      typeof key === 'string' && key.length > 0 && belongsToAsset(key)
+  );
+  let hlsKeys: string[] = [];
+  let listError: unknown = null;
+  if (asset.kind === 'video' && asset.bucketClass === 'private-business') {
+    try {
+      hlsKeys = (
+        await inputStore.listObjectKeys({
+          bucketClass: 'private-business',
+          prefix: hlsPrefix,
+        })
+      ).filter(belongsToAsset);
+    } catch (error) {
+      listError = error;
+    }
+  }
+  const keys = [...new Set([...knownKeys, ...hlsKeys])];
   await Promise.all(
-    keys.map((key) => deleteR2Object(asset.bucketClass as R2BucketClass, key))
+    keys.map((key) =>
+      inputStore.deleteObject({
+        bucketClass: asset.bucketClass as R2BucketClass,
+        key,
+      })
+    )
   );
+  if (listError) throw listError;
 }
 
 function activeRoleCondition(now: Date) {
@@ -267,13 +440,16 @@ export async function listAdminMediaAssets(input: {
 }
 
 export async function getAdminMediaAsset(userId: string, assetId: string) {
-  return db().transaction(async (tx: any) => {
+  const asset = await db().transaction(async (tx: any) => {
     const asset = await getMediaAssetOrThrow(tx, assetId);
     if (!(await canReadMediaAsset(tx, userId, asset, new Date()))) {
       throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
     }
-    return serializeMediaAssetForManagement(asset);
+    return asset;
   });
+  return serializeMediaAssetForManagement(
+    await reconcileReadyVideoAsset(asset)
+  );
 }
 
 export async function updateMediaAssetTitle(input: {
@@ -392,17 +568,32 @@ async function getActiveMediaJob(tx: any, assetId: string, lock = false) {
   return job || null;
 }
 
-export async function deleteMediaAsset(input: {
-  userId: string;
-  assetId: string;
-  auditContext?: AuditContext;
-}) {
-  return db().transaction(async (tx: any) => {
-    const asset = await getMediaAssetOrThrow(tx, input.assetId);
+export async function deleteMediaAsset(
+  input: {
+    userId: string;
+    assetId: string;
+    auditContext?: AuditContext;
+  },
+  cleanupStore: MediaStorageCleanupStore = defaultMediaStorageCleanupStore
+) {
+  const deleted = await db().transaction(async (tx: any) => {
+    const [asset] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          eq(mediaAsset.id, input.assetId),
+          inArray(mediaAsset.kind, ['image', 'video'])
+        )
+      )
+      .limit(1)
+      .for('update');
+    if (!asset) throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
     const isAdmin = await hasAdminRole(tx, input.userId, new Date());
     if (isAdmin !== true && asset.createdBy !== input.userId) {
       throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
     }
+    if (asset.deletedAt) return asset;
 
     if (
       asset.status === 'processing' ||
@@ -433,8 +624,32 @@ export async function deleteMediaAsset(input: {
       auditContext: input.auditContext,
       createdAt: now,
     });
-    return serializeMediaAssetForManagement(deleted);
+    return deleted;
   });
+
+  try {
+    await deleteMediaAssetStorage(deleted, cleanupStore);
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : '媒体对象存储清理失败';
+    await db()
+      .insert(systemAlert)
+      .values({
+        id: getUuid(),
+        type: 'media_failure',
+        severity: 'critical',
+        status: 'open',
+        message: `媒体资产 ${deleted.id} 对象清理失败：${detail}`,
+        detectedAt: new Date(),
+        resolvedBy: null,
+        resolvedAt: null,
+      });
+    throw mediaManagementError(
+      'MEDIA_STORAGE_CLEANUP_FAILED',
+      '媒体对象清理失败，请重试删除'
+    );
+  }
+  return serializeMediaAssetForManagement(deleted);
 }
 
 async function getJobWithAsset(tx: any, jobId: string, lock = false) {
@@ -519,48 +734,67 @@ export async function retryMediaJob(input: {
   auditContext?: AuditContext;
 }) {
   return db().transaction(async (tx: any) => {
-    const result = await getJobWithAsset(tx, input.jobId, true);
+    const result = await getJobWithAsset(tx, input.jobId);
+    const [lockedAsset] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(eq(mediaAsset.id, result.asset.id), isNull(mediaAsset.deletedAt))
+      )
+      .limit(1)
+      .for('update');
+    if (!lockedAsset) {
+      throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
+    }
     const now = new Date();
     const isAdmin = await hasAdminRole(tx, input.userId, now);
     if (
-      !(await canReadMediaAsset(tx, input.userId, result.asset, now, isAdmin))
+      !(await canReadMediaAsset(tx, input.userId, lockedAsset, now, isAdmin))
     ) {
       throw mediaManagementError('NOT_FOUND', '媒体任务不存在');
     }
-    if (!isAdmin && result.asset.createdBy !== input.userId) {
+    if (!isAdmin && lockedAsset.createdBy !== input.userId) {
       throw mediaManagementError('NOT_FOUND', '媒体任务不存在');
     }
 
-    const activeJob = await getActiveMediaJob(tx, result.asset.id, true);
+    const activeJob = await getActiveMediaJob(tx, lockedAsset.id, true);
     if (activeJob) {
       return {
         job: serializeMediaJobForManagement(activeJob),
         status: 200,
       };
     }
-    if (result.job.status !== 'failed' || result.asset.status !== 'failed') {
+    if (result.job.status !== 'failed' || lockedAsset.status !== 'failed') {
       throw mediaManagementError(
         'MEDIA_JOB_STATE_CONFLICT',
         '媒体任务当前状态不允许重试'
       );
     }
 
-    await tx
+    const [processingAsset] = await tx
       .update(mediaAsset)
       .set({
         status: 'processing',
+        manifestKey: null,
         errorCode: null,
         errorMessage: null,
         updatedAt: now,
       })
       .where(
-        and(eq(mediaAsset.id, result.asset.id), eq(mediaAsset.status, 'failed'))
+        and(eq(mediaAsset.id, lockedAsset.id), eq(mediaAsset.status, 'failed'))
+      )
+      .returning({ id: mediaAsset.id });
+    if (!processingAsset) {
+      throw mediaManagementError(
+        'MEDIA_JOB_STATE_CONFLICT',
+        '媒体任务当前状态不允许重试'
       );
+    }
     const [replacement] = await tx
       .insert(mediaJob)
       .values({
         id: getUuid(),
-        assetId: result.asset.id,
+        assetId: lockedAsset.id,
         kind: 'transcode',
         status: 'pending',
         attempts: 0,
@@ -582,7 +816,7 @@ export async function retryMediaJob(input: {
       action: 'media.job_retried',
       resourceType: 'media_job',
       resourceId: input.jobId,
-      before: { status: result.job.status, assetId: result.asset.id },
+      before: { status: result.job.status, assetId: lockedAsset.id },
       after: { replacementJobId: replacement.id, status: replacement.status },
       auditContext: input.auditContext,
       createdAt: now,

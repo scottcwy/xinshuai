@@ -1,5 +1,5 @@
 import { execFile as execFileCallback, spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { and, asc, eq, gte, isNull, lte, or } from 'drizzle-orm';
@@ -15,7 +15,8 @@ import {
 import { getUuid } from '@/lib/hash';
 
 import { cleanupAssignmentMedia as defaultAssignmentMediaCleanup } from './assignment-upload';
-import { mediaManifestObjectKey, mediaSegmentObjectKey } from './keys';
+import { mediaJobManifestObjectKey, mediaJobSegmentObjectKey } from './keys';
+import { parseHlsSegmentNames, readVerifiedHlsManifest } from './manifest';
 import { assertAutomaticRetryAllowed, MEDIA_MAX_JOB_ATTEMPTS } from './policy';
 import { downloadR2Object, r2ObjectStore, type R2ObjectStore } from './r2';
 import { buildFfmpegArgs, validateTranscodeInput } from './transcode';
@@ -219,6 +220,7 @@ export async function claimNextMediaJob(input: {
         .update(mediaAsset)
         .set({
           status: 'failed',
+          manifestKey: null,
           errorCode: 'MEDIA_RETRY_EXHAUSTED',
           errorMessage: '媒体任务自动重试次数已耗尽',
           updatedAt: now,
@@ -340,54 +342,101 @@ export const runFfmpeg: FfmpegRunner = ({ ffmpegPath, args, timeoutMs }) =>
     });
   });
 
-type WorkerObjectStore = Pick<R2ObjectStore, 'putObject' | 'deleteObject'>;
+type WorkerObjectStore = Pick<
+  R2ObjectStore,
+  'putObject' | 'deleteObject' | 'headObject' | 'readObjectText'
+>;
+
+async function cleanupUploadedHlsObjects(
+  objectStore: WorkerObjectStore,
+  keys: string[],
+  cause: unknown
+) {
+  const results = await Promise.allSettled(
+    keys.map((key) =>
+      objectStore.deleteObject({ bucketClass: 'private-business', key })
+    )
+  );
+  const failed = results.filter((result) => result.status === 'rejected');
+  if (failed.length > 0) {
+    throw workerError(
+      'MEDIA_HLS_CLEANUP_FAILED',
+      `HLS 失败补偿未完成（${failed.length}/${keys.length}）：${errorMessage(cause)}`
+    );
+  }
+}
 
 async function uploadHlsOutput(
   objectStore: WorkerObjectStore,
   assetId: string,
+  jobId: string,
+  attempt: number,
+  sourceKey: string,
   outputDir: string
 ) {
   const entries = await readdir(outputDir, { withFileTypes: true });
-  const segmentNames = entries
-    .filter((entry) => entry.isFile() && /^segment-\d{5}\.ts$/.test(entry.name))
-    .map((entry) => entry.name)
-    .sort();
   const manifestEntry = entries.find(
     (entry) => entry.isFile() && entry.name === 'index.m3u8'
   );
-  if (!manifestEntry || segmentNames.length === 0) {
+  if (!manifestEntry) {
     throw workerError('MEDIA_HLS_OUTPUT_INVALID', 'HLS 输出不完整');
+  }
+  const manifest = await readFile(join(outputDir, manifestEntry.name), 'utf8');
+  let segmentNames: string[];
+  try {
+    segmentNames = parseHlsSegmentNames(manifest).sort();
+  } catch (error) {
+    throw workerError(
+      (error as WorkerError)?.code || 'MEDIA_HLS_OUTPUT_INVALID',
+      errorMessage(error)
+    );
+  }
+  const outputSegmentNames = new Set(
+    entries
+      .filter(
+        (entry) => entry.isFile() && /^segment-\d{5}\.ts$/.test(entry.name)
+      )
+      .map((entry) => entry.name)
+  );
+  if (
+    segmentNames.some((segmentName) => !outputSegmentNames.has(segmentName))
+  ) {
+    throw workerError(
+      'MEDIA_HLS_OUTPUT_INVALID',
+      'HLS 输出缺少 manifest 引用的分片'
+    );
   }
 
   const uploadedKeys: string[] = [];
   try {
     for (const segmentName of segmentNames) {
-      const key = mediaSegmentObjectKey(assetId, segmentName);
+      const manifestKey = mediaJobManifestObjectKey(assetId, jobId, attempt);
+      const key = mediaJobSegmentObjectKey(manifestKey, segmentName);
+      uploadedKeys.push(key);
       await objectStore.putObject({
         bucketClass: 'private-business',
         key,
         filePath: join(outputDir, segmentName),
         contentType: 'video/mp2t',
       });
-      uploadedKeys.push(key);
     }
-    const manifestKey = mediaManifestObjectKey(assetId);
+    const manifestKey = mediaJobManifestObjectKey(assetId, jobId, attempt);
+    uploadedKeys.push(manifestKey);
     await objectStore.putObject({
       bucketClass: 'private-business',
       key: manifestKey,
       filePath: join(outputDir, 'index.m3u8'),
       contentType: 'application/vnd.apple.mpegurl',
     });
-    uploadedKeys.push(manifestKey);
+    await readVerifiedHlsManifest({
+      assetId,
+      sourceKey,
+      manifestKey,
+      objectStore,
+    });
     return { manifestKey, uploadedKeys };
   } catch (error) {
-    await Promise.all(
-      uploadedKeys.map((key) =>
-        objectStore
-          .deleteObject({ bucketClass: 'private-business', key })
-          .catch(() => undefined)
-      )
-    );
+    await cleanupUploadedHlsObjects(objectStore, uploadedKeys, error);
     throw error;
   }
 }
@@ -433,7 +482,8 @@ async function completeMediaJob(input: {
           eq(mediaJob.id, input.jobId),
           eq(mediaJob.assetId, input.assetId),
           eq(mediaJob.status, 'running'),
-          eq(mediaJob.leaseOwner, input.workerId)
+          eq(mediaJob.leaseOwner, input.workerId),
+          gte(mediaJob.leaseExpiresAt, input.now)
         )
       )
       .returning();
@@ -475,26 +525,26 @@ async function failMediaJob(input: {
       .returning();
     if (!job) throw workerError('MEDIA_STATE_CONFLICT', '媒体任务状态已变化');
 
-    if (finalFailure) {
-      const [asset] = await tx
-        .update(mediaAsset)
-        .set({
-          status: 'failed',
-          errorCode: code,
-          errorMessage: message,
-          updatedAt: input.now,
-        })
-        .where(
-          and(
-            eq(mediaAsset.id, input.asset.id),
-            eq(mediaAsset.status, 'processing'),
-            isNull(mediaAsset.deletedAt)
-          )
+    const [asset] = await tx
+      .update(mediaAsset)
+      .set({
+        status: finalFailure ? 'failed' : 'processing',
+        manifestKey: null,
+        errorCode: code,
+        errorMessage: message,
+        updatedAt: input.now,
+      })
+      .where(
+        and(
+          eq(mediaAsset.id, input.asset.id),
+          eq(mediaAsset.status, 'processing'),
+          isNull(mediaAsset.deletedAt)
         )
-        .returning({ id: mediaAsset.id });
-      if (!asset)
-        throw workerError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
+      )
+      .returning({ id: mediaAsset.id });
+    if (!asset) throw workerError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
 
+    if (finalFailure) {
       await tx.insert(systemAlert).values({
         id: getUuid(),
         type: 'media_failure',
@@ -516,8 +566,15 @@ export type ProcessMediaWorkerInput = {
   now?: Date;
   objectStore?: WorkerObjectStore;
   downloadObject?: typeof downloadR2Object;
+  probeVideoSource?: typeof probeVideoSource;
   ffmpegRunner?: FfmpegRunner;
+  createWorkDir?: (assetId: string) => Promise<string>;
 };
+
+async function createMediaWorkDir(assetId: string) {
+  await mkdir(envConfigs.media_temp_dir, { recursive: true });
+  return mkdtemp(join(envConfigs.media_temp_dir, `worker-${assetId}-`));
+}
 
 export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
   const now = nowOrCurrent(input.now);
@@ -526,38 +583,46 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
 
   const objectStore = input.objectStore || r2ObjectStore;
   const downloadObject = input.downloadObject || downloadR2Object;
+  const probeVideo = input.probeVideoSource || probeVideoSource;
   const ffmpegRunner = input.ffmpegRunner || runFfmpeg;
-  await mkdir(envConfigs.media_temp_dir, { recursive: true });
-  const workDir = await mkdtemp(
-    join(envConfigs.media_temp_dir, `worker-${claimed.asset.id}-`)
-  );
-  const sourcePath = join(workDir, 'source.bin');
-  const outputDir = join(workDir, 'hls');
+  const createWorkDir = input.createWorkDir || createMediaWorkDir;
+  let workDir: string | null = null;
   let uploadedKeys: string[] = [];
   let leaseError: unknown = null;
-  const leaseTimer = setInterval(() => {
-    void Promise.all([
-      upsertMediaWorkerHeartbeat({
-        workerId: input.workerId,
-        metadata: { concurrency: MEDIA_WORKER_CONCURRENCY },
-      }),
-      renewMediaJobLease({
-        jobId: claimed.job.id,
-        workerId: input.workerId,
-      }),
-    ]).catch((error) => {
-      leaseError ||= error;
-    });
-  }, MEDIA_WORKER_HEARTBEAT_INTERVAL_MS);
-  leaseTimer.unref?.();
+  let leaseTimer: ReturnType<typeof setInterval> | null = null;
   try {
+    workDir = await createWorkDir(claimed.asset.id);
+    const sourcePath = join(workDir, 'source.bin');
+    const outputDir = join(workDir, 'hls');
+    leaseTimer = setInterval(() => {
+      void Promise.all([
+        upsertMediaWorkerHeartbeat({
+          workerId: input.workerId,
+          metadata: { concurrency: MEDIA_WORKER_CONCURRENCY },
+        }),
+        renewMediaJobLease({
+          jobId: claimed.job.id,
+          workerId: input.workerId,
+        }),
+      ]).catch((error) => {
+        leaseError ||= error;
+      });
+    }, MEDIA_WORKER_HEARTBEAT_INTERVAL_MS);
+    leaseTimer.unref?.();
     await mkdir(outputDir, { recursive: true });
+    const sourceExists = await objectStore.headObject({
+      bucketClass: 'private-business',
+      key: claimed.asset.sourceKey,
+    });
+    if (!sourceExists) {
+      throw workerError('MEDIA_HLS_OBJECT_MISSING', '媒体源文件对象不存在');
+    }
     await downloadObject({
       bucketClass: 'private-business',
       key: claimed.asset.sourceKey,
       filePath: sourcePath,
     });
-    const probe = await probeVideoSource(sourcePath);
+    const probe = await probeVideo(sourcePath);
     validateTranscodeInput({
       kind: claimed.asset.kind,
       durationSeconds: probe.durationSeconds,
@@ -577,9 +642,16 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
       }),
       timeoutMs: MEDIA_WORKER_MAX_RUNTIME_MS,
     });
+    await renewMediaJobLease({
+      jobId: claimed.job.id,
+      workerId: input.workerId,
+    });
     const output = await uploadHlsOutput(
       objectStore,
       claimed.asset.id,
+      claimed.job.id,
+      Number(claimed.job.attempts),
+      claimed.asset.sourceKey,
       outputDir
     );
     uploadedKeys = output.uploadedKeys;
@@ -592,23 +664,33 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
       now: new Date(),
     });
   } catch (error) {
-    await Promise.all(
-      uploadedKeys.map((key) =>
-        objectStore
-          .deleteObject({ bucketClass: 'private-business', key })
-          .catch(() => undefined)
-      )
-    );
-    await failMediaJob({
-      job: claimed.job,
-      asset: claimed.asset,
-      workerId: input.workerId,
-      error,
-      now: new Date(),
-    }).catch(() => undefined);
+    let failure = error;
+    if (uploadedKeys.length > 0) {
+      try {
+        await cleanupUploadedHlsObjects(objectStore, uploadedKeys, error);
+      } catch (cleanupError) {
+        failure = cleanupError;
+      }
+    }
+    try {
+      await failMediaJob({
+        job: claimed.job,
+        asset: claimed.asset,
+        workerId: input.workerId,
+        error: failure,
+        now: new Date(),
+      });
+    } catch (failureError) {
+      if ((failureError as WorkerError)?.code !== 'MEDIA_STATE_CONFLICT') {
+        throw failureError;
+      }
+    }
+    if ((failure as WorkerError)?.code === 'MEDIA_HLS_CLEANUP_FAILED') {
+      throw failure;
+    }
   } finally {
-    clearInterval(leaseTimer);
-    await rm(workDir, { recursive: true, force: true });
+    if (leaseTimer) clearInterval(leaseTimer);
+    if (workDir) await rm(workDir, { recursive: true, force: true });
   }
   return true;
 }

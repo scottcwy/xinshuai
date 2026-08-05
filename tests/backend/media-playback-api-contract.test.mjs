@@ -68,3 +68,20 @@ test('manifest routes recheck session or published object state and rewrite priv
   assert.match(service, /lessonId/);
   assert.doesNotMatch(playback, /sourceKey.*resp|manifestKey.*resp/is);
 });
+
+test('playback rejects deleted assets and reconciles confirmed HLS damage', async () => {
+  const service = await read('src/modules/media/playback-service.ts');
+  assert.match(service, /asset\.deletedAt/);
+  assert.match(service, /reconcileReadyVideoAsset/);
+});
+
+test('media delete and retry serialize on the asset row before job state changes', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  const deleteBody = service.slice(
+    service.indexOf('export async function deleteMediaAsset'),
+    service.indexOf('async function getJobWithAsset')
+  );
+  assert.match(deleteBody, /\.for\(['"]update['"]\)/);
+  assert.match(deleteBody, /deleteMediaAssetStorage\(deleted, cleanupStore\)/);
+  assert.match(deleteBody, /MEDIA_STORAGE_CLEANUP_FAILED/);
+});

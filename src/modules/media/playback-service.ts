@@ -10,7 +10,10 @@ import {
 } from '@/modules/course-access/service';
 import { findPublishedLesson } from '@/modules/courses/lifecycle-service';
 import { assertKeyBucketClass } from '@/modules/media/keys';
-import { canReadMediaAsset } from '@/modules/media/management-service';
+import {
+  canReadMediaAsset,
+  reconcileReadyVideoAsset,
+} from '@/modules/media/management-service';
 import { getSignedHlsManifest } from '@/modules/media/manifest';
 import {
   createPlaybackTokenService,
@@ -44,9 +47,12 @@ function tokenResponse(token: string, expiresAt: number, manifestUrl: string) {
 function assertPlayableAsset(asset: any) {
   if (
     !asset ||
+    asset.deletedAt ||
     asset.kind !== 'video' ||
     asset.bucketClass !== 'private-business' ||
     asset.status !== 'ready' ||
+    typeof asset.sourceKey !== 'string' ||
+    !asset.sourceKey.trim() ||
     typeof asset.manifestKey !== 'string' ||
     !asset.manifestKey.trim()
   ) {
@@ -59,6 +65,22 @@ function assertPlayableAsset(asset: any) {
   }
 }
 
+async function assertAssetStorageReady(asset: any) {
+  try {
+    const reconciled = await reconcileReadyVideoAsset(asset);
+    if (reconciled.status === 'ready') return;
+    throw playbackError('MEDIA_NOT_READY', '媒体尚未准备完成');
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'MEDIA_STORAGE_UNAVAILABLE') {
+      throw playbackError('MEDIA_STORAGE_UNAVAILABLE', '媒体对象暂时无法确认');
+    }
+    if (code === 'NOT_FOUND') throw playbackError('NOT_FOUND', '资源不存在');
+    if (code === 'MEDIA_NOT_READY') throw error;
+    throw playbackError('MEDIA_NOT_READY', '媒体尚未准备完成');
+  }
+}
+
 async function getLearnerContext(tx: any, lessonId: string) {
   const publishedLesson = await findPublishedLesson(tx, lessonId);
   if (!publishedLesson.videoAssetId) {
@@ -67,6 +89,7 @@ async function getLearnerContext(tx: any, lessonId: string) {
   const [asset] = await tx
     .select({
       videoAssetId: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
       manifestKey: mediaAsset.manifestKey,
       assetKind: mediaAsset.kind,
       assetBucketClass: mediaAsset.bucketClass,
@@ -93,6 +116,7 @@ function contextAsset(context: any) {
     bucketClass: context.assetBucketClass,
     status: context.assetStatus,
     manifestKey: context.manifestKey,
+    sourceKey: context.sourceKey,
     deletedAt: context.assetDeletedAt,
   };
 }
@@ -127,6 +151,7 @@ async function assertLearnerPlaybackAccess(
   }
   const asset = contextAsset(context);
   assertPlayableAsset(asset);
+  await assertAssetStorageReady(asset);
   return asset;
 }
 
@@ -172,6 +197,7 @@ async function getReadyVideoAsset(tx: any, assetId: string) {
     .limit(1);
   if (!asset) throw playbackError('NOT_FOUND', '媒体资产不存在');
   assertPlayableAsset(asset);
+  await assertAssetStorageReady(asset);
   return asset;
 }
 
@@ -210,6 +236,7 @@ export async function issuePublicPortfolioPlaybackToken(caseId: string) {
       throw playbackError('NOT_FOUND', '案例不存在');
     }
     assertPlayableAsset(row.asset);
+    await assertAssetStorageReady(row.asset);
     const service = tokenService();
     const token = service.signPublicPlaybackToken({
       caseId,
@@ -235,8 +262,34 @@ function verifyToken(token: string) {
   }
 }
 
-async function manifestForAsset(assetId: string, manifestKey: string) {
-  return getSignedHlsManifest({ assetId, manifestKey });
+async function manifestForAsset(asset: any) {
+  try {
+    return await getSignedHlsManifest({
+      assetId: asset.id,
+      sourceKey: asset.sourceKey,
+      manifestKey: asset.manifestKey,
+    });
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (
+      code === 'MEDIA_HLS_OBJECT_MISSING' ||
+      code === 'MEDIA_HLS_SOURCE_KEY_INVALID' ||
+      code === 'MEDIA_HLS_MANIFEST_KEY_INVALID' ||
+      code === 'MEDIA_MANIFEST_INVALID' ||
+      code === 'MEDIA_OBJECT_NOT_FOUND'
+    ) {
+      await reconcileReadyVideoAsset(asset).catch((reconcileError) => {
+        if ((reconcileError as { code?: string })?.code === 'NOT_FOUND') {
+          throw playbackError('NOT_FOUND', '资源不存在');
+        }
+      });
+      throw playbackError('MEDIA_NOT_READY', '媒体尚未准备完成');
+    }
+    if (code === 'MEDIA_STORAGE_UNAVAILABLE') {
+      throw playbackError('MEDIA_STORAGE_UNAVAILABLE', '媒体对象暂时无法确认');
+    }
+    throw error;
+  }
 }
 
 export async function getLearnerPlaybackManifest(
@@ -258,7 +311,7 @@ export async function getLearnerPlaybackManifest(
     if (asset.id !== claims.assetId) {
       throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
     }
-    return manifestForAsset(asset.id, asset.manifestKey);
+    return manifestForAsset(asset);
   });
 }
 
@@ -272,7 +325,7 @@ export async function getAdminPlaybackManifest(userId: string, token: string) {
     if (!(await canReadMediaAsset(tx, userId, asset, new Date()))) {
       throw playbackError('NOT_FOUND', '媒体资产不存在');
     }
-    return manifestForAsset(asset.id, asset.manifestKey);
+    return manifestForAsset(asset);
   });
 }
 
@@ -300,7 +353,7 @@ export async function getPublicPortfolioPlaybackManifest(token: string) {
     if (row.asset.id !== claims.assetId) {
       throw playbackError('PLAYBACK_TOKEN_INVALID', '播放授权无效');
     }
-    return manifestForAsset(row.asset.id, row.asset.manifestKey);
+    return manifestForAsset(row.asset);
   });
 }
 
