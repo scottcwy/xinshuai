@@ -617,7 +617,7 @@ export function assertMediaReferences(input: MediaReferencePolicyInput) {
 }
 
 export function assertMediaAssetMimeAllowed(kind: string, mimeType: string) {
-  const normalized = mimeType.trim().toLowerCase();
+  const normalized = mimeType.split(';', 1)[0].trim().toLowerCase();
   if (kind === 'video') {
     if (!ASSIGNMENT_VIDEO_ALLOWED_MIMES.includes(normalized as never)) {
       throw policyError('ASSIGNMENT_MEDIA_INVALID', '视频仅支持 MP4 和 WebM');

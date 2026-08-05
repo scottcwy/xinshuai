@@ -340,11 +340,14 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
   try {
     await createFixture();
     const {
+      createAssignment,
       getAssignmentDetail,
+      listLessonAssignmentIds,
       publishAssignment,
       restoreAssignmentVersion,
       softDeleteAssignment,
       updateAssignment,
+      updateLessonAssignments,
     } = await import('../../src/modules/assignments/service.ts');
     const { createSubmission, getLearnerAssignmentSummary } =
       await import('../../src/modules/submissions/service.ts');
@@ -393,6 +396,46 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
           actorId: TEACHER_ID,
         });
         assert.equal(scheduleOnly.currentVersionId, currentVersionId);
+      }
+    );
+
+    await t.test(
+      'concurrent lesson binding replacements accept one version and reject the stale writer',
+      async () => {
+        const first = await createAssignment({
+          courseId: COURSE_ID,
+          name: 'Binding Race One',
+          contentDoc: doc('binding race one'),
+          createdBy: TEACHER_ID,
+        });
+        const second = await createAssignment({
+          courseId: COURSE_ID,
+          name: 'Binding Race Two',
+          contentDoc: doc('binding race two'),
+          createdBy: TEACHER_ID,
+        });
+        createdAssignmentIds.push(first.id, second.id);
+
+        const baseline = await listLessonAssignmentIds(PUBLISH_LESSON_ID);
+        const results = await runConcurrent(2, (index) =>
+          updateLessonAssignments({
+            lessonId: PUBLISH_LESSON_ID,
+            assignmentIds: [index === 0 ? first.id : second.id],
+            expectedUpdatedAt: baseline.updatedAt,
+            actorId: TEACHER_ID,
+          })
+        );
+        const { fulfilled, rejected } = summarize(results);
+        assert.equal(fulfilled.length, 1);
+        assert.equal(rejected.length, 1);
+        assert.equal(rejected[0].reason?.code, 'VERSION_CONFLICT');
+
+        const final = await listLessonAssignmentIds(PUBLISH_LESSON_ID);
+        assert.deepEqual(
+          final.assignmentIds,
+          [fulfilled[0].value.assignmentIds[0]],
+          'the stale writer must not overwrite the winning binding'
+        );
       }
     );
 

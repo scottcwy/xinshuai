@@ -56,15 +56,50 @@ export function mediaSourceObjectKey(assetId: string, fileExtension: string) {
   return `media/source/${safeSegment(assetId, 'assetId')}/original.${extension(fileExtension)}`;
 }
 
-export function mediaManifestObjectKey(assetId: string) {
-  return `media/hls/${safeSegment(assetId, 'assetId')}/index.m3u8`;
+export function mediaManifestObjectKey(assetId: string, attemptId?: string) {
+  const prefix = `media/hls/${safeSegment(assetId, 'assetId')}`;
+  return attemptId
+    ? `${prefix}/${safeSegment(attemptId, 'attemptId')}/index.m3u8`
+    : `${prefix}/index.m3u8`;
 }
 
-export function mediaSegmentObjectKey(assetId: string, segmentName: string) {
+export function mediaSegmentObjectKey(
+  assetId: string,
+  segmentName: string,
+  attemptId?: string
+) {
   if (!/^segment-\d{5}\.ts$/.test(segmentName)) {
     throw mediaKeyError('HLS 分片路径无效');
   }
-  return `media/hls/${safeSegment(assetId, 'assetId')}/${segmentName}`;
+  const prefix = `media/hls/${safeSegment(assetId, 'assetId')}`;
+  return attemptId
+    ? `${prefix}/${safeSegment(attemptId, 'attemptId')}/${segmentName}`
+    : `${prefix}/${segmentName}`;
+}
+
+export function mediaSegmentObjectKeyForManifest(
+  assetId: string,
+  manifestKey: string,
+  segmentName: string
+) {
+  const prefix = mediaHlsObjectPrefixForManifest(assetId, manifestKey);
+  return `${prefix}${mediaSegmentObjectKey(assetId, segmentName).split('/').at(-1)}`;
+}
+
+export function mediaHlsObjectPrefixForManifest(
+  assetId: string,
+  manifestKey: string
+) {
+  const legacyManifest = mediaManifestObjectKey(assetId);
+  if (manifestKey === legacyManifest)
+    return legacyManifest.slice(0, -'index.m3u8'.length);
+  const prefix = `media/hls/${safeSegment(assetId, 'assetId')}/`;
+  if (!manifestKey.startsWith(prefix) || !manifestKey.endsWith('/index.m3u8')) {
+    throw mediaKeyError('HLS Manifest Key 与资产不匹配');
+  }
+  const attemptId = manifestKey.slice(prefix.length, -'/index.m3u8'.length);
+  safeSegment(attemptId, 'attemptId');
+  return `${prefix}${attemptId}/`;
 }
 
 export function assignmentMediaObjectKey(

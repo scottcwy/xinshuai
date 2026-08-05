@@ -6,6 +6,8 @@ import { pipeline } from 'node:stream/promises';
 import { buildS3ObjectUrl } from '@/core/storage/object-url';
 import { envConfigs } from '@/config';
 
+import { paginateAllKeys } from './r2-list';
+
 type R2Error = Error & { code: string };
 
 function r2Error(message: string): R2Error {
@@ -121,6 +123,20 @@ export async function createR2ListClient(
     bucket: config.bucket,
     fetch: (request) => client.fetch(request),
   };
+}
+
+export async function listR2ObjectKeys(
+  bucketClass: R2BucketClass,
+  prefix: string
+) {
+  const client = await createR2ListClient(bucketClass);
+  const result = await paginateAllKeys({
+    fetch: client.fetch,
+    endpoint: client.endpoint,
+    bucket: client.bucket,
+    prefix,
+  });
+  return result.objects.map((object) => object.key);
 }
 
 export const r2ObjectStore: R2ObjectStore = {

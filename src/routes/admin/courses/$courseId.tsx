@@ -679,9 +679,11 @@ function CourseDetailPage() {
     (teacherId) => teacherActivityById[teacherId] === undefined
   );
   const assignments = assignmentsQuery.data?.items ?? [];
-  const assignmentSourcePending = assignmentsQuery.isPending;
+  const assignmentSourcePending =
+    assignmentsQuery.isPending || assignmentsQuery.isFetching;
   const assignmentSourceError = assignmentsQuery.error;
-  const assignmentSourceReady = assignmentsQuery.isSuccess;
+  const assignmentSourceReady =
+    assignmentsQuery.isSuccess && !assignmentsQuery.isFetching;
   const queryError =
     courseQuery.error ??
     chaptersQuery.error ??
@@ -695,7 +697,7 @@ function CourseDetailPage() {
     assignmentsQuery.isFetching ||
     lessonQueries.some((query) => query.isFetching);
 
-  if (courseQuery.isPending) {
+  if (courseQuery.isPending || courseQuery.isFetching) {
     return (
       <div className="flex flex-col gap-6 p-6 lg:p-8">
         <AdminLoadingState />

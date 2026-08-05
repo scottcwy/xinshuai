@@ -37,3 +37,18 @@ test('upload route replay stores inner data and returns the standard response en
   assert.match(admin, /respData\(uploadRequest\.response/);
   assert.match(attachments, /respData\(uploadRequest\.response/);
 });
+
+test('upload routes do not return arbitrary exception messages', async () => {
+  for (const path of [
+    'src/routes/api/admin/media-assets/index.ts',
+    'src/routes/api/me/attachments.ts',
+    'src/routes/api/me/images.ts',
+  ]) {
+    const source = await read(path);
+    const handler = source.slice(
+      source.indexOf('function uploadErrorResponse'),
+      source.indexOf('function uploadBoundaryError')
+    );
+    assert.doesNotMatch(handler, /typed\?\.message|message\s*,\s*init/);
+  }
+});

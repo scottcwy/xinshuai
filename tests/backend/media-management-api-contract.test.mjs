@@ -85,3 +85,31 @@ test('media job retry keeps historical jobs and creates a pending replacement', 
   assert.match(service, /MEDIA_JOB_STATE_CONFLICT/);
   assert.match(service, /active.*job|pending.*running/s);
 });
+
+test('media job retry clears stale HLS state before creating the replacement', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  const retry = service.slice(
+    service.indexOf('export async function retryMediaJob')
+  );
+  assert.match(retry, /manifestKey:\s*null/);
+  assert.match(retry, /replacementJobId/);
+  assert.match(retry, /deleteMediaHlsStorage/);
+  assert.ok(
+    retry.indexOf('deleteMediaHlsStorage') < retry.indexOf('.insert(mediaJob)')
+  );
+});
+
+test('media deletion removes the complete HLS prefix and has retryable cleanup', async () => {
+  const [service, r2] = await Promise.all([
+    read('src/modules/media/management-service.ts'),
+    read('src/modules/media/r2.ts'),
+  ]);
+  const storageDelete = service.slice(
+    service.indexOf('export async function deleteMediaAssetStorage'),
+    service.indexOf('function activeRoleCondition')
+  );
+  assert.match(storageDelete, /listR2ObjectKeys/);
+  assert.match(storageDelete, /mediaHlsObjectPrefixForManifest/);
+  assert.match(service, /export async function cleanupDeletedMediaAssets/);
+  assert.match(r2, /export async function listR2ObjectKeys/);
+});

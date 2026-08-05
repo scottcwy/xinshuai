@@ -21,6 +21,7 @@ async function POST({
         : 'inline';
     return respData(
       await issueAdminAssignmentMediaAccess({
+        courseId: params.courseId,
         assignmentId: params.assignmentId,
         assetId: params.assetId,
         disposition,

@@ -77,3 +77,32 @@ test('media task page defaults to history and keeps exact lookup and retry', asy
     /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(id\)\}\/retry/
   );
 });
+
+test('media task retry follows the replacement job and refreshes all media views', async () => {
+  const page = await read('src/routes/admin/media-tasks.tsx');
+
+  assert.match(page, /onSuccess:\s*\(result\)/);
+  assert.match(page, /assertRetryMediaJobResponse\(result/);
+  assert.match(page, /setJobId\([^)]*\.id\)/);
+  assert.match(page, /queryKey:\s*\['admin-media-assets'\]/);
+  assert.match(page, /queryKey:\s*\['admin-operations-media'\]/);
+  assert.match(page, /assertRetryMediaJobResponse/);
+});
+
+test('media asset upload refreshes asset, task, and operations lists together', async () => {
+  const page = await read('src/routes/admin/media.tsx');
+
+  assert.match(page, /invalidateKeys:\s*\[[\s\S]*admin-media-assets/);
+  assert.match(page, /admin-media-jobs/);
+  assert.match(page, /admin-operations-media/);
+  assert.match(page, /queryKey:\s*\['admin-media-asset',\s*input\.id\]/);
+  assert.match(page, /queryKey:\s*\['admin-media-asset',\s*id\]/);
+});
+
+test('media upload rejects a ready response with a missing ID or wrong MIME', async () => {
+  const page = await read('src/routes/admin/media.tsx');
+
+  assert.match(page, /asset\?\.id/);
+  assert.match(page, /asset\?\.mimeType/);
+  assert.match(page, /normalizeMediaMime/);
+});

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { useSession } from '@/core/auth/client';
 import {
   matchAllPermissions,
   matchAnyPermission,
@@ -58,12 +59,15 @@ export function useUserPermissions(
   enabled = true,
   endpoint = '/api/me/permissions'
 ) {
+  const { data: session, isPending: sessionPending } = useSession();
+  const userId = session?.user?.id;
+
   return useQuery({
-    queryKey: ['user-permissions', endpoint],
+    queryKey: ['user-permissions', userId, endpoint],
     queryFn: () => apiGet<UserPermissions>(endpoint),
     staleTime: 5 * 60_000,
     retry: false,
-    enabled,
+    enabled: enabled && !sessionPending && Boolean(userId),
     select: resolvePermissions,
   });
 }

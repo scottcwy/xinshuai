@@ -75,7 +75,14 @@ test('assignment non-video upload validates real MIME, format, and extension', a
   rejects('application/zip', 'a.zip', [0x50, 0x4b, 0x03, 0x04]);
   // Magic must match the declared image type.
   rejects('image/jpeg', 'a.jpg', [0x89, 0x50, 0x4e, 0x47]);
+  rejects('image/jpeg', 'a.png', [0xff, 0xd8, 0xff]);
+  rejects(
+    'image/png',
+    'a.jpg',
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  );
   rejects('application/pdf', 'a.pdf', [0x50, 0x4b, 0x03, 0x04]);
+  rejects('application/pdf', 'a.txt', [0x25, 0x50, 0x44, 0x46]);
   // Office container without a matching extension.
   rejects(
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -84,6 +91,8 @@ test('assignment non-video upload validates real MIME, format, and extension', a
   );
   // Binary bytes are not txt/csv.
   rejects('text/plain', 'a.txt', [0x00, 0x01, 0x02]);
+  rejects('text/plain', 'a.csv', [0x61, 0x2c, 0x62]);
+  rejects('text/csv', 'a.txt', [0x61, 0x2c, 0x62]);
   // Video mimes are not accepted on the non-video path.
   rejects(
     'video/mp4',
@@ -126,6 +135,12 @@ test('COS STS policy is least-privilege and bound to one object', async () => {
   assert.doesNotMatch(statement.resource[0], /\*|\?/);
 });
 
+test('COS STS errors do not expose provider messages', async () => {
+  const source = await read('src/modules/media/cos-sts.ts');
+  assert.doesNotMatch(source, /Error\?\.Message\s*\|\|/);
+  assert.match(source, /COS 临时凭据签发失败，请检查 COS 配置后重试/);
+});
+
 test('video authorization rejects invalid inputs before touching storage', async () => {
   const { authorizeAssignmentVideoUpload } =
     await import('../../src/modules/media/assignment-upload.ts');
@@ -160,6 +175,15 @@ test('video authorization rejects invalid inputs before touching storage', async
       }),
     (error) => error.code === 'ASSIGNMENT_MEDIA_INVALID'
   );
+  await assert.rejects(
+    () =>
+      authorizeAssignmentVideoUpload({
+        ...base,
+        filename: 'demo.mp4',
+        mimeType: 'video/webm',
+      }),
+    (error) => error.code === 'ASSIGNMENT_MEDIA_INVALID'
+  );
 });
 
 test('COS upload authorization fails closed when COS env is not configured', async () => {
@@ -176,6 +200,124 @@ test('COS upload authorization fails closed when COS env is not configured', asy
       }),
     (error) => error.code === 'COS_STS_UNAVAILABLE'
   );
+});
+
+test('prodlike compose passes COS configuration without embedded credentials', async () => {
+  const [compose, example] = await Promise.all([
+    read('compose.prodlike.yml'),
+    read('deploy/compose.env.example'),
+  ]);
+  for (const name of [
+    'COS_BUCKET',
+    'COS_REGION',
+    'COS_SECRET_ID',
+    'COS_SECRET_KEY',
+  ]) {
+    assert.ok(compose.includes(name + ': ${' + name + '-}'));
+    assert.match(example, new RegExp(`^${name}=$`, 'm'));
+  }
+});
+
+test('video authorization obtains COS credentials before creating DB state', async () => {
+  const source = await read('src/modules/media/assignment-upload.ts');
+  const credentialIssue = source.indexOf(
+    'const issued = await issueCosUploadCredentials'
+  );
+  const transaction = source.indexOf(
+    'const sessionId = await db().transaction'
+  );
+  assert.ok(credentialIssue >= 0, 'authorization must issue credentials');
+  assert.ok(
+    transaction >= 0,
+    'authorization must create state transactionally'
+  );
+  assert.ok(
+    credentialIssue < transaction,
+    'failed COS/STS authorization must not leave an asset or session behind'
+  );
+});
+
+test('video confirmation fails closed when object Content-Type is missing or mismatched', async () => {
+  const { assertAssignmentVideoObjectMatches } =
+    await import('../../src/modules/media/assignment-upload.ts');
+  const base = {
+    declaredSizeBytes: 100,
+    mimeType: 'video/mp4',
+  };
+  assert.doesNotThrow(() =>
+    assertAssignmentVideoObjectMatches({
+      ...base,
+      head: { exists: true, sizeBytes: 100, contentType: 'video/mp4' },
+    })
+  );
+  for (const contentType of [null, 'video/webm']) {
+    assert.throws(
+      () =>
+        assertAssignmentVideoObjectMatches({
+          ...base,
+          head: { exists: true, sizeBytes: 100, contentType },
+        }),
+      (error) => error.code === 'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH'
+    );
+  }
+});
+
+test('assignment quotas and terminal sessions are assignment-scoped and cleanup-safe', async () => {
+  const source = await read('src/modules/media/assignment-upload.ts');
+  const quota = source.slice(
+    source.indexOf('async function countScopeUnboundAssets'),
+    source.indexOf('async function assertAssignmentActive')
+  );
+  const sessionGuard = source.slice(
+    source.indexOf('function isAssignmentVideoSession'),
+    source.indexOf('async function loadUploadSession')
+  );
+  const confirm = source.slice(
+    source.indexOf('export async function confirmAssignmentVideoUpload'),
+    source.indexOf('export type CancelAssignmentVideoUploadInput')
+  );
+  const cancel = source.slice(
+    source.indexOf('export async function cancelAssignmentVideoUpload'),
+    source.indexOf('async function isAssetReferenced')
+  );
+  const cleanup = source.slice(
+    source.indexOf('export async function cleanupAssignmentMedia')
+  );
+
+  assert.match(quota, /mediaUploadSession\.scopeId, input\.assignmentId/);
+  assert.match(quota, /excludeAssetId/);
+  assert.match(sessionGuard, /session\.kind === 'video'/);
+  assert.match(confirm, /asset\.status !== 'ready'/);
+  assert.match(cancel, /const \[updated\]/);
+  assert.match(cancel, /deleteObject/);
+  for (const status of ["'failed'", "'expired'", "'cancelled'"]) {
+    assert.match(cleanup, new RegExp(status));
+  }
+  assert.match(cleanup, /session\.status === 'pending'/);
+});
+
+test('assignment media access selects bucket class and verifies admin course ownership', async () => {
+  const [service, route] = await Promise.all([
+    read('src/modules/media/assignment-access.ts'),
+    read(
+      'src/routes/api/admin/courses/$courseId/assignments/$assignmentId/media/$assetId/access.ts'
+    ),
+  ]);
+  assert.match(service, /bucketClass:\s*mediaAsset\.bucketClass/);
+  assert.match(service, /courseId:\s*string/);
+  assert.match(service, /eq\(assignment\.courseId, input\.courseId\)/);
+  assert.match(route, /courseId:\s*params\.courseId/);
+});
+
+test('non-video validation and scanning are inside the temp-file cleanup boundary', async () => {
+  const source = await read('src/modules/media/assignment-upload.ts');
+  const handler = source.slice(
+    source.indexOf('export async function createAssignmentNonVideoUpload'),
+    source.indexOf('export type AssignmentVideoAuthorization')
+  );
+  assert.ok(handler.indexOf('try {') < handler.indexOf('readFileHeader'));
+  assert.ok(handler.indexOf('try {') < handler.indexOf('scanner.scan'));
+  assert.match(handler, /finally\s*\{[\s\S]*removeParsedUpload/);
 });
 
 test('assignment media error codes are registered with correct statuses', async () => {

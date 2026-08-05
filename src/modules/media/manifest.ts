@@ -1,4 +1,7 @@
-import { mediaSegmentObjectKey } from './keys';
+import {
+  mediaSegmentObjectKey,
+  mediaSegmentObjectKeyForManifest,
+} from './keys';
 import { createR2SignedGetUrl, readR2ObjectText } from './r2';
 
 export const HLS_SEGMENT_URL_TTL_SECONDS = 15 * 60;
@@ -21,6 +24,7 @@ function assertSegmentName(value: string) {
 export async function rewriteHlsManifest(input: {
   manifest: string;
   assetId: string;
+  manifestKey?: string;
   signSegment?: (key: string) => Promise<string>;
 }) {
   const signSegment =
@@ -40,9 +44,14 @@ export async function rewriteHlsManifest(input: {
       continue;
     }
     const segmentName = assertSegmentName(trimmed);
-    rewritten.push(
-      await signSegment(mediaSegmentObjectKey(input.assetId, segmentName))
-    );
+    const segmentKey = input.manifestKey
+      ? mediaSegmentObjectKeyForManifest(
+          input.assetId,
+          input.manifestKey,
+          segmentName
+        )
+      : mediaSegmentObjectKey(input.assetId, segmentName);
+    rewritten.push(await signSegment(segmentKey));
   }
   return rewritten.join('\n');
 }
@@ -55,5 +64,9 @@ export async function getSignedHlsManifest(input: {
     bucketClass: 'private-business',
     key: input.manifestKey,
   });
-  return rewriteHlsManifest({ assetId: input.assetId, manifest });
+  return rewriteHlsManifest({
+    assetId: input.assetId,
+    manifestKey: input.manifestKey,
+    manifest,
+  });
 }

@@ -44,6 +44,7 @@ async function loadReferencedAsset(
   const [asset] = await query
     .select({
       id: mediaAsset.id,
+      bucketClass: mediaAsset.bucketClass,
       sourceKey: mediaAsset.sourceKey,
       originalName: mediaAsset.originalName,
       mimeType: mediaAsset.mimeType,
@@ -60,7 +61,7 @@ async function loadReferencedAsset(
   ) {
     return null;
   }
-  return asset as typeof asset & { bucketClass: string };
+  return asset;
 }
 
 /**
@@ -69,6 +70,7 @@ async function loadReferencedAsset(
  * route before this call.
  */
 export async function issueAdminAssignmentMediaAccess(input: {
+  courseId: string;
   assignmentId: string;
   assetId: string;
   disposition?: 'inline' | 'download';
@@ -95,6 +97,7 @@ export async function issueAdminAssignmentMediaAccess(input: {
       .where(
         and(
           eq(assignment.id, input.assignmentId),
+          eq(assignment.courseId, input.courseId),
           eq(assignmentVersionAttachment.assetId, input.assetId)
         )
       )
@@ -106,9 +109,11 @@ export async function issueAdminAssignmentMediaAccess(input: {
         submission,
         eq(submission.id, submissionAttachment.submissionId)
       )
+      .innerJoin(assignment, eq(assignment.id, submission.assignmentId))
       .where(
         and(
           eq(submission.assignmentId, input.assignmentId),
+          eq(assignment.courseId, input.courseId),
           eq(submissionAttachment.assetId, input.assetId)
         )
       )
