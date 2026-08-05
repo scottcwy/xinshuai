@@ -127,7 +127,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `PUT /api/admin/roles/:roleId/permissions`
 - `PUT /api/admin/users/:userId/roles`
 
-`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, currentPassword }`。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
+`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, expectedRoleIds?, currentPassword }`。`expectedRoleIds` 是打开编辑表单时记录的有效角色 ID 集合；服务端在同一事务中锁定目标用户并比较当前有效角色集合，若已被其他操作修改则返回 `409 VERSION_CONFLICT`，避免陈旧表单覆盖其他管理员的授权。兼容旧客户端可省略该字段，省略时保持完整替换语义。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
 
 角色创建、修改和删除分别记录 `role.created`、`role.updated`、`role.deleted`；用户角色集合真实变化记录 `user.roles_changed`。审计只包含角色字段或角色 ID 集合等安全 before/after 数据；无状态变化的重复请求不重复写业务审计。
 
