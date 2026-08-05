@@ -449,7 +449,11 @@ async function uploadHlsOutput(
     );
   }
 
-  const uploadedKeys: string[] = [];
+  const manifestKey = mediaManifestObjectKey(assetId, attemptId);
+  const segmentKeys = segmentNames.map((segmentName) =>
+    mediaSegmentObjectKey(assetId, segmentName, attemptId)
+  );
+  const expectedKeys = [...segmentKeys, manifestKey];
   try {
     const manifestKey = mediaJobManifestObjectKey(assetId, jobId, attempt);
     for (const segmentName of segmentNames) {
