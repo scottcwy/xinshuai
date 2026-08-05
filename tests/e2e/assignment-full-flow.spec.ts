@@ -36,6 +36,9 @@ const GRADE = '92';
 
 let courseId: string;
 let learnerId: string;
+let assignmentId: string;
+let courseVersionId: string;
+let lessonId: string;
 
 async function adminLogin(page: Page): Promise<void> {
   await signIn(page, E2E_EMAILS.admin, E2E_PASSWORD, /\/admin/);
@@ -197,13 +200,86 @@ test('learner 访问课程→打开作业→提交内容', async ({ page }) => {
   const courseCard = page.locator('article').filter({ hasText: COURSE_TITLE });
   await courseCard.getByRole('link', { name: '进入课程' }).click();
   await expect(page).toHaveURL(new RegExp(`/learn/courses/${courseId}`));
+  const courseUrl = new URL(page.url());
+  courseVersionId = courseUrl.searchParams.get('courseVersionId') || '';
+  expect(courseVersionId).toBeTruthy();
+
+  const courseAssignmentLink = page
+    .getByRole('link', { name: new RegExp(ASSIGNMENT_NAME) })
+    .first();
+  await expect(courseAssignmentLink).toBeVisible();
+  const assignmentHref = await courseAssignmentLink.getAttribute('href');
+  expect(assignmentHref).toBeTruthy();
+  const assignmentUrl = new URL(assignmentHref!, page.url());
+  assignmentId = assignmentUrl.pathname.split('/').pop() || '';
+  lessonId = assignmentUrl.searchParams.get('lessonId') || '';
+  expect(assignmentId).toBeTruthy();
+  expect(lessonId).toBeTruthy();
+  expect(assignmentUrl.searchParams.get('courseVersionId')).toBe(
+    courseVersionId
+  );
+
+  await courseAssignmentLink.click();
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/learn/assignments/${assignmentId}\\?courseVersionId=${courseVersionId}&lessonId=${lessonId}`
+    )
+  );
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/learn/courses/${courseId}`));
+
   // The lesson row embeds the assignment workspace (assignment submit lives
   // on the lesson page; the standalone page is a mirror).
   await page.getByRole('link', { name: LESSON_TITLE }).first().click();
   await expect(page).toHaveURL(
-    new RegExp(`/learn/courses/${courseId}/lessons/`)
+    new RegExp(
+      `/learn/courses/${courseId}/lessons/${lessonId}\\?courseVersionId=${courseVersionId}`
+    )
   );
   await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+
+  await page.getByRole('link', { name: '在独立页打开作业' }).click();
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/learn/assignments/${assignmentId}\\?courseVersionId=${courseVersionId}&lessonId=${lessonId}`
+    )
+  );
+  await page.goBack();
+  await expect(page).toHaveURL(
+    new RegExp(`/learn/courses/${courseId}/lessons/${lessonId}`)
+  );
+  await page.goForward();
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+
+  const anchoredResponse = await page.request.get(
+    `/api/me/assignments/${assignmentId}?courseVersionId=${encodeURIComponent(courseVersionId)}&lessonId=${encodeURIComponent(lessonId)}`
+  );
+  const directResponse = await page.request.get(
+    `/api/me/assignments/${assignmentId}`
+  );
+  expect(anchoredResponse.status()).toBe(200);
+  expect(directResponse.status()).toBe(200);
+  const anchoredBody = (await anchoredResponse.json()) as {
+    data: { courseVersionId: string; lessonId: string };
+  };
+  const directBody = (await directResponse.json()) as {
+    data: { courseVersionId: string; lessonId: string };
+  };
+  expect(directBody.data.courseVersionId).toBe(
+    anchoredBody.data.courseVersionId
+  );
+  expect(directBody.data.lessonId).toBe(anchoredBody.data.lessonId);
+
+  await page.goto(`/learn/assignments/${assignmentId}`);
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();
+  await page.goto(
+    `/learn/courses/${courseId}/lessons/${lessonId}?courseVersionId=${encodeURIComponent(courseVersionId)}`
+  );
 
   await fillEditor(page, SUBMISSION_TEXT, { index: 0 });
   await page.getByRole('button', { name: '提交作业' }).click();

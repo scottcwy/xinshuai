@@ -7,6 +7,7 @@ import {
   History,
   ShieldCheck,
 } from 'lucide-react';
+import { z } from 'zod';
 
 import { Link } from '@/core/i18n/navigation';
 import { ApiError, apiGet, type PageResult } from '@/lib/api-client';
@@ -29,11 +30,15 @@ import {
 } from '@/components/learner/query-state';
 
 export const Route = createFileRoute('/learn/courses/$courseId/')({
+  validateSearch: z.object({
+    courseVersionId: z.string().trim().min(1).optional(),
+  }),
   component: LearnerCoursePage,
 });
 
 function LearnerCoursePage() {
   const { courseId } = Route.useParams();
+  const { courseVersionId: requestedCourseVersionId } = Route.useSearch();
   const coursesQuery = useAllLearnerCourses();
   const summary = coursesQuery.data?.items.find(
     (course) => course.id === courseId
@@ -41,18 +46,35 @@ function LearnerCoursePage() {
   const historical = summary?.accessState === 'historical';
 
   const learnerDetailQuery = useQuery({
-    queryKey: ['learner-course', courseId],
-    queryFn: () => apiGet<LearnerCourseDetail>(`/api/me/courses/${courseId}`),
+    queryKey: [
+      'learner-course',
+      courseId,
+      requestedCourseVersionId ?? 'current',
+    ],
+    queryFn: () =>
+      apiGet<LearnerCourseDetail>(
+        `/api/me/courses/${courseId}${requestedCourseVersionId ? `?courseVersionId=${encodeURIComponent(requestedCourseVersionId)}` : ''}`
+      ),
     enabled: Boolean(summary && !historical),
+    refetchOnMount: 'always',
     retry: false,
   });
   const publicDetailQuery = useQuery({
-    queryKey: ['public-course', courseId],
+    queryKey: [
+      'public-course',
+      courseId,
+      requestedCourseVersionId ?? 'current',
+    ],
     queryFn: () =>
-      apiGet<LearnerCourseDetail>(`/api/public/courses/${courseId}`),
+      apiGet<LearnerCourseDetail>(
+        `/api/public/courses/${courseId}${requestedCourseVersionId ? `?courseVersionId=${encodeURIComponent(requestedCourseVersionId)}` : ''}`
+      ),
     enabled: Boolean(summary && historical),
+    refetchOnMount: 'always',
     retry: false,
   });
+  const detailQuery = historical ? publicDetailQuery : learnerDetailQuery;
+  const loadedCourseVersionId = detailQuery.data?.courseVersionId;
   const progressQuery = useQuery({
     queryKey: ['learner-course-progress', courseId],
     queryFn: () =>
@@ -74,20 +96,28 @@ function LearnerCoursePage() {
     retry: false,
   });
   const historicalAssignmentsQuery = useQuery({
-    queryKey: ['learner-course-assignments', courseId],
-    queryFn: () =>
-      apiGet<LearnerCourseAssignments>(
-        `/api/me/courses/${courseId}/assignments`
-      ),
-    enabled: Boolean(summary && historical),
+    queryKey: [
+      'learner-course-assignments',
+      courseId,
+      historical ? 'historical' : 'available',
+      loadedCourseVersionId ?? 'pending',
+    ],
+    queryFn: () => {
+      if (!loadedCourseVersionId) {
+        throw new Error('课程发布版本尚未加载');
+      }
+      return apiGet<LearnerCourseAssignments>(
+        `/api/me/courses/${courseId}/assignments?courseVersionId=${encodeURIComponent(loadedCourseVersionId)}`
+      );
+    },
+    enabled: Boolean(
+      summary && loadedCourseVersionId && !detailQuery.isFetching
+    ),
+    refetchOnMount: 'always',
     retry: false,
   });
 
-  if (
-    coursesQuery.isPending ||
-    (summary &&
-      (historical ? publicDetailQuery.isPending : learnerDetailQuery.isPending))
-  ) {
+  if (coursesQuery.isPending || (summary && detailQuery.isFetching)) {
     return (
       <main className="mx-auto w-[min(100%-2rem,1120px)] py-10">
         <LearnerLoading label="正在加载课程目录" />
@@ -108,7 +138,6 @@ function LearnerCoursePage() {
     return <MissingCourse />;
   }
 
-  const detailQuery = historical ? publicDetailQuery : learnerDetailQuery;
   if (detailQuery.isError) {
     return (
       <main className="mx-auto w-[min(100%-2rem,1120px)] py-10">
@@ -121,6 +150,13 @@ function LearnerCoursePage() {
   }
   const course = detailQuery.data;
   if (!course) return null;
+  const assignmentItems =
+    detailQuery.isFetching ||
+    historicalAssignmentsQuery.isFetching ||
+    historicalAssignmentsQuery.isError ||
+    historicalAssignmentsQuery.data?.courseVersionId !== course.courseVersionId
+      ? []
+      : (historicalAssignmentsQuery.data?.items ?? []);
   const lessons = mergeLessonProgress(
     flattenCourseLessons(course.chapters),
     progressQuery.data?.items ?? []
@@ -255,6 +291,7 @@ function LearnerCoursePage() {
           <div className="border border-white/10">
             <CourseOutline
               courseId={courseId}
+              courseVersionId={course.courseVersionId}
               chapters={course.chapters}
               lessons={lessons}
               historical={historical}
@@ -267,58 +304,65 @@ function LearnerCoursePage() {
         )}
       </section>
 
-      {historical ? (
-        <section
-          aria-labelledby="historical-assignments-title"
-          className="mt-8"
+      <section aria-labelledby="course-assignments-title" className="mt-8">
+        <p className="text-xs font-semibold text-[#f59e0b]">
+          {historical ? '历史记录' : '课程内容'}
+        </p>
+        <h2
+          id="course-assignments-title"
+          className="mt-2 text-xl font-semibold text-white"
         >
-          <p className="text-xs font-semibold text-[#f59e0b]">历史记录</p>
-          <h2
-            id="historical-assignments-title"
-            className="mt-2 text-xl font-semibold text-white"
-          >
-            历史作业与批改
-          </h2>
-          {historicalAssignmentsQuery.isPending ? (
-            <div className="mt-4">
-              <LearnerLoading label="正在加载历史作业" compact />
-            </div>
-          ) : null}
-          {historicalAssignmentsQuery.isError ? (
-            <div className="mt-4">
-              <LearnerQueryError
-                error={historicalAssignmentsQuery.error}
-                onRetry={() => historicalAssignmentsQuery.refetch()}
-                compact
-              />
-            </div>
-          ) : null}
-          {historicalAssignmentsQuery.data?.items.length === 0 ? (
-            <p className="mt-4 border border-dashed border-white/10 p-5 text-sm text-white/42">
-              该课程没有可查看的历史提交。
-            </p>
-          ) : null}
-          <div className="mt-4 grid gap-3">
-            {historicalAssignmentsQuery.data?.items.map((item) => (
-              <Link
-                key={item.assignment.id}
-                href={`/learn/assignments/${item.assignment.id}`}
-                className="flex min-w-0 items-center gap-3 border border-white/10 p-4 text-white/62 hover:bg-white/5 hover:text-white"
-              >
-                <FileCheck2 className="size-4 shrink-0 text-[#a7a9ff]" />
-                <span className="min-w-0 flex-1">
-                  <strong className="block text-sm break-words text-white">
-                    {item.assignment.name}
-                  </strong>
-                  <span className="mt-1 block text-xs break-words text-white/38">
-                    {item.lessonTitle}
-                  </span>
-                </span>
-              </Link>
-            ))}
+          {historical ? '历史作业与批改' : '课程作业'}
+        </h2>
+        {historicalAssignmentsQuery.isPending ? (
+          <div className="mt-4">
+            <LearnerLoading
+              label={historical ? '正在加载历史作业' : '正在加载课程作业'}
+              compact
+            />
           </div>
-        </section>
-      ) : null}
+        ) : null}
+        {historicalAssignmentsQuery.isError ? (
+          <div className="mt-4">
+            <LearnerQueryError
+              error={historicalAssignmentsQuery.error}
+              onRetry={() => historicalAssignmentsQuery.refetch()}
+              compact
+            />
+          </div>
+        ) : null}
+        {!historicalAssignmentsQuery.isPending &&
+        !historicalAssignmentsQuery.isFetching &&
+        !historicalAssignmentsQuery.isError &&
+        historicalAssignmentsQuery.data?.courseVersionId ===
+          course.courseVersionId &&
+        assignmentItems.length === 0 ? (
+          <p className="mt-4 border border-dashed border-white/10 p-5 text-sm text-white/42">
+            {historical
+              ? '该课程没有可查看的历史提交。'
+              : '该课程暂无已发布作业。'}
+          </p>
+        ) : null}
+        <div className="mt-4 grid gap-3">
+          {assignmentItems.map((item) => (
+            <Link
+              key={`${item.assignment.id}:${item.assignment.versionId}`}
+              href={`/learn/assignments/${item.assignment.id}?courseVersionId=${encodeURIComponent(item.courseVersionId)}&lessonId=${encodeURIComponent(item.lessonId)}`}
+              className="flex min-w-0 items-center gap-3 border border-white/10 p-4 text-white/62 hover:bg-white/5 hover:text-white"
+            >
+              <FileCheck2 className="size-4 shrink-0 text-[#a7a9ff]" />
+              <span className="min-w-0 flex-1">
+                <strong className="block text-sm break-words text-white">
+                  {item.assignment.name}
+                </strong>
+                <span className="mt-1 block text-xs break-words text-white/38">
+                  {item.lessonTitle}
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
     </main>
   );
 }
