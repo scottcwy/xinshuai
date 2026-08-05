@@ -633,6 +633,16 @@ test('public portfolio detail exposes hasVideo boolean, not video identifiers', 
   assert.doesNotMatch(policy, /manifestUrl|playbackUrl|R2|objectKey/);
 });
 
+test('portfolio video references and hasVideo use the managed HLS boundary', async () => {
+  const [media, service] = await Promise.all([
+    readIfPresent('src/modules/public-content/media.ts'),
+    readIfPresent('src/modules/portfolio/service.ts'),
+  ]);
+
+  assert.match(media, /isManagedHlsAssetKeySet/);
+  assert.match(service, /isManagedHlsAssetKeySet/);
+});
+
 // ---------------------------------------------------------------------------
 // 12. Admin portfolio/team/brand/social-account write operations
 // ---------------------------------------------------------------------------

@@ -105,13 +105,15 @@ test('media worker isolates HLS output per lease attempt and fences completion',
     worker.indexOf('export const MEDIA_WORKER_CLEANUP_INTERVAL_MS')
   );
 
-  assert.match(uploadHandler, /attemptId/);
-  assert.match(uploadHandler, /expectedKeys/);
+  assert.match(uploadHandler, /jobId/);
+  assert.match(uploadHandler, /attempt/);
+  assert.match(uploadHandler, /mediaJobManifestObjectKey/);
+  assert.match(uploadHandler, /uploadedKeys/);
   assert.match(
     completionHandler,
     /gte\(mediaJob\.leaseExpiresAt, input\.now\)/
   );
-  assert.match(processHandler, /getUuid\(\)/);
+  assert.match(processHandler, /claimed\.job\.id/);
   assert.match(processHandler, /isLeaseCoordinationError/);
 });
 

@@ -182,7 +182,7 @@ pending --cancel---> cancelled
 - `site-config/home-content` 的字段级 JSON Schema 以 API.md 为准；每个发布版本保存其 `schema_version`，V1 固定为 `1`，不接受组件、CSS、HTML 模板或任意 section type。
 - 案例、团队、品牌和社交账号统一创建为 `is_active=false`；`is_active=true` 表示立即公开，不进入站点内容版本体系。
 - `team_member_portfolio_case(member_id, case_id)` 唯一；团队作品只能引用案例，不能直接公开裸媒体资产。
-- 所有公开图片外键必须引用 `kind=image, bucket_class=public-assets, status=ready` 且未删除的资产；案例视频必须引用 ready 的私有 video 资产。
+- 所有公开图片外键必须引用 `kind=image, bucket_class=public-assets, status=ready` 且未删除的资产；案例和课程小节视频必须引用 source 与 manifest Key 均归属同一资产的 ready 私有课程 HLS 资产，不能引用 `assignment-media/` 直传视频。
 - `inquiry.dedupe_key` 保存规范化内容 hash，不保存 Turnstile token 或验证响应。软删除时设置 `purge_after=deleted_at+30 days`；未删除记录的最晚清理时间为 `created_at+365 days`。
 
 ## 媒体、附件与审计
@@ -200,6 +200,9 @@ pending --cancel---> cancelled
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
 - `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
+- 对 `source_key` 属于 `media/source/{assetId}/...` 的课程转码视频，`ready` 是对象状态不变量：远端 manifest 必须可读取，源对象、`manifest_key` 指向的对象和 manifest 引用的全部 HLS 分片都必须存在且可确认。HLS generation 包含 `jobId + attempt`，使租约接管前后的产物与补偿清理互不覆盖，并可追溯到任务历史；读取兼容历史确定性路径。检查失败时 `manifest_key` 清空，资产保持 `processing` 或进入 `failed`，`error_code/error_message` 与对应 `media_job` 历史同时保留。
+- `media_job` 是追加历史；自动重试沿用同一任务的 attempts，人工重试追加新的 `pending` 任务，不覆盖失败任务。任务耗尽时资产保持 `failed` 并追加 `media_failure` 告警。
+- `assignment-media/{userId}/{assetId}/...` 是作业视频原文件直传命名空间，不进入课程 HLS Worker；其 `ready` 语义仍由作业上传确认流程负责，不能被课程 HLS reconciliation 改写。
 - `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
 - 遗留附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`，具有 `pending_expires_at` 但没有 assignment scope，因此不能绑定作业提交。可提交媒体使用 `assignment-media/{userId}/{assetId}/original.{ext}`，由 `media_upload_session(scope_type='assignment', scope_id=assignmentId)` 记录归属；创建 submission 时在同一事务认领资产、写 `submission_attachment` 并清空 pending TTL，不移动对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。

@@ -5,7 +5,8 @@
 - `media_asset/media_job` 三方言 Schema、状态转移策略、三 Bucket 确定性 Key policy、上传大小/MIME 边界、ClamAV/FFprobe 适配接口和临时文件清理已实现并有 backend 契约测试。
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
-- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权和附件下载授权已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实对象存储、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。Worker 已每日清理过期作业上传会话及软删除管理媒体对象；未绑定通用附件清理、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环。字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 课程转码视频的 source Key 保持确定性；每次 Worker 尝试使用 `media/hls/{assetId}/job-{jobId}/attempt-{attempt}/...` 隔离产物，旧 Worker 只能补偿清理自己的 generation。Worker GET 远端 manifest，并 HEAD 确认 source、manifest 和其引用的全部分片后才进入 `ready`；检查失败保留资产错误原因和 `media_job` 历史，不写入 `ready`。读取仍兼容历史 `media/hls/{assetId}/index.m3u8`。
+- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权和附件下载授权已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实对象存储、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。管理媒体 DELETE 同步清理对象，Worker 每日重试软删除资产的失败清理，并清理过期作业上传会话。未绑定通用附件清理、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环。字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 - Submission 绑定时清除 `media_asset.pendingExpiresAt`，并在同一事务内完成附件数量、总大小和重复 ID 校验；该生命周期已实现并有后端回归测试。
 
 ## V1 目标
@@ -39,11 +40,12 @@ Media Worker
   -> download source
   -> FFmpeg single-rendition HLS
   -> upload manifest and segments
+  -> HEAD source, manifest, and every manifest-referenced segment
   -> media_asset(ready), media_job(succeeded)
   -> delete temporary files
 ```
 
-当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，FFmpeg 最长运行两小时；失败任务最多自动重试三次，每次失败都把资产状态、错误字段和 `manifestKey` 与任务结果同步，最终失败会把资产置为 `failed` 并创建 `media_failure` 告警。HLS 源文件下载、产物上传和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。
+当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，FFmpeg 最长运行两小时；转码、manifest、分片或对象确认失败时，资产保持 `processing` 以等待自动重试并保留错误原因，耗尽三次后置为 `failed` 并创建 `media_failure` 告警。HLS 源文件下载、产物上传、对象确认和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。
 
 图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频上传请求不等待 FFmpeg。所有文件必须流式落盘，禁止把大文件完整读入内存。
 
@@ -62,8 +64,8 @@ site/brands/{brandId}/{random}.{ext}
 
 # private-business bucket
 media/source/{assetId}/original.{ext}
-media/hls/{assetId}/index.m3u8
-media/hls/{assetId}/segment-00000.ts
+media/hls/{assetId}/job-{jobId}/attempt-{attempt}/index.m3u8
+media/hls/{assetId}/job-{jobId}/attempt-{attempt}/segment-00000.ts
 attachments/{userId}/{assetId}/original.{ext}
 assignment-media/{userId}/{assetId}/original.{ext}
 
@@ -82,7 +84,9 @@ postgres/{date}/staraigc.dump
 - 单码率 H.264/AAC、MPEG-TS 分片，目标分片时长约 6 秒。
 - 视频最高 `1920x1080`、最高 30fps，不放大低分辨率源文件；AAC 固定 128kbps。
 - 不生成 master playlist，不做自适应码率、DRM、AES 内容加密或水印。
-- FFmpeg 输出使用资产 ID 的确定性路径，重试不产生无法追踪的新对象。
+- FFmpeg 输出使用 `assetId + jobId + attempt` 的可追踪 generation 路径；租约接管和人工重试不会复用其他 Worker 的 HLS 对象。
+- 数据库只在确认源对象、manifest 和 manifest 引用的每个分片存在后写入 `manifest_key` 并转为 `ready`；manifest 或分片缺失时补偿删除已上传 HLS 对象。
+- 管理列表只复核当前分页中的对象，发现损坏资产时降级并重读同一页，避免跨页漏项和扫描整个媒体库；`total` 是该页稳定后的数据库状态计数，不表示未访问页面已重新扫描对象。详情、预览、播放和课程发布在使用资产前复核对象并持久化失败状态。
 - Worker 固定并发 `1`，不根据队列长度自动提高并发。
 
 ## 播放授权
@@ -103,23 +107,26 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - Worker 每 3 秒查询可领取任务，使用 `FOR UPDATE SKIP LOCKED`。
 - 领取时写 `lease_owner` 和 `lease_expires_at`，每 30 秒续租，初始租约 2 分钟。
 - 单任务最长运行 2 小时，超时终止 FFmpeg 并进入重试。
-- 自动最多尝试 3 次；人工重试清空资产旧 manifest 和错误字段，创建新的 pending replacement job，不覆盖原失败任务记录。管理端切换到返回的 replacement job，并同时刷新任务、资产和运维列表；replacement job 失败时不会继续显示旧任务或旧 manifest 的成功状态。
-- 每次租约执行使用独立的 `media/hls/{assetId}/{attemptId}/` 输出前缀；只有持有未过期租约的 Worker 可以发布 `manifestKey`。失去租约的 Worker 只清理自己的 attempt 前缀，不能覆盖或删除接管 Worker 的 HLS 对象。
+- 自动最多尝试 3 次；人工重试清空资产旧 manifest 和错误字段，创建新的 pending replacement job，不覆盖原失败任务记录；连续点击在存在 active job 时复用该任务。
+- 每次租约执行使用独立的 `media/hls/{assetId}/job-{jobId}/attempt-{attempt}/` 输出前缀；只有持有未过期租约的 Worker 可以发布 `manifestKey`。失去租约的 Worker 只清理自己的 generation，不能覆盖或删除接管 Worker 的 HLS 对象。读取兼容历史无 generation 路径和随机 attempt 路径。
 - `running` 任务必须同时有非空 `lease_owner` 和未过期 `lease_expires_at`；进入 `pending/succeeded/failed` 时清理租约。
 - 目标运维语义是 Worker 超过 2 分钟无心跳时生成系统告警和邮件通知；当前 Worker 只会定期写入 `worker_heartbeat`，stale 检测、告警和邮件通知尚未在仓库内接线。
 - FFmpeg 输出配置固定为本文单码率规格；单实例并发为 1，不根据队列长度自动扩容。
 
 ## 删除和清理
 
-以下是冻结的清理语义。长驻 Media Worker 内建每日清理循环，处理过期作业上传会话、未绑定作业资产和软删除管理媒体对象；对象删除失败会在后续循环重试。通用附件、全局临时目录和告警检测仍需要外部 scheduler。
+以下是冻结的清理语义。管理媒体已实现引用检查、软删除、同步对象清理、幂等重试和失败告警；长驻 Worker 每日重试失败的软删除清理，并处理过期作业上传会话。通用附件、全局临时目录和告警检测仍需要外部 scheduler。
 
 - 删除前检查课程小节、案例、站点内容、团队、品牌、社交账号和提交附件引用。
 - 有引用时返回 `409 RESOURCE_IN_USE`，不自动解除业务关系。
-- 无引用时先软删除，并立即尝试删除 source 与完整 HLS 前缀；失败由 Worker 每日清理循环重试。人工转码重试也必须先删除旧 HLS 前缀，才创建 replacement job。
+- 管理媒体无引用时先软删除，再在同一 DELETE 请求中删除 source 与该资产 HLS 前缀对象；清理失败保留软删除记录并告警，重复 DELETE 幂等重试对象清理。
+- 视频清理按 `media/hls/{assetId}/` 前缀列举并删除 manifest 与全部分片，同时删除数据库记录的源对象，避免只依赖 `manifest_key` 遗漏残片。
 - 单次上传请求和 Worker 单任务结束时会清理临时文件；超过 24 小时的全局临时目录清理需要外部 scheduler 或显式维护任务，仓库没有每日 sweep。
 - 遗留未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`；它们没有 assignment scope，不能再绑定作业版本或提交。清理 service 会在 24 小时后对未引用资产执行软删除和对象删除，生产调度由外部 scheduler 负责。作业提交只认领 `assignment-media/{userId}/` 资产，并在同一事务写入 submission 与附件关系、清除到期时间。
 - 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
+
+MinIO 只用于本地验证上述 S3 兼容 PUT/HEAD/GET/DELETE 和前缀清理链路；它不代表腾讯 COS STS 授权或真实 COS 分片上传已经验证。
 
 ## 容量策略
 
