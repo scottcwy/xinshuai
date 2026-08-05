@@ -16,6 +16,7 @@ import {
 
 export function CourseOutline({
   courseId,
+  courseVersionId,
   chapters,
   lessons,
   currentLessonId,
@@ -23,6 +24,7 @@ export function CourseOutline({
   onNavigate,
 }: {
   courseId: string;
+  courseVersionId?: string;
   chapters: CourseChapter[];
   lessons: LessonWithProgress[];
   currentLessonId?: string;
@@ -148,7 +150,7 @@ export function CourseOutline({
                       return (
                         <li key={lesson.id}>
                           <Link
-                            href={`/learn/courses/${courseId}/lessons/${lesson.id}`}
+                            href={`/learn/courses/${courseId}/lessons/${lesson.id}${courseVersionId ? `?courseVersionId=${encodeURIComponent(courseVersionId)}` : ''}`}
                             aria-current={current ? 'page' : undefined}
                             className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62 transition hover:bg-white/5 hover:text-white aria-[current=page]:bg-[#f59e0b]/10 aria-[current=page]:text-white"
                             onClick={onNavigate}

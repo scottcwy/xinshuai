@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import {
   useMutation,
@@ -30,6 +30,7 @@ import {
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
+import { changedFields } from '@/lib/form-utils';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminEmptyState,
@@ -78,6 +79,7 @@ import {
 } from '../-identity-types';
 import {
   ChapterFormFields,
+  chapterPayload,
   ChaptersCard,
   chapterSchema,
   emptyChapterForm,
@@ -100,6 +102,7 @@ import {
   emptyLessonForm,
   LessonCreateDialog,
   LessonFormFields,
+  lessonPayload,
   lessonSchema,
   type LessonFormValues,
   type LessonPayload,
@@ -168,6 +171,9 @@ function CourseDetailPage() {
   const [teacherCandidateSearch, setTeacherCandidateSearch] = useState('');
   const [debouncedTeacherCandidateSearch, setDebouncedTeacherCandidateSearch] =
     useState('');
+  const courseEditValuesRef = useRef<typeof emptyCourseForm | null>(null);
+  const chapterEditValuesRef = useRef<ChapterFormValues | null>(null);
+  const lessonEditValuesRef = useRef<LessonFormValues | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(
@@ -323,7 +329,15 @@ function CourseDetailPage() {
     defaultValues: emptyCourseForm,
     validators: { onSubmit: courseSchema },
     onSubmit: async ({ value }) => {
-      await updateMutation.mutateAsync(coursePayload(value));
+      if (!courseEditValuesRef.current) return;
+      const before = coursePayload(courseEditValuesRef.current);
+      const after = coursePayload(value);
+      const changed = changedFields(before, after);
+      if (Object.keys(changed).length === 0) {
+        setEditing(false);
+        return;
+      }
+      await updateMutation.mutateAsync(changed);
     },
   });
 
@@ -361,11 +375,17 @@ function CourseDetailPage() {
     validators: { onSubmit: chapterSchema },
     onSubmit: async ({ value }) => {
       if (!editingChapter) return;
+      if (!chapterEditValuesRef.current) return;
+      const before = chapterPayload(chapterEditValuesRef.current);
+      const after = chapterPayload(value);
+      const changed = changedFields(before, after);
+      if (Object.keys(changed).length === 0) {
+        setEditingChapter(null);
+        return;
+      }
       await updateChapterMutation.mutateAsync({
         chapterId: editingChapter.id,
-        title: value.title.trim(),
-        sortOrder: Number(value.sortOrder),
-        unlockDay: Number(value.unlockDay),
+        ...changed,
       });
     },
   });
@@ -375,20 +395,23 @@ function CourseDetailPage() {
     validators: { onSubmit: lessonSchema },
     onSubmit: async ({ value }) => {
       if (!editingLesson) return;
+      if (!lessonEditValuesRef.current) return;
+      const before = lessonPayload(lessonEditValuesRef.current);
+      const after = lessonPayload(value);
+      const changed = changedFields(before, after);
+      if (Object.keys(changed).length === 0) {
+        setEditingLesson(null);
+        return;
+      }
       await updateLessonMutation.mutateAsync({
         lessonId: editingLesson.id,
-        title: value.title.trim(),
-        description: value.description.trim(),
-        videoAssetId: value.videoAssetId.trim() || null,
-        assignmentId: value.assignmentId || null,
-        isRequired: value.isRequired,
-        sortOrder: Number(value.sortOrder),
+        ...changed,
       });
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: (value: ReturnType<typeof coursePayload>) =>
+    mutationFn: (value: Partial<ReturnType<typeof coursePayload>>) =>
       apiPatch<unknown>(`/api/admin/courses/${encodeURIComponent(courseId)}`, {
         ...value,
         expectedDraftVersion: courseQuery.data?.draftVersion,
@@ -468,19 +491,16 @@ function CourseDetailPage() {
   const updateChapterMutation = useMutation({
     mutationFn: (value: {
       chapterId: string;
-      title: string;
-      sortOrder: number;
-      unlockDay: number;
-    }) =>
-      apiPatch<unknown>(
-        `/api/admin/chapters/${encodeURIComponent(value.chapterId)}`,
-        {
-          title: value.title,
-          sortOrder: value.sortOrder,
-          unlockDay: value.unlockDay,
-          expectedDraftVersion: courseQuery.data?.draftVersion,
-        }
-      ),
+      title?: string;
+      sortOrder?: number;
+      unlockDay?: number;
+    }) => {
+      const { chapterId, ...payload } = value;
+      return apiPatch<unknown>(
+        `/api/admin/chapters/${encodeURIComponent(chapterId)}`,
+        { ...payload, expectedDraftVersion: courseQuery.data?.draftVersion }
+      );
+    },
     onSuccess: (_, value) => {
       toast.success('章节已更新');
       setEditingChapter(null);
@@ -505,7 +525,7 @@ function CourseDetailPage() {
 
   const updateLessonMutation = useMutation({
     mutationFn: (
-      value: Omit<LessonPayload, 'chapterId'> & { lessonId: string }
+      value: Partial<Omit<LessonPayload, 'chapterId'>> & { lessonId: string }
     ) => {
       const { lessonId, ...payload } = value;
       return apiPatch<unknown>(
@@ -590,25 +610,24 @@ function CourseDetailPage() {
   function openEdit() {
     if (!courseQuery.data) return;
     updateMutation.reset();
-    courseForm.reset(courseFormValues(courseQuery.data));
+    courseEditValuesRef.current = courseFormValues(courseQuery.data);
     setEditing(true);
   }
 
   function openLesson(chapter: AdminChapter) {
     lessonMutation.reset();
-    lessonForm.reset(emptyLessonForm);
     setLessonChapter(chapter);
   }
 
   function openChapterEdit(chapter: AdminChapter) {
     updateChapterMutation.reset();
-    chapterEditForm.reset(chapterFormValues(chapter));
+    chapterEditValuesRef.current = chapterFormValues(chapter);
     setEditingChapter(chapter);
   }
 
   function openLessonEdit(lesson: AdminLesson) {
     updateLessonMutation.reset();
-    lessonEditForm.reset(lessonFormValues(lesson));
+    lessonEditValuesRef.current = lessonFormValues(lesson);
     setEditingLesson(lesson);
   }
 
@@ -1035,6 +1054,8 @@ function CourseDetailPage() {
         onEditingChange={setEditing}
         form={courseForm}
         mutation={updateMutation}
+        initialValues={courseEditValuesRef.current ?? emptyCourseForm}
+        onReload={reloadAll}
       />
 
       <LessonCreateDialog
@@ -1043,6 +1064,7 @@ function CourseDetailPage() {
         form={lessonForm}
         mutation={lessonMutation}
         assignments={assignments}
+        initialValues={emptyLessonForm}
       />
 
       <Dialog
@@ -1070,6 +1092,7 @@ function CourseDetailPage() {
           >
             <ChapterFormFields
               form={chapterEditForm}
+              initialValues={chapterEditValuesRef.current ?? emptyChapterForm}
               disabled={updateChapterMutation.isPending}
             />
             {updateChapterMutation.error &&
@@ -1121,6 +1144,7 @@ function CourseDetailPage() {
           >
             <LessonFormFields
               form={lessonEditForm}
+              initialValues={lessonEditValuesRef.current ?? emptyLessonForm}
               assignments={assignments}
               disabled={updateLessonMutation.isPending}
             />

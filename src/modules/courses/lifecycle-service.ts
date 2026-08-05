@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
+import { aliasedTable, and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 
 import {
   assignment,
+  assignmentVersion,
   auditLog,
   chapter,
   course,
@@ -25,6 +26,37 @@ export type PublishedAssignmentBinding = {
   availableFrom: string | null;
   dueAt: string | null;
   maxAttempts: number | null;
+};
+
+export type PublishedAssignment = PublishedAssignmentBinding & {
+  courseId: string;
+  lessonId: string;
+  lessonTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  chapterUnlockDay: number;
+  accessPolicy: string;
+  courseVersionId: string;
+  courseVersionNo: number;
+};
+
+export type PublishedCourseSnapshotResult = {
+  courseId: string;
+  versionId: string;
+  versionNo: number;
+  publishedAt: Date;
+  currentVersionId: string;
+  currentAccessPolicy: string;
+  isCurrentVersion: boolean;
+  snapshot: PublishedCourseSnapshot;
+};
+
+export type PublishedLessonMatch = PublishedLesson & {
+  courseId: string;
+  accessPolicy: string;
+  courseVersionId: string;
+  courseVersionNo: number;
+  chapterUnlockDay: number;
 };
 
 export type PublishedLesson = {
@@ -70,6 +102,18 @@ function lifecycleError(code: string, message: string): CourseLifecycleError {
   return error;
 }
 
+function invalidSnapshot(): never {
+  throw lifecycleError('COURSE_SNAPSHOT_INVALID', '课程发布快照损坏');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isSnapshotId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 export function parseExpectedDraftVersion(value: unknown) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
     throw lifecycleError(
@@ -83,30 +127,76 @@ export function parseExpectedDraftVersion(value: unknown) {
 export function parsePublishedCourseSnapshot(
   value: unknown
 ): PublishedCourseSnapshot {
-  let parsed = value;
+  let parsed: unknown = value;
   if (typeof parsed === 'string') {
     try {
       parsed = JSON.parse(parsed);
     } catch {
-      throw lifecycleError('COURSE_SNAPSHOT_INVALID', '课程发布快照损坏');
+      invalidSnapshot();
     }
   }
-  if (
-    !parsed ||
-    typeof parsed !== 'object' ||
-    !Array.isArray((parsed as PublishedCourseSnapshot).chapters)
-  ) {
-    throw lifecycleError('COURSE_SNAPSHOT_INVALID', '课程发布快照损坏');
-  }
+
+  if (!isRecord(parsed) || !isSnapshotId(parsed.id)) invalidSnapshot();
+  if (!Array.isArray(parsed.chapters)) invalidSnapshot();
+
+  const chapterIds = new Set<string>();
+  const lessonIds = new Set<string>();
+  const bindingKeys = new Set<string>();
+  const chapters = parsed.chapters.map((rawChapter) => {
+    if (
+      !isRecord(rawChapter) ||
+      !isSnapshotId(rawChapter.id) ||
+      rawChapter.courseId !== parsed.id ||
+      !Array.isArray(rawChapter.lessons) ||
+      chapterIds.has(rawChapter.id)
+    ) {
+      invalidSnapshot();
+    }
+    chapterIds.add(rawChapter.id);
+
+    const lessons = rawChapter.lessons.map((rawLesson) => {
+      if (
+        !isRecord(rawLesson) ||
+        !isSnapshotId(rawLesson.id) ||
+        rawLesson.chapterId !== rawChapter.id ||
+        !Array.isArray(rawLesson.assignments) ||
+        lessonIds.has(rawLesson.id)
+      ) {
+        invalidSnapshot();
+      }
+      lessonIds.add(rawLesson.id);
+
+      const assignments = rawLesson.assignments.map((rawBinding) => {
+        if (
+          !isRecord(rawBinding) ||
+          !isSnapshotId(rawBinding.assignmentId) ||
+          !isSnapshotId(rawBinding.assignmentVersionId) ||
+          bindingKeys.has(`${rawLesson.id}:${rawBinding.assignmentId}`)
+        ) {
+          invalidSnapshot();
+        }
+        bindingKeys.add(`${rawLesson.id}:${rawBinding.assignmentId}`);
+        return rawBinding as PublishedAssignmentBinding;
+      });
+
+      return {
+        ...rawLesson,
+        assignments,
+      } as PublishedLesson;
+    });
+
+    return {
+      ...rawChapter,
+      unlockDay: parseUnlockDay(rawChapter.unlockDay),
+      lessons,
+    } as PublishedChapter;
+  });
   const normalized = parsed as PublishedCourseSnapshot;
+
   return {
     ...normalized,
-    // 存量快照兼容：unlockDay 缺失/非法默认 1。
-    chapters: normalized.chapters.map((chapter) => ({
-      ...chapter,
-      unlockDay: parseUnlockDay(chapter.unlockDay),
-    })),
-  };
+    chapters,
+  } as PublishedCourseSnapshot;
 }
 
 async function writeCourseAudit(
@@ -474,42 +564,241 @@ export async function unpublishCourseVersion(
   return updated;
 }
 
-export async function loadPublishedCourseSnapshot(tx: any, courseId: string) {
+async function validatePublishedSnapshotReferences(
+  tx: any,
+  input: {
+    courseId: string;
+    versionCourseId: string;
+    snapshot: PublishedCourseSnapshot;
+  }
+) {
+  if (
+    input.versionCourseId !== input.courseId ||
+    input.snapshot.id !== input.courseId
+  ) {
+    invalidSnapshot();
+  }
+
+  const chapterIds = input.snapshot.chapters.map((item) => item.id);
+  const chapterRows = chapterIds.length
+    ? await tx
+        .select({ id: chapter.id, courseId: chapter.courseId })
+        .from(chapter)
+        .where(inArray(chapter.id, chapterIds))
+    : [];
+  const chapterById = new Map<string, { id: string; courseId: string }>(
+    chapterRows.map((item: { id: string; courseId: string }) => [item.id, item])
+  );
+  if (
+    chapterRows.length !== chapterIds.length ||
+    input.snapshot.chapters.some(
+      (item) => chapterById.get(item.id)?.courseId !== input.courseId
+    )
+  ) {
+    invalidSnapshot();
+  }
+
+  const lessonEntries = input.snapshot.chapters.flatMap((item) =>
+    item.lessons.map((lessonItem) => ({
+      lessonId: lessonItem.id,
+      chapterId: item.id,
+    }))
+  );
+  const lessonIds = lessonEntries.map((item) => item.lessonId);
+  const lessonRows = lessonIds.length
+    ? await tx
+        .select({
+          id: lesson.id,
+          chapterId: lesson.chapterId,
+          chapterCourseId: chapter.courseId,
+        })
+        .from(lesson)
+        .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
+        .where(inArray(lesson.id, lessonIds))
+    : [];
+  const lessonById = new Map<
+    string,
+    { id: string; chapterId: string; chapterCourseId: string }
+  >(
+    lessonRows.map(
+      (item: { id: string; chapterId: string; chapterCourseId: string }) => [
+        item.id,
+        item,
+      ]
+    )
+  );
+  if (
+    lessonRows.length !== lessonIds.length ||
+    lessonEntries.some((item) => {
+      const row = lessonById.get(item.lessonId);
+      return (
+        row?.chapterId !== item.chapterId ||
+        row.chapterCourseId !== input.courseId
+      );
+    })
+  ) {
+    invalidSnapshot();
+  }
+
+  const bindings = input.snapshot.chapters.flatMap((item) =>
+    item.lessons.flatMap((lessonItem) => lessonItem.assignments)
+  );
+  const bindingFacts = new Map<
+    string,
+    Pick<
+      PublishedAssignmentBinding,
+      'assignmentVersionId' | 'availableFrom' | 'dueAt' | 'maxAttempts'
+    >
+  >();
+  for (const binding of bindings) {
+    const existing = bindingFacts.get(binding.assignmentId);
+    if (
+      existing &&
+      (existing.assignmentVersionId !== binding.assignmentVersionId ||
+        existing.availableFrom !== binding.availableFrom ||
+        existing.dueAt !== binding.dueAt ||
+        existing.maxAttempts !== binding.maxAttempts)
+    ) {
+      invalidSnapshot();
+    }
+    bindingFacts.set(binding.assignmentId, binding);
+  }
+  const assignmentIds = [...new Set(bindings.map((item) => item.assignmentId))];
+  const assignmentRows = assignmentIds.length
+    ? await tx
+        .select({
+          id: assignment.id,
+          courseId: assignment.courseId,
+        })
+        .from(assignment)
+        .where(inArray(assignment.id, assignmentIds))
+    : [];
+  const assignmentById = new Map<
+    string,
+    { id: string; courseId: string | null }
+  >(
+    assignmentRows.map((item: { id: string; courseId: string | null }) => [
+      item.id,
+      item,
+    ])
+  );
+  if (
+    assignmentRows.length !== assignmentIds.length ||
+    assignmentIds.some((id) => {
+      const row = assignmentById.get(id);
+      return row?.courseId !== input.courseId;
+    })
+  ) {
+    invalidSnapshot();
+  }
+
+  const versionIds = [
+    ...new Set(bindings.map((item) => item.assignmentVersionId)),
+  ];
+  const versionRows = versionIds.length
+    ? await tx
+        .select({
+          id: assignmentVersion.id,
+          assignmentId: assignmentVersion.assignmentId,
+        })
+        .from(assignmentVersion)
+        .where(inArray(assignmentVersion.id, versionIds))
+    : [];
+  const versionById = new Map<string, { id: string; assignmentId: string }>(
+    versionRows.map((item: { id: string; assignmentId: string }) => [
+      item.id,
+      item,
+    ])
+  );
+  if (
+    versionRows.length !== versionIds.length ||
+    bindings.some(
+      (item) =>
+        versionById.get(item.assignmentVersionId)?.assignmentId !==
+        item.assignmentId
+    )
+  ) {
+    invalidSnapshot();
+  }
+}
+
+export async function loadPublishedCourseSnapshot(
+  tx: any,
+  courseId: string,
+  courseVersionId?: string
+): Promise<PublishedCourseSnapshotResult> {
+  const requestedVersionId = courseVersionId?.trim() || undefined;
+  const requestedCourseVersion = aliasedTable(
+    courseVersion,
+    'requested_course_version'
+  );
+  const currentCourseVersion = aliasedTable(
+    courseVersion,
+    'current_course_version'
+  );
   const [row] = await tx
     .select({
       courseId: course.id,
       isPublished: course.isPublished,
       deletedAt: course.deletedAt,
-      versionId: courseVersion.id,
-      versionNo: courseVersion.versionNo,
-      publishedAt: courseVersion.createdAt,
-      snapshotJson: courseVersion.snapshotJson,
+      versionId: requestedCourseVersion.id,
+      versionNo: requestedCourseVersion.versionNo,
+      publishedAt: requestedCourseVersion.createdAt,
+      snapshotJson: requestedCourseVersion.snapshotJson,
+      versionCourseId: requestedCourseVersion.courseId,
+      currentVersionId: currentCourseVersion.id,
+      currentVersionCourseId: currentCourseVersion.courseId,
+      currentAccessPolicy: currentCourseVersion.accessPolicy,
     })
     .from(course)
-    .innerJoin(courseVersion, eq(courseVersion.id, course.publishedVersionId))
+    .innerJoin(
+      currentCourseVersion,
+      eq(currentCourseVersion.id, course.publishedVersionId)
+    )
+    .innerJoin(
+      requestedCourseVersion,
+      requestedVersionId
+        ? and(
+            eq(requestedCourseVersion.id, requestedVersionId),
+            eq(requestedCourseVersion.courseId, course.id)
+          )
+        : eq(requestedCourseVersion.id, course.publishedVersionId)
+    )
     .where(eq(course.id, courseId))
     .limit(1);
-  if (!row || row.deletedAt) throw lifecycleError('NOT_FOUND', '课程不存在');
+  if (!row) {
+    throw lifecycleError(
+      requestedVersionId ? 'COURSE_VERSION_CHANGED' : 'NOT_FOUND',
+      requestedVersionId ? '课程发布版本已变化，请刷新后重试' : '课程不存在'
+    );
+  }
+  if (row.deletedAt) throw lifecycleError('NOT_FOUND', '课程不存在');
   if (!row.isPublished) {
     throw lifecycleError('COURSE_NOT_PUBLISHED', '课程尚未发布');
   }
+  if (row.currentVersionCourseId !== row.courseId) invalidSnapshot();
+  const snapshot = parsePublishedCourseSnapshot(row.snapshotJson);
+  await validatePublishedSnapshotReferences(tx, {
+    courseId: row.courseId,
+    versionCourseId: row.versionCourseId,
+    snapshot,
+  });
   return {
+    courseId: row.courseId,
     versionId: row.versionId,
     versionNo: row.versionNo,
     publishedAt: row.publishedAt,
-    snapshot: parsePublishedCourseSnapshot(row.snapshotJson),
+    currentVersionId: row.currentVersionId,
+    currentAccessPolicy: row.currentAccessPolicy,
+    isCurrentVersion: row.versionId === row.currentVersionId,
+    snapshot,
   };
 }
 
-export async function findPublishedLesson(tx: any, lessonId: string) {
-  const [owner] = await tx
-    .select({ courseId: chapter.courseId })
-    .from(lesson)
-    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
-    .where(eq(lesson.id, lessonId))
-    .limit(1);
-  if (!owner) throw lifecycleError('NOT_FOUND', '小节不存在');
-  const published = await loadPublishedCourseSnapshot(tx, owner.courseId);
+export function findPublishedLessonInSnapshot(
+  published: PublishedCourseSnapshotResult,
+  lessonId: string
+): PublishedLessonMatch {
   for (const publishedChapter of published.snapshot.chapters) {
     const publishedLesson = publishedChapter.lessons.find(
       (item) => item.id === lessonId
@@ -517,8 +806,8 @@ export async function findPublishedLesson(tx: any, lessonId: string) {
     if (publishedLesson) {
       return {
         ...publishedLesson,
-        courseId: owner.courseId,
-        accessPolicy: published.snapshot.accessPolicy,
+        courseId: published.courseId,
+        accessPolicy: published.currentAccessPolicy,
         courseVersionId: published.versionId,
         courseVersionNo: published.versionNo,
         chapterUnlockDay: parseUnlockDay(publishedChapter.unlockDay),
@@ -526,4 +815,123 @@ export async function findPublishedLesson(tx: any, lessonId: string) {
     }
   }
   throw lifecycleError('NOT_FOUND', '小节不存在');
+}
+
+export async function loadPublishedLessonContext(
+  tx: any,
+  lessonId: string,
+  courseVersionId?: string
+) {
+  const [owner] = await tx
+    .select({ courseId: chapter.courseId })
+    .from(lesson)
+    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
+    .where(eq(lesson.id, lessonId))
+    .limit(1);
+  if (!owner) throw lifecycleError('NOT_FOUND', '小节不存在');
+  const published = await loadPublishedCourseSnapshot(
+    tx,
+    owner.courseId,
+    courseVersionId
+  );
+  return {
+    published,
+    lesson: findPublishedLessonInSnapshot(published, lessonId),
+  };
+}
+
+export async function findPublishedLesson(
+  tx: any,
+  lessonId: string,
+  courseVersionId?: string
+) {
+  return (await loadPublishedLessonContext(tx, lessonId, courseVersionId))
+    .lesson;
+}
+
+export function findPublishedAssignmentInSnapshot(
+  published: PublishedCourseSnapshotResult,
+  assignmentId: string,
+  lessonId?: string
+): PublishedAssignment {
+  const matches = findPublishedAssignmentsInSnapshot(published, assignmentId);
+  const match = lessonId
+    ? matches.find((item) => item.lessonId === lessonId)
+    : matches[0];
+  if (match) return match;
+  throw lifecycleError('NOT_FOUND', '作业不存在');
+}
+
+export function findPublishedAssignmentsInSnapshot(
+  published: PublishedCourseSnapshotResult,
+  assignmentId: string
+): PublishedAssignment[] {
+  const matches: PublishedAssignment[] = [];
+  for (const publishedChapter of published.snapshot.chapters) {
+    for (const publishedLesson of publishedChapter.lessons) {
+      const binding = publishedLesson.assignments.find(
+        (item) => item.assignmentId === assignmentId
+      );
+      if (!binding) continue;
+      matches.push({
+        ...binding,
+        courseId: published.courseId,
+        lessonId: publishedLesson.id,
+        lessonTitle: publishedLesson.title,
+        chapterId: publishedChapter.id,
+        chapterTitle: publishedChapter.title,
+        chapterUnlockDay: parseUnlockDay(publishedChapter.unlockDay),
+        accessPolicy: published.currentAccessPolicy,
+        courseVersionId: published.versionId,
+        courseVersionNo: published.versionNo,
+      });
+    }
+  }
+  if (matches.length === 0) {
+    throw lifecycleError('NOT_FOUND', '作业不存在');
+  }
+  return matches;
+}
+
+export async function findPublishedAssignment(
+  tx: any,
+  assignmentId: string,
+  lessonId?: string,
+  courseVersionId?: string
+) {
+  const { assignments } = await loadPublishedAssignmentContext(
+    tx,
+    assignmentId,
+    courseVersionId
+  );
+  const match = lessonId
+    ? assignments.find((item) => item.lessonId === lessonId)
+    : assignments[0];
+  if (!match) throw lifecycleError('NOT_FOUND', '作业不存在');
+  return match;
+}
+
+export async function loadPublishedAssignmentContext(
+  tx: any,
+  assignmentId: string,
+  courseVersionId?: string
+) {
+  const [owner] = await tx
+    .select({ courseId: assignment.courseId })
+    .from(assignment)
+    .where(eq(assignment.id, assignmentId))
+    .limit(1);
+  if (!owner?.courseId) {
+    throw lifecycleError('NOT_FOUND', '作业不存在');
+  }
+
+  const published = await loadPublishedCourseSnapshot(
+    tx,
+    owner.courseId,
+    courseVersionId
+  );
+  return {
+    published,
+    assignments: findPublishedAssignmentsInSnapshot(published, assignmentId),
+  };
 }

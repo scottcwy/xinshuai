@@ -127,7 +127,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `PUT /api/admin/roles/:roleId/permissions`
 - `PUT /api/admin/users/:userId/roles`
 
-`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, currentPassword }`。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
+`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, expectedRoleIds?, currentPassword }`。`expectedRoleIds` 是打开编辑表单时记录的有效角色 ID 集合；服务端在同一事务中锁定目标用户并比较当前有效角色集合，若已被其他操作修改则返回 `409 VERSION_CONFLICT`，避免陈旧表单覆盖其他管理员的授权。兼容旧客户端可省略该字段，省略时保持完整替换语义。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
 
 角色创建、修改和删除分别记录 `role.created`、`role.updated`、`role.deleted`；用户角色集合真实变化记录 `user.roles_changed`。审计只包含角色字段或角色 ID 集合等安全 before/after 数据；无状态变化的重复请求不重复写业务审计。
 
@@ -703,7 +703,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds }`，`PUT` 以整体替换语义写入，只接受同课程作业。
 - 创建、修改、发布、恢复、删除和绑定变更均写审计。
 
-当前实现限制：作业 `publish` 只推进 Assignment 的 `publishedVersionId`，不会推进所属课程 `draftVersion` 或生成新的 `course_version`；已发布课程的学员读取仍以已有课程快照为准。跨课程绑定的写入校验已存在，但发布快照加载仍需补显式归属断言和 fail-closed 回归测试，详见 [Dashboard 后端阻塞清单](../dashboard/BACKEND-BLOCKERS.md)。
+当前实现限制：作业 `publish` 只推进 Assignment 的 `publishedVersionId`，不会推进所属课程 `draftVersion` 或生成新的 `course_version`；已发布课程的学员读取仍以已有课程快照为准。快照加载会校验课程版本、快照根、章节、小节、作业和作业版本的完整归属图；同一快照中同一作业的版本与调度事实必须一致。引用图损坏统一 fail closed 为 `500 COURSE_SNAPSHOT_INVALID`。
 
 ### 批改队列
 
@@ -719,13 +719,16 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 {
   "contentDoc": { "type": "doc", "content": [] },
   "documentSchemaVersion": 1,
-  "expectedAssignmentVersionId": "published-assignment-version-id"
+  "expectedAssignmentVersionId": "published-assignment-version-id",
+  "courseVersionId": "published-course-version-id",
+  "lessonId": "lesson-id"
 }
 ```
 
 - `contentDoc` 为必填受限 Tiptap JSON（与作业正文同一白名单：文本、表格、资产节点），服务端校验后保存并作为提交正文真源；旧 HTML 客户端由服务端转换为安全段落投影写入 `contentHtml` 兼容列。
 - `documentSchemaVersion` 可选，缺省 1。
 - `expectedAssignmentVersionId` 为必填字符串，必须等于当前课程发布快照绑定的作业版本；版本变化返回 `409 ASSIGNMENT_VERSION_CHANGED`，客户端必须保留正文和已完成上传并刷新后重试。
+- `courseVersionId` 和 `lessonId` 可选，但页面内提交必须原样透传读取时的版本与小节上下文；字段一旦出现必须为非空字符串。历史课程版本可读但不能创建新提交，返回 `409 COURSE_VERSION_CHANGED`。
 - 服务端从 `contentDoc` 提取媒体引用（客户端不传附件列表），只能引用当前用户拥有、私有业务 Bucket、状态 `ready` 且 Key 位于 `assignment-media/{userId}/`（或遗留 `attachments/{userId}/`）的资产。不存在、已删除、非本人、未 ready 或已绑定的资产统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。旧版请求体携带非空 `attachmentAssetIds` 会显式返回 `400 SUBMISSION_ATTACHMENT_INVALID`（提示将附件作为正文媒体节点），不会静默丢弃。
 - 视频与图片/附件数量、单个与合计大小限制与作业版本相同（视频 5/500 MB/500 MB；非视频 5/50 MB/50 MB），ID 不得重复。这些业务限制在同一数据库事务内、完成资产所有权、ready 状态和 `sizeBytes` 查询之后、写入 `submission` 之前校验。重复、超过 5 个或超过 200 MB 均返回 `400 SUBMISSION_ATTACHMENT_INVALID`，message 分别包含“重复”、“最多 5 个”或“不得超过 200 MB”。附件必须仍处于未绑定状态，创建 submission 时写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。单文件 50 MB 和每用户未绑定附件 10 个/500 MB 仍是上传阶段的独立限制。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, assignmentVersionId, userId, attemptNo, contentHtml, contentDoc, documentSchemaVersion, isLate, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, mimeType, kind, status, createdAt`（来自 `media_asset`，不靠扩展名猜测）。
@@ -736,6 +739,8 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 ```json
 {
   "courseId": "course-id",
+  "courseVersionId": "published-course-version-id",
+  "isCurrentCourseVersion": true,
   "lessonId": "lesson-id",
   "lessonTitle": "小节标题",
   "accessState": "available",
@@ -751,9 +756,11 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 }
 ```
 
-`accessState` 只允许 `available/historical`。免费课程或有效 restricted 资格返回 `available`；restricted 资格失效后，只有作业存在本人历史提交时返回 `historical`，否则返回 `403 COURSE_ACCESS_REQUIRED`。接口不返回他人提交或管理字段。
+`GET /api/me/assignments/:assignmentId` 接受可选 `courseVersionId` 和 `lessonId` query。`courseVersionId` 锁定作业正文所属的不可变课程快照，`lessonId` 锁定多小节绑定中的入口；不提供 `lessonId` 时，有效 restricted 资格会选择第一个已解锁绑定。响应的 `courseVersionId` 和 `lessonId` 必须继续用于页面链接和提交。
 
-`GET /api/me/courses/:courseId/assignments` 返回 `{ accessState, items }`，`items` 元素与上述作业摘要相同。当前实现按发布快照中的小节绑定展开；同一作业绑定多个小节时会按绑定重复返回，并保留各绑定的 `lessonId/lessonTitle`。有效访问只返回已解锁章节对应的绑定行（受限课程按自然日解锁过滤，列表接口本身不返回 403）；historical 访问只返回当前用户已有提交对应的绑定行，用于资格失效后发现历史提交和批改。作业详情、提交读取/创建、作业附件访问和提交附件下载令牌在“有效资格 + 章节未解锁”时返回 `403 LESSON_LOCKED`；历史提交仍可读。课程级去重/分组语义尚未冻结，见 [Dashboard 后端阻塞清单](../dashboard/BACKEND-BLOCKERS.md)。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
+`accessState` 只允许 `available/historical`。免费课程或有效 restricted 资格返回 `available`；restricted 资格失效后，只有作业存在本人历史提交时返回 `historical`，否则返回 `403 COURSE_ACCESS_REQUIRED`。`isCurrentCourseVersion=false` 表示正文来自历史快照，页面只读。历史快照只决定展示内容，授权始终使用当前发布版本的 `accessPolicy`，不允许通过旧快照绕过当前课程权限。接口不返回他人提交或管理字段。
+
+`GET /api/me/courses/:courseId/assignments` 接受可选 `courseVersionId`，返回 `{ courseVersionId, isCurrentCourseVersion, accessState, items }`，`items` 元素与上述作业摘要相同。有效访问先过滤已解锁章节，historical 访问先过滤当前用户已有提交的作业，然后按 `assignmentId` 去重；因此同一作业绑定多个小节时只返回一项，并稳定保留第一个可见绑定的 `lessonId/lessonTitle`。作业详情、提交读取/创建、作业附件访问和提交附件下载令牌在“有效资格 + 章节未解锁”时返回 `403 LESSON_LOCKED`；历史提交仍可读。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
 
 `GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；已撤回的批改不会出现在学员端列表（响应形状保留 `invalidatedAt` 字段，恒为 `null`）。不返回教师邮箱、内部角色、权限或其他管理字段。
 

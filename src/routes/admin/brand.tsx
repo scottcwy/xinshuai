@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { AlertTriangle, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -47,7 +52,16 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-import type { AdminBrand } from './-brand-types';
+import {
+  canRetryAdminMutation,
+  isEditDetailReady,
+  isEditFormReady,
+  parseAdminMutationResponse,
+  resolveDetailValidationBlock,
+  shouldHydrateEditForm,
+} from './-admin-edit-state';
+import { parseAdminBrand, type AdminBrand } from './-brand-types';
+import { sortOrderInputSchema } from './-content-editing-validation';
 import { MediaAssetField } from './-media-asset-picker';
 
 // ── Frozen API contract (API.md "案例、团队、品牌和社交账号" section) ──
@@ -86,7 +100,7 @@ const urlSchema = z
     })
   );
 
-const brandSchema = z.object({
+export const brandSchema = z.object({
   name: z
     .string()
     .trim()
@@ -94,7 +108,7 @@ const brandSchema = z.object({
     .max(200, '品牌名称不能超过 200 个字符'),
   logoImageAssetId: z.string().trim(),
   websiteUrl: urlSchema,
-  sortOrder: z.string(),
+  sortOrder: sortOrderInputSchema,
   isActive: z.boolean(),
 });
 
@@ -105,6 +119,7 @@ function buildBrandUrl(brandId?: string) {
 }
 
 function BrandPage() {
+  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite =
     permissionsQuery.data?.hasPermission('site-content.write') ?? false;
@@ -114,6 +129,10 @@ function BrandPage() {
   const [editingBrand, setEditingBrand] = useState<AdminBrand | null>(null);
   const [deletingBrand, setDeletingBrand] = useState<AdminBrand | null>(null);
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [hydratedEditId, setHydratedEditId] = useState<string | null>(null);
+  const [validationBlockedId, setValidationBlockedId] = useState<string | null>(
+    null
+  );
   const {
     writeConflict,
     writeError,
@@ -142,6 +161,45 @@ function BrandPage() {
     retry: false,
   });
 
+  const editDetailQuery = useQuery({
+    queryKey: ['admin-brand-detail', editingBrand?.id],
+    queryFn: () =>
+      apiGet<unknown>(
+        `/api/admin/brands/${encodeURIComponent(editingBrand!.id)}`
+      ).then(parseAdminBrand),
+    enabled: Boolean(editingBrand),
+    retry: false,
+  });
+
+  const editReady = isEditDetailReady({
+    editingId: editingBrand?.id,
+    detailId: editDetailQuery.data?.id,
+    error: editDetailQuery.error,
+    validationBlockedId,
+  });
+  const editFormReady = isEditFormReady({
+    detailReady: editReady,
+    editingId: editingBrand?.id,
+    hydratedId: hydratedEditId,
+  });
+
+  useEffect(() => {
+    setValidationBlockedId((blockedId) =>
+      resolveDetailValidationBlock({
+        blockedId,
+        editingId: editingBrand?.id,
+        detailId: editDetailQuery.data?.id,
+        error: editDetailQuery.error,
+        isSuccess: editDetailQuery.isSuccess,
+      })
+    );
+  }, [
+    editDetailQuery.data?.id,
+    editDetailQuery.error,
+    editDetailQuery.isSuccess,
+    editingBrand?.id,
+  ]);
+
   // ── Create form ──
   const createForm = useForm({
     defaultValues: EMPTY_FORM,
@@ -162,6 +220,7 @@ function BrandPage() {
     defaultValues: EMPTY_FORM,
     validators: { onSubmit: brandSchema },
     onSubmit: async ({ value }) => {
+      if (!editFormReady) return;
       if (!editingBrand) return;
       await editMutation.mutateAsync({
         brandId: editingBrand.id,
@@ -173,6 +232,47 @@ function BrandPage() {
       });
     },
   });
+
+  useEffect(() => {
+    if (!editingBrand || !editReady || !editDetailQuery.data) return;
+    if (
+      !shouldHydrateEditForm({
+        editingId: editingBrand.id,
+        detailId: editDetailQuery.data.id,
+        hydratedId: hydratedEditId,
+        isDirty: editForm.state.isDirty,
+      })
+    ) {
+      return;
+    }
+    const brand = editDetailQuery.data;
+    setEditingBrand(brand);
+    editForm.reset({
+      name: brand.name,
+      logoImageAssetId: brand.logoImageAssetId ?? '',
+      websiteUrl: brand.websiteUrl ?? '',
+      sortOrder: String(brand.sortOrder),
+      isActive: brand.isActive,
+    });
+    setHydratedEditId(brand.id);
+  }, [
+    editDetailQuery.data,
+    editForm,
+    editReady,
+    editingBrand?.id,
+    hydratedEditId,
+  ]);
+
+  function handleMutationError(error: Error, brandId: string) {
+    handleWriteError(error);
+    if (canRetryAdminMutation(error)) return;
+    setHydratedEditId(null);
+    setEditingBrand(null);
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-brand-detail', brandId],
+    });
+    invalidateAfterMutation();
+  }
 
   // ── Mutations ──
   const createMutation = useMutation({
@@ -203,29 +303,36 @@ function BrandPage() {
       isActive: boolean;
     }) => {
       const { brandId, ...body } = input;
-      return apiPatch<AdminBrand>(buildBrandUrl(brandId), body);
+      return apiPatch<unknown>(buildBrandUrl(brandId), body).then((response) =>
+        parseAdminMutationResponse(response, parseAdminBrand)
+      );
     },
-    onSuccess: () => {
+    onSuccess: (updated: AdminBrand) => {
+      queryClient.setQueryData(['admin-brand-detail', updated.id], updated);
       toast.success(m['admin.brand.updated']());
+      setHydratedEditId(null);
       setEditingBrand(null);
       editForm.reset();
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, input) => handleMutationError(error, input.brandId),
   });
 
   const toggleMutation = useMutation({
     mutationFn: (input: { brandId: string; isActive: boolean }) =>
-      apiPatch<AdminBrand>(buildBrandUrl(input.brandId), {
+      apiPatch<unknown>(buildBrandUrl(input.brandId), {
         isActive: input.isActive,
-      }),
-    onSuccess: () => {
+      }).then((response) =>
+        parseAdminMutationResponse(response, parseAdminBrand)
+      ),
+    onSuccess: (updated: AdminBrand) => {
+      queryClient.setQueryData(['admin-brand-detail', updated.id], updated);
       toast.success(m['admin.brand.updated']());
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, input) => handleMutationError(error, input.brandId),
   });
 
   const deleteMutation = useMutation({
@@ -245,13 +352,8 @@ function BrandPage() {
   function openEdit(brand: AdminBrand) {
     clearWriteFeedback();
     editMutation.reset();
-    editForm.reset({
-      name: brand.name,
-      logoImageAssetId: brand.logoImageAssetId ?? '',
-      websiteUrl: brand.websiteUrl ?? '',
-      sortOrder: String(brand.sortOrder),
-      isActive: brand.isActive,
-    });
+    setHydratedEditId(null);
+    editForm.reset(EMPTY_FORM);
     setEditingBrand(brand);
   }
 
@@ -272,7 +374,8 @@ function BrandPage() {
   function closeEditDialog() {
     if (editMutation.isPending) return;
     editMutation.reset();
-    editForm.reset();
+    setHydratedEditId(null);
+    editForm.reset(EMPTY_FORM);
     setEditingBrand(null);
   }
 
@@ -284,6 +387,7 @@ function BrandPage() {
   }
 
   function retryLastWrite() {
+    if (writeError && !canRetryAdminMutation(writeError)) return;
     retryWrite([createMutation, editMutation, toggleMutation, deleteMutation]);
   }
 
@@ -440,11 +544,7 @@ function BrandPage() {
         </form.Field>
         <form.Field name="logoImageAssetId">
           {(field) => (
-            <MediaAssetField
-              field={field}
-              label={m['admin.brand.logo_field']()}
-              kind="image"
-            />
+            <MediaAssetField field={field} label="Logo 素材标识" kind="image" />
           )}
         </form.Field>
         <form.Field name="websiteUrl">
@@ -475,7 +575,7 @@ function BrandPage() {
                 {m['admin.brand.active_field']()}
               </Label>
               <Select
-                value={String(field.state.value ?? '')}
+                value={field.state.value === true ? 'true' : 'false'}
                 onValueChange={(value) => field.handleChange(value === 'true')}
                 disabled={disabled}
               >
@@ -501,7 +601,7 @@ function BrandPage() {
   return (
     <div className="space-y-6 p-6 lg:p-8">
       <AdminPageHeader
-        eyebrow="内部 Dashboard"
+        eyebrow="管理后台"
         title={m['admin.brand.title']()}
         description={m['admin.brand.description']()}
         action={
@@ -535,7 +635,9 @@ function BrandPage() {
       {writeError && !hasOpenWriteDialog && (
         <AdminErrorState
           error={writeError}
-          onRetry={retryLastWrite}
+          onRetry={
+            canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+          }
           retrying={allMutationsPending}
           title="操作失败"
         />
@@ -618,7 +720,9 @@ function BrandPage() {
           {createMutation.error === writeError && writeError && (
             <AdminErrorState
               error={writeError}
-              onRetry={retryLastWrite}
+              onRetry={
+                canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+              }
               retrying={createMutation.isPending}
               title="操作失败"
               compact
@@ -676,7 +780,9 @@ function BrandPage() {
           {editMutation.error === writeError && writeError && (
             <AdminErrorState
               error={writeError}
-              onRetry={retryLastWrite}
+              onRetry={
+                canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+              }
               retrying={editMutation.isPending}
               title="操作失败"
               compact
@@ -690,10 +796,26 @@ function BrandPage() {
             }}
             className="space-y-4 py-2"
           >
-            <BrandFormFields
-              form={editForm}
-              disabled={editMutation.isPending}
-            />
+            {editingBrand && editDetailQuery.isPending && (
+              <p className="text-muted-foreground py-6 text-sm" role="status">
+                正在加载完整内容...
+              </p>
+            )}
+            {editingBrand && editDetailQuery.isError && (
+              <AdminErrorState
+                error={editDetailQuery.error}
+                onRetry={() => editDetailQuery.refetch()}
+                retrying={editDetailQuery.isFetching}
+                title="编辑内容加载失败"
+                compact
+              />
+            )}
+            {editFormReady && (
+              <BrandFormFields
+                form={editForm}
+                disabled={editMutation.isPending}
+              />
+            )}
             <DialogFooter>
               <Button
                 type="button"
@@ -703,7 +825,10 @@ function BrandPage() {
               >
                 {m['admin.categories.cancel']()}
               </Button>
-              <Button type="submit" disabled={editMutation.isPending}>
+              <Button
+                type="submit"
+                disabled={editMutation.isPending || !editFormReady}
+              >
                 {m['admin.categories.save']()}
               </Button>
             </DialogFooter>

@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -35,6 +40,15 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 
+import {
+  canRetryAdminMutation,
+  isEditDetailReady,
+  isEditFormReady,
+  parseAdminMutationResponse,
+  reconcileActiveListCaches,
+  resolveDetailValidationBlock,
+  shouldHydrateEditForm,
+} from './-admin-edit-state';
 import type { AdminPortfolioCase } from './-portfolio-types';
 import { DeleteConfirmationDialog } from './-team-delete-dialog';
 import { renderTeamFields } from './-team-form-fields';
@@ -46,9 +60,10 @@ import {
   toRequestValue,
   type IsActiveFilter,
 } from './-team-shared';
-import type { AdminTeamMember } from './-team-types';
+import { parseAdminTeamMember, type AdminTeamMember } from './-team-types';
 
 function TeamPage() {
+  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite =
     permissionsQuery.data?.hasPermission('site-content.write') ?? false;
@@ -62,6 +77,10 @@ function TeamPage() {
     null
   );
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [hydratedEditId, setHydratedEditId] = useState<string | null>(null);
+  const [validationBlockedId, setValidationBlockedId] = useState<string | null>(
+    null
+  );
   const {
     writeConflict,
     writeError,
@@ -94,6 +113,45 @@ function TeamPage() {
     retry: false,
   });
 
+  const editDetailQuery = useQuery({
+    queryKey: ['admin-team-detail', editingMember?.id],
+    queryFn: () =>
+      apiGet<unknown>(
+        `/api/admin/team/${encodeURIComponent(editingMember!.id)}`
+      ).then(parseAdminTeamMember),
+    enabled: Boolean(editingMember),
+    retry: false,
+  });
+
+  const editReady = isEditDetailReady({
+    editingId: editingMember?.id,
+    detailId: editDetailQuery.data?.id,
+    error: editDetailQuery.error,
+    validationBlockedId,
+  });
+  const editFormReady = isEditFormReady({
+    detailReady: editReady,
+    editingId: editingMember?.id,
+    hydratedId: hydratedEditId,
+  });
+
+  useEffect(() => {
+    setValidationBlockedId((blockedId) =>
+      resolveDetailValidationBlock({
+        blockedId,
+        editingId: editingMember?.id,
+        detailId: editDetailQuery.data?.id,
+        error: editDetailQuery.error,
+        isSuccess: editDetailQuery.isSuccess,
+      })
+    );
+  }, [
+    editDetailQuery.data?.id,
+    editDetailQuery.error,
+    editDetailQuery.isSuccess,
+    editingMember?.id,
+  ]);
+
   // The portfolio selector reads the frozen endpoint with site-content.read.
   const portfolioOptionsQuery = useQuery({
     queryKey: ['admin-portfolio-options'],
@@ -124,6 +182,7 @@ function TeamPage() {
     defaultValues: emptyForm,
     validators: { onSubmit: teamSchema },
     onSubmit: async ({ value }) => {
+      if (!editFormReady) return;
       if (!editingMember) return;
       await editMutation.mutateAsync({
         id: editingMember.id,
@@ -131,6 +190,40 @@ function TeamPage() {
       });
     },
   });
+
+  useEffect(() => {
+    if (!editingMember || !editReady || !editDetailQuery.data) return;
+    if (
+      !shouldHydrateEditForm({
+        editingId: editingMember.id,
+        detailId: editDetailQuery.data.id,
+        hydratedId: hydratedEditId,
+        isDirty: editForm.state.isDirty,
+      })
+    ) {
+      return;
+    }
+    setEditingMember(editDetailQuery.data);
+    editForm.reset(toFormValue(editDetailQuery.data));
+    setHydratedEditId(editDetailQuery.data.id);
+  }, [
+    editDetailQuery.data,
+    editForm,
+    editReady,
+    editingMember?.id,
+    hydratedEditId,
+  ]);
+
+  function handleMutationError(error: Error, id: string) {
+    handleWriteError(error);
+    if (canRetryAdminMutation(error)) return;
+    setHydratedEditId(null);
+    setEditingMember(null);
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-team-detail', id],
+    });
+    invalidateAfterMutation();
+  }
 
   const createMutation = useMutation({
     mutationFn: (body: ReturnType<typeof toRequestValue>) =>
@@ -147,7 +240,7 @@ function TeamPage() {
 
   const editMutation = useMutation({
     mutationFn: (body: ReturnType<typeof toRequestValue> & { id: string }) =>
-      apiPatch(`/api/admin/team/${encodeURIComponent(body.id)}`, {
+      apiPatch<unknown>(`/api/admin/team/${encodeURIComponent(body.id)}`, {
         name: body.name,
         role: body.role,
         location: body.location,
@@ -159,28 +252,44 @@ function TeamPage() {
         portraitImageAssetId: body.portraitImageAssetId,
         portfolioCaseIds: body.portfolioCaseIds,
         sortOrder: body.sortOrder,
-      }),
-    onSuccess: () => {
+      }).then((response) =>
+        parseAdminMutationResponse(response, parseAdminTeamMember)
+      ),
+    onSuccess: (updated: AdminTeamMember) => {
+      queryClient.setQueryData(['admin-team-detail', updated.id], updated);
       toast.success('团队成员已更新');
+      setHydratedEditId(null);
       setEditingMember(null);
       editForm.reset();
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, body) => handleMutationError(error, body.id),
   });
 
   const toggleActiveMutation = useMutation({
     mutationFn: (vars: { id: string; isActive: boolean }) =>
-      apiPatch(`/api/admin/team/${encodeURIComponent(vars.id)}`, {
+      apiPatch<unknown>(`/api/admin/team/${encodeURIComponent(vars.id)}`, {
         isActive: vars.isActive,
-      }),
-    onSuccess: () => {
-      toast.success('状态已更新');
+      }).then((response) =>
+        parseAdminMutationResponse(response, parseAdminTeamMember)
+      ),
+    onSuccess: (updated: AdminTeamMember) => {
+      setEditingMember((current) =>
+        current?.id === updated.id ? updated : current
+      );
+      reconcileActiveListCaches(
+        queryClient,
+        ['admin-team'],
+        updated,
+        !updated.isActive
+      );
+      queryClient.setQueryData(['admin-team-detail', updated.id], updated);
+      toast.success(updated.isActive ? '团队成员已启用' : '团队成员已停用');
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, vars) => handleMutationError(error, vars.id),
   });
 
   const deleteMutation = useMutation({
@@ -198,8 +307,18 @@ function TeamPage() {
 
   function openEdit(item: AdminTeamMember) {
     clearWriteFeedback();
-    editForm.reset(toFormValue(item));
+    editMutation.reset();
+    setHydratedEditId(null);
+    editForm.reset(emptyForm);
     setEditingMember(item);
+  }
+
+  function closeEditDialog() {
+    if (editMutation.isPending || toggleActiveMutation.isPending) return;
+    editMutation.reset();
+    setHydratedEditId(null);
+    editForm.reset(emptyForm);
+    setEditingMember(null);
   }
 
   function openDelete(item: AdminTeamMember) {
@@ -209,6 +328,7 @@ function TeamPage() {
   }
 
   function retryLastWrite() {
+    if (writeError && !canRetryAdminMutation(writeError)) return;
     retryWrite([
       createMutation,
       editMutation,
@@ -310,13 +430,18 @@ function TeamPage() {
     },
   ];
 
-  function renderWriteState(mutation: {
-    error: Error | null;
-    isPending: boolean;
-  }) {
+  function renderWriteState(
+    mutations: readonly { error: Error | null; isPending: boolean }[]
+  ) {
+    const conflictMutation = mutations.find(
+      (mutation) => mutation.error === writeConflict
+    );
+    const errorMutation = mutations.find(
+      (mutation) => mutation.error === writeError
+    );
     return (
       <>
-        {mutation.error === writeConflict && writeConflict && (
+        {conflictMutation && writeConflict && (
           <AdminConflictState
             message={writeConflict.message}
             onReload={reloadAfterWriteConflict}
@@ -324,11 +449,13 @@ function TeamPage() {
             compact
           />
         )}
-        {mutation.error === writeError && writeError && (
+        {errorMutation && writeError && (
           <AdminErrorState
             error={writeError}
-            onRetry={retryLastWrite}
-            retrying={mutation.isPending}
+            onRetry={
+              canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+            }
+            retrying={mutations.some((mutation) => mutation.isPending)}
             title="操作失败"
             compact
           />
@@ -359,7 +486,7 @@ function TeamPage() {
                 <DialogHeader>
                   <DialogTitle>新建团队成员</DialogTitle>
                 </DialogHeader>
-                {renderWriteState(createMutation)}
+                {renderWriteState([createMutation])}
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -406,7 +533,9 @@ function TeamPage() {
       {writeError && !hasOpenWriteDialog && (
         <AdminErrorState
           error={writeError}
-          onRetry={retryLastWrite}
+          onRetry={
+            canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+          }
           retrying={allMutationsPending}
           title="操作失败"
         />
@@ -451,13 +580,13 @@ function TeamPage() {
 
       <Dialog
         open={!!editingMember}
-        onOpenChange={(open) => !open && setEditingMember(null)}
+        onOpenChange={(open) => !open && closeEditDialog()}
       >
         <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>编辑团队成员</DialogTitle>
           </DialogHeader>
-          {renderWriteState(editMutation)}
+          {renderWriteState([editMutation, toggleActiveMutation])}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -465,7 +594,21 @@ function TeamPage() {
               void editForm.handleSubmit();
             }}
           >
-            {renderTeamFields(editForm, portfolioOptionsQuery)}
+            {editingMember && editDetailQuery.isPending && (
+              <p className="text-muted-foreground py-6 text-sm" role="status">
+                正在加载完整内容...
+              </p>
+            )}
+            {editingMember && editDetailQuery.isError && (
+              <AdminErrorState
+                error={editDetailQuery.error}
+                onRetry={() => editDetailQuery.refetch()}
+                retrying={editDetailQuery.isFetching}
+                title="编辑内容加载失败"
+                compact
+              />
+            )}
+            {editFormReady && renderTeamFields(editForm, portfolioOptionsQuery)}
             {editingMember && (
               <div className="flex items-center justify-between gap-3 rounded-md border p-3">
                 <div className="min-w-0">
@@ -486,7 +629,7 @@ function TeamPage() {
                       isActive: !editingMember.isActive,
                     })
                   }
-                  disabled={toggleActiveMutation.isPending}
+                  disabled={toggleActiveMutation.isPending || !editFormReady}
                   aria-label={
                     editingMember.isActive ? '设为未激活' : '设为激活'
                   }
@@ -497,16 +640,16 @@ function TeamPage() {
               </div>
             )}
             <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditingMember(null)}
-              >
+              <Button type="button" variant="outline" onClick={closeEditDialog}>
                 取消
               </Button>
               <Button
                 type="submit"
-                disabled={editMutation.isPending || associationUnavailable}
+                disabled={
+                  editMutation.isPending ||
+                  associationUnavailable ||
+                  !editFormReady
+                }
               >
                 保存
               </Button>

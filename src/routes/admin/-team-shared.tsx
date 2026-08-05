@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { sortOrderInputSchema } from './-content-editing-validation';
 import type { AdminTeamMember } from './-team-types';
 import type { DashboardForm } from './courses/-course-detail-shared';
 
@@ -17,7 +18,7 @@ export interface TeamForm {
   experienceItems: string[];
   portraitImageAssetId: string;
   portfolioCaseIds: string[];
-  sortOrder: number;
+  sortOrder: string;
 }
 
 export const teamSchema = z.object({
@@ -31,7 +32,7 @@ export const teamSchema = z.object({
   experienceItems: z.array(z.string().max(1000)).max(20),
   portraitImageAssetId: z.string().max(128),
   portfolioCaseIds: z.array(z.string().min(1).max(128)).max(20),
-  sortOrder: z.number().int().min(0).max(100000),
+  sortOrder: sortOrderInputSchema,
 });
 
 export type TeamMemberForm = DashboardForm<TeamForm, typeof teamSchema>;
@@ -47,7 +48,7 @@ export const emptyForm: TeamForm = {
   experienceItems: [],
   portraitImageAssetId: '',
   portfolioCaseIds: [],
-  sortOrder: 0,
+  sortOrder: '0',
 };
 
 export function toFormValue(item: AdminTeamMember): TeamForm {
@@ -62,7 +63,7 @@ export function toFormValue(item: AdminTeamMember): TeamForm {
     experienceItems: item.experienceItems,
     portraitImageAssetId: item.portraitImageAssetId ?? '',
     portfolioCaseIds: item.portfolioCaseIds,
-    sortOrder: item.sortOrder,
+    sortOrder: String(item.sortOrder),
   };
 }
 

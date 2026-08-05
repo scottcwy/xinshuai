@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import {
   keepPreviousData,
@@ -29,6 +29,7 @@ import {
   pageQuery,
   type PageResult,
 } from '@/lib/api-client';
+import { sameStringSet } from '@/lib/form-utils';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminConflictState,
@@ -61,6 +62,7 @@ import {
   type AdminUserRole,
   type AdminUser as DashboardAdminUser,
 } from '../-identity-types';
+import type { DashboardForm } from '../courses/-course-detail-shared';
 
 type UserRole = AdminUserRole;
 type AdminUser = DashboardAdminUser;
@@ -83,6 +85,111 @@ const EMPTY_ROLE_FORM: RoleFormValues = {
   roleIds: [],
   currentPassword: '',
 };
+
+type PasswordForm = DashboardForm<PasswordFormValues, typeof passwordSchema>;
+type RolesForm = DashboardForm<RoleFormValues, typeof roleSchema>;
+
+function StatusFormFields({
+  form,
+  initialValues,
+  disabled,
+}: {
+  form: PasswordForm;
+  initialValues: PasswordFormValues;
+  disabled: boolean;
+}) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
+  return (
+    <form.Field name="currentPassword">
+      {(field) => (
+        <TextField
+          field={field}
+          label="当前密码"
+          type="password"
+          autoComplete="current-password"
+          required
+          disabled={disabled}
+        />
+      )}
+    </form.Field>
+  );
+}
+
+function UserRolesFormFields({
+  form,
+  initialValues,
+  roleOptions,
+  disabled,
+}: {
+  form: RolesForm;
+  initialValues: RoleFormValues;
+  roleOptions: RoleOption[];
+  disabled: boolean;
+}) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
+  return (
+    <>
+      <form.Field name="roleIds">
+        {(field) => {
+          const selectedRoleIds = field.state.value ?? [];
+          return (
+            <div className="max-h-64 space-y-3 overflow-y-auto rounded-md border p-3">
+              {roleOptions.map((role) => {
+                const checked = selectedRoleIds.includes(role.id);
+                return (
+                  <label
+                    key={role.id}
+                    className="flex min-w-0 cursor-pointer items-start gap-3"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(next) => {
+                        const roleIds = next
+                          ? [...selectedRoleIds, role.id]
+                          : selectedRoleIds.filter(
+                              (roleId) => roleId !== role.id
+                            );
+                        field.handleChange([...new Set(roleIds)]);
+                      }}
+                      disabled={disabled}
+                      aria-label={`选择角色 ${role.title}`}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium break-words">
+                        {role.title}
+                      </span>
+                      <span className="text-muted-foreground block font-mono text-xs break-all">
+                        {role.name}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          );
+        }}
+      </form.Field>
+      <form.Field name="currentPassword">
+        {(field) => (
+          <TextField
+            field={field}
+            label="当前密码"
+            type="password"
+            autoComplete="current-password"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+    </>
+  );
+}
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '—';
@@ -142,6 +249,7 @@ function UserDetailPage() {
 
   const [statusTarget, setStatusTarget] = useState<boolean | null>(null);
   const [rolesOpen, setRolesOpen] = useState(false);
+  const rolesInitialValuesRef = useRef<RoleFormValues>(EMPTY_ROLE_FORM);
 
   const userQuery = useQuery({
     queryKey: ['admin-user', userId],
@@ -190,9 +298,15 @@ function UserDetailPage() {
     defaultValues: EMPTY_ROLE_FORM,
     validators: { onSubmit: roleSchema },
     onSubmit: async ({ value }) => {
+      const initialValues = rolesInitialValuesRef.current;
+      if (sameStringSet(value.roleIds, initialValues.roleIds)) {
+        setRolesOpen(false);
+        return;
+      }
       await rolesMutation.mutateAsync({
         userId,
         roleIds: value.roleIds,
+        expectedRoleIds: initialValues.roleIds,
         currentPassword: value.currentPassword,
       });
     },
@@ -225,12 +339,14 @@ function UserDetailPage() {
     mutationFn: (input: {
       userId: string;
       roleIds: string[];
+      expectedRoleIds: string[];
       currentPassword: string;
     }) =>
       apiPut<unknown[]>(
         `/api/admin/users/${encodeURIComponent(input.userId)}/roles`,
         {
           roleIds: input.roleIds,
+          expectedRoleIds: input.expectedRoleIds,
           currentPassword: input.currentPassword,
         }
       ).then((roles) => roles.map(normalizeAdminUserRole)),
@@ -255,19 +371,9 @@ function UserDetailPage() {
     )
   );
 
-  useEffect(() => {
-    if (rolesOpen && userQuery.data) {
-      rolesForm.reset({
-        roleIds: userQuery.data.roles.map((role) => role.roleId),
-        currentPassword: '',
-      });
-    }
-  }, [rolesOpen, userQuery.data, rolesForm]);
-
   function openStatusDialog() {
     if (!userQuery.data || !canWriteStatus) return;
     statusMutation.reset();
-    statusForm.reset({ currentPassword: '' });
     setStatusTarget(!userQuery.data.isActive);
   }
 
@@ -281,10 +387,10 @@ function UserDetailPage() {
   function openRolesDialog() {
     if (!userQuery.data || !canWriteRoles || !canReadRoles) return;
     rolesMutation.reset();
-    rolesForm.reset({
+    rolesInitialValuesRef.current = {
       roleIds: userQuery.data.roles.map((role) => role.roleId),
       currentPassword: '',
-    });
+    };
     setRolesOpen(true);
   }
 
@@ -590,18 +696,11 @@ function UserDetailPage() {
               void statusForm.handleSubmit();
             }}
           >
-            <statusForm.Field name="currentPassword">
-              {(field) => (
-                <TextField
-                  field={field}
-                  label="当前密码"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  disabled={statusMutation.isPending}
-                />
-              )}
-            </statusForm.Field>
+            <StatusFormFields
+              form={statusForm}
+              initialValues={EMPTY_PASSWORD_FORM}
+              disabled={statusMutation.isPending}
+            />
             <DialogFooter>
               <Button
                 type="button"
@@ -678,55 +777,12 @@ function UserDetailPage() {
                 void rolesForm.handleSubmit();
               }}
             >
-              <rolesForm.Field name="roleIds">
-                {(field) => (
-                  <div className="max-h-64 space-y-3 overflow-y-auto rounded-md border p-3">
-                    {roleOptions.map((role) => {
-                      const checked = field.state.value.includes(role.id);
-                      return (
-                        <label
-                          key={role.id}
-                          className="flex min-w-0 cursor-pointer items-start gap-3"
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(next) => {
-                              const roleIds = next
-                                ? [...field.state.value, role.id]
-                                : field.state.value.filter(
-                                    (roleId) => roleId !== role.id
-                                  );
-                              field.handleChange([...new Set(roleIds)]);
-                            }}
-                            disabled={rolesMutation.isPending}
-                            aria-label={`选择角色 ${role.title}`}
-                          />
-                          <span className="min-w-0">
-                            <span className="block text-sm font-medium break-words">
-                              {role.title}
-                            </span>
-                            <span className="text-muted-foreground block font-mono text-xs break-all">
-                              {role.name}
-                            </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-              </rolesForm.Field>
-              <rolesForm.Field name="currentPassword">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label="当前密码"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    disabled={rolesMutation.isPending}
-                  />
-                )}
-              </rolesForm.Field>
+              <UserRolesFormFields
+                form={rolesForm}
+                initialValues={rolesInitialValuesRef.current}
+                roleOptions={roleOptions}
+                disabled={rolesMutation.isPending}
+              />
               <div className="bg-destructive/5 border-destructive/30 flex min-w-0 items-start gap-3 rounded-md border p-3 text-xs leading-5">
                 <ShieldAlert className="text-destructive mt-0.5 size-4 shrink-0" />
                 <span>

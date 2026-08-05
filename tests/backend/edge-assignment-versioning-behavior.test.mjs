@@ -25,8 +25,13 @@ const RUN = `ver-${Date.now().toString(36)}`;
 const TEACHER_ID = `teacher-${RUN}`;
 const LEARNER_ID = `learner-${RUN}`;
 const COURSE_ID = `course-${RUN}`;
+const FOREIGN_COURSE_ID = `course-foreign-${RUN}`;
 const CHAPTER_ID = `chapter-${RUN}`;
+const LOCKED_CHAPTER_ID = `chapter-locked-${RUN}`;
+const FOREIGN_CHAPTER_ID = `chapter-foreign-${RUN}`;
 const LESSON_ID = `lesson-${RUN}`;
+const PUBLISH_LESSON_ID = `lesson-publish-${RUN}`;
+const FOREIGN_LESSON_ID = `lesson-foreign-${RUN}`;
 
 const doc = (text) => ({
   type: 'doc',
@@ -84,6 +89,25 @@ async function createFixture() {
     updatedAt: now,
     deletedAt: null,
   });
+  await database.insert(schema.course).values({
+    id: FOREIGN_COURSE_ID,
+    title: `Foreign Versioning Course ${RUN}`,
+    category: '',
+    excerpt: 'Foreign versioning course excerpt',
+    contentHtml: '<p>Foreign versioning course</p>',
+    coverAssetId: null,
+    accessPolicy: 'free',
+    accessDays: null,
+    isPublished: false,
+    draftVersion: 1,
+    publishedVersionId: null,
+    publishedAt: null,
+    sortOrder: 0,
+    createdBy: TEACHER_ID,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  });
 
   await database.insert(schema.courseTeacher).values({
     id: getUuid(),
@@ -97,8 +121,17 @@ async function createFixture() {
     id: CHAPTER_ID,
     courseId: COURSE_ID,
     title: 'Versioning Chapter',
-    sortOrder: 0,
+    sortOrder: 1,
     unlockDay: 0,
+    createdBy: TEACHER_ID,
+    deletedAt: null,
+  });
+  await database.insert(schema.chapter).values({
+    id: LOCKED_CHAPTER_ID,
+    courseId: COURSE_ID,
+    title: 'Locked Versioning Chapter',
+    sortOrder: 0,
+    unlockDay: 30,
     createdBy: TEACHER_ID,
     deletedAt: null,
   });
@@ -113,6 +146,42 @@ async function createFixture() {
     isRequired: true,
     sortOrder: 0,
     createdBy: TEACHER_ID,
+    updatedAt: now,
+    deletedAt: null,
+  });
+  await database.insert(schema.chapter).values({
+    id: FOREIGN_CHAPTER_ID,
+    courseId: FOREIGN_COURSE_ID,
+    title: 'Foreign Versioning Chapter',
+    sortOrder: 0,
+    unlockDay: 0,
+    createdBy: TEACHER_ID,
+    deletedAt: null,
+  });
+  await database.insert(schema.lesson).values({
+    id: FOREIGN_LESSON_ID,
+    chapterId: FOREIGN_CHAPTER_ID,
+    title: 'Foreign Versioning Lesson',
+    description: '',
+    videoAssetId: null,
+    assignmentId: null,
+    isRequired: true,
+    sortOrder: 0,
+    createdBy: TEACHER_ID,
+    updatedAt: now,
+    deletedAt: null,
+  });
+  await database.insert(schema.lesson).values({
+    id: PUBLISH_LESSON_ID,
+    chapterId: LOCKED_CHAPTER_ID,
+    title: 'Assignment Publish Lesson',
+    description: '',
+    videoAssetId: null,
+    assignmentId: null,
+    isRequired: false,
+    sortOrder: 1,
+    createdBy: TEACHER_ID,
+    updatedAt: now,
     deletedAt: null,
   });
 
@@ -169,7 +238,7 @@ async function cleanupFixture() {
     await database
       .update(schema.lesson)
       .set({ assignmentId: null })
-      .where(eq(schema.lesson.id, LESSON_ID));
+      .where(inArray(schema.lesson.id, [LESSON_ID, PUBLISH_LESSON_ID]));
     // assignment <-> assignment_version FKs are circular; detach pointers first.
     await database
       .update(schema.assignment)
@@ -194,6 +263,9 @@ async function cleanupFixture() {
   await database
     .delete(schema.courseVersion)
     .where(eq(schema.courseVersion.courseId, COURSE_ID));
+  await database
+    .delete(schema.course)
+    .where(eq(schema.course.id, FOREIGN_COURSE_ID));
   // Service writes audit rows with actor_id = our fixture users.
   await database
     .delete(schema.auditLog)
@@ -208,8 +280,25 @@ async function cleanupFixture() {
  * FIRST (the course snapshot captures assignment.publishedVersionId) and only
  * then publishes the course.
  */
+async function updateLessonBinding(
+  lessonId,
+  assignmentIds,
+  actorId = TEACHER_ID
+) {
+  const { listLessonAssignmentIds, updateLessonAssignments } =
+    await import('../../src/modules/assignments/service.ts');
+  const current = await listLessonAssignmentIds(lessonId);
+  return updateLessonAssignments({
+    lessonId,
+    assignmentIds,
+    expectedUpdatedAt: current.updatedAt,
+    actorId,
+    auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
+  });
+}
+
 async function createPublishedAssignment(name = 'Versioned Assignment') {
-  const { createAssignment, publishAssignment, updateLessonAssignments } =
+  const { createAssignment, publishAssignment } =
     await import('../../src/modules/assignments/service.ts');
   const { publishCourse } =
     await import('../../src/modules/courses/content-service.ts');
@@ -223,12 +312,7 @@ async function createPublishedAssignment(name = 'Versioned Assignment') {
   });
   createdAssignmentIds.push(detail.id);
 
-  await updateLessonAssignments({
-    lessonId: LESSON_ID,
-    assignmentIds: [detail.id],
-    actorId: TEACHER_ID,
-    auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
-  });
+  await updateLessonBinding(LESSON_ID, [detail.id]);
 
   const published = await publishAssignment({
     assignmentId: detail.id,
@@ -253,12 +337,13 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
     t.skip('DATABASE_URL not set');
     return;
   }
-  await createFixture();
   try {
+    await createFixture();
     const {
       getAssignmentDetail,
       publishAssignment,
       restoreAssignmentVersion,
+      softDeleteAssignment,
       updateAssignment,
     } = await import('../../src/modules/assignments/service.ts');
     const { createSubmission, getLearnerAssignmentSummary } =
@@ -495,7 +580,7 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
       'concurrent content updates with the same expected version: exactly one wins',
       async () => {
         // Fresh assignment so the race starts from a single baseline version.
-        const { createAssignment, updateLessonAssignments } =
+        const { createAssignment } =
           await import('../../src/modules/assignments/service.ts');
         const detail = await createAssignment({
           courseId: COURSE_ID,
@@ -506,12 +591,7 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
           auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
         });
         createdAssignmentIds.push(detail.id);
-        await updateLessonAssignments({
-          lessonId: LESSON_ID,
-          assignmentIds: [detail.id],
-          actorId: TEACHER_ID,
-          auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
-        });
+        await updateLessonBinding(LESSON_ID, [detail.id]);
 
         const results = await runConcurrent(2, (i) =>
           updateAssignment({
@@ -554,7 +634,7 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
         // update writes current_version_id, publish writes published_version_id:
         // they do not contend, and publish publishes the version the publisher
         // saw (the expected snapshot), never the newer draft.
-        const { createAssignment, updateLessonAssignments } =
+        const { createAssignment } =
           await import('../../src/modules/assignments/service.ts');
         const detail = await createAssignment({
           courseId: COURSE_ID,
@@ -565,12 +645,7 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
           auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
         });
         createdAssignmentIds.push(detail.id);
-        await updateLessonAssignments({
-          lessonId: LESSON_ID,
-          assignmentIds: [detail.id],
-          actorId: TEACHER_ID,
-          auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
-        });
+        await updateLessonBinding(LESSON_ID, [detail.id]);
 
         const results = await runConcurrent(2, (i) =>
           i === 0
@@ -609,8 +684,521 @@ test('assignment versioning: optimistic locks, snapshot restore, and concurrent 
         assert.equal(final.publishedVersion.versionNo, 1);
       }
     );
+
+    await t.test(
+      'course, lesson, and direct assignment reads share the published snapshot version',
+      async () => {
+        const { createAssignment, publishAssignment, updateAssignment } =
+          await import('../../src/modules/assignments/service.ts');
+        const { publishCourse } =
+          await import('../../src/modules/courses/content-service.ts');
+        const { getLearnerCourse, getLearnerLesson } =
+          await import('../../src/modules/learning/service.ts');
+        const { getLearnerAssignmentSummary, listLearnerCourseAssignments } =
+          await import('../../src/modules/submissions/service.ts');
+
+        const detail = await createAssignment({
+          courseId: COURSE_ID,
+          name: 'Snapshot Boundary Assignment',
+          contentDoc: doc('边界版本 v1'),
+          changeNote: 'snapshot boundary',
+          createdBy: TEACHER_ID,
+          auditContext: { ip: '127.0.0.1', userAgent: 'edge-test' },
+        });
+        createdAssignmentIds.push(detail.id);
+
+        // Publishing requires one valid binding. Attach it to a temporary
+        // lesson first, then attach the published assignment to the target
+        // lesson to reproduce the learner entry flow without changing that
+        // admin-side publish rule.
+        await updateLessonBinding(PUBLISH_LESSON_ID, [detail.id]);
+        const v1 = await publishAssignment({
+          assignmentId: detail.id,
+          expectedCurrentVersionId: detail.currentVersionId,
+          actorId: TEACHER_ID,
+        });
+        await updateLessonBinding(LESSON_ID, [detail.id]);
+        await publishCourse({
+          courseId: COURSE_ID,
+          expectedDraftVersion: 1,
+          actorId: TEACHER_ID,
+        });
+
+        const readProjection = async (courseVersionId) => {
+          const [course, lesson, direct, courseAssignments] = await Promise.all(
+            [
+              getLearnerCourse(
+                LEARNER_ID,
+                COURSE_ID,
+                new Date(),
+                courseVersionId
+              ),
+              getLearnerLesson(
+                LEARNER_ID,
+                LESSON_ID,
+                new Date(),
+                courseVersionId
+              ),
+              getLearnerAssignmentSummary({
+                assignmentId: detail.id,
+                userId: LEARNER_ID,
+                courseVersionId,
+              }),
+              listLearnerCourseAssignments({
+                courseId: COURSE_ID,
+                userId: LEARNER_ID,
+                courseVersionId,
+              }),
+            ]
+          );
+          const courseAssignment = courseAssignments.items.find(
+            (item) => item.assignment.id === detail.id
+          );
+          const lessonAssignment = lesson.assignments.find(
+            (item) => item.id === detail.id
+          );
+          assert.ok(
+            courseAssignment,
+            'course assignment projection must exist'
+          );
+          assert.ok(
+            lessonAssignment,
+            'lesson assignment projection must exist'
+          );
+          assert.equal(
+            courseAssignments.items.filter(
+              (item) => item.assignment.id === detail.id
+            ).length,
+            1,
+            'course assignment projection must deduplicate repeated lesson bindings'
+          );
+          assert.equal(
+            courseAssignments.courseVersionId,
+            course.courseVersionId
+          );
+          return { course, lesson, direct, courseAssignment, lessonAssignment };
+        };
+
+        const assertProjection = (
+          projection,
+          versionId,
+          courseVersionId,
+          content
+        ) => {
+          const snapshotBindings = projection.course.chapters
+            .flatMap((chapter) => chapter.lessons)
+            .flatMap((lesson) => lesson.assignmentIds ?? []);
+          assert.equal(
+            snapshotBindings.filter(
+              (assignmentId) => assignmentId === detail.id
+            ).length,
+            1,
+            'the learner course projection only exposes the unlocked binding'
+          );
+          assert.equal(projection.course.courseVersionId, courseVersionId);
+          assert.equal(projection.lessonAssignment.id, detail.id);
+          assert.equal(projection.lessonAssignment.versionId, versionId);
+          assert.equal(projection.lesson.courseVersionId, courseVersionId);
+          assert.match(projection.lessonAssignment.contentText, content);
+          assert.equal(projection.direct.assignment.id, detail.id);
+          assert.equal(projection.direct.assignment.versionId, versionId);
+          assert.equal(projection.direct.courseVersionId, courseVersionId);
+          assert.match(projection.direct.assignment.contentText, content);
+          assert.equal(projection.courseAssignment.assignment.id, detail.id);
+          assert.equal(
+            projection.courseAssignment.assignment.versionId,
+            versionId
+          );
+          assert.equal(
+            projection.courseAssignment.courseVersionId,
+            courseVersionId
+          );
+          assert.match(
+            projection.courseAssignment.assignment.contentText,
+            content
+          );
+        };
+
+        const firstProjection = await readProjection();
+        const firstCourseVersionId = firstProjection.course.courseVersionId;
+        assertProjection(
+          firstProjection,
+          v1.publishedVersionId,
+          firstCourseVersionId,
+          /边界版本 v1/
+        );
+
+        const updated = await updateAssignment({
+          assignmentId: detail.id,
+          name: 'Snapshot Boundary Assignment v2',
+          contentDoc: doc('边界版本 v2'),
+          expectedCurrentVersionId: v1.currentVersionId,
+          actorId: TEACHER_ID,
+        });
+        const v2 = await publishAssignment({
+          assignmentId: detail.id,
+          expectedCurrentVersionId: updated.currentVersionId,
+          actorId: TEACHER_ID,
+        });
+
+        // Publishing the assignment alone must not rewrite the old course snapshot.
+        assertProjection(
+          await readProjection(firstCourseVersionId),
+          v1.publishedVersionId,
+          firstCourseVersionId,
+          /边界版本 v1/
+        );
+
+        await publishCourse({
+          courseId: COURSE_ID,
+          expectedDraftVersion: 1,
+          actorId: TEACHER_ID,
+        });
+        const latestProjection = await readProjection();
+        assertProjection(
+          latestProjection,
+          v2.publishedVersionId,
+          latestProjection.course.courseVersionId,
+          /边界版本 v2/
+        );
+        assert.equal(
+          latestProjection.courseAssignment.lessonId,
+          LESSON_ID,
+          'course projection must choose the unlocked lesson before deduplication'
+        );
+        assert.equal(
+          latestProjection.direct.lessonId,
+          LESSON_ID,
+          'direct projection without lessonId must choose the first accessible binding'
+        );
+        await assert.rejects(
+          () =>
+            getLearnerAssignmentSummary({
+              assignmentId: detail.id,
+              userId: LEARNER_ID,
+              courseVersionId: latestProjection.course.courseVersionId,
+              lessonId: PUBLISH_LESSON_ID,
+            }),
+          (error) => error.code === 'LESSON_LOCKED'
+        );
+        const exactLessonProjection = await getLearnerAssignmentSummary({
+          assignmentId: detail.id,
+          userId: LEARNER_ID,
+          courseVersionId: latestProjection.course.courseVersionId,
+          lessonId: LESSON_ID,
+        });
+        assert.equal(exactLessonProjection.lessonId, LESSON_ID);
+        assert.equal(exactLessonProjection.isCurrentCourseVersion, true);
+
+        const oldProjection = await getLearnerAssignmentSummary({
+          assignmentId: detail.id,
+          userId: LEARNER_ID,
+          courseVersionId: firstCourseVersionId,
+          lessonId: LESSON_ID,
+        });
+        assert.equal(oldProjection.isCurrentCourseVersion, false);
+        await assert.rejects(
+          () =>
+            createSubmission({
+              assignmentId: detail.id,
+              userId: LEARNER_ID,
+              courseVersionId: firstCourseVersionId,
+              lessonId: LESSON_ID,
+              contentDoc: doc('历史快照不得产生新提交'),
+              documentSchemaVersion: 1,
+              expectedAssignmentVersionId: v1.publishedVersionId,
+            }),
+          (error) => error.code === 'COURSE_VERSION_CHANGED'
+        );
+
+        const database = db();
+        const [courseRow] = await database
+          .select({ publishedVersionId: schema.course.publishedVersionId })
+          .from(schema.course)
+          .where(eq(schema.course.id, COURSE_ID))
+          .limit(1);
+        const [versionRow] = await database
+          .select({
+            id: schema.courseVersion.id,
+            snapshotJson: schema.courseVersion.snapshotJson,
+          })
+          .from(schema.courseVersion)
+          .where(eq(schema.courseVersion.id, courseRow.publishedVersionId))
+          .limit(1);
+        const originalSnapshot = JSON.parse(
+          JSON.stringify(versionRow.snapshotJson)
+        );
+        const updateSnapshot = (snapshotJson) =>
+          database
+            .update(schema.courseVersion)
+            .set({ snapshotJson })
+            .where(eq(schema.courseVersion.id, versionRow.id));
+        const assertSnapshotInvalid = async () => {
+          await assert.rejects(
+            () => getLearnerCourse(LEARNER_ID, COURSE_ID),
+            (error) => error.code === 'COURSE_SNAPSHOT_INVALID'
+          );
+          await assert.rejects(
+            () => getLearnerLesson(LEARNER_ID, LESSON_ID),
+            (error) => error.code === 'COURSE_SNAPSHOT_INVALID'
+          );
+          await assert.rejects(
+            () =>
+              getLearnerAssignmentSummary({
+                assignmentId: detail.id,
+                userId: LEARNER_ID,
+              }),
+            (error) => error.code === 'COURSE_SNAPSHOT_INVALID'
+          );
+          await assert.rejects(
+            () =>
+              listLearnerCourseAssignments({
+                courseId: COURSE_ID,
+                userId: LEARNER_ID,
+              }),
+            (error) => error.code === 'COURSE_SNAPSHOT_INVALID'
+          );
+        };
+
+        const inconsistentBindingSnapshot = JSON.parse(
+          JSON.stringify(originalSnapshot)
+        );
+        const repeatedBindings = inconsistentBindingSnapshot.chapters
+          .flatMap((chapter) => chapter.lessons)
+          .flatMap((lesson) => lesson.assignments)
+          .filter((binding) => binding.assignmentId === detail.id);
+        assert.equal(repeatedBindings.length, 2);
+        repeatedBindings[1].assignmentVersionId = v1.publishedVersionId;
+        await updateSnapshot(inconsistentBindingSnapshot);
+        await assertSnapshotInvalid();
+        await updateSnapshot(originalSnapshot);
+
+        const [firstVersionRow] = await database
+          .select({ snapshotJson: schema.courseVersion.snapshotJson })
+          .from(schema.courseVersion)
+          .where(eq(schema.courseVersion.id, firstCourseVersionId))
+          .limit(1);
+        const originalFirstSnapshot = JSON.parse(
+          JSON.stringify(firstVersionRow.snapshotJson)
+        );
+        await database
+          .update(schema.courseVersion)
+          .set({
+            accessPolicy: 'free',
+            snapshotJson: { ...originalFirstSnapshot, accessPolicy: 'free' },
+          })
+          .where(eq(schema.courseVersion.id, firstCourseVersionId));
+        try {
+          await assert.rejects(
+            () =>
+              getLearnerCourse(
+                TEACHER_ID,
+                COURSE_ID,
+                new Date(),
+                firstCourseVersionId
+              ),
+            (error) => error.code === 'COURSE_ACCESS_REQUIRED'
+          );
+          await assert.rejects(
+            () =>
+              getLearnerAssignmentSummary({
+                assignmentId: detail.id,
+                userId: TEACHER_ID,
+                courseVersionId: firstCourseVersionId,
+                lessonId: LESSON_ID,
+              }),
+            (error) => error.code === 'COURSE_ACCESS_REQUIRED'
+          );
+        } finally {
+          await database
+            .update(schema.courseVersion)
+            .set({
+              accessPolicy: originalFirstSnapshot.accessPolicy,
+              snapshotJson: originalFirstSnapshot,
+            })
+            .where(eq(schema.courseVersion.id, firstCourseVersionId));
+        }
+
+        const rootCorruptSnapshot = {
+          ...originalSnapshot,
+          id: `${COURSE_ID}-corrupt`,
+        };
+        await updateSnapshot(rootCorruptSnapshot);
+        await assertSnapshotInvalid();
+        await updateSnapshot(originalSnapshot);
+
+        const foreignCourse = await publishCourse({
+          courseId: FOREIGN_COURSE_ID,
+          expectedDraftVersion: 1,
+          actorId: TEACHER_ID,
+        });
+        await assert.rejects(
+          () =>
+            getLearnerCourse(
+              LEARNER_ID,
+              COURSE_ID,
+              new Date(),
+              foreignCourse.publishedVersionId
+            ),
+          (error) => error.code === 'COURSE_VERSION_CHANGED'
+        );
+
+        const foreignAssignment = await createAssignment({
+          courseId: FOREIGN_COURSE_ID,
+          name: 'Foreign Snapshot Assignment',
+          contentDoc: doc('foreign snapshot content'),
+          changeNote: 'foreign snapshot',
+          createdBy: TEACHER_ID,
+        });
+        createdAssignmentIds.push(foreignAssignment.id);
+
+        try {
+          const crossCourseSnapshot = JSON.parse(
+            JSON.stringify(originalSnapshot)
+          );
+          const crossCourseBinding = crossCourseSnapshot.chapters
+            .flatMap((chapter) => chapter.lessons)
+            .flatMap((lesson) => lesson.assignments)
+            .find((binding) => binding.assignmentId === detail.id);
+          assert.ok(crossCourseBinding);
+          crossCourseBinding.assignmentId = foreignAssignment.id;
+          crossCourseBinding.assignmentVersionId =
+            foreignAssignment.currentVersionId;
+          await updateSnapshot(crossCourseSnapshot);
+          await assertSnapshotInvalid();
+
+          const crossAssignmentVersionSnapshot = JSON.parse(
+            JSON.stringify(originalSnapshot)
+          );
+          const mismatchedVersionBinding =
+            crossAssignmentVersionSnapshot.chapters
+              .flatMap((chapter) => chapter.lessons)
+              .flatMap((lesson) => lesson.assignments)
+              .find((binding) => binding.assignmentId === detail.id);
+          assert.ok(mismatchedVersionBinding);
+          mismatchedVersionBinding.assignmentVersionId =
+            foreignAssignment.currentVersionId;
+          await updateSnapshot(crossAssignmentVersionSnapshot);
+          await assertSnapshotInvalid();
+
+          await database
+            .update(schema.courseVersion)
+            .set({ courseId: FOREIGN_COURSE_ID })
+            .where(eq(schema.courseVersion.id, versionRow.id));
+          await assertSnapshotInvalid();
+        } finally {
+          await database
+            .update(schema.courseVersion)
+            .set({
+              courseId: COURSE_ID,
+              snapshotJson: originalSnapshot,
+            })
+            .where(eq(schema.courseVersion.id, versionRow.id));
+        }
+
+        await updateLessonBinding(LESSON_ID, []);
+        await updateLessonBinding(PUBLISH_LESSON_ID, []);
+        await publishCourse({
+          courseId: COURSE_ID,
+          expectedDraftVersion: 1,
+          actorId: TEACHER_ID,
+        });
+        const currentAfterUnbind = await getLearnerCourse(
+          LEARNER_ID,
+          COURSE_ID
+        );
+        assert.equal(
+          currentAfterUnbind.chapters
+            .flatMap((chapter) => chapter.lessons)
+            .flatMap((lesson) => lesson.assignmentIds ?? [])
+            .includes(detail.id),
+          false,
+          'the latest course snapshot must drop the unbound assignment'
+        );
+        const currentAssignmentsAfterUnbind =
+          await listLearnerCourseAssignments({
+            courseId: COURSE_ID,
+            userId: LEARNER_ID,
+          });
+        assert.equal(
+          currentAssignmentsAfterUnbind.items.some(
+            (item) => item.assignment.id === detail.id
+          ),
+          false,
+          'the current course assignment list must drop the unbound assignment'
+        );
+        await assert.rejects(
+          () =>
+            getLearnerAssignmentSummary({
+              assignmentId: detail.id,
+              userId: LEARNER_ID,
+            }),
+          (error) => error.code === 'ASSIGNMENT_NOT_FOUND'
+        );
+
+        await softDeleteAssignment({
+          assignmentId: detail.id,
+          actorId: TEACHER_ID,
+        });
+        assertProjection(
+          await readProjection(firstCourseVersionId),
+          v1.publishedVersionId,
+          firstCourseVersionId,
+          /边界版本 v1/
+        );
+      }
+    );
   } finally {
-    await cleanupFixture();
+    try {
+      await cleanupFixture();
+      const database = db();
+      const [courses, chapters, lessons, assignments, versions] =
+        await Promise.all([
+          database
+            .select({ id: schema.course.id })
+            .from(schema.course)
+            .where(inArray(schema.course.id, [COURSE_ID, FOREIGN_COURSE_ID])),
+          database
+            .select({ id: schema.chapter.id })
+            .from(schema.chapter)
+            .where(
+              inArray(schema.chapter.id, [
+                CHAPTER_ID,
+                LOCKED_CHAPTER_ID,
+                FOREIGN_CHAPTER_ID,
+              ])
+            ),
+          database
+            .select({ id: schema.lesson.id })
+            .from(schema.lesson)
+            .where(
+              inArray(schema.lesson.id, [
+                LESSON_ID,
+                PUBLISH_LESSON_ID,
+                FOREIGN_LESSON_ID,
+              ])
+            ),
+          database
+            .select({ id: schema.assignment.id })
+            .from(schema.assignment)
+            .where(inArray(schema.assignment.id, createdAssignmentIds)),
+          database
+            .select({ id: schema.courseVersion.id })
+            .from(schema.courseVersion)
+            .where(
+              inArray(schema.courseVersion.courseId, [
+                COURSE_ID,
+                FOREIGN_COURSE_ID,
+              ])
+            ),
+        ]);
+      assert.equal(courses.length, 0);
+      assert.equal(chapters.length, 0);
+      assert.equal(lessons.length, 0);
+      assert.equal(assignments.length, 0);
+      assert.equal(versions.length, 0);
+    } finally {
+      await closeDb();
+    }
   }
-  await closeDb();
 });

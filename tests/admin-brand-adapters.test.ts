@@ -79,7 +79,7 @@ test('brand conflicts expose reload while other failures retain retry variables'
   assert.match(source, /retryLastWrite/);
   assert.match(
     source,
-    /retryWrite\(\[\s*createMutation,\s*editMutation,\s*toggleMutation,\s*deleteMutation,\s*\]\)/
+    /retryWrite\(\[\s*createMutation,\s*editMutation,\s*toggleMutation,\s*deleteMutation\s*,?\s*\]\)/
   );
   assert.match(hook, /mutation\.error === lastError && mutation\.variables/);
   assert.match(hook, /mutation\.mutate\(mutation\.variables\)/);

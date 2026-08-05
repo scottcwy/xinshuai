@@ -49,12 +49,25 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 
+import {
+  canRetryAdminMutation,
+  isEditDetailReady,
+  isEditFormReady,
+  parseAdminMutationResponse,
+  reconcileActiveListCaches,
+  resolveDetailValidationBlock,
+  shouldHydrateEditForm,
+} from './-admin-edit-state';
+import { sortOrderInputSchema } from './-content-editing-validation';
 import { MediaAssetField } from './-media-asset-picker';
-import type { AdminSocialAccount } from './-social-account-types';
+import {
+  parseAdminSocialAccount,
+  type AdminSocialAccount,
+} from './-social-account-types';
 
 const PAGE_SIZE = 10;
 
-const socialAccountSchema = z.object({
+export const socialAccountSchema = z.object({
   name: z.string().min(1, '名称不能为空').max(100, '名称最多100个字符'),
   logoImageAssetId: z
     .string()
@@ -67,11 +80,7 @@ const socialAccountSchema = z.object({
       message: '链接必须以 https:// 开头',
     })
     .optional(),
-  sortOrder: z
-    .number()
-    .int()
-    .min(0, '排序最小为0')
-    .max(100000, '排序最大为100000'),
+  sortOrder: sortOrderInputSchema,
 });
 
 type SocialAccountForm = z.infer<typeof socialAccountSchema>;
@@ -79,7 +88,7 @@ const emptyForm: SocialAccountForm = {
   name: '',
   logoImageAssetId: '',
   url: '',
-  sortOrder: 0,
+  sortOrder: '0',
 };
 
 type IsActiveFilter = 'all' | 'active' | 'inactive';
@@ -99,6 +108,10 @@ function SocialLinksPage() {
   const [deletingAccount, setDeletingAccount] =
     useState<AdminSocialAccount | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [hydratedEditId, setHydratedEditId] = useState<string | null>(null);
+  const [validationBlockedId, setValidationBlockedId] = useState<string | null>(
+    null
+  );
 
   const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
   const [writeError, setWriteError] = useState<Error | null>(null);
@@ -127,6 +140,45 @@ function SocialLinksPage() {
     retry: false,
   });
 
+  const editDetailQuery = useQuery({
+    queryKey: ['admin-social-account-detail', editingAccount?.id],
+    queryFn: () =>
+      apiGet<unknown>(
+        `/api/admin/social-accounts/${encodeURIComponent(editingAccount!.id)}`
+      ).then(parseAdminSocialAccount),
+    enabled: Boolean(editingAccount),
+    retry: false,
+  });
+
+  const editReady = isEditDetailReady({
+    editingId: editingAccount?.id,
+    detailId: editDetailQuery.data?.id,
+    error: editDetailQuery.error,
+    validationBlockedId,
+  });
+  const editFormReady = isEditFormReady({
+    detailReady: editReady,
+    editingId: editingAccount?.id,
+    hydratedId: hydratedEditId,
+  });
+
+  useEffect(() => {
+    setValidationBlockedId((blockedId) =>
+      resolveDetailValidationBlock({
+        blockedId,
+        editingId: editingAccount?.id,
+        detailId: editDetailQuery.data?.id,
+        error: editDetailQuery.error,
+        isSuccess: editDetailQuery.isSuccess,
+      })
+    );
+  }, [
+    editDetailQuery.data?.id,
+    editDetailQuery.error,
+    editDetailQuery.isSuccess,
+    editingAccount?.id,
+  ]);
+
   function handleWriteError(error: Error) {
     if (error instanceof ApiError && error.isConflict) {
       setWriteConflict(error);
@@ -148,6 +200,17 @@ function SocialLinksPage() {
 
   function invalidateAfterMutation() {
     queryClient.invalidateQueries({ queryKey: ['admin-social-accounts'] });
+  }
+
+  function handleMutationError(error: Error, id: string) {
+    handleWriteError(error);
+    if (canRetryAdminMutation(error)) return;
+    setHydratedEditId(null);
+    setEditingAccount(null);
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-social-account-detail', id],
+    });
+    invalidateAfterMutation();
   }
 
   // ── Create Form ──
@@ -186,6 +249,7 @@ function SocialLinksPage() {
     defaultValues: emptyForm,
     validators: { onSubmit: socialAccountSchema },
     onSubmit: async ({ value }) => {
+      if (!editFormReady) return;
       if (!editingAccount) return;
       await editMutation.mutateAsync({
         id: editingAccount.id,
@@ -197,6 +261,35 @@ function SocialLinksPage() {
     },
   });
 
+  useEffect(() => {
+    if (!editingAccount || !editReady || !editDetailQuery.data) return;
+    if (
+      !shouldHydrateEditForm({
+        editingId: editingAccount.id,
+        detailId: editDetailQuery.data.id,
+        hydratedId: hydratedEditId,
+        isDirty: editForm.state.isDirty,
+      })
+    ) {
+      return;
+    }
+    const account = editDetailQuery.data;
+    setEditingAccount(account);
+    editForm.reset({
+      name: account.name,
+      logoImageAssetId: account.logoImageAssetId ?? '',
+      url: account.url ?? '',
+      sortOrder: String(account.sortOrder),
+    });
+    setHydratedEditId(account.id);
+  }, [
+    editDetailQuery.data,
+    editForm,
+    editReady,
+    editingAccount?.id,
+    hydratedEditId,
+  ]);
+
   const editMutation = useMutation({
     mutationFn: (body: {
       id: string;
@@ -205,34 +298,60 @@ function SocialLinksPage() {
       url: string | null;
       sortOrder: number;
     }) =>
-      apiPatch(`/api/admin/social-accounts/${encodeURIComponent(body.id)}`, {
-        name: body.name,
-        logoImageAssetId: body.logoImageAssetId,
-        url: body.url,
-        sortOrder: body.sortOrder,
-      }),
-    onSuccess: () => {
+      apiPatch<unknown>(
+        `/api/admin/social-accounts/${encodeURIComponent(body.id)}`,
+        {
+          name: body.name,
+          logoImageAssetId: body.logoImageAssetId,
+          url: body.url,
+          sortOrder: body.sortOrder,
+        }
+      ).then((response) =>
+        parseAdminMutationResponse(response, parseAdminSocialAccount)
+      ),
+    onSuccess: (updated: AdminSocialAccount) => {
+      queryClient.setQueryData(
+        ['admin-social-account-detail', updated.id],
+        updated
+      );
       toast.success('社交账号已更新');
+      setHydratedEditId(null);
       setEditingAccount(null);
       editForm.reset();
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, body) => handleMutationError(error, body.id),
   });
 
   // ── Toggle isActive ──
   const toggleActiveMutation = useMutation({
     mutationFn: (vars: { id: string; isActive: boolean }) =>
-      apiPatch(`/api/admin/social-accounts/${encodeURIComponent(vars.id)}`, {
-        isActive: vars.isActive,
-      }),
-    onSuccess: () => {
-      toast.success('状态已更新');
+      apiPatch<unknown>(
+        `/api/admin/social-accounts/${encodeURIComponent(vars.id)}`,
+        { isActive: vars.isActive }
+      ).then((response) =>
+        parseAdminMutationResponse(response, parseAdminSocialAccount)
+      ),
+    onSuccess: (updated: AdminSocialAccount) => {
+      setEditingAccount((current) =>
+        current?.id === updated.id ? updated : current
+      );
+      reconcileActiveListCaches(
+        queryClient,
+        ['admin-social-accounts'],
+        updated,
+        !updated.isActive
+      );
+      queryClient.setQueryData(
+        ['admin-social-account-detail', updated.id],
+        updated
+      );
+      toast.success(updated.isActive ? '社交账号已启用' : '社交账号已停用');
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, vars) => handleMutationError(error, vars.id),
   });
 
   // ── Delete ──
@@ -251,13 +370,18 @@ function SocialLinksPage() {
 
   function openEdit(account: AdminSocialAccount) {
     clearWriteFeedback();
-    editForm.reset({
-      name: account.name,
-      logoImageAssetId: account.logoImageAssetId ?? '',
-      url: account.url ?? '',
-      sortOrder: account.sortOrder,
-    });
+    editMutation.reset();
+    setHydratedEditId(null);
+    editForm.reset(emptyForm);
     setEditingAccount(account);
+  }
+
+  function closeEditDialog() {
+    if (editMutation.isPending || toggleActiveMutation.isPending) return;
+    editMutation.reset();
+    setHydratedEditId(null);
+    editForm.reset(emptyForm);
+    setEditingAccount(null);
   }
 
   function openDelete(account: AdminSocialAccount) {
@@ -267,6 +391,7 @@ function SocialLinksPage() {
   }
 
   function retryLastWrite() {
+    if (writeError && !canRetryAdminMutation(writeError)) return;
     const lastError = writeError;
     if (createMutation.error === lastError && createMutation.variables) {
       createMutation.mutate(createMutation.variables);
@@ -286,6 +411,40 @@ function SocialLinksPage() {
     if (deleteMutation.error === lastError && deleteMutation.variables) {
       deleteMutation.mutate(deleteMutation.variables);
     }
+  }
+
+  function renderWriteState(
+    mutations: readonly { error: Error | null; isPending: boolean }[]
+  ) {
+    const conflictMutation = mutations.find(
+      (mutation) => mutation.error === writeConflict
+    );
+    const errorMutation = mutations.find(
+      (mutation) => mutation.error === writeError
+    );
+    return (
+      <>
+        {conflictMutation && writeConflict && (
+          <AdminConflictState
+            message={writeConflict.message}
+            onReload={reloadAfterWriteConflict}
+            retrying={listQuery.isFetching}
+            compact
+          />
+        )}
+        {errorMutation && writeError && (
+          <AdminErrorState
+            error={writeError}
+            onRetry={
+              canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+            }
+            retrying={mutations.some((mutation) => mutation.isPending)}
+            title="操作失败"
+            compact
+          />
+        )}
+      </>
+    );
   }
 
   const hasOpenWriteDialog =
@@ -404,23 +563,7 @@ function SocialLinksPage() {
                     创建后默认为未激活状态，需要手动激活才能在官网展示。
                   </DialogDescription>
                 </DialogHeader>
-                {createMutation.error === writeConflict && writeConflict && (
-                  <AdminConflictState
-                    message={writeConflict.message}
-                    onReload={reloadAfterWriteConflict}
-                    retrying={listQuery.isFetching}
-                    compact
-                  />
-                )}
-                {createMutation.error === writeError && writeError && (
-                  <AdminErrorState
-                    error={writeError}
-                    onRetry={retryLastWrite}
-                    retrying={createMutation.isPending}
-                    title="操作失败"
-                    compact
-                  />
-                )}
+                {renderWriteState([createMutation])}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -502,7 +645,9 @@ function SocialLinksPage() {
       {writeError && !hasOpenWriteDialog && (
         <AdminErrorState
           error={writeError}
-          onRetry={retryLastWrite}
+          onRetry={
+            canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+          }
           retrying={allMutationsPending}
           title="操作失败"
         />
@@ -549,7 +694,7 @@ function SocialLinksPage() {
       {/* Edit Dialog */}
       <Dialog
         open={!!editingAccount}
-        onOpenChange={(v) => !v && setEditingAccount(null)}
+        onOpenChange={(v) => !v && closeEditDialog()}
       >
         <DialogContent>
           <DialogHeader>
@@ -558,23 +703,7 @@ function SocialLinksPage() {
               修改社交账号的名称、Logo 图片、链接或排序。
             </DialogDescription>
           </DialogHeader>
-          {editMutation.error === writeConflict && writeConflict && (
-            <AdminConflictState
-              message={writeConflict.message}
-              onReload={reloadAfterWriteConflict}
-              retrying={listQuery.isFetching}
-              compact
-            />
-          )}
-          {editMutation.error === writeError && writeError && (
-            <AdminErrorState
-              error={writeError}
-              onRetry={retryLastWrite}
-              retrying={editMutation.isPending}
-              title="操作失败"
-              compact
-            />
-          )}
+          {renderWriteState([editMutation, toggleActiveMutation])}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -582,85 +711,105 @@ function SocialLinksPage() {
               editForm.handleSubmit();
             }}
           >
-            <div className="space-y-4 py-4">
-              <editForm.Field name="name">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label="名称"
-                    placeholder="如：微信公众号"
-                  />
-                )}
-              </editForm.Field>
-              <editForm.Field name="logoImageAssetId">
-                {(field) => (
-                  <MediaAssetField
-                    field={field}
-                    label="Logo 图片"
-                    kind="image"
-                  />
-                )}
-              </editForm.Field>
-              <editForm.Field name="url">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label="链接"
-                    placeholder="https://..."
-                    autoComplete="url"
-                  />
-                )}
-              </editForm.Field>
-              <editForm.Field name="sortOrder">
-                {(field) => (
-                  <TextField
-                    field={field}
-                    label="排序"
-                    type="number"
-                    placeholder="0"
-                  />
-                )}
-              </editForm.Field>
-              {/* isActive toggle inside edit dialog */}
-              {editingAccount && (
-                <div className="flex items-center justify-between gap-3 rounded-md border p-3">
-                  <div>
-                    <p className="text-sm font-medium">激活状态</p>
-                    <p className="text-muted-foreground text-xs">
-                      {editingAccount.isActive
-                        ? '当前在官网展示中'
-                        : '当前不可见'}
-                    </p>
+            {editingAccount && editDetailQuery.isPending && (
+              <p className="text-muted-foreground py-6 text-sm" role="status">
+                正在加载完整内容...
+              </p>
+            )}
+            {editingAccount && editDetailQuery.isError && (
+              <AdminErrorState
+                error={editDetailQuery.error}
+                onRetry={() => editDetailQuery.refetch()}
+                retrying={editDetailQuery.isFetching}
+                title="编辑内容加载失败"
+                compact
+              />
+            )}
+            {editFormReady && (
+              <div className="space-y-4 py-4">
+                <editForm.Field name="name">
+                  {(field) => (
+                    <TextField
+                      field={field}
+                      label="名称"
+                      placeholder="如：微信公众号"
+                    />
+                  )}
+                </editForm.Field>
+                <editForm.Field name="logoImageAssetId">
+                  {(field) => (
+                    <MediaAssetField
+                      field={field}
+                      label="Logo 图片"
+                      kind="image"
+                    />
+                  )}
+                </editForm.Field>
+                <editForm.Field name="url">
+                  {(field) => (
+                    <TextField
+                      field={field}
+                      label="链接"
+                      placeholder="https://..."
+                      autoComplete="url"
+                    />
+                  )}
+                </editForm.Field>
+                <editForm.Field name="sortOrder">
+                  {(field) => (
+                    <TextField
+                      field={field}
+                      label="排序"
+                      type="number"
+                      placeholder="0"
+                    />
+                  )}
+                </editForm.Field>
+                {/* isActive toggle inside edit dialog */}
+                {editingAccount && (
+                  <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+                    <div>
+                      <p className="text-sm font-medium">激活状态</p>
+                      <p className="text-muted-foreground text-xs">
+                        {editingAccount.isActive
+                          ? '当前在官网展示中'
+                          : '当前不可见'}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        toggleActiveMutation.mutate({
+                          id: editingAccount.id,
+                          isActive: !editingAccount.isActive,
+                        });
+                      }}
+                      disabled={
+                        toggleActiveMutation.isPending || !editFormReady
+                      }
+                      aria-label={
+                        editingAccount.isActive ? '设为未激活' : '设为激活'
+                      }
+                      title={
+                        editingAccount.isActive ? '设为未激活' : '设为激活'
+                      }
+                    >
+                      {editingAccount.isActive ? '停用' : '激活'}
+                    </Button>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      toggleActiveMutation.mutate({
-                        id: editingAccount.id,
-                        isActive: !editingAccount.isActive,
-                      });
-                    }}
-                    disabled={toggleActiveMutation.isPending}
-                    aria-label={
-                      editingAccount.isActive ? '设为未激活' : '设为激活'
-                    }
-                    title={editingAccount.isActive ? '设为未激活' : '设为激活'}
-                  >
-                    {editingAccount.isActive ? '停用' : '激活'}
-                  </Button>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
             <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditingAccount(null)}
-              >
+              <Button type="button" variant="outline" onClick={closeEditDialog}>
                 取消
               </Button>
-              <Button type="submit" disabled={editMutation.isPending}>
+              <Button
+                type="submit"
+                disabled={editMutation.isPending || !editFormReady}
+              >
                 保存
               </Button>
             </DialogFooter>

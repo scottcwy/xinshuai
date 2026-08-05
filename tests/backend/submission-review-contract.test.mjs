@@ -104,8 +104,17 @@ test('restricted new submissions resolve read-only access while historical learn
   const createSection = service.slice(createStart, learnerStart);
   const learnerSection = service.slice(learnerStart, adminStart);
 
-  assert.match(createSection, /hasActiveCourseAccess/);
-  assert.doesNotMatch(createSection, /hasActiveAccess/);
+  const resolverStart = service.indexOf(
+    'async function resolveLearnerAssignmentContext'
+  );
+  const resolverEnd = service.indexOf(
+    'async function assertAssignmentLessonUnlocked'
+  );
+  const resolverSection = service.slice(resolverStart, resolverEnd);
+
+  assert.match(createSection, /resolveLearnerAssignmentContext/);
+  assert.match(resolverSection, /hasActiveCourseAccess/);
+  assert.match(resolverSection, /hasActiveAccess/);
   assert.match(createSection, /COURSE_ACCESS_REQUIRED/);
   assert.match(learnerSection, /hasActiveCourseAccess/);
   assert.match(learnerSection, /assertLearnerSubmissionReadAccess/);

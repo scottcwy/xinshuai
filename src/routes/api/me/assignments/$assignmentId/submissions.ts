@@ -54,11 +54,17 @@ async function POST({
     const body = await request.json().catch(() => null);
     if (
       !isRecord(body) ||
-      typeof body.expectedAssignmentVersionId !== 'string'
+      typeof body.expectedAssignmentVersionId !== 'string' ||
+      (body.courseVersionId !== undefined &&
+        (typeof body.courseVersionId !== 'string' ||
+          body.courseVersionId.trim().length === 0)) ||
+      (body.lessonId !== undefined &&
+        (typeof body.lessonId !== 'string' ||
+          body.lessonId.trim().length === 0))
     ) {
       return respErr(
         'VALIDATION_ERROR',
-        'expectedAssignmentVersionId 必须是字符串'
+        'expectedAssignmentVersionId 必须是字符串，版本和小节上下文必须是非空字符串'
       );
     }
     // Frozen spec §12: the client attachment list is never a security
@@ -86,6 +92,8 @@ async function POST({
       await createSubmission({
         assignmentId: params.assignmentId,
         userId: current.user.id,
+        courseVersionId: body.courseVersionId,
+        lessonId: body.lessonId,
         contentDoc: hasContentDoc ? body.contentDoc : undefined,
         contentHtml: hasLegacyHtml ? body.contentHtml : undefined,
         documentSchemaVersion: body.documentSchemaVersion,

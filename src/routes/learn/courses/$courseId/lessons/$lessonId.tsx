@@ -9,6 +9,7 @@ import {
   ListTree,
   RotateCcw,
 } from 'lucide-react';
+import { z } from 'zod';
 
 import { Link } from '@/core/i18n/navigation';
 import { apiGet, apiPut, type PageResult } from '@/lib/api-client';
@@ -42,11 +43,15 @@ import {
 export const Route = createFileRoute(
   '/learn/courses/$courseId/lessons/$lessonId'
 )({
+  validateSearch: z.object({
+    courseVersionId: z.string().trim().min(1).optional(),
+  }),
   component: LearnerLessonPage,
 });
 
 function LearnerLessonPage() {
   const { courseId, lessonId } = Route.useParams();
+  const { courseVersionId: requestedCourseVersionId } = Route.useSearch();
   const queryClient = useQueryClient();
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [syncError, setSyncError] = useState('');
@@ -58,24 +63,46 @@ function LearnerLessonPage() {
   const historical = summary?.accessState === 'historical';
 
   const structureQuery = useQuery({
-    queryKey: historical
-      ? ['public-course', courseId]
-      : ['learner-course', courseId],
+    queryKey: [
+      historical ? 'public-course' : 'learner-course',
+      courseId,
+      requestedCourseVersionId ?? 'current',
+    ],
     queryFn: () =>
       historical
-        ? apiGet<LearnerCourseDetail>(`/api/public/courses/${courseId}`)
-        : apiGet<LearnerCourseDetail>(`/api/me/courses/${courseId}`),
+        ? apiGet<LearnerCourseDetail>(
+            `/api/public/courses/${courseId}${requestedCourseVersionId ? `?courseVersionId=${encodeURIComponent(requestedCourseVersionId)}` : ''}`
+          )
+        : apiGet<LearnerCourseDetail>(
+            `/api/me/courses/${courseId}${requestedCourseVersionId ? `?courseVersionId=${encodeURIComponent(requestedCourseVersionId)}` : ''}`
+          ),
     enabled: Boolean(summary),
+    refetchOnMount: 'always',
     retry: false,
   });
   const lockedLesson =
     structureQuery.data?.chapters.find((chapter) =>
       chapter.lessons.some((lesson) => lesson.id === lessonId)
     )?.unlockState === 'locked';
+  const loadedCourseVersionId = structureQuery.data?.courseVersionId;
   const lessonQuery = useQuery({
-    queryKey: ['learner-lesson', lessonId],
-    queryFn: () => apiGet<LearnerLessonDetail>(`/api/me/lessons/${lessonId}`),
-    enabled: Boolean(summary && !historical && !lockedLesson),
+    queryKey: ['learner-lesson', lessonId, loadedCourseVersionId ?? 'pending'],
+    queryFn: () => {
+      if (!loadedCourseVersionId) {
+        throw new Error('课程发布版本尚未加载');
+      }
+      return apiGet<LearnerLessonDetail>(
+        `/api/me/lessons/${lessonId}?courseVersionId=${encodeURIComponent(loadedCourseVersionId)}`
+      );
+    },
+    enabled: Boolean(
+      summary &&
+      !historical &&
+      !lockedLesson &&
+      loadedCourseVersionId &&
+      !structureQuery.isFetching
+    ),
+    refetchOnMount: 'always',
     retry: false,
   });
   const progressQuery = useQuery({
@@ -123,8 +150,8 @@ function LearnerLessonPage() {
 
   if (
     coursesQuery.isPending ||
-    (summary && structureQuery.isPending) ||
-    (summary && !historical && lessonQuery.isPending)
+    (summary && structureQuery.isFetching) ||
+    (summary && !historical && lessonQuery.isFetching)
   ) {
     return (
       <main className="mx-auto w-[min(100%-2rem,1320px)] py-8">
@@ -148,6 +175,7 @@ function LearnerLessonPage() {
         title="小节不可见"
         description="请从你的课程列表重新进入。"
         courseId={courseId}
+        courseVersionId={requestedCourseVersionId}
       />
     );
   }
@@ -157,6 +185,7 @@ function LearnerLessonPage() {
         title="课程访问资格已结束"
         description="历史课程仅可查看目录、进度和历史提交，不能打开新小节或申请播放授权。"
         courseId={courseId}
+        courseVersionId={requestedCourseVersionId}
       />
     );
   }
@@ -186,6 +215,7 @@ function LearnerLessonPage() {
         title="小节不在当前课程中"
         description="请从课程目录选择可学习的小节。"
         courseId={courseId}
+        courseVersionId={course.courseVersionId}
       />
     );
   }
@@ -202,6 +232,7 @@ function LearnerLessonPage() {
             : '该章节按自然日解锁，暂不可进入。'
         }
         courseId={courseId}
+        courseVersionId={course.courseVersionId}
       />
     );
   }
@@ -209,6 +240,7 @@ function LearnerLessonPage() {
   const outline = (
     <CourseOutline
       courseId={courseId}
+      courseVersionId={course.courseVersionId}
       chapters={course.chapters}
       lessons={lessons}
       currentLessonId={lessonId}
@@ -220,7 +252,7 @@ function LearnerLessonPage() {
     <main className="mx-auto w-full max-w-[1440px] lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
       <aside className="sticky top-16 hidden h-[calc(100svh-4rem)] overflow-y-auto border-r border-white/10 bg-[#0b0811] p-4 lg:block">
         <Link
-          href={`/learn/courses/${courseId}`}
+          href={`/learn/courses/${courseId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
           className="mb-4 flex min-h-10 items-center gap-2 px-2 text-sm text-white/52 hover:text-white"
         >
           <ArrowLeft className="size-4" />
@@ -235,7 +267,7 @@ function LearnerLessonPage() {
       <div className="min-w-0 px-4 py-5 sm:px-6 sm:py-8 lg:px-9">
         <div className="mb-5 flex items-center justify-between gap-3 lg:hidden">
           <Link
-            href={`/learn/courses/${courseId}`}
+            href={`/learn/courses/${courseId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
             aria-label="返回课程"
             title="返回课程"
             className="grid size-10 shrink-0 place-items-center border border-white/12"
@@ -280,7 +312,7 @@ function LearnerLessonPage() {
           </Link>
           <span>/</span>
           <Link
-            href={`/learn/courses/${courseId}`}
+            href={`/learn/courses/${courseId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
             className="max-w-56 truncate hover:text-white"
           >
             {course.title}
@@ -388,11 +420,18 @@ function LearnerLessonPage() {
             <AssignmentWorkspace
               assignmentId={assignment.id}
               assignment={assignment}
-              readOnly={preview}
+              courseVersionId={lesson.courseVersionId}
+              lessonId={lesson.id}
+              readOnly={preview || !lesson.isCurrentCourseVersion}
+              readOnlyMessage={
+                !lesson.isCurrentCourseVersion
+                  ? '该页面来自历史发布版本，仅供查看，不能新建提交。'
+                  : undefined
+              }
             />
             {!preview ? (
               <Link
-                href={`/learn/assignments/${assignment.id}`}
+                href={`/learn/assignments/${assignment.id}?courseVersionId=${encodeURIComponent(course.courseVersionId)}&lessonId=${encodeURIComponent(lesson.id)}`}
                 className="mt-4 inline-flex text-sm font-semibold text-[#a7a9ff]"
               >
                 在独立页打开作业
@@ -407,7 +446,7 @@ function LearnerLessonPage() {
         >
           {current.previousLessonId ? (
             <Link
-              href={`/learn/courses/${courseId}/lessons/${current.previousLessonId}`}
+              href={`/learn/courses/${courseId}/lessons/${current.previousLessonId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
               className="flex min-h-14 items-center gap-3 border border-white/10 px-4 text-sm text-white/62 hover:bg-white/5 hover:text-white"
             >
               <ArrowLeft className="size-4" />
@@ -423,7 +462,7 @@ function LearnerLessonPage() {
           )}
           {current.nextLessonId ? (
             <Link
-              href={`/learn/courses/${courseId}/lessons/${current.nextLessonId}`}
+              href={`/learn/courses/${courseId}/lessons/${current.nextLessonId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
               className="flex min-h-14 items-center justify-end gap-3 border border-white/10 px-4 text-sm text-white/62 hover:bg-white/5 hover:text-white"
             >
               下一节
@@ -447,11 +486,16 @@ function LessonBlocked({
   title,
   description,
   courseId,
+  courseVersionId,
 }: {
   title: string;
   description: string;
   courseId: string;
+  courseVersionId?: string;
 }) {
+  const courseSearch = courseVersionId
+    ? `?courseVersionId=${encodeURIComponent(courseVersionId)}`
+    : '';
   return (
     <main className="mx-auto w-[min(100%-2rem,720px)] py-14">
       <div className="border border-white/10 p-8">
@@ -462,7 +506,7 @@ function LessonBlocked({
           {description}
         </p>
         <Link
-          href={`/learn/courses/${courseId}`}
+          href={`/learn/courses/${courseId}${courseSearch}`}
           className="mt-5 inline-flex text-sm font-semibold text-[#a7a9ff]"
         >
           返回课程记录

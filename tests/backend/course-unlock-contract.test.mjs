@@ -122,10 +122,7 @@ test('assignment and submission endpoints gate locked lessons', async () => {
     service.indexOf('export async function listLearnerCourseAssignments('),
     service.indexOf('async function getSubmissionContext(')
   );
-  assert.match(
-    listSection,
-    /hasActiveAccess && targetCourse\.accessPolicy === 'restricted'/
-  );
+  assert.match(listSection, /hasActiveAccess && accessPolicy === 'restricted'/);
   assert.match(
     listSection,
     /isCourseChapterUnlocked\(item\.chapterUnlockDay, elapsedDays\)/
@@ -165,10 +162,10 @@ test('course access read service exposes all grants without lifecycle writes', a
 
 test('published snapshot normalizes unlockDay and carries chapter unlock through lessons', async () => {
   const service = await read('src/modules/courses/lifecycle-service.ts');
-  assert.match(service, /parseUnlockDay\(chapter\.unlockDay\)/);
+  assert.match(service, /parseUnlockDay\(rawChapter\.unlockDay\)/);
   assert.match(service, /unlockDay: parseUnlockDay\(item\.unlockDay\)/);
   assert.match(service, /chapterUnlockDay/);
-  assert.match(service, /存量快照兼容/);
+  assert.match(service, /parsePublishedCourseSnapshot\(row\.snapshotJson\)/);
 });
 
 test('admin chapter create and update accept a positive unlockDay', async () => {
