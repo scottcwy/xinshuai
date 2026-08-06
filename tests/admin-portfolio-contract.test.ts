@@ -11,7 +11,10 @@ test('portfolio page consumes the frozen paginated CRUD contract', async () => {
   assert.match(source, /\/api\/admin\/portfolio\?/);
   assert.match(source, /\/api\/admin\/portfolio\/\$\{/);
   assert.match(source, /apiPost\('\/api\/admin\/portfolio'/);
-  assert.match(source, /apiPatch\([^)]*\/api\/admin\/portfolio\/\$\{/);
+  assert.match(
+    source,
+    /apiPatch(?:<[^>]+>)?\([^)]*\/api\/admin\/portfolio\/\$\{/
+  );
   assert.match(source, /apiDelete\([^)]*\/api\/admin\/portfolio\/\$\{/);
   assert.match(source, /queryKey: \['admin-portfolio', page, isActiveFilter\]/);
   assert.match(source, /placeholderData: keepPreviousData/);
@@ -52,7 +55,7 @@ test('portfolio page uses shared client, fixed form fields, and error states', a
   assert.match(source, /from '@\/lib\/api-client'/);
   assert.match(source, /apiGet</);
   assert.match(source, /apiPost\(/);
-  assert.match(source, /apiPatch\(/);
+  assert.match(source, /apiPatch(?:<[^>]+>)?\(/);
   assert.match(source, /apiDelete\(/);
   assert.match(source, /useForm/);
   assert.match(formFields, /TextField/);
@@ -66,9 +69,12 @@ test('portfolio page exposes the fixed category and section editors', async () =
   const source = await read('src/routes/admin/cases.tsx');
   const shared = await read('src/routes/admin/-cases-shared.tsx');
   const formFields = await read('src/routes/admin/-cases-form-fields.tsx');
+  const validation = await read(
+    'src/routes/admin/-content-editing-validation.ts'
+  );
 
   for (const category of ['AI 工作流', '商业影像', 'AIGC 培训']) {
-    assert.match(shared, new RegExp(category));
+    assert.match(validation, new RegExp(category));
   }
   assert.match(source, /completedMonth/);
   assert.match(source, /sections/);
@@ -148,5 +154,6 @@ test('portfolio type mirrors the frozen admin response shape', async () => {
   ]) {
     assert.match(types, new RegExp(field));
   }
-  assert.doesNotMatch(types, /\bfetch\b|apiGet|export function/);
+  assert.doesNotMatch(types, /\bfetch\b|apiGet/);
+  assert.match(types, /parseAdminPortfolioCase/);
 });

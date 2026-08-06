@@ -23,6 +23,13 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 interface AuditLog {
   id: string;
@@ -130,13 +137,29 @@ const AUDIT_RESOURCE_LABELS: Record<string, string> = {
   user: '用户',
 };
 
+const AUDIT_ACTION_FILTERS = [
+  { value: 'all', label: '全部操作' },
+  ...Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({
+    value,
+    label,
+  })),
+];
+
+const AUDIT_RESOURCE_FILTERS = [
+  { value: 'all', label: '全部对象' },
+  ...Object.entries(AUDIT_RESOURCE_LABELS).map(([value, label]) => ({
+    value,
+    label,
+  })),
+];
+
 function toIso(value: string) {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? '' : date.toISOString();
 }
 
-function buildAuditQuery(
+export function buildAuditQuery(
   filters: AuditFilters,
   pagination?: { page: number; pageSize: number },
   endpoint = '/api/admin/audit-logs'
@@ -187,7 +210,13 @@ function formatFilterSummary(filters: AuditFilters) {
   return activeFilters
     .map(([key, value]) => {
       const displayValue =
-        key === 'from' || key === 'to' ? formatDate(value) : value;
+        key === 'action'
+          ? actionLabel(value)
+          : key === 'resourceType'
+            ? resourceLabel(value)
+            : key === 'from' || key === 'to'
+              ? formatDate(value)
+              : value;
       return `${labels[key]}：${displayValue}`;
     })
     .join('；');
@@ -342,9 +371,53 @@ function AuditLogPage() {
           )}
           <form className="space-y-4" onSubmit={applyFilters}>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="audit-action">操作</Label>
+                <Select
+                  value={draftFilters.action || undefined}
+                  onValueChange={(value) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      action: value === 'all' ? '' : (value ?? ''),
+                    }))
+                  }
+                >
+                  <SelectTrigger id="audit-action">
+                    <SelectValue placeholder="全部操作" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AUDIT_ACTION_FILTERS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="audit-resourceType">对象</Label>
+                <Select
+                  value={draftFilters.resourceType || undefined}
+                  onValueChange={(value) =>
+                    setDraftFilters((current) => ({
+                      ...current,
+                      resourceType: value === 'all' ? '' : (value ?? ''),
+                    }))
+                  }
+                >
+                  <SelectTrigger id="audit-resourceType">
+                    <SelectValue placeholder="全部对象" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AUDIT_RESOURCE_FILTERS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               {[
-                ['action', '操作'],
-                ['resourceType', '对象'],
                 ['resourceId', '对象标识'],
                 ['actorId', '操作者标识'],
               ].map(([name, label]) => (

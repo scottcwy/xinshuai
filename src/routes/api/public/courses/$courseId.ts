@@ -4,9 +4,17 @@ import { courseErrorResponse } from '@/modules/courses/http';
 import { getPublicCourse } from '@/modules/courses/public-service';
 import { PUBLIC_CONTENT_CACHE_HEADERS, respData } from '@/lib/resp';
 
-async function GET({ params }: { params: { courseId: string } }) {
+async function GET({
+  request,
+  params,
+}: {
+  request: Request;
+  params: { courseId: string };
+}) {
   try {
-    return respData(await getPublicCourse(params.courseId), {
+    const courseVersionId =
+      new URL(request.url).searchParams.get('courseVersionId') || undefined;
+    return respData(await getPublicCourse(params.courseId, courseVersionId), {
       headers: PUBLIC_CONTENT_CACHE_HEADERS,
     });
   } catch (error) {

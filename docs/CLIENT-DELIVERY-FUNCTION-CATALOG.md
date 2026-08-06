@@ -333,7 +333,7 @@ flowchart TD
 - 查看作业名称、作业说明和版本附件。
 - 输入作业正文。
 - 上传图片、GIF、WebP、PDF、MP4 或 WebM 附件。
-- 一次提交最多 5 个附件，单文件最大 50 MB，总附件最大 200 MB。
+- 每次提交视频最多 5 个、单个与合计最大 500 MB；图片和普通附件合计最多 5 个、单个与合计最大 50 MB。
 - 查看自己的提交历史、提交时间、是否迟交和批改状态。
 - 在资格有效时新建提交；资格结束后只能查看历史提交和批改。
 - 查看教师/管理员的批改分数、反馈和批改时间。
@@ -1038,23 +1038,23 @@ API 表格中的访问标签含义：
 
 ## 十九、学生学习 API
 
-| 方法          | 端点                                                          | 访问     | 用途和主要参数                                                                                          |
-| ------------- | ------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
-| `GET`         | `/api/me/courses`                                             | 本人     | 分页返回当前用户可见课程；可传 `page`、`pageSize`。                                                     |
-| `GET`         | `/api/me/courses/:courseId`                                   | 本人     | 返回本人可访问课程的详情和课程结构；会校验课程资格。                                                    |
-| `GET`         | `/api/me/courses/:courseId/assignments`                       | 本人     | 返回课程发布快照中的作业列表；历史资格状态下只返回本人有历史提交的绑定行。                              |
-| `GET`         | `/api/me/courses/:courseId/progress`                          | 本人     | 分页返回当前用户已产生过进度的小节记录。                                                                |
-| `GET`         | `/api/me/course-access-grants`                                | 本人     | 分页返回本人课程资格流水；可用 `courseId` 筛选。                                                        |
-| `GET`         | `/api/me/lessons/:lessonId`                                   | 本人     | 返回已授权小节详情、视频摘要、作业摘要和课程关系。                                                      |
-| `PUT`         | `/api/me/lessons/:lessonId/progress`                          | 本人     | 保存播放位置或完成状态；请求至少包含 `positionSeconds` 或 `completed`。                                 |
-| `POST`        | `/api/me/lessons/:lessonId/playback-token`                    | 本人     | 为课程小节的 ready 视频申请短期播放 token；受课程发布状态和资格限制。                                   |
-| `GET`         | `/api/me/playback/:playbackToken/manifest.m3u8`               | 系统播放 | 使用同一用户 Cookie 获取 HLS manifest；不会使用 Bearer Authorization。                                  |
-| `GET`         | `/api/me/assignments/:assignmentId`                           | 本人     | 返回当前用户可读的作业摘要、已发布版本和附件。                                                          |
-| `GET`, `POST` | `/api/me/assignments/:assignmentId/submissions`               | 本人     | 分页查看本人提交；POST 创建新提交，体包含 `contentHtml`、`expectedAssignmentVersionId` 和附件 ID 数组。 |
-| `GET`         | `/api/me/submissions/:submissionId/reviews`                   | 本人     | 只允许提交所有者读取批改历史；资格结束后仍可读取本人历史记录。                                          |
-| `POST`        | `/api/me/attachments`                                         | 本人     | 上传作业附件；只接受 `file` multipart，单文件 50 MB、单次提交 5 个、总计 200 MB。                       |
-| `POST`        | `/api/me/assignment-version-attachments/:attachmentId/access` | 本人     | 获取作业版本附件短期下载 URL。                                                                          |
-| `POST`        | `/api/me/submission-attachments/:attachmentId/download-token` | 本人     | 获取本人提交附件短期下载 URL。                                                                          |
+| 方法          | 端点                                                          | 访问     | 用途和主要参数                                                                                |
+| ------------- | ------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------- |
+| `GET`         | `/api/me/courses`                                             | 本人     | 分页返回当前用户可见课程；可传 `page`、`pageSize`。                                           |
+| `GET`         | `/api/me/courses/:courseId`                                   | 本人     | 返回本人可访问课程的详情和课程结构；会校验课程资格。                                          |
+| `GET`         | `/api/me/courses/:courseId/assignments`                       | 本人     | 返回课程发布快照中的作业列表；历史资格状态下只返回本人有历史提交的绑定行。                    |
+| `GET`         | `/api/me/courses/:courseId/progress`                          | 本人     | 分页返回当前用户已产生过进度的小节记录。                                                      |
+| `GET`         | `/api/me/course-access-grants`                                | 本人     | 分页返回本人课程资格流水；可用 `courseId` 筛选。                                              |
+| `GET`         | `/api/me/lessons/:lessonId`                                   | 本人     | 返回已授权小节详情、视频摘要、作业摘要和课程关系。                                            |
+| `PUT`         | `/api/me/lessons/:lessonId/progress`                          | 本人     | 保存播放位置或完成状态；请求至少包含 `positionSeconds` 或 `completed`。                       |
+| `POST`        | `/api/me/lessons/:lessonId/playback-token`                    | 本人     | 为课程小节的 ready 视频申请短期播放 token；受课程发布状态和资格限制。                         |
+| `GET`         | `/api/me/playback/:playbackToken/manifest.m3u8`               | 系统播放 | 使用同一用户 Cookie 获取 HLS manifest；不会使用 Bearer Authorization。                        |
+| `GET`         | `/api/me/assignments/:assignmentId`                           | 本人     | 返回当前用户可读的作业摘要、已发布版本和附件。                                                |
+| `GET`, `POST` | `/api/me/assignments/:assignmentId/submissions`               | 本人     | 分页查看本人提交；POST 从 `contentDoc` 媒体节点提取当前作业上传资产并原子创建提交与附件关系。 |
+| `GET`         | `/api/me/submissions/:submissionId/reviews`                   | 本人     | 只允许提交所有者读取批改历史；资格结束后仍可读取本人历史记录。                                |
+| `POST`        | `/api/me/attachments`                                         | 本人     | 遗留私有附件上传；没有 assignment scope，不能绑定作业版本或提交。                             |
+| `POST`        | `/api/me/assignment-version-attachments/:attachmentId/access` | 本人     | 获取作业版本附件短期下载 URL。                                                                |
+| `POST`        | `/api/me/submission-attachments/:attachmentId/download-token` | 本人     | 获取本人提交附件短期下载 URL。                                                                |
 
 ## 二十、管理后台 - 概览、内容和配置 API
 
@@ -1088,29 +1088,29 @@ API 表格中的访问标签含义：
 
 ## 二十一、管理后台 - 课程、作业和教师 API
 
-| 方法                     | 端点                                                               | 访问                                                  | 用途和主要参数                                                                         |
-| ------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET`, `POST`            | `/api/admin/courses`                                               | `courses.read/write`                                  | 分页列出课程或创建课程；列表支持关键词、访问策略和发布状态筛选。创建只能由管理员写入。 |
-| `GET`, `PATCH`, `DELETE` | `/api/admin/courses/:courseId`                                     | 课程范围 `courses.read/write`                         | 读取、编辑或软删除课程；已发布课程编辑会返回不可变冲突。                               |
-| `GET`, `POST`            | `/api/admin/courses/:courseId/chapters`                            | 课程范围 `courses.read/write`                         | 列出或创建章节。                                                                       |
-| `PATCH`, `DELETE`        | `/api/admin/chapters/:chapterId`                                   | 课程范围 `courses.write`                              | 编辑或删除章节。                                                                       |
-| `GET`, `POST`            | `/api/admin/chapters/:chapterId/lessons`                           | 课程范围 `courses.read/write`                         | 列出或创建章节下的小节。                                                               |
-| `PATCH`, `DELETE`        | `/api/admin/lessons/:lessonId`                                     | 课程范围 `courses.write`                              | 编辑或删除小节。                                                                       |
-| `GET`, `PUT`             | `/api/admin/lessons/:lessonId/assignments`                         | 课程范围 `assignments.read/write`                     | 读取或整体替换小节绑定的作业 ID 数组。                                                 |
-| `GET`, `POST`            | `/api/admin/courses/:courseId/assignments`                         | 课程范围 `assignments.read/write`                     | 列出或创建课程作业。                                                                   |
-| `GET`, `PATCH`, `DELETE` | `/api/admin/assignments/:assignmentId`                             | 课程范围 `assignments.read/write`                     | 读取、编辑或删除作业。                                                                 |
-| `POST`                   | `/api/admin/assignments/:assignmentId/publish`                     | 课程范围 `assignments.write`                          | 发布当前作业版本，可传预期版本 ID。                                                    |
-| `GET`                    | `/api/admin/assignments/:assignmentId/versions`                    | 课程范围 `assignments.read`                           | 查看作业版本历史。                                                                     |
-| `POST`                   | `/api/admin/assignments/:assignmentId/versions/:versionId/restore` | 课程范围 `assignments.write`                          | 恢复指定历史版本。                                                                     |
-| `GET`                    | `/api/admin/assignments/:assignmentId/submissions`                 | 课程范围 `submissions.read`                           | 分页查看提交；可按 `pending`、`reviewed`、`superseded`、`late` 筛选。                  |
-| `GET`, `POST`            | `/api/admin/submissions/:submissionId/reviews`                     | 课程范围 `submissions.read/review`                    | 查看提交批改历史或新增分数/反馈。                                                      |
-| `POST`                   | `/api/admin/submission-reviews/:reviewId/invalidate`               | 课程范围 `submissions.review`                         | 撤回/失效一条批改记录，保留审计。                                                      |
-| `POST`                   | `/api/admin/submission-attachments/:attachmentId/download-token`   | 管理/课程范围 `submissions.read`                      | 为有权查看的提交附件签发短期下载 URL。                                                 |
-| `GET`, `PUT`             | `/api/admin/courses/:courseId/teachers`                            | 读取需课程范围；修改需管理员 `courses.teachers.write` | 查看或整体替换课程教师绑定。                                                           |
-| `POST`                   | `/api/admin/courses/:courseId/publish`                             | 课程范围 `courses.publish`                            | 执行完整性检查并创建课程发布快照。                                                     |
-| `POST`                   | `/api/admin/courses/:courseId/unpublish`                           | 课程范围 `courses.publish`                            | 下架课程，使其不再出现在公开和学生可用目录。                                           |
-| `GET`                    | `/api/admin/courses/:courseId/versions`                            | 课程范围 `courses.read`                               | 查看课程发布版本历史。                                                                 |
-| `GET`                    | `/api/admin/learner-progress`                                      | 课程范围 `progress.read`                              | 按课程分页查看学生进度和待批改状态；`courseId` 必填。                                  |
+| 方法                     | 端点                                                               | 访问                                                  | 用途和主要参数                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET`, `POST`            | `/api/admin/courses`                                               | `courses.read/write`                                  | 分页列出课程或创建课程；列表支持关键词、访问策略和发布状态筛选。创建只能由管理员写入。                                    |
+| `GET`, `PATCH`, `DELETE` | `/api/admin/courses/:courseId`                                     | 课程范围 `courses.read/write`                         | 读取、编辑或软删除课程；已发布课程编辑会返回不可变冲突。                                                                  |
+| `GET`, `POST`            | `/api/admin/courses/:courseId/chapters`                            | 课程范围 `courses.read/write`                         | 列出或创建章节。                                                                                                          |
+| `PATCH`, `DELETE`        | `/api/admin/chapters/:chapterId`                                   | 课程范围 `courses.write`                              | 编辑或删除章节。                                                                                                          |
+| `GET`, `POST`            | `/api/admin/chapters/:chapterId/lessons`                           | 课程范围 `courses.read/write`                         | 列出或创建章节下的小节。                                                                                                  |
+| `PATCH`, `DELETE`        | `/api/admin/lessons/:lessonId`                                     | 课程范围 `courses.write`                              | 编辑或删除小节。                                                                                                          |
+| `GET`, `PUT`             | `/api/admin/lessons/:lessonId/assignments`                         | 课程范围 `assignments.read/write`                     | GET 返回作业 ID 数组和 `updatedAt` 版本；PUT 必须携带 `expectedUpdatedAt` 整体替换，过期版本返回 `409 VERSION_CONFLICT`。 |
+| `GET`, `POST`            | `/api/admin/courses/:courseId/assignments`                         | 课程范围 `assignments.read/write`                     | 列出或创建课程作业。                                                                                                      |
+| `GET`, `PATCH`, `DELETE` | `/api/admin/assignments/:assignmentId`                             | 课程范围 `assignments.read/write`                     | 读取、编辑或删除作业。                                                                                                    |
+| `POST`                   | `/api/admin/assignments/:assignmentId/publish`                     | 课程范围 `assignments.write`                          | 发布当前作业版本，可传预期版本 ID。                                                                                       |
+| `GET`                    | `/api/admin/assignments/:assignmentId/versions`                    | 课程范围 `assignments.read`                           | 查看作业版本历史。                                                                                                        |
+| `POST`                   | `/api/admin/assignments/:assignmentId/versions/:versionId/restore` | 课程范围 `assignments.write`                          | 恢复指定历史版本。                                                                                                        |
+| `GET`                    | `/api/admin/assignments/:assignmentId/submissions`                 | 课程范围 `submissions.read`                           | 分页查看提交；可按 `pending`、`reviewed`、`superseded`、`late` 筛选。                                                     |
+| `GET`, `POST`            | `/api/admin/submissions/:submissionId/reviews`                     | 课程范围 `submissions.read/review`                    | 查看提交批改历史或新增分数/反馈。                                                                                         |
+| `POST`                   | `/api/admin/submission-reviews/:reviewId/invalidate`               | 课程范围 `submissions.review`                         | 撤回/失效一条批改记录，保留审计。                                                                                         |
+| `POST`                   | `/api/admin/submission-attachments/:attachmentId/download-token`   | 管理/课程范围 `submissions.read`                      | 为有权查看的提交附件签发短期下载 URL。                                                                                    |
+| `GET`, `PUT`             | `/api/admin/courses/:courseId/teachers`                            | 读取需课程范围；修改需管理员 `courses.teachers.write` | 查看或整体替换课程教师绑定。                                                                                              |
+| `POST`                   | `/api/admin/courses/:courseId/publish`                             | 课程范围 `courses.publish`                            | 执行完整性检查并创建课程发布快照。                                                                                        |
+| `POST`                   | `/api/admin/courses/:courseId/unpublish`                           | 课程范围 `courses.publish`                            | 下架课程，使其不再出现在公开和学生可用目录。                                                                              |
+| `GET`                    | `/api/admin/courses/:courseId/versions`                            | 课程范围 `courses.read`                               | 查看课程发布版本历史。                                                                                                    |
+| `GET`                    | `/api/admin/learner-progress`                                      | 课程范围 `progress.read`                              | 按课程分页查看学生进度和待批改状态；`courseId` 必填。                                                                     |
 
 ## 二十二、管理后台 - 用户、角色和权限 API
 

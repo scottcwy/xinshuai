@@ -13,6 +13,7 @@ import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { OrbBackground } from '@/components/visuals/orb-background';
 
+import { AiNewsBoard } from './ai-news-board';
 import { StarPublicShell } from './public-shell';
 
 export interface PublicAcademyCourse {
@@ -85,6 +86,7 @@ export function AcademyPageBlock() {
       background={<OrbBackground position="fixed" />}
       lead={
         <CloudHero
+          variant="ocean"
           dataSection="academy-hero"
           titleId="academy-hero-title"
           eyebrow="项目实战 · 系统进阶"
@@ -113,6 +115,8 @@ export function AcademyPageBlock() {
           <ArrowUpRight />
         </Link>
       </div>
+
+      <AiNewsBoard />
 
       {coursesQuery.isPending ? (
         <AcademyCatalogState kind="loading" />

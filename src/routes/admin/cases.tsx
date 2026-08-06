@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,6 +19,7 @@ import {
 } from '@/lib/api-client';
 import { useAdminWriteFeedback } from '@/hooks/use-admin-write-feedback';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminErrorMessage } from '@/components/admin/admin-labels';
 import {
   AdminConflictState,
   AdminErrorState,
@@ -33,6 +39,14 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 
+import {
+  canRetryAdminMutation,
+  isEditDetailReady,
+  isEditFormReady,
+  parseAdminMutationResponse,
+  resolveDetailValidationBlock,
+  shouldHydrateEditForm,
+} from './-admin-edit-state';
 import { DeleteConfirmationDialog } from './-cases-delete-dialog';
 import { renderPortfolioFields } from './-cases-form-fields';
 import {
@@ -43,9 +57,13 @@ import {
   toRequestValue,
   type IsActiveFilter,
 } from './-cases-shared';
-import type { AdminPortfolioCase } from './-portfolio-types';
+import {
+  parseAdminPortfolioCase,
+  type AdminPortfolioCase,
+} from './-portfolio-types';
 
 function CasesPage() {
+  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canWrite =
     permissionsQuery.data?.hasPermission('site-content.write') ?? false;
@@ -59,6 +77,10 @@ function CasesPage() {
     null
   );
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [hydratedEditId, setHydratedEditId] = useState<string | null>(null);
+  const [validationBlockedId, setValidationBlockedId] = useState<string | null>(
+    null
+  );
   const {
     writeConflict,
     writeError,
@@ -93,9 +115,49 @@ function CasesPage() {
     retry: false,
   });
 
+  const editDetailQuery = useQuery({
+    queryKey: ['admin-portfolio-detail', editingCase?.id],
+    queryFn: () =>
+      apiGet<unknown>(
+        `/api/admin/portfolio/${encodeURIComponent(editingCase!.id)}`
+      ).then(parseAdminPortfolioCase),
+    enabled: Boolean(editingCase),
+    retry: false,
+  });
+
+  const editReady = isEditDetailReady({
+    editingId: editingCase?.id,
+    detailId: editDetailQuery.data?.id,
+    error: editDetailQuery.error,
+    validationBlockedId,
+  });
+  const editFormReady = isEditFormReady({
+    detailReady: editReady,
+    editingId: editingCase?.id,
+    hydratedId: hydratedEditId,
+  });
+
+  useEffect(() => {
+    setValidationBlockedId((blockedId) =>
+      resolveDetailValidationBlock({
+        blockedId,
+        editingId: editingCase?.id,
+        detailId: editDetailQuery.data?.id,
+        error: editDetailQuery.error,
+        isSuccess: editDetailQuery.isSuccess,
+      })
+    );
+  }, [
+    editDetailQuery.data?.id,
+    editDetailQuery.error,
+    editDetailQuery.isSuccess,
+    editingCase?.id,
+  ]);
+
   const createForm = useForm({
     defaultValues: emptyForm,
     validators: { onSubmit: portfolioSchema },
+    onSubmitInvalid: () => toast.error('案例保存失败：请检查必填字段和格式'),
     onSubmit: async ({ value }) => {
       await createMutation.mutateAsync(toRequestValue(value, false));
     },
@@ -104,7 +166,9 @@ function CasesPage() {
   const editForm = useForm({
     defaultValues: emptyForm,
     validators: { onSubmit: portfolioSchema },
+    onSubmitInvalid: () => toast.error('案例保存失败：请检查必填字段和格式'),
     onSubmit: async ({ value }) => {
+      if (!editFormReady) return;
       if (!editingCase) return;
       await editMutation.mutateAsync({
         id: editingCase.id,
@@ -112,6 +176,50 @@ function CasesPage() {
       });
     },
   });
+
+  useEffect(() => {
+    if (!editingCase || !editReady || !editDetailQuery.data) return;
+    if (
+      !shouldHydrateEditForm({
+        editingId: editingCase.id,
+        detailId: editDetailQuery.data.id,
+        hydratedId: hydratedEditId,
+        isDirty: editForm.state.isDirty,
+      })
+    ) {
+      return;
+    }
+    const portfolioCase = editDetailQuery.data;
+    setEditingCase(portfolioCase);
+    editForm.reset(toFormValue(portfolioCase));
+    setHydratedEditId(portfolioCase.id);
+  }, [
+    editDetailQuery.data,
+    editForm,
+    editReady,
+    editingCase?.id,
+    hydratedEditId,
+  ]);
+
+  function handleMutationError(error: Error, id?: string) {
+    handleWriteError(error);
+    if (!id || canRetryAdminMutation(error)) return;
+    setHydratedEditId(null);
+    setEditingCase(null);
+    void queryClient.invalidateQueries({
+      queryKey: ['admin-portfolio-detail', id],
+    });
+    invalidateAfterMutation();
+  }
+
+  function handleCaseSaveError(error: Error, id?: string) {
+    handleMutationError(error, id);
+    toast.error(
+      canRetryAdminMutation(error)
+        ? '案例保存失败：' + adminErrorMessage(error)
+        : error.message
+    );
+  }
 
   const createMutation = useMutation({
     mutationFn: (body: ReturnType<typeof toRequestValue>) =>
@@ -123,12 +231,12 @@ function CasesPage() {
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error) => handleCaseSaveError(error),
   });
 
   const editMutation = useMutation({
     mutationFn: (body: ReturnType<typeof toRequestValue> & { id: string }) =>
-      apiPatch(`/api/admin/portfolio/${encodeURIComponent(body.id)}`, {
+      apiPatch<unknown>(`/api/admin/portfolio/${encodeURIComponent(body.id)}`, {
         category: body.category,
         classification: body.classification,
         title: body.title,
@@ -140,28 +248,38 @@ function CasesPage() {
         overview: body.overview,
         sections: body.sections,
         sortOrder: body.sortOrder,
-      }),
-    onSuccess: () => {
+      }).then((response) =>
+        parseAdminMutationResponse(response, parseAdminPortfolioCase)
+      ),
+    onSuccess: (updated: AdminPortfolioCase) => {
+      queryClient.setQueryData(['admin-portfolio-detail', updated.id], updated);
       toast.success('案例已更新');
+      setHydratedEditId(null);
       setEditingCase(null);
       editForm.reset();
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, body) => handleCaseSaveError(error, body.id),
   });
 
   const toggleActiveMutation = useMutation({
     mutationFn: (vars: { id: string; isActive: boolean }) =>
-      apiPatch(`/api/admin/portfolio/${encodeURIComponent(vars.id)}`, {
+      apiPatch<unknown>(`/api/admin/portfolio/${encodeURIComponent(vars.id)}`, {
         isActive: vars.isActive,
-      }),
-    onSuccess: () => {
+      }).then((response) =>
+        parseAdminMutationResponse(response, parseAdminPortfolioCase)
+      ),
+    onSuccess: (updated: AdminPortfolioCase) => {
+      setEditingCase((current) =>
+        current?.id === updated.id ? updated : current
+      );
+      queryClient.setQueryData(['admin-portfolio-detail', updated.id], updated);
       toast.success('状态已更新');
       clearWriteFeedback();
       invalidateAfterMutation();
     },
-    onError: handleWriteError,
+    onError: (error, vars) => handleMutationError(error, vars.id),
   });
 
   const deleteMutation = useMutation({
@@ -179,8 +297,18 @@ function CasesPage() {
 
   function openEdit(item: AdminPortfolioCase) {
     clearWriteFeedback();
-    editForm.reset(toFormValue(item));
+    setHydratedEditId(null);
+    editForm.reset(emptyForm);
     setEditingCase(item);
+  }
+
+  function closeEditDialog() {
+    if (editMutation.isPending || toggleActiveMutation.isPending) return;
+    editMutation.reset();
+    toggleActiveMutation.reset();
+    setHydratedEditId(null);
+    editForm.reset(emptyForm);
+    setEditingCase(null);
   }
 
   function openDelete(item: AdminPortfolioCase) {
@@ -190,6 +318,7 @@ function CasesPage() {
   }
 
   function retryLastWrite() {
+    if (writeError && !canRetryAdminMutation(writeError)) return;
     retryWrite([
       createMutation,
       editMutation,
@@ -284,13 +413,18 @@ function CasesPage() {
     },
   ];
 
-  function renderWriteState(mutation: {
-    error: Error | null;
-    isPending: boolean;
-  }) {
+  function renderWriteState(
+    mutations: readonly { error: Error | null; isPending: boolean }[]
+  ) {
+    const conflictMutation = mutations.find(
+      (mutation) => mutation.error === writeConflict
+    );
+    const errorMutation = mutations.find(
+      (mutation) => mutation.error === writeError
+    );
     return (
       <>
-        {mutation.error === writeConflict && writeConflict && (
+        {conflictMutation && writeConflict && (
           <AdminConflictState
             message={writeConflict.message}
             onReload={reloadAfterWriteConflict}
@@ -298,11 +432,13 @@ function CasesPage() {
             compact
           />
         )}
-        {mutation.error === writeError && writeError && (
+        {errorMutation && writeError && (
           <AdminErrorState
             error={writeError}
-            onRetry={retryLastWrite}
-            retrying={mutation.isPending}
+            onRetry={
+              canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+            }
+            retrying={mutations.some((mutation) => mutation.isPending)}
             title="操作失败"
             compact
           />
@@ -333,7 +469,7 @@ function CasesPage() {
                 <DialogHeader>
                   <DialogTitle>新建案例</DialogTitle>
                 </DialogHeader>
-                {renderWriteState(createMutation)}
+                {renderWriteState([createMutation])}
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -375,7 +511,9 @@ function CasesPage() {
       {writeError && !hasOpenWriteDialog && (
         <AdminErrorState
           error={writeError}
-          onRetry={retryLastWrite}
+          onRetry={
+            canRetryAdminMutation(writeError) ? retryLastWrite : undefined
+          }
           retrying={allMutationsPending}
           title="操作失败"
         />
@@ -420,13 +558,13 @@ function CasesPage() {
 
       <Dialog
         open={!!editingCase}
-        onOpenChange={(open) => !open && setEditingCase(null)}
+        onOpenChange={(open) => !open && closeEditDialog()}
       >
         <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>编辑案例</DialogTitle>
           </DialogHeader>
-          {renderWriteState(editMutation)}
+          {renderWriteState([editMutation, toggleActiveMutation])}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -434,8 +572,22 @@ function CasesPage() {
               void editForm.handleSubmit();
             }}
           >
-            {renderPortfolioFields(editForm)}
-            {editingCase && (
+            {editingCase && editDetailQuery.isPending && (
+              <p className="text-muted-foreground py-6 text-sm" role="status">
+                正在加载完整内容...
+              </p>
+            )}
+            {editingCase && editDetailQuery.isError && (
+              <AdminErrorState
+                error={editDetailQuery.error}
+                onRetry={() => editDetailQuery.refetch()}
+                retrying={editDetailQuery.isFetching}
+                title="编辑内容加载失败"
+                compact
+              />
+            )}
+            {editFormReady && renderPortfolioFields(editForm)}
+            {editingCase && editFormReady && (
               <div className="flex items-center justify-between gap-3 rounded-md border p-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium">官网显隐</p>
@@ -464,14 +616,13 @@ function CasesPage() {
               </div>
             )}
             <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditingCase(null)}
-              >
+              <Button type="button" variant="outline" onClick={closeEditDialog}>
                 取消
               </Button>
-              <Button type="submit" disabled={editMutation.isPending}>
+              <Button
+                type="submit"
+                disabled={editMutation.isPending || !editFormReady}
+              >
                 保存
               </Button>
             </DialogFooter>

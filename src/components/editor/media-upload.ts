@@ -1,0 +1,444 @@
+import { useCallback, useMemo, useState } from 'react';
+
+import { apiPost } from '@/lib/api-client';
+import { sliceUploadToCos } from '@/lib/cos-client';
+
+export const VIDEO_MAX_COUNT = 5;
+export const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
+export const VIDEO_TOTAL_BYTES = 500 * 1024 * 1024;
+export const NON_VIDEO_MAX_COUNT = 5;
+export const NON_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+export const NON_VIDEO_TOTAL_BYTES = 50 * 1024 * 1024;
+
+export const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'webm']);
+export const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
+export const ALLOWED_NON_VIDEO_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain',
+  'text/csv',
+]);
+const MIME_EXTENSIONS: Record<string, readonly string[]> = {
+  'video/mp4': ['mp4'],
+  'video/webm': ['webm'],
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/gif': ['gif'],
+  'image/webp': ['webp'],
+  'application/pdf': ['pdf'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': [
+    'docx',
+  ],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': [
+    'pptx',
+  ],
+  'text/plain': ['txt'],
+  'text/csv': ['csv'],
+};
+
+export type UploadScope =
+  | { scope: 'admin'; courseId: string; assignmentId: string }
+  | { scope: 'learner'; assignmentId: string };
+
+export type UploadItem = {
+  localId: string;
+  file: File;
+  kind: 'video' | 'nonVideo';
+  status: 'uploading' | 'ready' | 'error' | 'cancelled';
+  progress: number;
+  assetId?: string;
+  message?: string;
+  abort?: AbortController;
+};
+
+type AssignmentUploadResponse = {
+  asset?: {
+    id?: unknown;
+    kind?: unknown;
+    status?: unknown;
+    mimeType?: unknown;
+    errorCode?: unknown;
+    errorMessage?: unknown;
+  };
+};
+
+type AssignmentVideoAuthorization = {
+  sessionId: string;
+  assetId: string;
+  key: string;
+  bucket: string;
+  region: string;
+  credentials: { tmpSecretId: string; tmpSecretKey: string; token: string };
+};
+
+export function assertAssignmentVideoAuthorization(
+  input: unknown
+): AssignmentVideoAuthorization {
+  const value =
+    input && typeof input === 'object' && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const credentials =
+    value.credentials &&
+    typeof value.credentials === 'object' &&
+    !Array.isArray(value.credentials)
+      ? (value.credentials as Record<string, unknown>)
+      : {};
+  const fields = [
+    value.sessionId,
+    value.assetId,
+    value.key,
+    value.bucket,
+    value.region,
+    credentials.tmpSecretId,
+    credentials.tmpSecretKey,
+    credentials.token,
+  ];
+  if (!fields.every((field) => typeof field === 'string' && field.trim())) {
+    throw new Error('视频上传授权响应无效，请重新发起上传');
+  }
+  return input as AssignmentVideoAuthorization;
+}
+
+function normalizeMimeType(value: string) {
+  return value.split(';', 1)[0].trim().toLowerCase();
+}
+
+export function assertAssignmentUploadReady(
+  result: unknown,
+  expected: { kind: 'image' | 'attachment' | 'video'; mimeType: string }
+) {
+  const asset = (result as AssignmentUploadResponse | null)?.asset;
+  const expectedMimeType = normalizeMimeType(expected.mimeType);
+  const responseMimeType =
+    typeof asset?.mimeType === 'string'
+      ? normalizeMimeType(asset.mimeType)
+      : '';
+  if (
+    typeof asset?.id !== 'string' ||
+    !asset.id ||
+    asset.kind !== expected.kind ||
+    asset.status !== 'ready' ||
+    responseMimeType !== expectedMimeType
+  ) {
+    const message =
+      typeof asset?.errorMessage === 'string' && asset.errorMessage.trim()
+        ? asset.errorMessage
+        : typeof asset?.errorCode === 'string' && asset.errorCode.trim()
+          ? asset.errorCode
+          : '媒体上传未完成，请检查文件类型后重试';
+    throw new Error(message);
+  }
+  return asset.id;
+}
+
+export type UploadValidationError = {
+  code:
+    | 'too-many-video'
+    | 'video-too-large'
+    | 'video-total-too-large'
+    | 'too-many-non-video'
+    | 'file-too-large'
+    | 'total-too-large'
+    | 'type-not-allowed';
+  message: string;
+};
+
+function extensionOf(name: string) {
+  return name.toLowerCase().split('.').pop() || '';
+}
+
+export function validateAssignmentUploads(
+  current: UploadItem[],
+  files: File[]
+): UploadValidationError | null {
+  const next = [
+    ...current,
+    ...files.map((file) => ({
+      file,
+      kind: file.type.startsWith('video/')
+        ? ('video' as const)
+        : ('nonVideo' as const),
+    })),
+  ];
+  const videos = next.filter((item) => item.kind === 'video');
+  const nonVideos = next.filter((item) => item.kind === 'nonVideo');
+  if (videos.length > VIDEO_MAX_COUNT) {
+    return {
+      code: 'too-many-video',
+      message: `视频最多 ${VIDEO_MAX_COUNT} 个`,
+    };
+  }
+  if (nonVideos.length > NON_VIDEO_MAX_COUNT) {
+    return {
+      code: 'too-many-non-video',
+      message: `图片和附件合计最多 ${NON_VIDEO_MAX_COUNT} 个`,
+    };
+  }
+  let videoTotal = 0;
+  let nonVideoTotal = 0;
+  for (const item of next) {
+    if (item.kind === 'video') {
+      if (item.file.size > VIDEO_MAX_BYTES) {
+        return {
+          code: 'video-too-large',
+          message: `${item.file.name} 超过单视频 500 MB 限制`,
+        };
+      }
+      videoTotal += item.file.size;
+    } else {
+      if (item.file.size > NON_VIDEO_MAX_BYTES) {
+        return {
+          code: 'file-too-large',
+          message: `${item.file.name} 超过单文件 50 MB 限制`,
+        };
+      }
+      nonVideoTotal += item.file.size;
+    }
+  }
+  if (videoTotal > VIDEO_TOTAL_BYTES) {
+    return {
+      code: 'video-total-too-large',
+      message: '视频合计不得超过 500 MB',
+    };
+  }
+  if (nonVideoTotal > NON_VIDEO_TOTAL_BYTES) {
+    return { code: 'total-too-large', message: '图片和附件合计不得超过 50 MB' };
+  }
+  for (const item of next) {
+    const ext = extensionOf(item.file.name);
+    const mimeType = normalizeMimeType(item.file.type);
+    const extensions = MIME_EXTENSIONS[mimeType];
+    if (item.kind === 'video') {
+      if (
+        !ALLOWED_VIDEO_MIMES.has(mimeType) ||
+        !ALLOWED_VIDEO_EXTENSIONS.has(ext) ||
+        !extensions?.includes(ext)
+      ) {
+        return {
+          code: 'type-not-allowed',
+          message: `${item.file.name} 仅支持 MP4/WebM 视频`,
+        };
+      }
+    } else if (
+      !ALLOWED_NON_VIDEO_MIMES.has(mimeType) ||
+      !extensions?.includes(ext)
+    ) {
+      return {
+        code: 'type-not-allowed',
+        message: `${item.file.name} 格式不支持`,
+      };
+    }
+  }
+  return null;
+}
+
+function mediaBaseUrl(scope: UploadScope) {
+  return scope.scope === 'admin'
+    ? `/api/admin/courses/${scope.courseId}/assignments/${scope.assignmentId}/media`
+    : `/api/me/assignments/${scope.assignmentId}/media`;
+}
+
+async function uploadNonVideo(
+  scope: UploadScope,
+  file: File,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal
+) {
+  const form = new FormData();
+  form.append('file', file);
+  const result = await apiPost<AssignmentUploadResponse>(
+    mediaBaseUrl(scope),
+    form,
+    { headers: { 'Idempotency-Key': crypto.randomUUID() }, signal }
+  );
+  const assetId = assertAssignmentUploadReady(result, {
+    kind: file.type.startsWith('image/') ? 'image' : 'attachment',
+    mimeType: file.type,
+  });
+  onProgress(100);
+  return assetId;
+}
+
+async function uploadVideo(
+  scope: UploadScope,
+  file: File,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal
+) {
+  const base = mediaBaseUrl(scope);
+  const authorization = assertAssignmentVideoAuthorization(
+    await apiPost<unknown>(`${base}/video/authorize`, {
+      filename: file.name,
+      mimeType: file.type || 'video/mp4',
+      sizeBytes: file.size,
+    })
+  );
+  try {
+    await sliceUploadToCos({
+      bucket: authorization.bucket,
+      region: authorization.region,
+      key: authorization.key,
+      credentials: authorization.credentials,
+      file,
+      onProgress,
+      signal,
+    });
+    const result = await apiPost<AssignmentUploadResponse>(
+      `${base}/video/confirm`,
+      { sessionId: authorization.sessionId }
+    );
+    assertAssignmentUploadReady(result, {
+      kind: 'video',
+      mimeType: file.type || 'video/mp4',
+    });
+  } catch (error) {
+    await apiPost(`${base}/video/cancel`, {
+      sessionId: authorization.sessionId,
+      reason:
+        error instanceof DOMException && error.name === 'AbortError'
+          ? '用户取消'
+          : '上传失败',
+    }).catch(() => undefined);
+    throw error;
+  }
+  return authorization.assetId;
+}
+
+export function useAssignmentMediaUpload(scope: UploadScope) {
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+
+  /** Uploads files and resolves with the assetIds that became ready. */
+  const addFiles = useCallback(
+    async (files: File[]): Promise<string[]> => {
+      const validation = validateAssignmentUploads(uploads, files);
+      if (validation) {
+        throw validation;
+      }
+      const readyIds: string[] = [];
+      for (const file of files) {
+        const localId = crypto.randomUUID();
+        const abort = new AbortController();
+        const kind = file.type.startsWith('video/') ? 'video' : 'nonVideo';
+        setUploads((current) => [
+          ...current,
+          { localId, file, kind, status: 'uploading', progress: 0, abort },
+        ]);
+        try {
+          const assetId =
+            kind === 'video'
+              ? await uploadVideo(
+                  scope,
+                  file,
+                  (progress) => {
+                    setUploads((current) =>
+                      current.map((item) =>
+                        item.localId === localId ? { ...item, progress } : item
+                      )
+                    );
+                  },
+                  abort.signal
+                )
+              : await uploadNonVideo(
+                  scope,
+                  file,
+                  (progress) => {
+                    setUploads((current) =>
+                      current.map((item) =>
+                        item.localId === localId ? { ...item, progress } : item
+                      )
+                    );
+                  },
+                  abort.signal
+                );
+          readyIds.push(assetId);
+          setUploads((current) =>
+            current.map((item) =>
+              item.localId === localId
+                ? { ...item, status: 'ready', progress: 100, assetId }
+                : item
+            )
+          );
+        } catch (error) {
+          if (abort.signal.aborted) {
+            setUploads((current) =>
+              current.map((item) =>
+                item.localId === localId
+                  ? { ...item, status: 'cancelled', message: '已取消' }
+                  : item
+              )
+            );
+          } else {
+            setUploads((current) =>
+              current.map((item) =>
+                item.localId === localId
+                  ? {
+                      ...item,
+                      status: 'error',
+                      message:
+                        (error as { message?: string }).message || '上传失败',
+                    }
+                  : item
+              )
+            );
+          }
+        }
+      }
+      return readyIds;
+    },
+    [scope, uploads]
+  );
+
+  const removeUpload = useCallback(
+    async (localId: string) => {
+      const item = uploads.find((entry) => entry.localId === localId);
+      if (!item) return;
+      item.abort?.abort();
+      setUploads((current) =>
+        current.filter((entry) => entry.localId !== localId)
+      );
+    },
+    [uploads]
+  );
+
+  const retryUpload = useCallback(
+    async (localId: string) => {
+      const item = uploads.find((entry) => entry.localId === localId);
+      if (!item) return;
+      await removeUpload(localId);
+      await addFiles([item.file]);
+    },
+    [uploads, removeUpload, addFiles]
+  );
+
+  const readyAssetIds = useMemo(
+    () =>
+      uploads
+        .filter((item) => item.status === 'ready' && item.assetId)
+        .map((item) => item.assetId as string),
+    [uploads]
+  );
+  const hasPendingUploads = useMemo(
+    () =>
+      uploads.some(
+        (item) => item.status === 'uploading' || item.status === 'error'
+      ),
+    [uploads]
+  );
+
+  return {
+    uploads,
+    addFiles,
+    removeUpload,
+    retryUpload,
+    readyAssetIds,
+    hasPendingUploads,
+  };
+}

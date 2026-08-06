@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import {
@@ -11,6 +11,7 @@ import {
   courseVersion,
   lesson,
   mediaAsset,
+  mediaUploadSession,
   submission,
   submissionAttachment,
   submissionReview,
@@ -18,21 +19,31 @@ import {
 } from '@/config/db/schema';
 import {
   assertFeedbackDoc,
+  assertMediaReferences,
+  extractAssetReferences,
   serializeDocToHtml,
   serializeDocToText,
 } from '@/modules/assignments/policy';
-import { hasActiveCourseAccess } from '@/modules/course-access/service';
-import { loadPublishedCourseSnapshot } from '@/modules/courses/lifecycle-service';
+import {
+  getCourseElapsedDays,
+  hasActiveCourseAccess,
+  isCourseChapterUnlocked,
+} from '@/modules/course-access/service';
+import {
+  loadPublishedAssignmentContext,
+  loadPublishedCourseSnapshot,
+} from '@/modules/courses/lifecycle-service';
 import { isDatabaseUniqueConflict } from '@/lib/database-errors';
 import { getUuid } from '@/lib/hash';
 
 import {
-  assertAttachmentAssetIds,
   assertLearnerSubmissionReadAccess,
   assertReviewAllowedForCourse,
   assertReviewPayload,
-  assertSubmissionAttachmentLimits,
   assertSubmissionContent,
+  assertSubmissionContentDoc,
+  assertSubmissionDocumentSchemaVersion,
+  htmlToSubmissionDoc,
   nextAttemptNumber,
 } from './policy';
 
@@ -68,7 +79,10 @@ type AssignmentContext = {
   lessonTitle: string;
   courseId: string;
   accessPolicy: string;
+  chapterUnlockDay: number;
   isPublished: boolean;
+  courseVersionId: string;
+  isCurrentCourseVersion: boolean;
   publishedVersionId: string | null;
   availableFrom: Date | null;
   dueAt: Date | null;
@@ -124,43 +138,30 @@ async function loadAssignmentVersionAttachments(
   return result;
 }
 
-async function getAssignmentContext(query: any, assignmentId: string) {
-  const [owner] = await query
-    .select({ courseId: assignment.courseId })
-    .from(assignment)
-    .where(eq(assignment.id, assignmentId))
-    .limit(1);
-  if (!owner?.courseId) {
-    throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
-  }
-  const published = await loadPublishedCourseSnapshot(query, owner.courseId);
-  if (published.snapshot.id !== owner.courseId) {
-    throw submissionError(
-      'ASSIGNMENT_COURSE_CONFLICT',
-      '作业与发布快照课程归属不一致'
+async function getAssignmentContexts(
+  query: any,
+  assignmentId: string,
+  courseVersionId?: string
+) {
+  let loaded: Awaited<ReturnType<typeof loadPublishedAssignmentContext>>;
+  try {
+    loaded = await loadPublishedAssignmentContext(
+      query,
+      assignmentId,
+      courseVersionId
     );
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'NOT_FOUND') {
+      throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+    }
+    throw error;
   }
-  const matches = published.snapshot.chapters.flatMap((publishedChapter) =>
-    publishedChapter.lessons.flatMap((publishedLesson) =>
-      publishedLesson.assignments
-        .filter((binding) => binding.assignmentId === assignmentId)
-        .map((binding) => ({
-          binding,
-          lessonId: publishedLesson.id,
-          lessonTitle: publishedLesson.title,
-        }))
-    )
-  );
-  if (matches.length === 0) {
-    throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
-  }
-  const match = matches[0];
   const [version] = await query
     .select()
     .from(assignmentVersion)
     .where(
       and(
-        eq(assignmentVersion.id, match.binding.assignmentVersionId),
+        eq(assignmentVersion.id, loaded.assignments[0].assignmentVersionId),
         eq(assignmentVersion.assignmentId, assignmentId)
       )
     )
@@ -169,28 +170,125 @@ async function getAssignmentContext(query: any, assignmentId: string) {
     throw submissionError('ASSIGNMENT_NOT_FOUND', '作业发布版本不存在');
   }
   const attachments = await loadAssignmentVersionAttachments(query, [
-    match.binding.assignmentVersionId,
+    loaded.assignments[0].assignmentVersionId,
   ]);
-  return {
+  return loaded.assignments.map(
+    (binding) =>
+      ({
+        assignmentId,
+        assignmentName: version.name,
+        assignmentContentHtml: serializeDocToHtml(version.contentDoc),
+        assignmentContentText: serializeDocToText(version.contentDoc),
+        assignmentContentDoc: version.contentDoc,
+        assignmentAttachments:
+          attachments.get(binding.assignmentVersionId) || [],
+        lessonId: binding.lessonId,
+        lessonTitle: binding.lessonTitle,
+        courseId: binding.courseId,
+        accessPolicy: loaded.published.currentAccessPolicy,
+        chapterUnlockDay: binding.chapterUnlockDay,
+        isPublished: true,
+        courseVersionId: binding.courseVersionId,
+        isCurrentCourseVersion: loaded.published.isCurrentVersion,
+        publishedVersionId: binding.assignmentVersionId,
+        availableFrom: binding.availableFrom
+          ? new Date(binding.availableFrom)
+          : null,
+        dueAt: binding.dueAt ? new Date(binding.dueAt) : null,
+        maxAttempts: binding.maxAttempts,
+      }) satisfies AssignmentContext
+  );
+}
+
+async function getAssignmentContext(
+  query: any,
+  assignmentId: string,
+  courseVersionId?: string,
+  lessonId?: string
+) {
+  const contexts = await getAssignmentContexts(
+    query,
     assignmentId,
-    assignmentName: version.name,
-    assignmentContentHtml: serializeDocToHtml(version.contentDoc),
-    assignmentContentText: serializeDocToText(version.contentDoc),
-    assignmentContentDoc: version.contentDoc,
-    assignmentAttachments:
-      attachments.get(match.binding.assignmentVersionId) || [],
-    lessonId: match.lessonId,
-    lessonTitle: match.lessonTitle,
-    courseId: owner.courseId,
-    accessPolicy: published.snapshot.accessPolicy,
-    isPublished: true,
-    publishedVersionId: match.binding.assignmentVersionId,
-    availableFrom: match.binding.availableFrom
-      ? new Date(match.binding.availableFrom)
-      : null,
-    dueAt: match.binding.dueAt ? new Date(match.binding.dueAt) : null,
-    maxAttempts: match.binding.maxAttempts,
-  } satisfies AssignmentContext;
+    courseVersionId
+  );
+  const context = lessonId
+    ? contexts.find((item) => item.lessonId === lessonId)
+    : contexts[0];
+  if (!context) {
+    throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+  }
+  return context;
+}
+
+async function resolveLearnerAssignmentContext(
+  query: any,
+  input: {
+    assignmentId: string;
+    userId: string;
+    courseVersionId?: string;
+    lessonId?: string;
+  }
+) {
+  const contexts = await getAssignmentContexts(
+    query,
+    input.assignmentId,
+    input.courseVersionId
+  );
+  const requested = input.lessonId
+    ? contexts.find((item) => item.lessonId === input.lessonId)
+    : undefined;
+  if (input.lessonId && !requested) {
+    throw submissionError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+  }
+  const first = requested ?? contexts[0];
+  assertPublishedAssignmentCourse(first);
+  const hasActiveAccess =
+    first.accessPolicy === 'free' ||
+    (await hasActiveCourseAccess(
+      input.userId,
+      first.courseId,
+      new Date(),
+      query
+    ));
+  if (!hasActiveAccess || first.accessPolicy === 'free') {
+    return { context: first, hasActiveAccess };
+  }
+  const elapsedDays = await getCourseElapsedDays(
+    query,
+    input.userId,
+    first.courseId,
+    new Date()
+  );
+  const context = requested
+    ? isCourseChapterUnlocked(requested.chapterUnlockDay, elapsedDays)
+      ? requested
+      : undefined
+    : contexts.find((item) =>
+        isCourseChapterUnlocked(item.chapterUnlockDay, elapsedDays)
+      );
+  if (!context) {
+    throw submissionError('LESSON_LOCKED', '章节尚未解锁');
+  }
+  return { context, hasActiveAccess };
+}
+
+async function assertAssignmentLessonUnlocked(
+  tx: any,
+  userId: string,
+  context: AssignmentContext,
+  hasActiveAccess: boolean,
+  now = new Date()
+) {
+  if (context.accessPolicy !== 'restricted' || !hasActiveAccess) return;
+  const elapsedDays = await getCourseElapsedDays(
+    tx,
+    userId,
+    context.courseId,
+    now
+  );
+  if (!isCourseChapterUnlocked(context.chapterUnlockDay, elapsedDays)) {
+    throw submissionError('LESSON_LOCKED', '章节尚未解锁');
+  }
 }
 
 function assertPublishedAssignmentCourse(context: AssignmentContext) {
@@ -214,6 +312,8 @@ function learnerAssignmentSummary(
     lessonId: context.lessonId,
     lessonTitle: context.lessonTitle,
     accessState,
+    courseVersionId: context.courseVersionId,
+    isCurrentCourseVersion: context.isCurrentCourseVersion,
     assignment: {
       id: context.assignmentId,
       name: context.assignmentName,
@@ -226,7 +326,13 @@ function learnerAssignmentSummary(
   };
 }
 
-export async function getLearnerAssignmentSummary(input: {
+/**
+ * Frozen spec §12/§17: learners may upload assignment media only for a
+ * published assignment they can currently access (or have history for) and
+ * only after the availability window opens. The route layer calls this before
+ * any upload authorization; the upload service re-checks the assignment row.
+ */
+export async function assertLearnerAssignmentMediaScope(input: {
   assignmentId: string;
   userId: string;
 }) {
@@ -259,6 +365,46 @@ export async function getLearnerAssignmentSummary(input: {
         );
       }
     }
+    if (context.availableFrom && new Date() < context.availableFrom) {
+      throw submissionError('ASSIGNMENT_NOT_AVAILABLE', '作业尚未开放提交');
+    }
+    return {
+      assignmentId: input.assignmentId,
+      courseId: context.courseId,
+      versionId: context.publishedVersionId,
+    };
+  });
+}
+
+export async function getLearnerAssignmentSummary(input: {
+  assignmentId: string;
+  userId: string;
+  courseVersionId?: string;
+  lessonId?: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const { context, hasActiveAccess } = await resolveLearnerAssignmentContext(
+      tx,
+      input
+    );
+    if (!hasActiveAccess) {
+      const [ownSubmission] = await tx
+        .select({ id: submission.id })
+        .from(submission)
+        .where(
+          and(
+            eq(submission.assignmentId, input.assignmentId),
+            eq(submission.userId, input.userId)
+          )
+        )
+        .limit(1);
+      if (!ownSubmission) {
+        throw submissionError(
+          'COURSE_ACCESS_REQUIRED',
+          '受限课程需要有效课程访问资格'
+        );
+      }
+    }
     return learnerAssignmentSummary(
       context,
       hasActiveAccess ? 'available' : 'historical'
@@ -269,19 +415,22 @@ export async function getLearnerAssignmentSummary(input: {
 export async function listLearnerCourseAssignments(input: {
   courseId: string;
   userId: string;
+  courseVersionId?: string;
 }) {
   return db().transaction(async (tx: any) => {
-    const published = await loadPublishedCourseSnapshot(tx, input.courseId);
+    const published = await loadPublishedCourseSnapshot(
+      tx,
+      input.courseId,
+      input.courseVersionId
+    );
     const targetCourse = published.snapshot;
-    if (
-      targetCourse.accessPolicy !== 'free' &&
-      targetCourse.accessPolicy !== 'restricted'
-    ) {
+    const accessPolicy = published.currentAccessPolicy;
+    if (accessPolicy !== 'free' && accessPolicy !== 'restricted') {
       throw submissionError('COURSE_ACCESS_POLICY_INVALID', '课程访问策略无效');
     }
 
     const hasActiveAccess =
-      targetCourse.accessPolicy === 'free' ||
+      accessPolicy === 'free' ||
       (await hasActiveCourseAccess(
         input.userId,
         input.courseId,
@@ -295,12 +444,15 @@ export async function listLearnerCourseAssignments(input: {
             binding,
             lessonId: publishedLesson.id,
             lessonTitle: publishedLesson.title,
+            chapterUnlockDay: publishedChapter.unlockDay,
           }))
         )
     );
-    const versionIds = publishedBindings.map(
-      (item) => item.binding.assignmentVersionId
-    );
+    const versionIds = [
+      ...new Set(
+        publishedBindings.map((item) => item.binding.assignmentVersionId)
+      ),
+    ];
     const versions = versionIds.length
       ? await tx
           .select()
@@ -327,8 +479,11 @@ export async function listLearnerCourseAssignments(input: {
         lessonId: item.lessonId,
         lessonTitle: item.lessonTitle,
         courseId: input.courseId,
-        accessPolicy: targetCourse.accessPolicy,
+        accessPolicy,
+        chapterUnlockDay: item.chapterUnlockDay,
         isPublished: true,
+        courseVersionId: published.versionId,
+        isCurrentCourseVersion: published.isCurrentVersion,
         publishedVersionId: item.binding.assignmentVersionId,
         availableFrom: item.binding.availableFrom
           ? new Date(item.binding.availableFrom)
@@ -339,7 +494,17 @@ export async function listLearnerCourseAssignments(input: {
     });
 
     let visibleRows = rows;
-    if (!hasActiveAccess) {
+    if (hasActiveAccess && accessPolicy === 'restricted') {
+      const elapsedDays = await getCourseElapsedDays(
+        tx,
+        input.userId,
+        input.courseId,
+        new Date()
+      );
+      visibleRows = rows.filter((item) =>
+        isCourseChapterUnlocked(item.chapterUnlockDay, elapsedDays)
+      );
+    } else if (!hasActiveAccess) {
       const courseAssignmentIds = rows.map((item) => item.assignmentId);
       const submitted = courseAssignmentIds.length
         ? await tx
@@ -357,8 +522,16 @@ export async function listLearnerCourseAssignments(input: {
       );
       visibleRows = rows.filter((item) => submittedIds.has(item.assignmentId));
     }
+    const seenAssignmentIds = new Set<string>();
+    visibleRows = visibleRows.filter((item) => {
+      if (seenAssignmentIds.has(item.assignmentId)) return false;
+      seenAssignmentIds.add(item.assignmentId);
+      return true;
+    });
 
     return {
+      courseVersionId: published.versionId,
+      isCurrentCourseVersion: published.isCurrentVersion,
       accessState: hasActiveAccess ? 'available' : 'historical',
       items: visibleRows.map((item) =>
         learnerAssignmentSummary(
@@ -428,8 +601,19 @@ async function loadAttachments(query: any, submissionIds: string[]) {
   if (!submissionIds.length) return result;
 
   const rows = await query
-    .select()
+    .select({
+      id: submissionAttachment.id,
+      submissionId: submissionAttachment.submissionId,
+      assetId: submissionAttachment.assetId,
+      originalName: submissionAttachment.originalName,
+      sizeBytes: submissionAttachment.sizeBytes,
+      createdAt: submissionAttachment.createdAt,
+      mimeType: mediaAsset.mimeType,
+      kind: mediaAsset.kind,
+      status: mediaAsset.status,
+    })
     .from(submissionAttachment)
+    .innerJoin(mediaAsset, eq(mediaAsset.id, submissionAttachment.assetId))
     .where(inArray(submissionAttachment.submissionId, submissionIds))
     .orderBy(asc(submissionAttachment.createdAt), asc(submissionAttachment.id));
   for (const row of rows) {
@@ -478,31 +662,113 @@ function isAttachmentUniqueConflict(error: unknown) {
   ]);
 }
 
+async function assertSubmissionMediaScope(
+  query: any,
+  input: {
+    assignmentId: string;
+    userId: string;
+    assets: any[];
+    now: Date;
+  }
+) {
+  const assignmentMediaIds = input.assets
+    .filter((asset) =>
+      asset.sourceKey.startsWith(`assignment-media/${input.userId}/`)
+    )
+    .map((asset) => asset.id);
+  if (!assignmentMediaIds.length) return;
+
+  const sessions = await query
+    .select({
+      assetId: mediaUploadSession.assetId,
+      actorId: mediaUploadSession.actorId,
+      scopeType: mediaUploadSession.scopeType,
+      scopeId: mediaUploadSession.scopeId,
+      status: mediaUploadSession.status,
+      expiresAt: mediaUploadSession.expiresAt,
+    })
+    .from(mediaUploadSession)
+    .where(
+      and(
+        inArray(mediaUploadSession.assetId, assignmentMediaIds),
+        eq(mediaUploadSession.scopeType, 'assignment')
+      )
+    );
+  const sessionByAssetId = new Map<
+    string,
+    { actorId: string; scopeId: string; status: string; expiresAt: Date }
+  >(
+    sessions.map(
+      (session: any) =>
+        [session.assetId, session] as [
+          string,
+          {
+            actorId: string;
+            scopeId: string;
+            status: string;
+            expiresAt: Date;
+          },
+        ]
+    )
+  );
+  for (const assetId of assignmentMediaIds) {
+    const session = sessionByAssetId.get(assetId);
+    if (
+      !session ||
+      session.actorId !== input.userId ||
+      session.scopeId !== input.assignmentId ||
+      session.status !== 'completed' ||
+      session.expiresAt <= input.now
+    ) {
+      throw submissionError(
+        'SUBMISSION_ATTACHMENT_INVALID',
+        '提交附件不属于当前用户或当前作业'
+      );
+    }
+  }
+}
+
 export async function createSubmission(input: {
   assignmentId: string;
   userId: string;
-  contentHtml: unknown;
-  attachmentAssetIds?: unknown;
+  courseVersionId?: string;
+  lessonId?: string;
+  contentDoc?: unknown;
+  contentHtml?: unknown;
+  documentSchemaVersion?: unknown;
   expectedAssignmentVersionId: unknown;
   auditContext?: SubmissionAuditContext;
 }) {
-  const contentHtml = assertSubmissionContent(input.contentHtml);
-  const attachmentAssetIds = assertAttachmentAssetIds(input.attachmentAssetIds);
+  const documentSchemaVersion = assertSubmissionDocumentSchemaVersion(
+    input.documentSchemaVersion
+  );
+  // Frozen spec §12: content_doc is the source of truth; legacy HTML clients
+  // are converted server-side into a safe paragraph projection.
+  const contentDoc =
+    input.contentDoc !== undefined && input.contentDoc !== null
+      ? assertSubmissionContentDoc(input.contentDoc)
+      : htmlToSubmissionDoc(assertSubmissionContent(input.contentHtml));
+  const contentHtml = serializeDocToHtml(contentDoc);
+  const mediaRefs = extractAssetReferences(contentDoc);
+  const uniqueAttachmentAssetIds = [
+    ...new Set(mediaRefs.map((ref) => ref.assetId)),
+  ];
 
   try {
     return await db().transaction(async (tx: any) => {
-      const context = await getAssignmentContext(tx, input.assignmentId);
+      const { context, hasActiveAccess } =
+        await resolveLearnerAssignmentContext(tx, input);
+      if (!context.isCurrentCourseVersion) {
+        throw submissionError(
+          'COURSE_VERSION_CHANGED',
+          '课程发布版本已变化，请刷新后重试'
+        );
+      }
       if (!context.isPublished) {
         throw submissionError('COURSE_NOT_PUBLISHED', '课程尚未发布');
       }
       if (context.accessPolicy === 'restricted') {
-        const hasAccess = await hasActiveCourseAccess(
-          input.userId,
-          context.courseId,
-          new Date(),
-          tx
-        );
-        if (!hasAccess) {
+        if (!hasActiveAccess) {
           throw submissionError(
             'COURSE_ACCESS_REQUIRED',
             '受限课程需要有效课程访问资格'
@@ -557,7 +823,6 @@ export async function createSubmission(input: {
       }
 
       const submittedAt = new Date();
-      const uniqueAttachmentAssetIds = [...new Set(attachmentAssetIds)];
       const assets = uniqueAttachmentAssetIds.length
         ? await tx
             .select()
@@ -569,29 +834,69 @@ export async function createSubmission(input: {
               )
             )
         : [];
-      if (assets.length !== uniqueAttachmentAssetIds.length) {
-        throw submissionError(
-          'SUBMISSION_ATTACHMENT_INVALID',
-          '提交附件不存在或已删除'
-        );
-      }
+      assertMediaReferences({
+        refs: mediaRefs,
+        assets,
+        learnerOwnerId: input.userId,
+        requireReady: true,
+      });
       for (const asset of assets) {
+        const assignmentMedia = asset.sourceKey.startsWith(
+          `assignment-media/${input.userId}/`
+        );
         if (
-          asset.kind !== 'attachment' ||
           asset.bucketClass !== 'private-business' ||
-          asset.status !== 'ready' ||
           asset.ownerUserId !== input.userId ||
-          !(asset.pendingExpiresAt instanceof Date) ||
-          asset.pendingExpiresAt <= submittedAt ||
-          !asset.sourceKey.startsWith(`attachments/${input.userId}/`)
+          !assignmentMedia
         ) {
           throw submissionError(
             'SUBMISSION_ATTACHMENT_INVALID',
-            '提交附件不是当前用户可用的已处理附件'
+            '提交附件不是当前用户可用的作业媒体'
+          );
+        }
+        const pendingExpiresAt = asset.pendingExpiresAt
+          ? new Date(asset.pendingExpiresAt)
+          : null;
+        if (
+          !pendingExpiresAt ||
+          !Number.isFinite(pendingExpiresAt.getTime()) ||
+          pendingExpiresAt <= submittedAt
+        ) {
+          throw submissionError(
+            'SUBMISSION_ATTACHMENT_INVALID',
+            '提交附件已绑定或已过期，请重新上传'
           );
         }
       }
-      assertSubmissionAttachmentLimits(attachmentAssetIds, assets);
+
+      await assertSubmissionMediaScope(tx, {
+        assignmentId: input.assignmentId,
+        userId: input.userId,
+        assets,
+        now: submittedAt,
+      });
+
+      if (assets.length) {
+        const claimedAssets = await tx
+          .update(mediaAsset)
+          .set({ pendingExpiresAt: null, updatedAt: submittedAt })
+          .where(
+            and(
+              inArray(mediaAsset.id, uniqueAttachmentAssetIds),
+              eq(mediaAsset.ownerUserId, input.userId),
+              eq(mediaAsset.status, 'ready'),
+              isNull(mediaAsset.deletedAt),
+              gt(mediaAsset.pendingExpiresAt, submittedAt)
+            )
+          )
+          .returning({ id: mediaAsset.id });
+        if (claimedAssets.length !== uniqueAttachmentAssetIds.length) {
+          throw submissionError(
+            'SUBMISSION_ATTACHMENT_INVALID',
+            '提交附件已被其他请求使用或已过期，请重新上传'
+          );
+        }
+      }
 
       const submissionId = getUuid();
       await tx.insert(submission).values({
@@ -600,6 +905,8 @@ export async function createSubmission(input: {
         userId: input.userId,
         attemptNo,
         contentHtml,
+        contentDoc,
+        documentSchemaVersion,
         assignmentVersionId: context.publishedVersionId,
         // Spec §6: late submissions are allowed and flagged immutably.
         isLate: Boolean(context.dueAt && submittedAt > context.dueAt),
@@ -612,15 +919,11 @@ export async function createSubmission(input: {
             id: getUuid(),
             submissionId,
             assetId: asset.id,
-            originalName: asset.title || asset.id,
+            originalName: asset.originalName || asset.title || asset.id,
             sizeBytes: asset.sizeBytes ?? 0,
             createdAt: submittedAt,
           }))
         );
-        await tx
-          .update(mediaAsset)
-          .set({ pendingExpiresAt: null, updatedAt: submittedAt })
-          .where(inArray(mediaAsset.id, uniqueAttachmentAssetIds));
       }
 
       await tx.insert(auditLog).values({
@@ -634,7 +937,8 @@ export async function createSubmission(input: {
           assignmentId: input.assignmentId,
           userId: input.userId,
           attemptNo,
-          attachmentAssetIds,
+          mediaRefs: mediaRefs.map((ref) => ref.assetId),
+          documentSchemaVersion,
         }),
         ip: input.auditContext?.ip || null,
         userAgent: input.auditContext?.userAgent || null,
@@ -696,6 +1000,12 @@ export async function listSubmissionsForLearner(input: {
             tx
           )
         : true;
+    await assertAssignmentLessonUnlocked(
+      tx,
+      input.userId,
+      context,
+      hasActiveAccess
+    );
     assertLearnerSubmissionReadAccess(
       context.accessPolicy,
       hasActiveAccess,
@@ -720,6 +1030,42 @@ export async function listSubmissionsForLearner(input: {
   });
 }
 
+/**
+ * Frozen spec §15: full submission detail for the grading page (content_doc,
+ * media attachments with MIME/status, latest review). Course-level permission
+ * is enforced by the route before this call.
+ */
+export async function getAdminSubmissionDetail(submissionId: string) {
+  return db().transaction(async (tx: any) => {
+    const [row] = await tx
+      .select({
+        id: submission.id,
+        assignmentId: submission.assignmentId,
+        assignmentVersionId: submission.assignmentVersionId,
+        courseId: assignment.courseId,
+        userId: submission.userId,
+        userName: user.name,
+        userEmail: user.email,
+        attemptNo: submission.attemptNo,
+        contentHtml: submission.contentHtml,
+        contentDoc: submission.contentDoc,
+        documentSchemaVersion: submission.documentSchemaVersion,
+        isLate: submission.isLate,
+        submittedAt: submission.submittedAt,
+      })
+      .from(submission)
+      .innerJoin(assignment, eq(assignment.id, submission.assignmentId))
+      .innerJoin(user, eq(user.id, submission.userId))
+      .where(eq(submission.id, submissionId))
+      .limit(1);
+    if (!row) {
+      throw submissionError('SUBMISSION_NOT_FOUND', '提交不存在');
+    }
+    const [hydrated] = await hydrateSubmissions(tx, [row]);
+    return hydrated;
+  });
+}
+
 export async function listSubmissionsForAdmin(input: {
   assignmentId: string;
   page: number;
@@ -735,9 +1081,12 @@ export async function listSubmissionsForAdmin(input: {
       .select({
         id: submission.id,
         assignmentId: submission.assignmentId,
+        assignmentVersionId: submission.assignmentVersionId,
         userId: submission.userId,
         attemptNo: submission.attemptNo,
         contentHtml: submission.contentHtml,
+        contentDoc: submission.contentDoc,
+        documentSchemaVersion: submission.documentSchemaVersion,
         submittedAt: submission.submittedAt,
         userName: user.name,
         userEmail: user.email,

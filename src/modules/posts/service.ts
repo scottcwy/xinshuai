@@ -8,6 +8,7 @@ export enum PostType {
   ARTICLE = 'article',
   PAGE = 'page',
   LOG = 'log',
+  AI_HOT = 'ai-hot',
 }
 
 export enum PostStatus {

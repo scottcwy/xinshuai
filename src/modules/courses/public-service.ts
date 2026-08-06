@@ -64,16 +64,21 @@ export async function listPublicCourses(options: {
   });
 }
 
-export async function getPublicCourse(courseId: string) {
+export async function getPublicCourse(
+  courseId: string,
+  courseVersionId?: string
+) {
   return db().transaction(async (tx: any) => {
-    const published = await loadPublishedCourseSnapshot(tx, courseId).catch(
-      (error) => {
-        if ((error as { code?: string })?.code === 'COURSE_NOT_PUBLISHED') {
-          throw publicCourseError('NOT_FOUND', '课程不存在');
-        }
-        throw error;
+    const published = await loadPublishedCourseSnapshot(
+      tx,
+      courseId,
+      courseVersionId
+    ).catch((error) => {
+      if ((error as { code?: string })?.code === 'COURSE_NOT_PUBLISHED') {
+        throw publicCourseError('NOT_FOUND', '课程不存在');
       }
-    );
+      throw error;
+    });
     const targetCourse = published.snapshot;
     const chapterSummaries: PublicCourseChapter[] = targetCourse.chapters.map(
       (item) => ({
@@ -89,6 +94,10 @@ export async function getPublicCourse(courseId: string) {
       })
     );
 
-    return toPublicCourseDetail(toSummary(targetCourse), chapterSummaries);
+    return {
+      ...toPublicCourseDetail(toSummary(targetCourse), chapterSummaries),
+      courseVersionId: published.versionId,
+      isCurrentCourseVersion: published.isCurrentVersion,
+    };
   });
 }

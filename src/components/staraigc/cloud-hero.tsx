@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 
-import { CloudDrift } from '@/components/visuals/cloud-drift';
+import {
+  CloudDrift,
+  type DriftVariant,
+} from '@/components/visuals/cloud-drift';
 
 type CloudHeroProps = {
   eyebrow: ReactNode;
@@ -12,6 +15,7 @@ type CloudHeroProps = {
   titleId: string;
   dataSection?: string;
   scrollLabel?: ReactNode;
+  variant?: DriftVariant;
 };
 
 export function CloudHero({
@@ -24,6 +28,7 @@ export function CloudHero({
   titleId,
   dataSection,
   scrollLabel = 'SCROLL TO DISCOVER',
+  variant = 'cloud',
 }: CloudHeroProps) {
   return (
     <section
@@ -51,7 +56,7 @@ export function CloudHero({
           </div>
         </div>
       </div>
-      <CloudDrift />
+      <CloudDrift variant={variant} />
     </section>
   );
 }

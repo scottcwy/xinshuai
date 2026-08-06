@@ -165,8 +165,9 @@ function parseApiMd(md) {
     const method = epMatch[1];
     let path = epMatch[2];
 
-    // Clean trailing backtick and strip query string (e.g. `?page=1&pageSize=20`)
-    path = path.replace(/`$/, '').replace(/\?.*$/, '');
+    // Clean trailing backtick and strip query strings, including the optional
+    // query notation used in API.md (e.g. `[?page=1&pageSize=20]`).
+    path = path.replace(/`$/, '').replace(/\[?\?.*?\]?$/, '');
 
     // Resolve status from context or defaults
     let effectiveStatus = sectionStatus;

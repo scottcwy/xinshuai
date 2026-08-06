@@ -56,46 +56,26 @@ test('learner course access grants accept only an optional whitelisted courseId'
   );
 });
 
-test('submission attachment limits reject duplicates and enforce 5 files and 200 MB', async () => {
-  const policy = await import('../../src/modules/submissions/policy.ts');
+test('submission media uses the shared assignment limits instead of a legacy 200 MB policy', async () => {
+  const submissionPolicy =
+    await import('../../src/modules/submissions/policy.ts');
+  const policy = await import('../../src/modules/assignments/policy.ts');
   const MB = 1024 * 1024;
-  const assets = (sizes) =>
-    sizes.map((sizeBytes, index) => ({ id: `asset-${index + 1}`, sizeBytes }));
-
-  assert.doesNotThrow(() =>
-    policy.assertSubmissionAttachmentLimits(
-      ['asset-1', 'asset-2', 'asset-3', 'asset-4', 'asset-5'],
-      assets([40 * MB, 40 * MB, 40 * MB, 40 * MB, 40 * MB])
-    )
-  );
+  assert.equal(submissionPolicy.assertSubmissionAttachmentLimits, undefined);
   assert.throws(
     () =>
-      policy.assertSubmissionAttachmentLimits(
-        ['asset-1', 'asset-1'],
-        [{ id: 'asset-1', sizeBytes: 1 }]
+      policy.assertMediaLimits(
+        [
+          { assetId: 'asset-1', nodeType: 'assetFile' },
+          { assetId: 'asset-2', nodeType: 'assetFile' },
+        ],
+        [
+          { id: 'asset-1', kind: 'attachment', sizeBytes: 30 * MB },
+          { id: 'asset-2', kind: 'attachment', sizeBytes: 20 * MB + 1 },
+        ]
       ),
     (error) =>
-      error?.code === 'SUBMISSION_ATTACHMENT_INVALID' &&
-      /\u91cd\u590d/.test(error.message)
-  );
-  assert.throws(
-    () =>
-      policy.assertSubmissionAttachmentLimits(
-        ['asset-1', 'asset-2', 'asset-3', 'asset-4', 'asset-5', 'asset-6'],
-        assets([1, 1, 1, 1, 1, 1])
-      ),
-    (error) =>
-      error?.code === 'SUBMISSION_ATTACHMENT_INVALID' && /5/.test(error.message)
-  );
-  assert.throws(
-    () =>
-      policy.assertSubmissionAttachmentLimits(
-        ['asset-1', 'asset-2'],
-        assets([100 * MB, 100 * MB + 1])
-      ),
-    (error) =>
-      error?.code === 'SUBMISSION_ATTACHMENT_INVALID' &&
-      /200 MB/.test(error.message)
+      error?.code === 'ASSIGNMENT_MEDIA_LIMIT' && /50 MB/.test(error.message)
   );
 });
 
@@ -108,27 +88,27 @@ test('submission attachment business validation runs after asset checks and befo
   );
   const section = service.slice(start, end);
   const assetQuery = section.indexOf('.from(mediaAsset)');
+  const mediaReferences = section.indexOf('assertMediaReferences({');
   const ownershipCheck = section.indexOf('asset.ownerUserId');
-  const pendingCheck = section.indexOf('asset.pendingExpiresAt');
-  const businessLimits = section.indexOf('assertSubmissionAttachmentLimits');
+  const prefixCheck = section.indexOf('assignment-media/${input.userId}');
   const submissionInsert = section.indexOf('tx.insert(submission)');
 
-  assert.ok(assetQuery >= 0, 'attachments must be queried in the transaction');
+  assert.ok(assetQuery >= 0, 'media assets must be queried in the transaction');
   assert.ok(
-    ownershipCheck > assetQuery,
-    'ownership must be checked after query'
+    mediaReferences > assetQuery,
+    'reference/type/limit validation must follow the asset query'
   );
   assert.ok(
-    pendingCheck > ownershipCheck,
-    'already-bound or expired pending attachments must be rejected'
+    ownershipCheck > mediaReferences,
+    'ownership must be checked after reference validation'
   );
   assert.ok(
-    businessLimits > pendingCheck,
-    'count, duplicate, and size checks must follow asset validation'
+    prefixCheck > mediaReferences,
+    'server-generated key prefixes must be enforced after reference validation'
   );
   assert.ok(
-    submissionInsert > businessLimits,
-    'submission insert must happen only after attachment limits pass'
+    submissionInsert > prefixCheck,
+    'submission insert must happen only after media checks pass'
   );
   assert.doesNotMatch(section, /SUBMISSION_ATTACHMENT_NOT_OWNED/);
   assert.ok(

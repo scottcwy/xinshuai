@@ -46,7 +46,7 @@
 
 ## 4. 媒体与学习
 
-当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。管理媒体上传（image/video）、附件上传、独立 Worker、媒体管理、HLS、播放与下载授权已实现，状态：`IMPLEMENTED`。学员资格 `courseId` 筛选、提交附件 5 个/200 MB 事务限制和本人批改历史接口已实现；playback 应用请求日志已脱敏，仓库外 Caddy/CDN 验收仍是生产阻断项。
+当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。管理媒体上传（image/video）、附件上传、独立 Worker、媒体管理、HLS、播放与下载授权已实现，状态：`IMPLEMENTED`。学员资格 `courseId` 筛选、提交媒体按作业版本统一执行视频 5 个/500 MB 与非视频 5 个/50 MB 的事务限制，本人批改历史接口已实现；playback 应用请求日志已脱敏，仓库外 Caddy/CDN 验收仍是生产阻断项。
 
 - `media_asset/media_job` 基础模型、入口元数据、三 Bucket Key policy、流式临时文件边界、ClamAV/FFprobe 适配接口、上传幂等/槽位租约、视频上传和租约 Worker、媒体管理 API、人工重试、HLS、公开案例播放和附件下载已实现并通过媒体契约测试，状态为 `IMPLEMENTED`。未绑定附件清理、软删除媒体 R2 补偿删除和 stale processing/Worker 心跳告警仍缺生产调度闭环。
 - 单码率 HLS、私有分片和短时播放授权。
@@ -69,7 +69,7 @@
 - 审计只读查询、审计导出自身留痕、告警读取和解决已 `VERIFIED`。
 - 当前筛选 CSV 只导出白名单字段，单次最多 10000 行，已加入公式注入防护。
 - 后端联调前置检查、可重复 PostgreSQL fixture seed、Cookie Session Smoke Test 和交接文档已 `IMPLEMENTED`；真实账号、邮件验证、本地 PostgreSQL 和 HTTP Smoke 仍需在联调环境执行。
-- 三 Bucket 容量阈值策略、80%/90% 告警判定、对象存储 ListObjects 采集和 PostgreSQL 快照已实现为内部运维命令；容量快照不通过 HTTP API 或 Dashboard 暴露，也不阻断上传。仓库中的采集命令仍是一次性进程，30 分钟调度和采集失败告警需要外部运维环境接线。
+- 三 Bucket 容量阈值策略、80%/90% 告警判定、对象存储 ListObjects 采集和 PostgreSQL 快照已实现为内部运维命令；V1 起容量快照由管理员系统状态监控只读展示（`/api/admin/operations/status`），不通过公开或教师可见接口暴露，也不阻断上传。仓库中的采集命令仍是一次性进程，30 分钟调度和采集失败告警需要外部运维环境接线。
 - 备份/恢复检查脚本、CI/CD quality gate、生产人工审批和回滚流程以 DEPLOYMENT.md 为准，仓库交付物已 `IMPLEMENTED`；Docker 镜像 workflow 的 PostgreSQL 构建参数、PR 不登录/不推送、不注入生产 Secret，且 `.dockerignore` 不纳入生产环境文件，已通过 `docker-build-contract.test.mjs` 验证为 `VERIFIED`。备份脚本仍是一次性命令，生产每日调度、失败告警邮件、Compose 运维编排和真实恢复证据仍需部署环境。
 - 直接依赖安全下限、兼容传递依赖 pin 和 `pnpm audit --audit-level=high` 门禁已 `VERIFIED`；当前审计仍可能报告 low/moderate 风险，必须持续跟踪。
 

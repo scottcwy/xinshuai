@@ -1,10 +1,14 @@
 import { z } from 'zod';
 
+import {
+  PORTFOLIO_CATEGORIES,
+  sortOrderInputSchema,
+} from './-content-editing-validation';
 import type { AdminPortfolioCase } from './-portfolio-types';
 import type { DashboardForm } from './courses/-course-detail-shared';
 
 export const PAGE_SIZE = 10;
-export const CATEGORIES = ['AI 工作流', '商业影像', 'AIGC 培训'] as const;
+export const CATEGORIES = PORTFOLIO_CATEGORIES;
 export type PortfolioCategory = (typeof CATEGORIES)[number];
 export type IsActiveFilter = 'all' | 'active' | 'inactive';
 
@@ -25,7 +29,7 @@ export interface PortfolioForm {
   videoAssetId: string;
   overview: string;
   sections: PortfolioFormSection[];
-  sortOrder: number;
+  sortOrder: string;
 }
 
 export const portfolioSchema = z.object({
@@ -47,7 +51,7 @@ export const portfolioSchema = z.object({
       })
     )
     .max(20),
-  sortOrder: z.number().int().min(0).max(100000),
+  sortOrder: sortOrderInputSchema,
 });
 
 export type PortfolioCaseForm = DashboardForm<
@@ -66,7 +70,7 @@ export const emptyForm: PortfolioForm = {
   videoAssetId: '',
   overview: '',
   sections: [],
-  sortOrder: 0,
+  sortOrder: '0',
 };
 
 export function toFormValue(item: AdminPortfolioCase): PortfolioForm {
@@ -85,7 +89,7 @@ export function toFormValue(item: AdminPortfolioCase): PortfolioForm {
       body: section.body ?? '',
       items: section.items ?? [],
     })),
-    sortOrder: item.sortOrder,
+    sortOrder: String(item.sortOrder),
   };
 }
 

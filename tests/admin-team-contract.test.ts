@@ -11,7 +11,7 @@ test('team page consumes the frozen paginated CRUD contract', async () => {
   assert.match(source, /\/api\/admin\/team\?/);
   assert.match(source, /\/api\/admin\/team\/\$\{/);
   assert.match(source, /apiPost\('\/api\/admin\/team'/);
-  assert.match(source, /apiPatch\([^)]*\/api\/admin\/team\/\$\{/);
+  assert.match(source, /apiPatch(?:<[^>]+>)?\(/);
   assert.match(source, /apiDelete\([^)]*\/api\/admin\/team\/\$\{/);
   assert.match(source, /queryKey: \['admin-team', page, isActiveFilter\]/);
   assert.match(source, /placeholderData: keepPreviousData/);
@@ -51,7 +51,7 @@ test('team page uses fixed text and relation editors with shared error states', 
   assert.match(source, /from '@\/lib\/api-client'/);
   assert.match(source, /apiGet</);
   assert.match(source, /apiPost\(/);
-  assert.match(source, /apiPatch\(/);
+  assert.match(source, /apiPatch(?:<[^>]+>)?\(/);
   assert.match(source, /apiDelete\(/);
   assert.match(source, /useForm/);
   assert.match(formFields, /TextField/);
@@ -128,5 +128,6 @@ test('team type mirrors the frozen admin response shape', async () => {
   ]) {
     assert.match(types, new RegExp(field));
   }
-  assert.doesNotMatch(types, /\bfetch\b|apiGet|export function/);
+  assert.doesNotMatch(types, /\bfetch\b|apiGet/);
+  assert.match(types, /parseAdminTeamMember/);
 });

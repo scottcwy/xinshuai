@@ -127,7 +127,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `PUT /api/admin/roles/:roleId/permissions`
 - `PUT /api/admin/users/:userId/roles`
 
-`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, currentPassword }`。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
+`PUT /api/admin/roles/:roleId/permissions` 请求体为 `{ permissionIds, currentPassword }`；`PUT /api/admin/users/:userId/roles` 请求体为 `{ roleIds, expectedRoleIds?, currentPassword }`。`expectedRoleIds` 是打开编辑表单时记录的有效角色 ID 集合；服务端在同一事务中锁定目标用户并比较当前有效角色集合，若已被其他操作修改则返回 `409 VERSION_CONFLICT`，避免陈旧表单覆盖其他管理员的授权。兼容旧客户端可省略该字段，省略时保持完整替换语义。角色删除、权限映射和用户角色替换都在服务层执行，不能由 Dashboard 绕过。V1 的角色权限 PUT 在事务内使用 last-write-wins 完整替换集合，撤销受影响用户 Session，并记录 `role.permissions_changed` 的 before/after 审计；Dashboard 成功后必须重新 GET，不新增 role version 字段。
 
 角色创建、修改和删除分别记录 `role.created`、`role.updated`、`role.deleted`；用户角色集合真实变化记录 `user.roles_changed`。审计只包含角色字段或角色 ID 集合等安全 before/after 数据；无状态变化的重复请求不重复写业务审计。
 
@@ -168,7 +168,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `learners: { total, activeLast30Days } | null`：在资格、学习进度、视频进度或提交事实中出现过的去重学员数，以及近 30 天产生学习、视频或提交活动的去重学员数，要求 `progress.read`。
 - `orders: { total, pending } | null`：线下课程订单总数和待确认数，只对具有 `course-orders.read` 的管理员返回。
 
-管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量是内部运维数据，不通过 Dashboard API 暴露。
+管理员读取全局事实；非管理员管理角色的待批改、课程和学员投影只统计其 `course_teacher` 绑定课程。存储容量是内部运维数据，不通过概览 API 暴露；管理员可在系统状态监控（见下）中只读查看容量快照。
 
 ### 管理端学员进度
 
@@ -346,7 +346,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `PATCH /api/admin/social-accounts/:accountId`
 - `DELETE /api/admin/social-accounts/:accountId`
 
-案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有 `kind=video` 资产；公开封面必须是 ready 的公开图片。
+案例写入字段固定为 `category, classification, title, client, completedMonth, lead, coverImageAssetId, videoAssetId, overview, sections, sortOrder, isActive`。`category` 只允许 `AI 工作流/商业影像/AIGC 培训`，`completedMonth` 使用 `YYYY-MM`；`sections` 最多 20 项，每项为 `{ title, body?, items? }`，items 最多 20 个纯文本。案例不接受富 HTML。公开视频必须是 ready 的私有课程 HLS 资产，其 source 与 manifest Key 必须归属同一资产；assignment 直传视频不能绑定。公开封面必须是 ready 的公开图片。
 
 团队成员写入字段固定为 `name, role, location, experience, education, honors, bio, experienceItems, portraitImageAssetId, portfolioCaseIds, sortOrder, isActive`。`experienceItems` 最多 20 项；`portfolioCaseIds` 最多 20 个且不可重复，只关联未删除案例。公开团队响应只内联当前 active 案例摘要，不直接公开裸媒体资产。
 
@@ -409,7 +409,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 `id, title, category, excerpt, coverAssetId, accessPolicy`；`accessPolicy` 只能为
 `free/restricted`。`coverAssetId` 仅为公开资源实体 ID，接口不返回 URL。
 
-`GET /api/public/courses/:courseId` 只返回已发布课程的公开介绍和目录摘要：
+`GET /api/public/courses/:courseId[?courseVersionId=:courseVersionId]` 只返回已发布课程的公开介绍和目录摘要。传入 `courseVersionId` 时，接口固定读取该课程的历史发布快照；版本不存在、归属其他课程或快照损坏时拒绝投影内容：
 
 ```json
 {
@@ -419,6 +419,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   "excerpt": "公开简介",
   "coverAssetId": null,
   "accessPolicy": "restricted",
+  "courseVersionId": "course-version-id",
   "chapters": [
     {
       "id": "chapter-id",
@@ -436,6 +437,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   ]
 }
 ```
+
+`courseVersionId` 是课程目录、课程小节和独立作业入口复用的发布版本锚点。
 
 目录摘要不包含小节描述、`contentHtml`、`assignmentId`、作业答案、`videoAssetId`、
 `accessDays`、永久媒体 URL、HLS 地址或播放 token。不存在、未发布或已软删除的课程统一返回
@@ -478,11 +481,11 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 无课程范围的全局 `GET/POST /api/admin/assignments` 已移除，作业只能通过课程作用域端点访问；作业本身的版本化契约见「作业、提交与批改」。章节和小节的 `PATCH` 通过 `sortOrder` 维护顺序，`DELETE` 为软删除；删除章节会在同一事务中软删除其有效小节。四个写请求都必须携带 `expectedDraftVersion`，冲突返回 `409 VERSION_CONFLICT`。
 
-小节专用的 `GET/PUT /api/admin/lessons/:lessonId/assignments` 已提供 M:N 整体替换接口；但当前课程详情的普通小节新增/编辑仍读写 legacy `lesson.assignmentId`，管理端尚未把 `assignmentIds[]` 作为唯一编辑来源。迁移完成前，不能把 legacy 字段描述成仅供数据库迁移使用。
+小节专用的 `GET/PUT /api/admin/lessons/:lessonId/assignments` 已提供 M:N 整体替换接口；GET 返回 `{ lessonId, assignmentIds, updatedAt }`，PUT 必须回传 GET 得到的 `expectedUpdatedAt`，服务端在同一事务中按该版本条件更新，版本已变化返回 `409 VERSION_CONFLICT`，避免并发整体替换丢更新。但当前课程详情的普通小节新增/编辑仍读写 legacy `lesson.assignmentId`，管理端尚未把 `assignmentIds[]` 作为唯一编辑来源。迁移完成前，不能把 legacy 字段描述成仅供数据库迁移使用。
 
 发布态课程的 PATCH、软删除、章节/小节新增、修改、删除和教师整体替换统一返回 `409 COURSE_PUBLISHED_IMMUTABLE`。`POST .../unpublish` 要求 `courses.publish` 和同源 Origin；草稿课程重复下架返回 `409 COURSE_NOT_PUBLISHED`。发布时在同一事务中写入递增 `versionNo` 的 `course_version` 快照、切换发布状态并记录审计；下架后修改并再次发布会产生新版本。`GET .../versions` 要求 `courses.read` 和课程对象范围，按版本号倒序返回历史快照。该模型不支持线上版本与并行编辑草稿同时存在；编辑必须先让课程从公开和学员读取中下架。
 
-发布课程要求结构有效；关联视频必须为 `ready`；需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
+发布课程要求结构有效；关联视频必须为真实对象已确认的 `ready` 课程 HLS 资产，且 source 与 manifest Key 必须归属同一资产；assignment 直传视频不能绑定到课程小节。需要人工批改的课程必须为 `restricted` 并至少绑定一名教师。课程更新、软删除、章节/小节新增与改删、教师替换、发布和下架均与业务写入在同一事务中记录 actor、before/after 和请求审计上下文。
 
 ## 学习与进度
 
@@ -536,6 +539,9 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
       "id": "chapter-id",
       "title": "章节标题",
       "sortOrder": 0,
+      "unlockDay": 1,
+      "unlockAt": "2026-08-03T16:00:00.000Z",
+      "unlockState": "unlocked",
       "lessons": [
         {
           "id": "lesson-id",
@@ -550,6 +556,8 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   ]
 }
 ```
+
+每章带 `unlockDay`（正整数，缺失/非法默认 1）、`unlockAt`（第 unlockDay 个有效授权自然日的北京时间零点，ISO 瞬时；不可达为 `null`）和 `unlockState: 'unlocked' | 'locked'`。锁定章的 `lessons` 只返回 `{ id, title }`，不返回 `description`、`assignmentIds`、`isRequired`、`sortOrder`；已解锁章返回完整小节。免费课程不参与解锁，`unlockState` 恒为 `unlocked`、`unlockAt` 为 `null`。解锁计算全部在服务端按 `Asia/Shanghai`（UTC+8）进行，禁用浏览器本地时间。
 
 `GET /api/me/lessons/:lessonId` 成功返回：
 
@@ -566,7 +574,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 }
 ```
 
-`assignments` 按当前发布快照中的 `lesson_assignment.sort_order` 返回；每项包含 `{ id, versionId, name, contentDoc, contentHtml, contentText, attachments }`。接口不得返回永久 R2 URL、HLS 地址或播放 token。接口要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求 `emailVerified=true`，关闭时 active 未验证用户也可访问。受限课程详情和小节内容仍要求有效资格。课程或小节软删除返回 `404 NOT_FOUND`，未发布课程返回 `409 COURSE_NOT_PUBLISHED`，历史受限课程内容读取返回 `403 COURSE_ACCESS_REQUIRED`。
+`assignments` 按当前发布快照中的 `lesson_assignment.sort_order` 返回；每项包含 `{ id, versionId, name, contentDoc, contentHtml, contentText, attachments }`。接口不得返回永久 R2 URL、HLS 地址或播放 token。接口要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求 `emailVerified=true`，关闭时 active 未验证用户也可访问。受限课程详情和小节内容仍要求有效资格。课程或小节软删除返回 `404 NOT_FOUND`，未发布课程返回 `409 COURSE_NOT_PUBLISHED`，历史受限课程内容读取返回 `403 COURSE_ACCESS_REQUIRED`；受限课程当前有效资格下，所属章节尚未按自然日解锁时，小节内容读取返回 `403 LESSON_LOCKED`。
 
 ### 学习进度
 
@@ -579,7 +587,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 }
 ```
 
-`completed` 为可选 boolean；`positionSeconds` 为可选非负整数秒。提交位置时，服务端从关联媒体资产读取 `durationSeconds`；已知时必须满足 `positionSeconds <= durationSeconds`，未知时只接受 `0`。`completed=true` 后不得被普通进度上报回退为 `false`。进度写入只允许当前用户自己的已发布课程，并在一个事务中更新相关进度记录。
+`completed` 为可选 boolean；`positionSeconds` 为可选非负整数秒。提交位置时，服务端从关联媒体资产读取 `durationSeconds`；已知时必须满足 `positionSeconds <= durationSeconds`，未知时只接受 `0`。`completed=true` 后不得被普通进度上报回退为 `false`。进度写入只允许当前用户自己的已发布课程，并在一个事务中更新相关进度记录。受限课程当前有效资格下，所属章节尚未解锁时返回 `403 LESSON_LOCKED`。
 
 成功返回：
 
@@ -618,7 +626,17 @@ token 有效期 10 分钟并绑定 `userId + lessonId + assetId`，不得作为 
 
 manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web 应用请求日志只记录 method 和不含 query 的 pathname，并将学员 manifest 路径固定规范化为 `/api/me/playback/[REDACTED]/manifest.m3u8`。应用日志、错误上报、反向代理和 CDN 不得记录原始 token、Cookie、manifest 内容或已签名分片 URL；仓库外的 access log 配置按 `DEPLOYMENT.md` 作为生产阻断项验收。
 
-错误码包括 `403 COURSE_ACCESS_REQUIRED`、`404 NOT_FOUND`、`409 COURSE_NOT_PUBLISHED`、`409 MEDIA_NOT_READY` 和 `400 PLAYBACK_TOKEN_INVALID`；过期、签名错误、用户不匹配或资源不匹配统一使用 `PLAYBACK_TOKEN_INVALID`，不得泄露 token 内容。
+错误码包括 `403 COURSE_ACCESS_REQUIRED`、`403 LESSON_LOCKED`、`404 NOT_FOUND`、`409 COURSE_NOT_PUBLISHED`、`409 MEDIA_NOT_READY` 和 `400 PLAYBACK_TOKEN_INVALID`；过期、签名错误、用户不匹配或资源不匹配统一使用 `PLAYBACK_TOKEN_INVALID`，不得泄露 token 内容。播放令牌签发时校验章节解锁状态；manifest 读取不逐次查库，依赖已签发 token 的既有校验。
+
+### 受限课程自然日解锁（方案 C）
+
+- 锚点 = 该用户该课程全部授权记录（含已撤销/已过期）中最早 `startsAt`；首次获得权限那天 = 第 1 天。授权行只更新不删除。
+- 进度 = 累计“授权有效自然日”：每张授权有效区间 `[startsAt, min(expiresAt, now, revokedAt))`，合并去重叠后按北京时间自然日去重累计 = `elapsedDays`。过期/撤销期间无授权的日子不计入（暂停），重购从暂停处继续。
+- 解锁判定：`unlockDay <= elapsedDays`。
+- 预计解锁日期：从锚点累计满第 `unlockDay` 个有效授权自然日的日期（北京时间零点）。
+- 时区固定 `Asia/Shanghai`（UTC+8），服务端计算，禁用浏览器本地时间；`unlockDay` 缺失/非法默认 1（存量快照兼容）。
+- `chapter.unlock_day` 默认 1 保证存量课程行为不变；章节编辑 UI 支持设置正整数 `unlockDay`，草稿→发布生效。
+- 服务端门禁统一返回 `403 LESSON_LOCKED`：小节详情、进度写入、播放令牌签发、课程作业列表（只列已解锁章节作业）、作业详情、提交读取/创建、作业附件访问、提交附件下载令牌。
 
 ## 课程访问资格
 
@@ -645,7 +663,7 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 
 ## 作业、提交与批改
 
-当前纵向切片状态：提交、附件、管理端批改、批改撤回、学员本人批改历史和教师作业版本化管理为 `IMPLEMENTED`。新建提交已在同一事务内拒绝重复附件、限制最多 5 个和总计 200 MB，并在绑定后清除资产 `pendingExpiresAt`。
+当前纵向切片状态：作业独立编辑页、学员提交（Tiptap `contentDoc`）、作业媒体（图片/PDF/附件 Node 流式上传、视频 COS 分片直传）、管理端批改、批改撤回、原作业版本只读页、统一待批改队列与管理员/教师/学员权限为 `IMPLEMENTED`。新建提交在同一事务内从正文提取媒体引用并强制数量/大小/归属/状态/课程权限，绑定后清除资产 `pendingExpiresAt`。
 
 - `POST /api/me/assignments/:assignmentId/submissions`
 - `GET /api/me/assignments/:assignmentId/submissions`
@@ -659,27 +677,42 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 - `GET/POST /api/admin/courses/:courseId/assignments`
 - `GET/PATCH/DELETE /api/admin/assignments/:assignmentId`
 - `GET /api/admin/assignments/:assignmentId/versions`
+- `GET /api/admin/assignments/:assignmentId/versions/:versionId`
 - `POST /api/admin/assignments/:assignmentId/publish`
 - `POST /api/admin/assignments/:assignmentId/versions/:versionId/restore`
 - `GET/PUT /api/admin/lessons/:lessonId/assignments`
+- `GET /api/admin/grading`（统一跨课程待批改队列）
+- `GET /api/admin/submissions/:submissionId`
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media`
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/video/authorize`
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/video/confirm`
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/video/cancel`
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/access`
+- `POST /api/me/assignments/:assignmentId/media`
+- `POST /api/me/assignments/:assignmentId/media/video/authorize`
+- `POST /api/me/assignments/:assignmentId/media/video/confirm`
+- `POST /api/me/assignments/:assignmentId/media/video/cancel`
+- `POST /api/me/assignments/:assignmentId/media/:assetId/access`
 
 ### 教师作业管理（课程作用域，版本化）
 
 Assignment 归属单一 Course。所有管理端作业端点通过 `requireCoursePermission` 同时校验全局权限（`assignments.read` / `assignments.write`）和课程对象范围：教师必须在 `course_teacher` 中绑定该课程，管理员覆盖全部课程。不存在无课程范围的全局作业列表。
 
-- 正文为受限 Tiptap JSON（`contentDoc`）：节点白名单 `doc/paragraph/heading/text/bulletList/orderedList/listItem/blockquote/codeBlock/hardBreak`，标记白名单 `bold/italic/strike/code/link`（link 仅 https）；序列化后最长 100000 字符、嵌套至多 20 层；作业名最长 200 字符。非法文档返回 `400 ASSIGNMENT_DOC_INVALID`。
+- 正文为受限 Tiptap JSON（`contentDoc`）：节点白名单 `doc/paragraph/heading/text/bulletList/orderedList/listItem/blockquote/codeBlock/hardBreak/table/tableRow/tableHeader/tableCell/assetImage/assetVideo/assetFile`，标记白名单 `bold/italic/strike/code/link`（link 仅 https）；序列化后最长 100000 字符、嵌套至多 20 层；作业名最长 200 字符。非法文档返回 `400 ASSIGNMENT_CONTENT_INVALID`。表格单元格只允许 `colspan/rowspan/colwidth/align` 白名单属性；资产节点只保存 `assetId` 与展示属性（alt/caption/align/width/label/displayMode），禁止 URL、对象 Key、Bucket 或 Base64。
 - 版本不可变：`POST` 创建作业和版本 1；`PATCH` 不改历史版本，而是复制出新草稿版本，必须携带 `expectedCurrentVersionId` 乐观锁，不匹配返回 `409 ASSIGNMENT_VERSION_CONFLICT`。
 - `POST …/publish` 将 `published_version_id` 指向当前版本（可带 `expectedCurrentVersionId`）；`POST …/versions/:versionId/restore` 把历史版本复制为新的当前草稿版本，不回写旧行。
-- 附件挂在版本上：`attachments` 为 image/video 媒体资产引用数组（只存 `asset_id`，可选 `title` ≤200 字符），每版本至多 20 个；资产必须可用，发布时必须全部 `ready`。
+- 媒体必须出现在正文具体位置；保存时服务端遍历规范化后的 `contentDoc`，按首次出现顺序提取并去重 `assetId`，同一资产使用不同节点类型时拒绝（客户端附件列表不是安全真源）。每版本/每次提交：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB（仅 MP4/WebM）；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB（仅 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV）。保存新版本时，用户所有的媒体必须来自当前作业、当前用户、未过期的 completed assignment 上传会话；已绑定媒体只可在同一作业的后续版本、发布和恢复中复用。保存、发布与提交前必须确认每个资产存在、`ready`、类型匹配且可被当前业务主体引用。
 - 调度字段 `availableFrom / dueAt / maxAttempts` 存于 assignment 行；`availableFrom` 不得晚于 `dueAt`。
-- 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds }`，`PUT` 以整体替换语义写入，只接受同课程作业。
+- 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds, updatedAt }`，`PUT` 以整体替换语义写入并必须携带 `expectedUpdatedAt`；版本冲突返回 `409 VERSION_CONFLICT`，只接受同课程作业。
 - 创建、修改、发布、恢复、删除和绑定变更均写审计。
 
-当前实现限制：作业 `publish` 只推进 Assignment 的 `publishedVersionId`，不会推进所属课程 `draftVersion` 或生成新的 `course_version`；已发布课程的学员读取仍以已有课程快照为准。跨课程绑定的写入校验已存在，但发布快照加载仍需补显式归属断言和 fail-closed 回归测试，详见 [Dashboard 后端阻塞清单](../dashboard/BACKEND-BLOCKERS.md)。
+当前实现限制：作业 `publish` 只推进 Assignment 的 `publishedVersionId`，不会推进所属课程 `draftVersion` 或生成新的 `course_version`；已发布课程的学员读取仍以已有课程快照为准。快照加载会校验课程版本、快照根、章节、小节、作业和作业版本的完整归属图；同一快照中同一作业的版本与调度事实必须一致。引用图损坏统一 fail closed 为 `500 COURSE_SNAPSHOT_INVALID`。
 
 ### 批改队列
 
-`GET /api/admin/assignments/:assignmentId/submissions` 支持可选 `?status=pending|reviewed|superseded|late`。携带 `status` 时返回事实推导队列：每位学员最新提交在无有效批改时为 `pending`，存在有效批改为 `reviewed`，更早且未批改的提交为 `superseded`（不新增状态表）；排序为未批改优先、`submittedAt` 升序。队列行包含 `status, isLate, contentHtml, attachments`。不携带 `status` 保持原有提交列表行为。非法 `status` 返回 `400 VALIDATION_ERROR`。
+`GET /api/admin/grading?status=pending|reviewed|superseded|late&page=&pageSize=&courseId=` 返回统一跨课程待批改队列（需要 `submissions.read`）：管理员覆盖全部课程，教师按 `course_teacher` 收敛课程范围；提供 `courseId` 时只返回该课程，且仍受当前用户的课程对象权限约束。状态为事实推导：每位学员最新提交在无有效批改时为 `pending`，存在有效批改为 `reviewed`，更早且未批改的提交为 `superseded`（不新增状态表）；默认 `pending`，排序为未批改优先、`submittedAt` 升序。队列行包含 `id, assignmentId, assignmentName, assignmentVersionId, courseId, courseTitle, userId, userName, userEmail, attemptNo, isLate, submittedAt, status`。非法 `status` 返回 `400 VALIDATION_ERROR`。Dashboard 待批改数量与队列使用同一派生条件。
+
+`GET /api/admin/assignments/:assignmentId/submissions` 保留按作业查询（支持 `?status=pending|reviewed|superseded|late`，语义同上）；不携带 `status` 时保持原有提交列表行为。
 
 学员批改历史端点状态：`IMPLEMENTED`。`GET /api/me/submissions/:submissionId/reviews` 只允许提交所有者读取，并保留资格失效后的本人历史读取语义。
 
@@ -687,17 +720,21 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 
 ```json
 {
-  "contentHtml": "<p>本次提交内容</p>",
-  "attachmentAssetIds": ["ready-attachment-asset-id"],
-  "expectedAssignmentVersionId": "published-assignment-version-id"
+  "contentDoc": { "type": "doc", "content": [] },
+  "documentSchemaVersion": 1,
+  "expectedAssignmentVersionId": "published-assignment-version-id",
+  "courseVersionId": "published-course-version-id",
+  "lessonId": "lesson-id"
 }
 ```
 
-- `contentHtml` 为必填非空字符串，服务端清洗后保存，最大 200000 字符。
-- `expectedAssignmentVersionId` 为必填字符串，必须等于当前课程发布快照绑定的作业版本；版本变化返回 `409 ASSIGNMENT_VERSION_CHANGED`，客户端必须保留正文和附件并刷新后重试。
-- `attachmentAssetIds` 可选，只能引用当前用户拥有、`kind=attachment`、私有业务 Bucket 且状态为 `ready` 的媒体资产。不存在、已删除、非本人、未 ready 或已绑定的附件统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。
-- 单次 submission 最多绑定 5 个附件，附件总大小不超过 200 MB；ID 不得重复。这三项业务限制在同一数据库事务内、完成资产所有权、ready 状态和 `sizeBytes` 查询之后、写入 `submission` 之前校验。重复、超过 5 个或超过 200 MB 均返回 `400 SUBMISSION_ATTACHMENT_INVALID`，message 分别包含“重复”、“最多 5 个”或“不得超过 200 MB”。附件必须仍处于未绑定状态，创建 submission 时写入 `submission`、绑定 `submission_attachment` 并清除 pending 到期时间，不复制或移动 R2 对象。单文件 50 MB 和每用户未绑定附件 10 个/500 MB 仍是上传阶段的独立限制。
-- 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, assignmentVersionId, userId, attemptNo, contentHtml, isLate, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, createdAt`。
+- `contentDoc` 为必填受限 Tiptap JSON（与作业正文同一白名单：文本、表格、资产节点），服务端校验后保存并作为提交正文真源；旧 HTML 客户端由服务端转换为安全段落投影写入 `contentHtml` 兼容列。
+- `documentSchemaVersion` 可选，缺省 1。
+- `expectedAssignmentVersionId` 为必填字符串，必须等于当前课程发布快照绑定的作业版本；版本变化返回 `409 ASSIGNMENT_VERSION_CHANGED`，客户端必须保留正文和已完成上传并刷新后重试。
+- `courseVersionId` 和 `lessonId` 可选，但页面内提交必须原样透传读取时的版本与小节上下文；字段一旦出现必须为非空字符串。历史课程版本可读但不能创建新提交，返回 `409 COURSE_VERSION_CHANGED`。
+- 服务端从 `contentDoc` 提取媒体引用（客户端不传附件列表），只能引用当前用户拥有、私有业务 Bucket、状态 `ready` 且 Key 位于 `assignment-media/{userId}/` 的资产；对应上传会话必须属于当前作业、状态为 `completed` 且未过期。遗留 `attachments/{userId}/` 资产不具备作业 scope，不能绑定提交。不存在、已删除、非本人、未 ready、跨作业、已过期或已绑定的资产统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。旧版请求体携带非空 `attachmentAssetIds` 会显式返回 `400 SUBMISSION_ATTACHMENT_INVALID`，不会静默丢弃。
+- 视频与图片/附件数量、单个与合计大小限制与作业版本相同（视频 5/500 MB/500 MB；非视频 5/50 MB/50 MB）。同一资产使用不同节点类型时拒绝；同类型重复节点按首次出现去重。业务限制、资产 pending 认领、`submission` 和 `submission_attachment` 写入处于同一数据库事务；认领失败时提交整体回滚，不复制或移动对象。
+- 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, assignmentVersionId, userId, attemptNo, contentHtml, contentDoc, documentSchemaVersion, isLate, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, mimeType, kind, status, createdAt`（来自 `media_asset`，不靠扩展名猜测）。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
 
 `GET /api/me/assignments/:assignmentId` 返回当前用户可读的作业摘要：
@@ -705,6 +742,8 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 ```json
 {
   "courseId": "course-id",
+  "courseVersionId": "published-course-version-id",
+  "isCurrentCourseVersion": true,
   "lessonId": "lesson-id",
   "lessonTitle": "小节标题",
   "accessState": "available",
@@ -720,9 +759,11 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 }
 ```
 
-`accessState` 只允许 `available/historical`。免费课程或有效 restricted 资格返回 `available`；restricted 资格失效后，只有作业存在本人历史提交时返回 `historical`，否则返回 `403 COURSE_ACCESS_REQUIRED`。接口不返回他人提交或管理字段。
+`GET /api/me/assignments/:assignmentId` 接受可选 `courseVersionId` 和 `lessonId` query。`courseVersionId` 锁定作业正文所属的不可变课程快照，`lessonId` 锁定多小节绑定中的入口；不提供 `lessonId` 时，有效 restricted 资格会选择第一个已解锁绑定。响应的 `courseVersionId` 和 `lessonId` 必须继续用于页面链接和提交。
 
-`GET /api/me/courses/:courseId/assignments` 返回 `{ accessState, items }`，`items` 元素与上述作业摘要相同。当前实现按发布快照中的小节绑定展开；同一作业绑定多个小节时会按绑定重复返回，并保留各绑定的 `lessonId/lessonTitle`。有效访问返回全部绑定行；historical 访问只返回当前用户已有提交对应的绑定行，用于资格失效后发现历史提交和批改。课程级去重/分组语义尚未冻结，见 [Dashboard 后端阻塞清单](../dashboard/BACKEND-BLOCKERS.md)。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
+`accessState` 只允许 `available/historical`。免费课程或有效 restricted 资格返回 `available`；restricted 资格失效后，只有作业存在本人历史提交时返回 `historical`，否则返回 `403 COURSE_ACCESS_REQUIRED`。`isCurrentCourseVersion=false` 表示正文来自历史快照，页面只读。历史快照只决定展示内容，授权始终使用当前发布版本的 `accessPolicy`，不允许通过旧快照绕过当前课程权限。接口不返回他人提交或管理字段。
+
+`GET /api/me/courses/:courseId/assignments` 接受可选 `courseVersionId`，返回 `{ courseVersionId, isCurrentCourseVersion, accessState, items }`，`items` 元素与上述作业摘要相同。有效访问先过滤已解锁章节，historical 访问先过滤当前用户已有提交的作业，然后按 `assignmentId` 去重；因此同一作业绑定多个小节时只返回一项，并稳定保留第一个可见绑定的 `lessonId/lessonTitle`。作业详情、提交读取/创建、作业附件访问和提交附件下载令牌在“有效资格 + 章节未解锁”时返回 `403 LESSON_LOCKED`；历史提交仍可读。该接口不改变公开课程目录不返回 `assignmentId` 的契约。
 
 `GET /api/me/submissions/:submissionId/reviews?page=1&pageSize=20` 要求 active Cookie Session，只允许 `submission.userId` 等于当前 Session 用户。他人 submission 统一按 `404 SUBMISSION_NOT_FOUND` 处理，不复用 `/api/admin` 权限门禁。有效 restricted 资格时可读；资格失效或撤销后，该 submission 本身作为本人历史提交，仍可读完整批改历史。接口使用通用分页 envelope，按 `createdAt DESC, id DESC` 排序，元素字段固定为 `id, submissionId, reviewerId, reviewerName, grade, feedback, createdAt, invalidatedAt`；已撤回的批改不会出现在学员端列表（响应形状保留 `invalidatedAt` 字段，恒为 `null`）。不返回教师邮箱、内部角色、权限或其他管理字段。
 
@@ -741,6 +782,20 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - 批改者必须拥有 `submissions.review`，并通过课程对象级 `course_teacher` 校验；管理员可管理全部课程。
 - `free` 课程禁止人工批改，返回 `FREE_COURSE_REVIEW_FORBIDDEN`；`restricted` 课程的新提交必须有有效课程访问资格，否则返回 `403 COURSE_ACCESS_REQUIRED`。资格流水由独立的 `course_access_grant` 生命周期维护，不能用通用订单或标签替代。
 - 未认证返回 `401`，无对象权限返回 `403`，资源不存在返回 `404`，不可接受的课程状态返回 `409`。
+
+### 作业媒体上传与访问
+
+作业媒体分两类通道（frozen spec §9/§10）：
+
+- 非视频（图片、PDF、普通附件）：浏览器 `multipart/form-data` 上传到 `POST /api/admin/courses/:courseId/assignments/:assignmentId/media`（管理端，需要 `assignments.write` + 课程对象权限）或 `POST /api/me/assignments/:assignmentId/media`（学员端，需要已发布作业、有效资格且未到开放时间）。服务端流式落盘校验真实 MIME、ClamAV、扩展名与大小，写入 `media_asset`（`private-business`，Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`），创建 `media_upload_session(completed)` 并返回 `{ asset: { id, kind, originalName, mimeType, sizeBytes, status } }`。客户端只有在 `kind`、`mimeType` 与 `status=ready` 一致时才将上传项标记为成功。
+- 视频（MP4/WebM）：严格走 COS 分片直传，Node 不接收视频字节、不保存视频临时文件。流程：`POST …/media/video/authorize`（请求体 `{ filename, mimeType, sizeBytes }`）→ 服务端校验登录、业务权限、扩展名/MIME/声明大小与业务归属、`COS_BUCKET/COS_REGION` 及私有 Bucket 一致性，先签发仅绑定该 Bucket + 该 Key 的短期 STS 临时凭据（默认 2 小时，不暴露永久 SecretId/SecretKey），STS 成功后才创建 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回 `503 COS_STS_UNAVAILABLE`，不写入上传会话或资产。授权时服务端断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；浏览器用腾讯 COS 官方 SDK 分片上传（建议 8 MB 分片、并发 3，SDK 可刷新凭据）；上传完成 `POST …/media/video/confirm`（`{ sessionId }`）→ 服务端对预期 Key 执行 HEAD，核对存在、大小与 Content-Type 后把资产置为 `ready`、会话置为 `completed`；HEAD、大小或 MIME 不匹配时会话置为 `failed/expired`，资产置为 `failed` 并软删除，不能返回成功。失败或取消 `POST …/media/video/cancel`（`{ sessionId, reason? }`）会终止会话、软删除预留资产并尝试删除 COS 源对象，删除失败由 Worker 每日清理重试。授权、确认、取消都写审计，审计不含文件内容或临时 URL。
+- 同一作业作用域上传额度：视频与图片/附件各最多 5 个在途/已完成会话；最终数量与大小在保存/提交时从正文引用再次校验。
+
+媒体读取：`POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/access`（`assignments.read` + 课程对象权限）与 `POST /api/me/assignments/:assignmentId/media/:assetId/access`（学员本人资格 + 发布版本/本人提交引用）返回 `{ url, disposition, expiresAt, mimeType, kind }`，签名 URL 默认 10 分钟、可请求 `{ disposition: "download" }`；不写入数据库、日志或正文。批改页与学员提交页的内嵌播放使用原生 `<video controls playsInline preload="metadata">` + 短期 inline URL；播放失败保留下载兜底，不接入转码。
+
+原作业版本：`GET /api/admin/assignments/:assignmentId/versions/:versionId`（`assignments.read` + 课程对象权限）返回只读版本（`name, versionNo, contentDoc, changeNote, attachments(含 media_asset 元数据), createdAt`），供批改页新标签打开。`GET /api/admin/submissions/:submissionId`（`submissions.read` + 课程对象权限）返回提交详情（含 `contentDoc, documentSchemaVersion, attachments, latestReview`）。
+
+媒体删除：管理媒体删除继续返回 `409 RESOURCE_IN_USE`，引用检查已覆盖 `assignment_version_attachment`（草稿/发布/历史版本）与 `submission_attachment`。未绑定且过期的作业媒体由 media worker 每日自动清理（软删除并尽力删除对象，幂等、可重试、失败可观测），不依赖外部 cron。
 
 ## 线下课程订单
 
@@ -797,7 +852,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 `POST /api/admin/media-assets` 需要 `media.write`、同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data`，字段固定为 `file, kind, title`。`kind` 只允许 `image/video`，`title` trim 后为 `1..200` 字符并拒绝控制字符和 HTML 标签；客户端不得提交 Bucket、对象 Key、状态、创建者或 MIME 探测结果。
 
 - `image` 只允许 JPEG、PNG、GIF、WebP，最大 10 MB，服务端固定写入 `public-assets`。扫描和 R2 写入成功后同步成为 `ready`，返回 HTTP `201`。
-- `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。
+- `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。每次 Worker 尝试写入包含 `jobId + attempt` 的独立 HLS generation；只有 GET 远端 manifest 并确认源对象、manifest 和其引用的全部分片后才转为 `ready`。
 - 所有文件流式写入临时文件并同步计算 SHA-256，禁止完整读入内存。ClamAV 不可用或超时统一 fail closed，不上传 R2、不创建可用资产。
 - V1 全局最多同时接收 1 个视频上传，图片和附件合计最多 4 个；槽位使用 PostgreSQL 带过期时间的租约。超限返回 `429 MEDIA_UPLOAD_BUSY` 和 `Retry-After`。
 - 视频开始接收前必须确认临时卷可用空间不少于请求体大小加 8 GB；不足返回 `503 MEDIA_TEMP_STORAGE_UNAVAILABLE`。
@@ -849,13 +904,13 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `GET /api/admin/media-assets` 需要 `media.read`，支持 `page, pageSize, kind=image|video, status=processing|ready|failed, createdBy`，按 `createdAt DESC, id DESC` 排序。管理员可读取全部；教师只能读取自己创建的资产，以及当前负责课程已引用资产的只读元数据。列表元素与上传响应中的 asset 字段一致。
 
-`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。无引用时先软删除并写 `media.asset_deleted` 审计；R2 删除 helper 已存在，但可重试清理任务和 scheduler 尚未在仓库内接线。
+`GET /api/admin/media-assets/:assetId` 使用相同对象级权限。课程转码视频在返回详情前会重新确认真实 HLS 对象；确认对象缺失或 manifest 非法时返回 `status=failed`、错误原因和可重试任务历史，不继续返回 `ready`。临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE`，不把资产误降为 `failed`。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。删除与重试先锁定同一资产行，软删除资产不得留下 active job。无引用时先软删除并写 `media.asset_deleted` 审计，再同步删除 source 与该资产完整 HLS 前缀；对象清理失败返回 `503 MEDIA_STORAGE_CLEANUP_FAILED` 并写 critical 告警，重复 DELETE 会幂等重试，Worker 也会每日重试软删除资产的对象清理。
 
 `GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
 
-`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing 并创建新的 pending job，不覆盖旧 job。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计。
+`GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing、清空旧 `manifest_key` 并创建新的 pending replacement job，不覆盖旧 job。旧 generation 由原 job 历史和路径可追踪，资产删除时按完整 HLS 前缀清理。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计，快速重复请求不会创建重复任务。
 
-`POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查。
+`POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许真实 HLS 对象完整的 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`；processing/failed 或确认对象缺失统一返回 `409 MEDIA_NOT_READY`，不签发无效播放结果。确认性对象损坏会把资产和追加的失败任务历史一并收敛为 `failed`；临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE` 且不修改资产状态。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查；学员和公开案例播放接口执行相同的真实对象确认，已软删除资产不能签发或读取播放结果。
 
 ### 学员附件
 
@@ -865,7 +920,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - 历史版本附件：只有当前用户存在绑定同一 `assignmentVersionId` 的历史提交时可访问，资格失效后仍保留该历史读取语义。
 - 草稿版本、他人提交和不属于当前发布课程的附件统一拒绝；不得返回永久 R2 URL，也不得提供裸 `media_asset` 查询/下载接口。
 
-`POST /api/me/attachments` 要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP、PDF、MP4 和 WebM，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。视频作为提交附件原文件保存，不进入课程视频转码链路。成功返回 HTTP `201`：
+`POST /api/me/attachments` 是遗留的用户私有附件上传端点。它要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP、PDF、MP4 和 WebM，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。该端点不建立 assignment scope，其资产不能绑定作业版本或提交；作业编辑器必须使用 `/api/me/assignments/:assignmentId/media`。成功返回 HTTP `201`：
 
 ```json
 {
@@ -878,17 +933,20 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 }
 ```
 
-附件资产记录 `ownerUserId`，上传后先处于未绑定状态。每名用户同时最多 10 个未绑定附件且总计不超过 500 MB，滚动 1 小时最多发起 20 次上传，失败尝试也计数；超限分别返回 `409 ATTACHMENT_PENDING_LIMIT` 或 `429 ATTACHMENT_RATE_LIMITED`。24 小时未绑定附件由目标清理任务软删除并清除 R2 对象，但当前 pending sweep 尚未接线。幂等语义与管理媒体上传一致。
+附件资产记录 `ownerUserId`，上传后先处于未绑定状态。每名用户同时最多 10 个未绑定附件且总计不超过 500 MB，滚动 1 小时最多发起 20 次上传，失败尝试也计数；超限分别返回 `409 ATTACHMENT_PENDING_LIMIT` 或 `429 ATTACHMENT_RATE_LIMITED`。清理 service 会对超过 24 小时且未被引用的遗留附件执行数据库软删除和对象删除；生产调度仍由外部 scheduler 负责。幂等语义与管理媒体上传一致。
 
 `POST /api/me/submission-attachments/:attachmentId/download-token` 和 `POST /api/admin/submission-attachments/:attachmentId/download-token` 请求体为空，成功返回 `{ downloadUrl, expiresAt }`，R2 URL 有效期 10 分钟并设置安全的下载文件名。`/api/me` 只允许 submission 所有者下载，资格结束后仍按历史提交读取语义允许；`/api/admin` 需要 `submissions.read`，管理员可全局访问，教师必须仍负责对应课程。不得提供裸 `media_asset` 通用下载接口。
 
 ### 上传和播放错误
 
-- `400`：`MEDIA_KIND_INVALID, MEDIA_TITLE_INVALID, MEDIA_MIME_MISMATCH, MEDIA_MIME_UNKNOWN, MEDIA_VIDEO_STREAM_MISSING, MEDIA_DURATION_INVALID, PLAYBACK_TOKEN_INVALID`。
+- `400`：`MEDIA_KIND_INVALID, MEDIA_TITLE_INVALID, MEDIA_MIME_MISMATCH, MEDIA_MIME_UNKNOWN, MEDIA_VIDEO_STREAM_MISSING, MEDIA_DURATION_INVALID, PLAYBACK_TOKEN_INVALID, ASSIGNMENT_MEDIA_INVALID, ASSIGNMENT_MEDIA_LIMIT, ASSIGNMENT_UPLOAD_SESSION_INVALID`。
+- `403`：`ASSIGNMENT_MEDIA_FORBIDDEN`。
+- `409`：`ASSIGNMENT_MEDIA_NOT_READY, ASSIGNMENT_UPLOAD_SESSION_EXPIRED, ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH`。
 - `413`：`MEDIA_SIZE_LIMIT`。
 - `422`：`MEDIA_MALWARE_DETECTED`。
 - `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
-- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE`。
+- `500`：`ASSIGNMENT_UPLOAD_SESSION_CREATE_FAILED`。
+- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_STORAGE_CLEANUP_FAILED, MEDIA_FFPROBE_UNAVAILABLE, COS_STS_UNAVAILABLE`。
 - `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
@@ -926,4 +984,23 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ### 对象存储容量运维
 
-生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过 HTTP API 或 Dashboard 暴露，也不作为媒体上传前置条件。
+生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过公开或教师可见接口暴露，仅由管理员系统状态监控接口 `GET /api/admin/operations/status` 只读展示最近一条，不作为媒体上传前置条件。
+
+### 系统状态监控
+
+`GET /api/admin/operations/status` 与 `GET /api/admin/operations/media` 状态：`FROZEN / IMPLEMENTED`（V1 只含真实项目数据）。两个接口都要求权限码 `operations.read`，并强制调用者拥有真实 `admin` 系统角色（`requireAdminPermission`，先过管理角色门禁再按权限码鉴权，最后确认系统 admin 角色）；教师、学员和仅有自定义角色附加权限的账号均不可访问。响应设置 `Cache-Control: no-store`，监控数据不得进入浏览器缓存。
+
+- `status` 返回 `{ collectedAt, app, database, media, worker, capacity, alerts }` 六个独立分区；每个分区固定包含 `ok, source, collectedAt`，失败分区包含 `error`，需要时效的分区包含 `stale`。任一数据源失败不影响其他分区，禁止用假值填充失败分区。
+  - `app`：`alive`（处理请求即存活）、`ready`（镜像 `/health/ready` 检查：`AUTH_SECRET`、媒体临时目录可写、数据库探测）、`readyIssues`、`version`（`BUILD_REVISION`）、`nodeVersion`、`startedAt` 与 `uptimeSeconds`（进程启动时间与运行时长）。
+  - `database`：`connected`、`probeMs`（真实连接探测耗时）、`currentConnections`（PostgreSQL `pg_stat_activity` / MySQL `Threads_connected`）、`maxConnections`（`SHOW max_connections` / `@@max_connections`）、`poolLimit`（应用 `DB_MAX_CONNECTIONS`）；统计查询失败时对应字段为 `null` 并附 `connectionStatsUnavailable` 原因，不以单次 `SELECT 1` 冒充完整数据库监控。
+  - `media`：`media_job` 全量状态计数与最近 24 小时计数（pending/running/succeeded/failed）、`stuckCount`（running 且租约已过期）、`failedCount`。
+  - `worker`：`worker_heartbeat` 最近一条 `workerName/workerId/lastSeenAt/stale`，心跳 90 秒未更新判为过期。
+  - `capacity`：`storage_capacity_snapshot` 最近一条分桶字节、业务/总量与占比、`remainingBytes`（预算总量 - 已用总量）与 `remainingRatio`（1 - 总量占比），1 小时未采集判为过期；尚无快照时 `remainingBytes/remainingRatio` 为 `null`，仍返回 `reason` 不报错。
+  - `alerts`：`system_alert` 未解决总数与按严重级计数、最近 5 条未解决告警（`id/type/severity/message/detectedAt`）。
+- `media` 返回 `{ collectedAt, source, statusCounts, last24h, stuckJobs, failedJobs }`；`stuckJobs` 为 running 且租约已过期任务（最多 20 条），`failedJobs` 为最近失败任务（最多 20 条），均不暴露 `leaseOwner`。
+
+### AI Hot RSS 同步与公开读取
+
+`pnpm ai-hot:sync` 从 `https://aihot.virxact.com/feed.xml`（可用 `AI_HOT_RSS_URL` 覆盖）拉取 AI Hot RSS，解析 title/description/link/image/发布日期后写入现有 `post` 表（不新增表、不迁移）：`type='ai-hot'`、`status='published'`、`slug='ai-hot-' + md5(link)`（确定性判重，重复运行幂等跳过）、`createdAt/updatedAt` 用条目发布日期、`categories` 复用为原文链接（仅 ai-hot 类型使用）、`content` 存原始 HTML 摘要。写入者为现有系统 admin 账号（`user_role` + `role` 查首个 admin，不硬编码 uuid）；找不到 admin、网络/解析失败或条目为空时打印明确错误并以非零退出码结束，不写入任何数据、不影响已有数据。
+
+`GET /api/public/ai-hot-post`：公开读取最新一条已发布 ai-hot 资讯，返回冻结契约 `{ id, title, description, publishedAt, url }`（`publishedAt` 为条目发布日期 ISO，`url` 为原文链接）；无数据或最新一条未发布时返回 `404 NOT_FOUND`，响应带 `PUBLIC_CONTENT_CACHE_HEADERS` 公共缓存头，无需登录、无管理权限要求。

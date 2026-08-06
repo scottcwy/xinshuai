@@ -12,8 +12,9 @@ import {
 import { createServerFn } from '@tanstack/react-start';
 import { ThemeProvider } from 'next-themes';
 
+import { useSession } from '@/core/auth/client';
 import { envConfigs } from '@/config';
-import { getQueryClient } from '@/lib/query-client';
+import { authQueryScope, getQueryClient } from '@/lib/query-client';
 import { getLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
 import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { Plausible } from '@/components/analytics/plausible';
@@ -106,9 +107,11 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const analytics = Route.useLoaderData();
+  const { data: session, isPending: sessionPending } = useSession();
+  const queryScope = authQueryScope(session?.user?.id, sessionPending);
 
   return (
-    <QueryClientProvider client={getQueryClient()}>
+    <QueryClientProvider client={getQueryClient(queryScope)} key={queryScope}>
       <ThemeProvider
         attribute="class"
         defaultTheme="system"

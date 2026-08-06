@@ -69,16 +69,21 @@ function scopedCondition(
   return inArray(column, courseIds);
 }
 
-function aliasScope(alias: SQL, courseIds: string[], isAdmin: boolean) {
+function aliasScope(
+  alias: SQL,
+  columnName: 'id' | 'course_id',
+  courseIds: string[],
+  isAdmin: boolean
+) {
   if (isAdmin) return sql``;
   if (courseIds.length === 0) return sql`AND 1 = 0`;
-  return sql`AND ${alias}.course_id IN (${sql.join(
+  return sql`AND ${alias}.${sql.raw(columnName)} IN (${sql.join(
     courseIds.map((courseId) => sql`${courseId}`),
     sql`, `
   )})`;
 }
 
-async function getManagedCourseIds(userId: string, isAdmin: boolean) {
+export async function getManagedCourseIds(userId: string, isAdmin: boolean) {
   if (isAdmin) return [];
   const rows = await db()
     .select({ courseId: courseTeacher.courseId })
@@ -145,9 +150,19 @@ async function getLearnerSummary(
   isAdmin: boolean,
   now: Date
 ) {
-  const accessScope = aliasScope(sql.raw('cag'), courseIds, isAdmin);
-  const lessonScope = aliasScope(sql.raw('c'), courseIds, isAdmin);
-  const submissionScope = aliasScope(sql.raw('a'), courseIds, isAdmin);
+  const accessScope = aliasScope(
+    sql.raw('cag'),
+    'course_id',
+    courseIds,
+    isAdmin
+  );
+  const lessonScope = aliasScope(sql.raw('c'), 'id', courseIds, isAdmin);
+  const submissionScope = aliasScope(
+    sql.raw('a'),
+    'course_id',
+    courseIds,
+    isAdmin
+  );
   const activeSince = dashboardActiveSince(now);
   const hasLearnerFact = sql`EXISTS (
         SELECT 1 FROM ${courseAccessGrant} cag

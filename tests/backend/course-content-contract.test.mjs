@@ -78,12 +78,47 @@ test('course publish requires every linked media asset to be ready', async () =>
   );
 });
 
-test('course publish reads ready media assets from the database', async () => {
+test('course publish verifies linked ready media assets against HLS storage', async () => {
   const service = await read('src/modules/courses/content-service.ts');
   assert.match(service, /mediaAsset/);
   assert.match(service, /areLinkedMediaAssetsReady/);
   assert.match(service, /eq\(mediaAsset\.status, ['"]ready['"]\)/);
   assert.match(service, /isNull\(mediaAsset\.deletedAt\)/);
+  assert.match(service, /reconcileReadyVideoAsset/);
+  assert.match(service, /isManagedHlsAssetKeySet/);
+});
+
+test('course lesson writes reject non-HLS ready video assets', async () => {
+  const service = await read('src/modules/courses/content-service.ts');
+  const createBody = service.slice(
+    service.indexOf('export async function createLesson'),
+    service.indexOf('export async function updateLesson')
+  );
+  const updateBody = service.slice(
+    service.indexOf('export async function updateLesson'),
+    service.indexOf('export async function softDeleteLesson')
+  );
+
+  assert.match(createBody, /assertCourseVideoAsset/);
+  assert.match(updateBody, /assertCourseVideoAsset/);
+});
+
+test('course publish reconciles storage before opening its publishing transaction', async () => {
+  const service = await read('src/modules/courses/content-service.ts');
+  const publishBody = service.slice(
+    service.indexOf('export async function publishCourse'),
+    service.indexOf('export async function unpublishCourse')
+  );
+  const reconciliation = publishBody.indexOf(
+    'await reconcileCourseReadyVideoAssets(input.courseId)'
+  );
+  const transaction = publishBody.indexOf('return db().transaction');
+
+  assert.ok(reconciliation >= 0, 'course media must be reconciled');
+  assert.ok(
+    reconciliation < transaction,
+    'storage reconciliation must not open a nested transaction while publishing'
+  );
 });
 
 test('course structure schema contains stable chapter, lesson, and assignment entities', async () => {

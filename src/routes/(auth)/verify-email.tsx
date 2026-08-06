@@ -66,6 +66,7 @@ function VerifyEmailPage() {
   const [paramsReady, setParamsReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [sent, setSent] = useState(false);
   const lastSessionCheckAtRef = useRef(0);
 
   useEffect(() => {
@@ -79,6 +80,7 @@ function VerifyEmailPage() {
     setParamsReady(true);
 
     if (sent === '1') {
+      setSent(true);
       if (getCooldownRemainingSeconds(e) === 0) {
         markSentNow(e);
       }
@@ -240,11 +242,17 @@ function VerifyEmailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg md:text-xl">
-              {m['common.sign.verify_email_page_title']()}
+              {sent
+                ? m['common.sign.verify_email_sent_title']()
+                : m['common.sign.verify_email_page_title']()}
             </CardTitle>
             <CardDescription className="text-xs md:text-sm">
-              {m['common.sign.verify_email_page_description']()}
-              {email ? ` ${email}` : ''}
+              {sent
+                ? m['common.sign.verify_email_sent_description']({
+                    email: email || '',
+                  })
+                : m['common.sign.verify_email_page_description']()}
+              {!sent && email ? ` ${email}` : ''}
             </CardDescription>
           </CardHeader>
           <CardContent>

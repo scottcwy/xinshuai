@@ -1,9 +1,10 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   MessageSquare,
   Plus,
   Undo2,
@@ -18,6 +19,8 @@ import {
   AssignmentDocEditor,
   assignmentDocHasText,
 } from '@/components/assignment-doc-editor';
+import type { AssignmentEditorMediaContext } from '@/components/editor/assignment-editor';
+import { ReadonlyDoc } from '@/components/editor/readonly-doc';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -97,6 +100,25 @@ export function GradingReviewDialog({
   invalidatePending: boolean;
   onOpenInvalidateDialog: (review: AdminSubmissionReview) => void;
 }) {
+  const submissionMedia = useMemo<AssignmentEditorMediaContext | null>(() => {
+    if (!activeSubmission?.courseId || !activeSubmission.assignmentId) {
+      return null;
+    }
+    const { courseId, assignmentId } = activeSubmission;
+    return {
+      scope: { scope: 'admin', courseId, assignmentId },
+      assignmentId,
+      getMediaUrl: async (assetId, disposition = 'inline') => {
+        const { apiPost } = await import('@/lib/api-client');
+        const result = await apiPost<{ url: string }>(
+          `/api/admin/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}/media/${encodeURIComponent(assetId)}/access`,
+          { disposition }
+        );
+        return result.url;
+      },
+    };
+  }, [activeSubmission?.courseId, activeSubmission?.assignmentId]);
+
   // ── Reviews list render ──────────────────────────────────────
 
   function renderReviews() {
@@ -272,10 +294,30 @@ export function GradingReviewDialog({
                 <span className="text-muted-foreground text-xs">
                   {formatDate(activeSubmission.submittedAt)}
                 </span>
+                {activeSubmission.courseId &&
+                activeSubmission.assignmentId &&
+                activeSubmission.assignmentVersionId ? (
+                  <a
+                    href={`/admin/courses/${encodeURIComponent(activeSubmission.courseId)}/assignments/${encodeURIComponent(activeSubmission.assignmentId)}/versions/${encodeURIComponent(activeSubmission.assignmentVersionId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                  >
+                    <ExternalLink className="size-3" />
+                    查看原作业
+                  </a>
+                ) : null}
               </div>
-              <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">
-                {activeSubmission.contentHtml || '无文本内容'}
-              </p>
+              {activeSubmission.contentDoc ? (
+                <ReadonlyDoc
+                  doc={activeSubmission.contentDoc}
+                  media={submissionMedia}
+                />
+              ) : (
+                <p className="text-muted-foreground text-sm leading-6 break-words whitespace-pre-wrap">
+                  {activeSubmission.contentHtml || '无文本内容'}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

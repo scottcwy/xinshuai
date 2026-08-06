@@ -126,6 +126,14 @@ test('media object keys stay within the documented bucket namespaces', () => {
   assert.equal(source, 'media/source/asset-1/original.mp4');
   assert.equal(manifest, 'media/hls/asset-1/index.m3u8');
   assert.equal(segment, 'media/hls/asset-1/segment-00000.ts');
+  assert.equal(
+    mediaManifestObjectKey('asset-1', 'attempt-2'),
+    'media/hls/asset-1/attempt-2/index.m3u8'
+  );
+  assert.equal(
+    mediaSegmentObjectKey('asset-1', 'segment-00000.ts', 'attempt-2'),
+    'media/hls/asset-1/attempt-2/segment-00000.ts'
+  );
   assert.equal(publicKey, 'site/portfolio/case-1/random.webp');
   assert.equal(attachment, 'attachments/user-1/asset-1/original.pdf');
   assert.equal(backup, 'postgres/2026-07-18/staraigc.dump');
@@ -265,6 +273,39 @@ test('upload validation enforces size, real MIME, ClamAV, and FFprobe boundaries
         container: 'mp4',
       }),
     (error) => error.code === 'MEDIA_VIDEO_STREAM_MISSING'
+  );
+});
+
+test('media MIME validation strips parameters and keeps image/video kinds separate', async () => {
+  const validation = await import('../../src/modules/media/validation.ts');
+  const assignmentPolicy =
+    await import('../../src/modules/assignments/policy.ts');
+
+  assert.equal(
+    validation.assertAllowedUploadMime('image', ' IMAGE/PNG; charset=utf-8 '),
+    'image/png'
+  );
+  assert.equal(
+    validation.assertAllowedUploadMime('video', 'video/mp4; codecs=avc1'),
+    'video/mp4'
+  );
+  assert.throws(
+    () => validation.assertAllowedUploadMime('image', 'video/mp4'),
+    (error) => error.code === 'MEDIA_MIME_MISMATCH'
+  );
+  assert.doesNotThrow(() =>
+    assignmentPolicy.assertMediaAssetMimeAllowed(
+      'attachment',
+      'text/plain; charset=utf-8'
+    )
+  );
+  assert.throws(
+    () =>
+      assignmentPolicy.assertMediaAssetMimeAllowed(
+        'video',
+        'application/pdf; charset=utf-8'
+      ),
+    (error) => error.code === 'ASSIGNMENT_MEDIA_INVALID'
   );
 });
 

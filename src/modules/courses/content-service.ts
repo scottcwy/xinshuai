@@ -22,6 +22,8 @@ import {
   lessonAssignment,
   mediaAsset,
 } from '@/config/db/schema';
+import { isManagedHlsAssetKeySet } from '@/modules/media/keys';
+import { reconcileReadyVideoAssets } from '@/modules/media/management-service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { isValidAccessDays } from '@/lib/access-days';
 import { getUuid } from '@/lib/hash';
@@ -46,6 +48,14 @@ function contentError(code: string, message: string): CourseContentError {
   const error = new Error(message) as CourseContentError;
   error.code = code;
   return error;
+}
+
+function normalizeChapterUnlockDay(value: unknown): number {
+  if (value === undefined) return 1;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw contentError('VALIDATION_ERROR', 'unlockDay 必须是正整数');
+  }
+  return value;
 }
 
 function isUniqueConflict(error: unknown) {
@@ -85,6 +95,30 @@ async function getLessonOrThrow(query: any, lessonId: string) {
     .limit(1);
   if (!result) throw contentError('NOT_FOUND', '小节不存在');
   return result;
+}
+
+async function assertCourseVideoAsset(tx: any, assetId: string | null) {
+  if (!assetId) return;
+  const [asset] = await tx
+    .select({
+      id: mediaAsset.id,
+      sourceKey: mediaAsset.sourceKey,
+      manifestKey: mediaAsset.manifestKey,
+    })
+    .from(mediaAsset)
+    .where(
+      and(
+        eq(mediaAsset.id, assetId),
+        eq(mediaAsset.kind, 'video'),
+        eq(mediaAsset.bucketClass, 'private-business'),
+        eq(mediaAsset.status, 'ready'),
+        isNull(mediaAsset.deletedAt)
+      )
+    )
+    .limit(1);
+  if (!asset || !isManagedHlsAssetKeySet({ assetId, ...asset })) {
+    throw contentError('MEDIA_NOT_READY', '课程视频尚未准备完成');
+  }
 }
 
 export async function listCoursesForUser(
@@ -369,12 +403,14 @@ export async function createChapter(input: {
   courseId: string;
   title: string;
   sortOrder?: number;
+  unlockDay?: number;
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
 }) {
   const title = input.title.trim();
   if (!title) throw contentError('VALIDATION_ERROR', '章节标题不能为空');
+  const unlockDay = normalizeChapterUnlockDay(input.unlockDay);
   return db().transaction(async (tx: any) => {
     await getCourseOrThrow(tx, input.courseId);
     const chapterId = getUuid();
@@ -384,7 +420,12 @@ export async function createChapter(input: {
       actorId: input.actorId,
       action: 'course.chapter.create',
       before: null,
-      after: { id: chapterId, title, sortOrder: input.sortOrder ?? 0 },
+      after: {
+        id: chapterId,
+        title,
+        sortOrder: input.sortOrder ?? 0,
+        unlockDay,
+      },
       auditContext: input.auditContext,
     });
     const [result] = await tx
@@ -394,6 +435,7 @@ export async function createChapter(input: {
         courseId: input.courseId,
         title,
         sortOrder: input.sortOrder ?? 0,
+        unlockDay,
       })
       .returning();
     return result;
@@ -415,6 +457,7 @@ export async function updateChapter(input: {
   chapterId: string;
   title?: string;
   sortOrder?: number;
+  unlockDay?: number;
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
@@ -423,11 +466,16 @@ export async function updateChapter(input: {
   if (input.title !== undefined && !title) {
     throw contentError('VALIDATION_ERROR', '章节标题不能为空');
   }
+  const unlockDay =
+    input.unlockDay === undefined
+      ? undefined
+      : normalizeChapterUnlockDay(input.unlockDay);
   return db().transaction(async (tx: any) => {
     const targetChapter = await getChapterOrThrow(tx, input.chapterId);
     const changes = {
       ...(title !== undefined ? { title } : {}),
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+      ...(unlockDay !== undefined ? { unlockDay } : {}),
     };
     await advanceCourseDraft(tx, {
       courseId: targetChapter.courseId,
@@ -507,6 +555,7 @@ export async function createLesson(input: {
     return await db().transaction(async (tx: any) => {
       const targetChapter = await getChapterOrThrow(tx, input.chapterId);
       await getCourseOrThrow(tx, targetChapter.courseId);
+      await assertCourseVideoAsset(tx, input.videoAssetId ?? null);
       if (input.assignmentId) {
         const [targetAssignment] = await tx
           .select({ id: assignment.id, courseId: assignment.courseId })
@@ -601,6 +650,9 @@ export async function updateLesson(input: {
     return await db().transaction(async (tx: any) => {
       const targetLesson = await getLessonOrThrow(tx, input.lessonId);
       const targetChapter = await getChapterOrThrow(tx, targetLesson.chapterId);
+      if (input.videoAssetId !== undefined) {
+        await assertCourseVideoAsset(tx, input.videoAssetId);
+      }
       if (input.assignmentId) {
         const [targetAssignment] = await tx
           .select({ id: assignment.id, courseId: assignment.courseId })
@@ -704,12 +756,58 @@ export async function softDeleteLesson(input: {
   });
 }
 
+async function reconcileCourseReadyVideoAssets(courseId: string) {
+  const readyMediaAssets = await db().transaction(async (tx: any) => {
+    const chapters = await tx
+      .select({ id: chapter.id })
+      .from(chapter)
+      .where(and(eq(chapter.courseId, courseId), isNull(chapter.deletedAt)));
+    if (!chapters.length) return [];
+
+    const lessons = await tx
+      .select({ videoAssetId: lesson.videoAssetId })
+      .from(lesson)
+      .where(
+        and(
+          inArray(
+            lesson.chapterId,
+            chapters.map((item: { id: string }) => item.id)
+          ),
+          isNull(lesson.deletedAt)
+        )
+      );
+    const assetIds: string[] = [
+      ...new Set<string>(
+        lessons
+          .map((item: { videoAssetId: string | null }) => item.videoAssetId)
+          .filter((assetId: string | null): assetId is string =>
+            Boolean(assetId)
+          )
+      ),
+    ];
+    if (!assetIds.length) return [];
+
+    return tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          inArray(mediaAsset.id, assetIds),
+          eq(mediaAsset.status, 'ready'),
+          isNull(mediaAsset.deletedAt)
+        )
+      );
+  });
+  await reconcileReadyVideoAssets(readyMediaAssets);
+}
+
 export async function publishCourse(input: {
   courseId: string;
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
 }) {
+  await reconcileCourseReadyVideoAssets(input.courseId);
   return db().transaction(async (tx: any) => {
     const targetCourse = await getCourseOrThrow(tx, input.courseId);
     const [chapterCount] = await tx
@@ -764,7 +862,7 @@ export async function publishCourse(input: {
     ];
     const readyMediaAssets = uniqueVideoAssetIds.length
       ? await tx
-          .select({ id: mediaAsset.id })
+          .select()
           .from(mediaAsset)
           .where(
             and(
@@ -776,7 +874,15 @@ export async function publishCourse(input: {
       : [];
     const allVideosReady = areLinkedMediaAssetsReady(
       linkedVideoAssetIds,
-      readyMediaAssets.map((item: { id: string }) => item.id)
+      readyMediaAssets
+        .filter(
+          (asset: {
+            id: string;
+            sourceKey: string;
+            manifestKey: string | null;
+          }) => isManagedHlsAssetKeySet({ assetId: asset.id, ...asset })
+        )
+        .map((asset: { id: string }) => asset.id)
     );
     assertCoursePublishable({
       title: targetCourse.title,

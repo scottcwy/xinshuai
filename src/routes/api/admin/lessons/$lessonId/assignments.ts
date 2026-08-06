@@ -55,13 +55,21 @@ async function PUT({
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const body = await request.json().catch(() => null);
-    if (!isRecord(body) || !Array.isArray(body.assignmentIds)) {
-      return respErr('VALIDATION_ERROR', 'assignmentIds 参数无效');
+    if (
+      !isRecord(body) ||
+      !Array.isArray(body.assignmentIds) ||
+      typeof body.expectedUpdatedAt !== 'string'
+    ) {
+      return respErr(
+        'VALIDATION_ERROR',
+        'assignmentIds 和 expectedUpdatedAt 参数无效'
+      );
     }
     return respData(
       await updateLessonAssignments({
         lessonId: params.lessonId,
         assignmentIds: body.assignmentIds,
+        expectedUpdatedAt: body.expectedUpdatedAt,
         actorId: current.user.id,
         auditContext: assignmentAuditContext(request),
       })

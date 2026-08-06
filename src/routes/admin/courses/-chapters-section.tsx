@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
@@ -42,6 +42,10 @@ export const chapterSchema = z.object({
     .string()
     .trim()
     .regex(/^-?\d+$/, '排序必须是整数'),
+  unlockDay: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d*$/, '解锁天数必须是正整数'),
 });
 
 export type ChapterFormValues = z.infer<typeof chapterSchema>;
@@ -49,7 +53,16 @@ export type ChapterFormValues = z.infer<typeof chapterSchema>;
 export const emptyChapterForm: ChapterFormValues = {
   title: '',
   sortOrder: '0',
+  unlockDay: '1',
 };
+
+export function chapterPayload(value: ChapterFormValues) {
+  return {
+    title: value.title.trim(),
+    sortOrder: Number(value.sortOrder),
+    unlockDay: Number(value.unlockDay),
+  };
+}
 
 export type ChapterForm = DashboardForm<
   ChapterFormValues,
@@ -76,7 +89,11 @@ export function ChaptersCard({
 }: {
   canWrite: boolean;
   form: ChapterForm;
-  mutation: DashboardMutation<{ title: string; sortOrder: number }>;
+  mutation: DashboardMutation<{
+    title: string;
+    sortOrder: number;
+    unlockDay: number;
+  }>;
   onReload: () => void;
   chaptersQuery: UseQueryResult<AdminChapter[], Error>;
   chapters: ChapterWithLessons[];
@@ -127,6 +144,7 @@ export function ChaptersCard({
               </div>
               <div className="flex items-center gap-1">
                 <Badge variant="outline">排序 {chapter.sortOrder}</Badge>
+                <Badge variant="outline">第 {chapter.unlockDay} 天解锁</Badge>
                 {canWrite && (
                   <>
                     <Button
@@ -266,10 +284,20 @@ function ChapterCreateForm({
   onReload,
 }: {
   form: ChapterForm;
-  mutation: DashboardMutation<{ title: string; sortOrder: number }>;
+  mutation: DashboardMutation<{
+    title: string;
+    sortOrder: number;
+    unlockDay: number;
+  }>;
   onReload: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Auto-close once creation succeeds; keep the dialog open while the
+  // request is pending or failed so the mutationError retry UI stays
+  // reachable. Reopening resets the mutation, so isSuccess never lingers.
+  useEffect(() => {
+    if (mutation.isSuccess) setOpen(false);
+  }, [mutation.isSuccess]);
   return (
     <Dialog
       open={open}
@@ -282,7 +310,6 @@ function ChapterCreateForm({
         size="sm"
         onClick={() => {
           mutation.reset();
-          form.reset();
           setOpen(true);
         }}
       >
@@ -315,7 +342,11 @@ function ChapterCreateForm({
             void form.handleSubmit();
           }}
         >
-          <ChapterFormFields form={form} disabled={mutation.isPending} />
+          <ChapterFormFields
+            form={form}
+            initialValues={emptyChapterForm}
+            disabled={mutation.isPending}
+          />
           <DialogFooter>
             <Button
               type="button"
@@ -336,11 +367,17 @@ function ChapterCreateForm({
 
 export function ChapterFormFields({
   form,
+  initialValues,
   disabled,
 }: {
   form: ChapterForm;
+  initialValues: ChapterFormValues;
   disabled: boolean;
 }) {
+  useEffect(() => {
+    form.reset(initialValues);
+  }, [form, initialValues]);
+
   return (
     <>
       <form.Field name="title">
@@ -358,6 +395,16 @@ export function ChapterFormFields({
           <TextField
             field={field}
             label="排序"
+            type="number"
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="unlockDay">
+        {(field) => (
+          <TextField
+            field={field}
+            label="解锁天数"
             type="number"
             disabled={disabled}
           />

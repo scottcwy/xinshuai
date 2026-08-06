@@ -85,6 +85,9 @@ DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.conf
 数据库本身或 PostgreSQL 数据卷；每次运行前只重置该测试库的 `public` 和 `drizzle` schema，
 再重新执行迁移。因此测试库中的业务数据是可重建的，不能放入应用或生产数据。后端测试文件
 按文件串行执行，每个测试容器执行完自动移除，避免测试之间并发争用或残留容器。
+`pnpm test` 的通用门禁不收集 `inquiry-concurrency.test.mjs` 和
+`site-content-concurrency.test.mjs`；这两个真实 PostgreSQL 并发套件只能由
+`pnpm test:backend` 在上述独立测试库中执行，错误入口会直接失败而不是跳过。
 
 测试目标是本地固定配置，不支持通过环境变量替换。需要变更测试目标时，必须先修改并审查
 `deploy/backend-test.env.example` 和 runner 的固定校验，不能在命令行临时覆盖。
@@ -95,14 +98,14 @@ DATABASE_PROVIDER=postgres rtk pnpm exec drizzle-kit check --config=drizzle.conf
 DATABASE_PROVIDER=postgres rtk pnpm dev
 ```
 
-媒体 Worker 和容量采集是独立进程，按需分别启动。`worker:media` 是长驻进程；`storage:capacity` 当前是一次性采集命令，仓库没有内置定时器，生产环境必须由已审核的外部 scheduler 调用：
+媒体 Worker 和容量采集是独立进程，按需分别启动。`worker:media` 是长驻进程，并内建每日作业会话及软删除媒体对象清理；`storage:capacity` 当前是一次性采集命令，生产环境必须由已审核的外部 scheduler 调用：
 
 ```sh
 DATABASE_PROVIDER=postgres rtk pnpm worker:media
 DATABASE_PROVIDER=postgres rtk pnpm storage:capacity
 ```
 
-真实媒体联调还需要 `.env.local` 中配置 `R2_PUBLIC_*`、`R2_PRIVATE_*`、`R2_BACKUP_*`、`MEDIA_PLAYBACK_SECRET`、`MEDIA_CLAMAV_HOST`、`MEDIA_CLAMAV_PORT`、`MEDIA_TEMP_DIR`、`MEDIA_FFMPEG_PATH` 和 `MEDIA_FFPROBE_PATH`。R2 三个 Bucket 必须相互隔离；ClamAV、FFprobe 或 R2 不可用时接口应返回契约规定的 503，而不是创建可用资产。
+真实媒体联调还需要 `.env.local` 中配置 `R2_PUBLIC_*`、`R2_PRIVATE_*`、`R2_BACKUP_*`、`COS_BUCKET`、`COS_REGION`、`COS_SECRET_ID`、`COS_SECRET_KEY`、`MEDIA_PLAYBACK_SECRET`、`MEDIA_CLAMAV_HOST`、`MEDIA_CLAMAV_PORT`、`MEDIA_TEMP_DIR`、`MEDIA_FFMPEG_PATH` 和 `MEDIA_FFPROBE_PATH`。`COS_BUCKET` 必须与 `R2_PRIVATE_BUCKET` 相同；凭据只存在服务端环境，不写入源码或日志。R2 三个 Bucket 必须相互隔离；ClamAV、FFprobe、COS STS 或 R2 不可用时接口应返回契约规定的 503，而不是创建可用资产。
 
 ## 测试数据
 

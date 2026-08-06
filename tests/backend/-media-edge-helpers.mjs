@@ -4,7 +4,7 @@
  * FFprobe, ClamAV), and database helpers for real PostgreSQL concurrency tests.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 // ─── Concurrency primitives ─────────────────────────────────────────────────
@@ -67,7 +67,7 @@ export function createLatch(initialCount) {
  */
 export function createFakeR2ObjectStore(options = {}) {
   const objects = new Map();
-  const calls = { put: [], delete: [] };
+  const calls = { put: [], delete: [], head: [], read: [] };
   let putCallCount = 0;
   let deleteCallCount = 0;
 
@@ -75,6 +75,9 @@ export function createFakeR2ObjectStore(options = {}) {
   const failDeleteAfter = options.failDeleteAfter ?? Infinity;
   const putDelayMs = options.putDelayMs ?? 0;
   const onPut = options.onPut ?? null;
+  const dropPutKeys = new Set(options.dropPutKeys ?? []);
+  const onHead = options.onHead ?? null;
+  const onRead = options.onRead ?? null;
 
   return {
     objects,
@@ -102,6 +105,9 @@ export function createFakeR2ObjectStore(options = {}) {
         contentType: input.contentType,
         filePath: input.filePath,
       });
+      if (dropPutKeys.has(input.key)) {
+        objects.delete(`${input.bucketClass}:${input.key}`);
+      }
     },
 
     async deleteObject(input) {
@@ -115,6 +121,24 @@ export function createFakeR2ObjectStore(options = {}) {
       objects.delete(`${input.bucketClass}:${input.key}`);
     },
 
+    async headObject(input) {
+      calls.head.push({ ...input, at: Date.now() });
+      if (onHead) return Boolean(await onHead(input));
+      return objects.has(`${input.bucketClass}:${input.key}`);
+    },
+
+    async readObjectText(input) {
+      calls.read.push({ ...input, at: Date.now() });
+      if (onRead) return onRead(input);
+      const object = objects.get(`${input.bucketClass}:${input.key}`);
+      if (!object?.filePath) {
+        throw Object.assign(new Error('R2 object not found (injected)'), {
+          code: 'MEDIA_OBJECT_NOT_FOUND',
+        });
+      }
+      return readFile(object.filePath, 'utf8');
+    },
+
     has(bucketClass, key) {
       return objects.has(`${bucketClass}:${key}`);
     },
@@ -125,10 +149,16 @@ export function createFakeR2ObjectStore(options = {}) {
         .map((k) => k.slice(bucketClass.length + 1));
     },
 
+    seed(bucketClass, key) {
+      objects.set(`${bucketClass}:${key}`, { bucketClass, key });
+    },
+
     reset() {
       objects.clear();
       calls.put.length = 0;
       calls.delete.length = 0;
+      calls.head.length = 0;
+      calls.read.length = 0;
       putCallCount = 0;
       deleteCallCount = 0;
     },

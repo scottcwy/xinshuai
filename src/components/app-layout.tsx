@@ -72,10 +72,10 @@ export function AppLayout({
   const redirectingRef = useRef(false);
 
   const userInfoQuery = useQuery({
-    queryKey: ['user-info'],
+    queryKey: ['user-info', session?.user?.id],
     queryFn: () => apiGet<{ needsInvite?: boolean }>('/api/user/info'),
     staleTime: 60_000,
-    enabled: includeMembershipGate && !!session?.user,
+    enabled: includeMembershipGate && Boolean(session?.user?.id),
   });
   const needsInvite =
     includeMembershipGate && userInfoQuery.data?.needsInvite === true;
@@ -136,7 +136,10 @@ export function AppLayout({
     if (permissionsQuery.isError) return;
 
     if (!hasRequiredPermission) {
-      router.push(unauthorizedRedirect);
+      if (!redirectingRef.current) {
+        redirectingRef.current = true;
+        router.push(unauthorizedRedirect);
+      }
     }
   }, [
     isPending,

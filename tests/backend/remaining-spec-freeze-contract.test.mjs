@@ -26,7 +26,10 @@ test('remaining backend slices stay frozen without claiming implementation', asy
     api,
     /Worker 状态：`FROZEN \/ IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN \/ IMPLEMENTED`/
   );
-  assert.match(api, /容量快照不通过 HTTP API 或 Dashboard 暴露/);
+  assert.match(
+    api,
+    /容量快照.*不通过公开或教师可见接口暴露.*系统状态监控.*只读展示/s
+  );
   assert.match(api, /结构化公开内容接口状态：`FROZEN \/ IMPLEMENTED`/);
   assert.match(api, /商务留言接口状态：`FROZEN \/ IMPLEMENTED`/);
   assert.match(

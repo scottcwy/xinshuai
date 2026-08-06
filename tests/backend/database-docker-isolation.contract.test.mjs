@@ -202,6 +202,7 @@ test('Compose environment comes from the explicit env file and rejects ambient o
 
 test('backend tests use a dedicated explicit database environment', () => {
   const packageJson = read('package.json');
+  const portableTestRunner = read('scripts/test-suite.mjs');
 
   assert.match(
     packageJson,
@@ -217,6 +218,9 @@ test('backend tests use a dedicated explicit database environment', () => {
     true,
     'backend tests must have an explicit environment template'
   );
+  assert.match(packageJson, /"test": "node scripts\/test-suite\.mjs"/);
+  assert.match(portableTestRunner, /inquiry-concurrency\.test\.mjs/);
+  assert.match(portableTestRunner, /site-content-concurrency\.test\.mjs/);
 
   const backendTestEnvironment = read('deploy/backend-test.env.example');
   const fixedBackendTestValues = {
@@ -294,6 +298,16 @@ test('backend tests use a dedicated explicit database environment', () => {
     'tests/backend/inquiry-concurrency.test.mjs',
     'tests/backend/site-content-concurrency.test.mjs',
   ]) {
+    assert.doesNotMatch(
+      read(file),
+      /DATABASE_URL not set - requires real PostgreSQL/,
+      `${file} must not silently skip without DATABASE_URL`
+    );
+    assert.match(
+      read(file),
+      /assertDedicatedDatabaseTestRuntime\(\)/,
+      `${file} must require the dedicated backend test runtime`
+    );
     assert.doesNotMatch(
       read(file),
       /if \(!process\.env\.DATABASE_URL\)[\s\S]*?postgres:\/\/127\.0\.0\.1:5432\/staraigc_dev/,

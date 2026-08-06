@@ -33,6 +33,7 @@ async function PUT({
     }
     const values = body as Record<string, unknown>;
     const roleIds = values.roleIds;
+    const expectedRoleIds = values.expectedRoleIds;
     const currentPassword = values.currentPassword;
     if (
       !Array.isArray(roleIds) ||
@@ -43,6 +44,13 @@ async function PUT({
     if (typeof currentPassword !== 'string') {
       return respErr('PASSWORD_REQUIRED', '当前密码不能为空');
     }
+    if (
+      expectedRoleIds !== undefined &&
+      (!Array.isArray(expectedRoleIds) ||
+        !expectedRoleIds.every((id) => typeof id === 'string'))
+    ) {
+      return respErr('VALIDATION_ERROR', 'expectedRoleIds 必须是字符串数组');
+    }
 
     await verifyCurrentPassword(request, currentPassword);
     await replaceUserRoles(
@@ -52,7 +60,8 @@ async function PUT({
       {
         actorId: current.user.id,
         auditContext: requestAuditContext(request),
-      }
+      },
+      expectedRoleIds as string[] | undefined
     );
     return respData(await getUserRoles(params.userId));
   } catch (error) {

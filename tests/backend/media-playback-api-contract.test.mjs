@@ -68,3 +68,120 @@ test('manifest routes recheck session or published object state and rewrite priv
   assert.match(service, /lessonId/);
   assert.doesNotMatch(playback, /sourceKey.*resp|manifestKey.*resp/is);
 });
+
+test('playback rejects deleted assets and reconciles confirmed HLS damage', async () => {
+  const service = await read('src/modules/media/playback-service.ts');
+  assert.match(service, /asset\.deletedAt/);
+  assert.match(service, /reconcileReadyVideoAsset/);
+});
+
+test('playback never hides a failed HLS reconciliation write', async () => {
+  const { reconcileMissingPlaybackAsset } =
+    await import('../../src/modules/media/playback-service.ts');
+  assert.equal(typeof reconcileMissingPlaybackAsset, 'function');
+
+  const persistenceError = new Error('database unavailable');
+  await assert.rejects(
+    reconcileMissingPlaybackAsset({ id: 'asset-1' }, async () => {
+      throw persistenceError;
+    }),
+    (error) => error === persistenceError
+  );
+});
+
+test('playback token issuance never rewrites a reconciliation persistence error', async () => {
+  const { assertAssetStorageReady } =
+    await import('../../src/modules/media/playback-service.ts');
+  assert.equal(typeof assertAssetStorageReady, 'function');
+
+  const persistenceError = new Error('database unavailable');
+  await assert.rejects(
+    assertAssetStorageReady(
+      {
+        id: 'asset-1',
+        kind: 'video',
+        bucketClass: 'private-business',
+        status: 'ready',
+        sourceKey: 'media/source/asset-1/original.mp4',
+        manifestKey: 'media/hls/asset-1/index.m3u8',
+        deletedAt: null,
+      },
+      async () => {
+        throw persistenceError;
+      }
+    ),
+    (error) => error === persistenceError
+  );
+});
+
+test('playback reconciles a ready asset before rejecting its null manifest key', async () => {
+  const { assertAssetStorageReady } =
+    await import('../../src/modules/media/playback-service.ts');
+  let reconciled = false;
+  await assert.rejects(
+    assertAssetStorageReady(
+      {
+        id: 'asset-null-manifest',
+        kind: 'video',
+        bucketClass: 'private-business',
+        status: 'ready',
+        sourceKey: 'media/source/asset-null-manifest/original.mp4',
+        manifestKey: null,
+        deletedAt: null,
+      },
+      async (asset) => {
+        reconciled = true;
+        return { ...asset, status: 'failed' };
+      }
+    ),
+    (error) => error?.code === 'MEDIA_NOT_READY'
+  );
+  assert.equal(reconciled, true);
+});
+
+test('playback storage verification runs outside authorization transactions', async () => {
+  const service = await read('src/modules/media/playback-service.ts');
+  const functionBody = (name, nextName) =>
+    service.slice(
+      service.indexOf(`export async function ${name}`),
+      service.indexOf(nextName)
+    );
+  for (const [name, nextName] of [
+    ['issueLearnerPlaybackToken', 'async function getReadyVideoAsset'],
+    ['issueAdminPlaybackToken', 'export async function issuePublicPortfolio'],
+    ['issuePublicPortfolioPlaybackToken', 'function verifyToken'],
+    [
+      'getLearnerPlaybackManifest',
+      'export async function getAdminPlaybackManifest',
+    ],
+    ['getAdminPlaybackManifest', 'export async function getPublicPortfolio'],
+    ['getPublicPortfolioPlaybackManifest', 'export { playbackErrorResponse'],
+  ]) {
+    const body = functionBody(name, nextName);
+    assert.doesNotMatch(
+      body,
+      /return db\(\)\.transaction/,
+      `${name} must close its authorization transaction before storage access`
+    );
+    assert.match(body, /assertAssetStorageReady/);
+  }
+  const learnerAccess = service.slice(
+    service.indexOf('async function assertLearnerPlaybackAccess'),
+    service.indexOf('export async function issueLearnerPlaybackToken')
+  );
+  assert.doesNotMatch(
+    learnerAccess,
+    /assertPlayableAsset|assertAssetStorageReady/
+  );
+});
+
+test('media delete and retry serialize on the asset row before job state changes', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  const deleteBody = service.slice(
+    service.indexOf('export async function deleteMediaAsset'),
+    service.indexOf('async function getJobWithAsset')
+  );
+  assert.match(deleteBody, /\.for\(['"]update['"]\)/);
+  assert.match(deleteBody, /deleteMediaAssetStorage\(deleted, cleanupStore\)/);
+  assert.match(deleteBody, /MEDIA_STORAGE_CLEANUP_FAILED/);
+});

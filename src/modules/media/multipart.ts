@@ -79,6 +79,9 @@ export async function parseMultipartUpload(
     maxFileBytes: number;
     fileField?: string;
     maxFieldBytes?: number;
+    maxFields?: number;
+    maxParts?: number;
+    maxTotalBytes?: number;
     beforeFile?: (input: MultipartBeforeFileInput) => Promise<void> | void;
   }
 ): Promise<MultipartUpload> {
@@ -97,6 +100,11 @@ export async function parseMultipartUpload(
   const crlf = Buffer.from('\r\n');
   const closingBoundary = Buffer.from('--');
   const maxFieldBytes = input.maxFieldBytes ?? 64 * 1024;
+  const maxFields = input.maxFields ?? 16;
+  const maxParts = input.maxParts ?? maxFields + 1;
+  const maxTotalBytes =
+    input.maxTotalBytes ??
+    input.maxFileBytes + maxFields * maxFieldBytes + 256 * 1024;
   const fileField = input.fileField ?? 'file';
 
   try {
@@ -114,6 +122,7 @@ export async function parseMultipartUpload(
   const reader = body.getReader();
   let buffer = Buffer.alloc(0);
   let ended = false;
+  let receivedBytes = 0;
 
   const pull = async () => {
     if (ended)
@@ -124,6 +133,10 @@ export async function parseMultipartUpload(
       throw multipartError('MEDIA_UPLOAD_INVALID', 'multipart 数据不完整');
     }
     if (next.value.byteLength) {
+      receivedBytes += next.value.byteLength;
+      if (receivedBytes > maxTotalBytes) {
+        throw multipartError('MEDIA_SIZE_LIMIT', '上传请求超过总大小限制');
+      }
       buffer = Buffer.concat([buffer, Buffer.from(next.value)]);
     }
   };
@@ -204,6 +217,8 @@ export async function parseMultipartUpload(
   let file: MultipartUpload['file'] | null = null;
   let fileHandle: FileHandle | null = null;
   let fileHash: ReturnType<typeof createHash> | null = null;
+  let fieldCount = 0;
+  let partCount = 0;
 
   try {
     while (buffer.length < initialBoundary.length) await pull();
@@ -213,6 +228,10 @@ export async function parseMultipartUpload(
     buffer = buffer.subarray(initialBoundary.length);
 
     while (true) {
+      partCount += 1;
+      if (partCount > maxParts) {
+        throw multipartError('MEDIA_UPLOAD_INVALID', 'multipart part 数量过多');
+      }
       const headers = parseHeaders(
         await readUntil(Buffer.from('\r\n\r\n'), maxFieldBytes)
       );
@@ -258,6 +277,13 @@ export async function parseMultipartUpload(
         };
         fileHash = null;
       } else {
+        fieldCount += 1;
+        if (fieldCount > maxFields) {
+          throw multipartError(
+            'MEDIA_UPLOAD_INVALID',
+            'multipart 字段数量过多'
+          );
+        }
         const result = await consumeBody(null, null);
         fields[disposition.name] = result.value.toString('utf8');
       }

@@ -54,28 +54,49 @@ async function POST({
     const body = await request.json().catch(() => null);
     if (
       !isRecord(body) ||
-      typeof body.contentHtml !== 'string' ||
-      typeof body.expectedAssignmentVersionId !== 'string'
+      typeof body.expectedAssignmentVersionId !== 'string' ||
+      (body.courseVersionId !== undefined &&
+        (typeof body.courseVersionId !== 'string' ||
+          body.courseVersionId.trim().length === 0)) ||
+      (body.lessonId !== undefined &&
+        (typeof body.lessonId !== 'string' ||
+          body.lessonId.trim().length === 0))
     ) {
       return respErr(
         'VALIDATION_ERROR',
-        'contentHtml 和 expectedAssignmentVersionId 必须是字符串'
+        'expectedAssignmentVersionId 必须是字符串，版本和小节上下文必须是非空字符串'
       );
     }
+    // Frozen spec §12: the client attachment list is never a security
+    // source. Reject legacy payloads loudly instead of silently dropping them.
     if (
-      body.attachmentAssetIds !== undefined &&
-      (!Array.isArray(body.attachmentAssetIds) ||
-        !body.attachmentAssetIds.every((item) => typeof item === 'string'))
+      Array.isArray(body.attachmentAssetIds) &&
+      body.attachmentAssetIds.length > 0
     ) {
-      return respErr('VALIDATION_ERROR', 'attachmentAssetIds 必须是字符串数组');
+      return respErr(
+        'SUBMISSION_ATTACHMENT_INVALID',
+        '旧版附件参数已不再支持，请将附件作为正文媒体节点后重新提交'
+      );
+    }
+    const hasContentDoc =
+      body.contentDoc !== undefined && body.contentDoc !== null;
+    const hasLegacyHtml = typeof body.contentHtml === 'string';
+    if (!hasContentDoc && !hasLegacyHtml) {
+      return respErr(
+        'VALIDATION_ERROR',
+        'contentDoc（Tiptap JSON）或兼容的 contentHtml 必须提供'
+      );
     }
 
     return respData(
       await createSubmission({
         assignmentId: params.assignmentId,
         userId: current.user.id,
-        contentHtml: body.contentHtml,
-        attachmentAssetIds: body.attachmentAssetIds,
+        courseVersionId: body.courseVersionId,
+        lessonId: body.lessonId,
+        contentDoc: hasContentDoc ? body.contentDoc : undefined,
+        contentHtml: hasLegacyHtml ? body.contentHtml : undefined,
+        documentSchemaVersion: body.documentSchemaVersion,
         expectedAssignmentVersionId: body.expectedAssignmentVersionId,
         auditContext: submissionAuditContext(request),
       }),

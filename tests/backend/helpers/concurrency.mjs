@@ -77,6 +77,17 @@ export function getTestDatabaseUrl() {
   return url;
 }
 
+export function assertDedicatedDatabaseTestRuntime() {
+  const missing = ['DATABASE_URL', 'BACKEND_TEST_ACTOR_ID'].filter(
+    (name) => !process.env[name]?.trim()
+  );
+  if (process.env.DATABASE_PROVIDER !== 'postgres' || missing.length > 0) {
+    throw new Error(
+      'Database concurrency tests must run through pnpm test:backend with the dedicated PostgreSQL test database'
+    );
+  }
+}
+
 export function createTestClient() {
   const url = getTestDatabaseUrl();
   return postgres(url, {

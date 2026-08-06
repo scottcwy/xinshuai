@@ -62,7 +62,6 @@ async function POST({
         courseId: params.courseId,
         name: body.name,
         contentDoc: body.contentDoc,
-        attachments: body.attachments,
         availableFrom: body.availableFrom,
         dueAt: body.dueAt,
         maxAttempts: body.maxAttempts,

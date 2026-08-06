@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 
-test('TV replaces its former image intro with the shared cloud hero', async () => {
+test('TV replaces its former image intro with the shared hero starfield', async () => {
   const [page, hero, shell, styles] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/portfolio-page.tsx', root), 'utf8'),
     readFile(new URL('src/components/staraigc/cloud-hero.tsx', root), 'utf8'),
@@ -16,11 +16,12 @@ test('TV replaces its former image intro with the shared cloud hero', async () =
   ]);
 
   assert.match(page, /<CloudHero/);
+  assert.match(page, /variant="stars"/);
   assert.match(page, /contentId="portfolio-cases"/);
   assert.match(page, /actionHref="\#portfolio-cases"/);
   assert.doesNotMatch(page, /PortfolioIntro/);
   assert.match(hero, /mee-about-hero/);
-  assert.match(hero, /<CloudDrift\s*\/>/);
+  assert.match(hero, /<CloudDrift variant=\{variant\} \/>/);
   assert.match(shell, /lead\?: ReactNode/);
   assert.match(shell, /id=\{contentId\}/);
   assert.match(shell, /{lead}/);
@@ -38,5 +39,8 @@ test('shared cloud hero preserves reveal motion and responsive safeguards', asyn
   assert.match(styles, /@keyframes mee-about-hero-title-reveal/);
   assert.match(styles, /@keyframes mee-about-hero-support-reveal/);
   assert.match(styles, /@keyframes mee-about-cloud-drift/);
+  assert.match(styles, /@keyframes mee-about-drift-x/);
+  assert.match(styles, /\.mee-about-ocean-drift\s*\{[^}]*mee-about-drift-x/s);
+  assert.match(styles, /\.mee-about-stars-drift\s*\{[^}]*mee-about-drift-x/s);
   assert.match(styles, /prefers-reduced-motion:\s*reduce/);
 });

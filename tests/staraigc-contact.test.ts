@@ -30,3 +30,23 @@ test('contact validation enforces email, name and service only', () => {
   );
   assert.deepEqual(validateContact(valid), {});
 });
+
+test('contact form reports Turnstile configuration and locks duplicate submits', async () => {
+  const source = await (
+    await import('node:fs/promises')
+  ).readFile(
+    new URL('../src/components/staraigc/contact-form.tsx', import.meta.url),
+    'utf8'
+  );
+
+  assert.match(source, /configQuery\.isPending/);
+  assert.match(source, /configQuery\.isError/);
+  assert.match(source, /安全验证未配置/);
+  assert.match(source, /submittingRef/);
+  assert.match(source, /if \(submittingRef\.current\) return/);
+  assert.match(source, /finally \{[\s\S]*submittingRef\.current = false/);
+  assert.doesNotMatch(
+    source,
+    /!turnstileSiteKey\s*\|\|\s*siteConfigQuery\.isLoading/
+  );
+});

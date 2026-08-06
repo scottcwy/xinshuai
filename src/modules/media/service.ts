@@ -5,6 +5,7 @@ import { mediaAsset, mediaJob } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
 import { assertKeyBucketClass } from './keys';
+import { readVerifiedHlsManifest } from './manifest';
 import {
   assertAutomaticRetryAllowed,
   assertMediaAssetTransition,
@@ -127,6 +128,51 @@ export async function transitionMediaAsset(input: {
 }) {
   assertMediaAssetTransition(input.from, input.to);
   assertOptionalNonNegativeInteger(input.durationSeconds, 'durationSeconds');
+
+  if (input.to === 'ready') {
+    const [asset] = await db()
+      .select({
+        kind: mediaAsset.kind,
+        bucketClass: mediaAsset.bucketClass,
+        sourceKey: mediaAsset.sourceKey,
+      })
+      .from(mediaAsset)
+      .where(
+        and(
+          eq(mediaAsset.id, input.assetId),
+          eq(mediaAsset.status, input.from),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .limit(1);
+    if (!asset) {
+      throw mediaServiceError(
+        'MEDIA_STATE_CONFLICT',
+        '媒体资产状态已变化，请重新读取后重试'
+      );
+    }
+    const isAssignmentVideo =
+      asset.kind === 'video' && asset.sourceKey.startsWith('assignment-media/');
+    if (asset.kind === 'video' && !isAssignmentVideo) {
+      if (asset.bucketClass !== 'private-business') {
+        throw mediaServiceError(
+          'MEDIA_HLS_OBJECT_MISSING',
+          '视频媒体必须保存于私有业务 Bucket'
+        );
+      }
+      if (!input.manifestKey?.trim()) {
+        throw mediaServiceError(
+          'MEDIA_HLS_MANIFEST_KEY_INVALID',
+          '媒体进入 ready 前必须提供 manifest Key'
+        );
+      }
+      await readVerifiedHlsManifest({
+        assetId: input.assetId,
+        sourceKey: asset.sourceKey,
+        manifestKey: input.manifestKey,
+      });
+    }
+  }
 
   const [updated] = await db()
     .update(mediaAsset)
