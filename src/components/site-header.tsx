@@ -75,7 +75,10 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
               image={user.image}
             />
           ) : (
-            <Link href="/settings" className={cn(buttonVariants(), 'gap-1.5')}>
+            <Link
+              href="/settings/profile"
+              className={cn(buttonVariants(), 'gap-1.5')}
+            >
               {m['common.nav.get_started']()}
               <ArrowRight className="size-4" />
             </Link>
@@ -134,7 +137,7 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
               />
             ) : (
               <Link
-                href="/settings"
+                href="/settings/profile"
                 className={cn(buttonVariants(), 'gap-1.5')}
                 onClick={() => setMobileOpen(false)}
               >

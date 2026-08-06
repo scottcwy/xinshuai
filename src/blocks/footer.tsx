@@ -30,8 +30,7 @@ export function Footer() {
       links: [
         {
           label: m['landing.footer.settings'](),
-          href: '/settings',
-          external: true,
+          href: '/settings/profile',
         },
         { label: m['landing.footer.admin'](), href: '/admin', external: true },
       ],

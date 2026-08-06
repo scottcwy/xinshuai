@@ -86,8 +86,11 @@ test('AppLayout locks the unauthorized admin redirect to one navigation', async 
     'utf8'
   );
   const unauthorizedBranch = layout.slice(
-    layout.indexOf('if (!hasRequiredPermission)'),
-    layout.indexOf('}, [', layout.indexOf('if (!hasRequiredPermission)'))
+    layout.indexOf('if (!hasRequiredPermission || !hasPagePermission)'),
+    layout.indexOf(
+      '}, [',
+      layout.indexOf('if (!hasRequiredPermission || !hasPagePermission)')
+    )
   );
 
   assert.match(
