@@ -102,7 +102,14 @@ export function adminErrorMessage(
 
   if (normalized === 'unauthorized') return m['admin.table.unauthorized']();
   if (normalized === 'forbidden') return m['admin.table.forbidden']();
-  return message;
+
+  const containsUserCopy = /[\u3400-\u9fff]/.test(message);
+  const containsInternalDetail =
+    /\b(?:HTTP_?\d{3}|[A-Z][A-Z0-9_]{2,}|ID|MIME|UUID|Worker)\b/.test(
+      message
+    ) || /[0-9a-f]{8}-[0-9a-f-]{27,}/i.test(message);
+
+  return containsUserCopy && !containsInternalDetail ? message : fallback;
 }
 
 export function adminStatusLabel(status: string) {
@@ -137,5 +144,16 @@ export function adminStatusLabel(status: string) {
     week: '周付',
     year: '年付',
   };
-  return labels[status] || status;
+  return labels[status] ?? '其他状态';
+}
+
+export function adminAlertSummary(type: string) {
+  const summaries: Record<string, string> = {
+    backup_failure: '系统备份未完成，请检查备份任务。',
+    worker_heartbeat: '后台处理服务暂时未响应，请检查服务状态。',
+    media_failure: '媒体处理未完成，请查看媒体任务并重新处理。',
+    capacity_threshold: '存储容量采集未完成，请检查存储空间。',
+    inquiry_notification_failure: '留言通知未送达，请检查通知设置。',
+  };
+  return summaries[type] ?? '系统检测到需要关注的异常，请查看相关功能。';
 }

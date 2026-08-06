@@ -16,6 +16,7 @@ import { Link } from '@/core/i18n/navigation';
 import { apiGet } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminAlertSummary } from '@/components/admin/admin-labels';
 import {
   AdminErrorState,
   AdminForbiddenState,
@@ -46,7 +47,7 @@ function formatBytes(value: number | undefined) {
 }
 
 function sectionTone(section: MonitoringSection | undefined) {
-  if (!section) return { label: '未知', variant: 'outline' as const };
+  if (!section) return { label: '暂不可用', variant: 'outline' as const };
   if (!section.ok) return { label: '不可用', variant: 'destructive' as const };
   if (section.stale) return { label: '过期', variant: 'secondary' as const };
   return { label: '正常', variant: 'default' as const };
@@ -84,19 +85,13 @@ function SectionCard({
           <div className="flex items-start gap-2" role="alert">
             <CircleOff className="text-destructive mt-0.5 size-4 shrink-0" />
             <p className="text-sm leading-6">
-              {section.error || '数据源不可用'}
+              当前状态暂时无法获取，请稍后刷新。
             </p>
           </div>
         ) : (
           children
         )}
         {action && <div className="mt-auto pt-2">{action}</div>}
-        {section && (
-          <p className="text-muted-foreground mt-auto border-t pt-2 text-xs leading-5">
-            来源：{section.source} · 采集：{formatDateTime(section.collectedAt)}
-            {section.stale ? ' · 数据已过期' : ''}
-          </p>
-        )}
       </CardContent>
     </Card>
   );
@@ -143,13 +138,9 @@ function OperationsPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 系统状态"
         title="系统状态与运维监控"
-        description="只展示真实项目数据。任一数据源失败不会影响其他分区；每项数据都显示来源、采集时间与过期状态。"
+        description="集中查看应用、数据库、媒体处理、存储和系统告警状态。"
         action={
           <div className="flex items-center gap-3">
-            <span className="text-muted-foreground hidden text-xs sm:inline">
-              缓存 {STATUS_CACHE_MS / 1000} 秒 · 上次更新{' '}
-              {formatDateTime(statusQuery.dataUpdatedAt)}
-            </span>
             <Button
               onClick={() => statusQuery.refetch()}
               disabled={statusQuery.isFetching}
@@ -189,11 +180,6 @@ function OperationsPage() {
             }
           >
             <div className="space-y-2">
-              <ValueRow label="版本" value={status.app.data?.version || '—'} />
-              <ValueRow
-                label="Node 运行时"
-                value={status.app.data?.nodeVersion || '—'}
-              />
               <ValueRow
                 label="启动时间"
                 value={formatDateTime(status.app.data?.startedAt)}
@@ -204,7 +190,7 @@ function OperationsPage() {
               />
               {status.app.data?.readyIssues.length ? (
                 <p className="text-destructive text-xs leading-5">
-                  就绪检查未通过：{status.app.data.readyIssues.join('；')}
+                  部分就绪检查未完成，请稍后刷新或联系管理员。
                 </p>
               ) : null}
             </div>
@@ -217,7 +203,7 @@ function OperationsPage() {
                 value={status.database.data?.connected ? '正常' : '断开'}
               />
               <ValueRow
-                label="探测耗时"
+                label="响应耗时"
                 value={`${status.database.data?.probeMs ?? '—'} ms`}
               />
               <ValueRow
@@ -229,14 +215,9 @@ function OperationsPage() {
                 value={status.database.data?.maxConnections ?? '不可用'}
               />
               <ValueRow
-                label="应用连接池上限"
+                label="连接上限"
                 value={status.database.data?.poolLimit ?? '—'}
               />
-              {status.database.data?.connectionStatsUnavailable ? (
-                <p className="text-muted-foreground text-xs leading-5">
-                  连接统计：{status.database.data.connectionStatsUnavailable}
-                </p>
-              ) : null}
             </div>
           </SectionCard>
 
@@ -278,7 +259,7 @@ function OperationsPage() {
           </SectionCard>
 
           <SectionCard
-            title="Media Worker 心跳"
+            title="后台处理服务"
             icon={Activity}
             section={status.worker}
           >
@@ -288,25 +269,17 @@ function OperationsPage() {
                 value={
                   status.worker.data?.present
                     ? status.worker.data.stale
-                      ? '心跳过期'
+                      ? '暂时未响应'
                       : '在线'
-                    : '无心跳记录'
+                    : '暂无响应记录'
                 }
               />
               <ValueRow
-                label="Worker ID"
-                value={
-                  <span className="text-xs break-all">
-                    {status.worker.data?.workerId || '—'}
-                  </span>
-                }
-              />
-              <ValueRow
-                label="最后在线"
+                label="最近响应"
                 value={formatDateTime(status.worker.data?.lastSeenAt)}
               />
               <ValueRow
-                label="过期阈值"
+                label="响应时限"
                 value={`${status.worker.data?.staleAfterSeconds ?? 90} 秒`}
               />
             </div>
@@ -351,12 +324,6 @@ function OperationsPage() {
             ) : (
               <div className="text-sm leading-6">
                 <p>暂无容量快照</p>
-                {status.capacity.data?.reason &&
-                status.capacity.data.reason !== '暂无容量快照' ? (
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    {status.capacity.data.reason}
-                  </p>
-                ) : null}
               </div>
             )}
           </SectionCard>
@@ -391,7 +358,8 @@ function OperationsPage() {
                 <ul className="text-muted-foreground space-y-1 text-xs leading-5">
                   {status.alerts.data.recent.slice(0, 3).map((alert) => (
                     <li key={alert.id} className="truncate">
-                      {formatDateTime(alert.detectedAt)} · {alert.message}
+                      {formatDateTime(alert.detectedAt)} ·{' '}
+                      {adminAlertSummary(alert.type)}
                     </li>
                   ))}
                 </ul>

@@ -80,10 +80,6 @@ export function MediaDetailDialog({
               </Badge>
             </div>
             <dl className="bg-muted/20 grid min-w-0 gap-3 rounded-lg border p-4 text-sm sm:grid-cols-[112px_1fr]">
-              <dt className="text-muted-foreground">素材标识</dt>
-              <dd className="text-muted-foreground min-w-0 font-mono text-xs break-all">
-                {detailQuery.data.id || '—'}
-              </dd>
               <dt className="text-muted-foreground">文件</dt>
               <dd className="min-w-0 break-words">
                 {detailQuery.data.originalName || '—'}
@@ -97,10 +93,6 @@ export function MediaDetailDialog({
                 {detailQuery.data.durationSeconds === null
                   ? '—'
                   : `${detailQuery.data.durationSeconds} 秒`}
-              </dd>
-              <dt className="text-muted-foreground">创建人标识</dt>
-              <dd className="text-muted-foreground min-w-0 font-mono text-xs break-all">
-                {detailQuery.data.createdBy || '—'}
               </dd>
               <dt className="text-muted-foreground">创建时间</dt>
               <dd>{formatMediaDate(detailQuery.data.createdAt)}</dd>

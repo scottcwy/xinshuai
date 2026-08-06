@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { validateDateRange } from '@/lib/admin-filters';
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
+import { adminAlertSummary } from '@/components/admin/admin-labels';
 import {
   AdminErrorState,
   AdminPageHeader,
@@ -53,7 +54,6 @@ interface Alert {
   type: AlertType;
   severity: AlertSeverity;
   status: AlertStatus;
-  message: string;
   detectedAt: string;
   resolvedBy: string | null;
   resolvedAt: string | null;
@@ -112,7 +112,9 @@ function severityVariant(severity: AlertSeverity) {
 }
 
 function severityLabel(severity: AlertSeverity) {
-  return { info: '提示', warning: '警告', critical: '严重' }[severity];
+  return (
+    { info: '提示', warning: '警告', critical: '严重' }[severity] ?? '其他级别'
+  );
 }
 
 function statusLabel(status: AlertStatus) {
@@ -120,13 +122,27 @@ function statusLabel(status: AlertStatus) {
 }
 
 function typeLabel(type: AlertType) {
-  return {
-    backup_failure: '备份失败',
-    worker_heartbeat: '后台任务未响应',
-    media_failure: '媒体处理连续失败',
-    capacity_threshold: '存储容量达到预警',
-    inquiry_notification_failure: '留言通知未送达',
-  }[type];
+  return (
+    {
+      backup_failure: '备份失败',
+      worker_heartbeat: '后台任务未响应',
+      media_failure: '媒体处理连续失败',
+      capacity_threshold: '存储容量达到预警',
+      inquiry_notification_failure: '留言通知未送达',
+    }[type] ?? '其他告警'
+  );
+}
+
+function statusFilterLabel(status: AlertFilters['status']) {
+  return status ? statusLabel(status) : '全部状态';
+}
+
+function severityFilterLabel(severity: AlertFilters['severity']) {
+  return severity ? severityLabel(severity) : '全部级别';
+}
+
+function typeFilterLabel(type: AlertFilters['type']) {
+  return type ? typeLabel(type) : '全部类型';
 }
 
 function AlertsPage() {
@@ -241,21 +257,14 @@ function AlertsPage() {
       id: 'message',
       header: '处理提示',
       className: 'max-w-[360px]',
-      cell: (alert) => (
-        <span className="block max-w-[360px] truncate" title={alert.message}>
-          {alert.message}
-        </span>
-      ),
-    },
-    {
-      id: 'resolvedBy',
-      header: '处理人标识',
-      className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (alert) => (
-        <span className="text-muted-foreground block font-mono text-xs break-all select-text">
-          {alert.resolvedBy || '—'}
-        </span>
-      ),
+      cell: (alert) => {
+        const summary = adminAlertSummary(alert.type);
+        return (
+          <span className="block max-w-[360px] truncate" title={summary}>
+            {summary}
+          </span>
+        );
+      },
     },
     {
       id: 'resolvedAt',
@@ -332,7 +341,9 @@ function AlertsPage() {
                   }
                 >
                   <SelectTrigger id="alert-status" className="w-full">
-                    <SelectValue placeholder="全部状态" />
+                    <SelectValue>
+                      {statusFilterLabel(draftFilters.status)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">全部状态</SelectItem>
@@ -353,7 +364,9 @@ function AlertsPage() {
                   }
                 >
                   <SelectTrigger id="alert-severity" className="w-full">
-                    <SelectValue placeholder="全部级别" />
+                    <SelectValue>
+                      {severityFilterLabel(draftFilters.severity)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">全部级别</SelectItem>
@@ -375,7 +388,9 @@ function AlertsPage() {
                   }
                 >
                   <SelectTrigger id="alert-type" className="w-full">
-                    <SelectValue placeholder="全部类型" />
+                    <SelectValue>
+                      {typeFilterLabel(draftFilters.type)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">全部类型</SelectItem>
@@ -488,11 +503,9 @@ function AlertsPage() {
               <dd>{typeLabel(resolvingAlert.type)}</dd>
               <dt className="text-muted-foreground">级别</dt>
               <dd>{severityLabel(resolvingAlert.severity)}</dd>
-              <dt className="text-muted-foreground">消息</dt>
-              <dd className="break-words">{resolvingAlert.message}</dd>
-              <dt className="text-muted-foreground">告警标识</dt>
-              <dd className="text-muted-foreground font-mono text-xs break-all select-text">
-                {resolvingAlert.id}
+              <dt className="text-muted-foreground">处理建议</dt>
+              <dd className="break-words">
+                {adminAlertSummary(resolvingAlert.type)}
               </dd>
             </dl>
           )}

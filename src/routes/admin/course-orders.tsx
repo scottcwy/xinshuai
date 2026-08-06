@@ -82,8 +82,6 @@ interface CourseOrder {
 
 interface OrderFilters {
   status: '' | OrderStatus;
-  userId: string;
-  courseId: string;
 }
 
 interface OrderActionInput {
@@ -94,15 +92,34 @@ interface OrderActionInput {
 }
 
 const PAGE_SIZE = 20;
+const ALL_STATUS_VALUE = '全部状态';
+
+const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  pending: '待确认收款',
+  paid: '已收款',
+  cancelled: '已取消',
+  refunded: '已退款',
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  offline: '线下收款',
+  manual: '人工收款',
+  online: '在线支付',
+  bank_transfer: '银行转账',
+  wechat: '微信支付',
+  wechat_pay: '微信支付',
+  wechat_transfer: '微信转账',
+  alipay: '支付宝',
+  alipay_transfer: '支付宝转账',
+  card: '银行卡',
+};
 
 const EMPTY_FILTERS: OrderFilters = {
   status: '',
-  userId: '',
-  courseId: '',
 };
 
 const orderSchema = z.object({
-  userId: z.string().trim().min(1, '请输入用户 ID'),
+  userId: z.string().trim().min(1, '请选择用户'),
   courseId: z.string().trim().min(1, '请选择课程'),
   amountCents: z.string().trim().regex(/^\d+$/, '金额必须是非负整数分'),
   paymentMethod: z
@@ -110,15 +127,15 @@ const orderSchema = z.object({
     .trim()
     .min(1, '请输入收款方式')
     .max(100, '收款方式不能超过 100 个字符'),
-  externalTradeNo: z.string().trim().max(191, '外部交易号不能超过 191 个字符'),
+  externalTradeNo: z.string().trim().max(191, '付款凭证号不能超过 191 个字符'),
   accessDays: z
     .string()
     .trim()
-    .regex(/^\d+$/, '资格天数必须是正整数')
-    .refine((value) => Number(value) > 0, '资格天数必须是正整数')
+    .regex(/^\d+$/, '访问天数必须是正整数')
+    .refine((value) => Number(value) > 0, '访问天数必须是正整数')
     .refine(
       (value) => Number(value) <= MAX_ACCESS_DAYS,
-      `资格天数不能超过 ${MAX_ACCESS_DAYS} 天`
+      `访问天数不能超过 ${MAX_ACCESS_DAYS} 天`
     ),
 });
 
@@ -164,12 +181,24 @@ function formatAmount(amountCents: number) {
 }
 
 function statusLabel(status: OrderStatus) {
-  return {
-    pending: '待确认收款',
-    paid: '已收款',
-    cancelled: '已取消',
-    refunded: '已退款',
-  }[status];
+  return ORDER_STATUS_LABELS[status] || '待确认状态';
+}
+
+function paymentMethodLabel(paymentMethod: string) {
+  const value = paymentMethod.trim();
+  return (
+    PAYMENT_METHOD_LABELS[value.toLowerCase()] || value || '未记录收款方式'
+  );
+}
+
+function orderReferenceLabel(orderNo: string) {
+  const parts = orderNo.trim().split('-');
+  const suffix = parts[parts.length - 1]?.slice(0, 8).toUpperCase();
+  return suffix ? `订单编号 ${suffix}` : '订单编号';
+}
+
+function paymentReceiptLabel(externalTradeNo: string | null) {
+  return externalTradeNo ? '已登记付款凭证' : '未登记付款凭证';
 }
 
 function statusVariant(status: OrderStatus) {
@@ -182,17 +211,20 @@ function statusVariant(status: OrderStatus) {
 function qualificationSummary(order: CourseOrder) {
   if (order.status === 'paid') {
     return {
-      label: '已产生资格',
-      detail: `由订单 ${order.orderNo} 开通`,
+      label: '课程已开通',
+      detail: '已收款，可访问本课程',
     };
   }
   if (order.status === 'refunded') {
     return {
-      label: '对应资格已撤销',
-      detail: `订单 ${order.orderNo} 已退款`,
+      label: '课程访问已关闭',
+      detail: '退款后已关闭本课程访问',
     };
   }
-  return { label: '尚未产生资格', detail: '订单确认收款后才会写入资格' };
+  if (order.status === 'cancelled') {
+    return { label: '课程未开通', detail: '订单已取消，不会开通课程' };
+  }
+  return { label: '待开通课程', detail: '确认收款后开通课程' };
 }
 
 function actionText(kind: OrderActionKind) {
@@ -323,11 +355,7 @@ function CourseOrdersPage() {
   function applyFilters(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPage(1);
-    setFilters({
-      status: draftFilters.status,
-      userId: draftFilters.userId.trim(),
-      courseId: draftFilters.courseId.trim(),
-    });
+    setFilters({ status: draftFilters.status });
   }
 
   function clearFilters() {
@@ -379,22 +407,9 @@ function CourseOrdersPage() {
   const columns: Column<CourseOrder>[] = [
     {
       id: 'orderNo',
-      header: '订单号',
-      className: 'min-w-[170px] font-mono text-xs break-all',
-      cell: (order) => order.orderNo,
-    },
-    {
-      id: 'target',
-      header: '用户 / 课程',
-      className: 'min-w-[190px] max-w-[260px]',
-      cell: (order) => (
-        <div className="space-y-1 text-xs">
-          <p className="font-mono break-all">用户：{order.userId}</p>
-          <p className="text-muted-foreground font-mono break-all">
-            课程：{order.courseId}
-          </p>
-        </div>
-      ),
+      header: '订单编号',
+      className: 'min-w-[140px] text-xs',
+      cell: (order) => orderReferenceLabel(order.orderNo),
     },
     {
       id: 'amount',
@@ -417,27 +432,23 @@ function CourseOrdersPage() {
       className: 'min-w-[150px] max-w-[220px]',
       cell: (order) => (
         <div className="space-y-1 text-sm">
-          <p>{order.paymentMethod}</p>
-          {order.externalTradeNo && (
-            <p className="text-muted-foreground font-mono text-xs break-all">
-              {order.externalTradeNo}
-            </p>
-          )}
+          <p>{paymentMethodLabel(order.paymentMethod)}</p>
+          <p className="text-muted-foreground text-xs">
+            {paymentReceiptLabel(order.externalTradeNo)}
+          </p>
         </div>
       ),
     },
     {
       id: 'qualification',
-      header: '课程资格',
+      header: '课程访问',
       className: 'min-w-[220px] max-w-[280px]',
       cell: (order) => {
         const qualification = qualificationSummary(order);
         return (
           <div className="space-y-1 text-xs">
             <p className="font-medium">{qualification.label}</p>
-            <p className="text-muted-foreground font-mono break-all">
-              {qualification.detail}
-            </p>
+            <p className="text-muted-foreground">{qualification.detail}</p>
             <p className="text-muted-foreground">{order.accessDays} 天</p>
           </div>
         );
@@ -464,7 +475,7 @@ function CourseOrdersPage() {
                 className="size-11 sm:size-8"
                 onClick={() => openAction('confirm', order)}
                 disabled={actionMutation.isPending}
-                aria-label={`确认订单 ${order.orderNo} 收款`}
+                aria-label={`确认${orderReferenceLabel(order.orderNo)} 收款`}
                 title="确认收款"
               >
                 <CheckCircle2 className="size-4" />
@@ -475,7 +486,7 @@ function CourseOrdersPage() {
                 className="size-11 sm:size-8"
                 onClick={() => openAction('cancel', order)}
                 disabled={actionMutation.isPending}
-                aria-label={`取消订单 ${order.orderNo}`}
+                aria-label={`取消${orderReferenceLabel(order.orderNo)}`}
                 title="取消订单"
               >
                 <Ban className="size-4" />
@@ -489,7 +500,7 @@ function CourseOrdersPage() {
               className="size-11 sm:size-8"
               onClick={() => openAction('refund', order)}
               disabled={actionMutation.isPending}
-              aria-label={`退款订单 ${order.orderNo}`}
+              aria-label={`退款${orderReferenceLabel(order.orderNo)}`}
               title="整单退款"
             >
               <RotateCcw className="size-4" />
@@ -507,10 +518,10 @@ function CourseOrdersPage() {
     activeAction?.kind === 'confirm' || activeAction?.kind === 'refund';
   const actionDescription = activeAction
     ? {
-        confirm: '确认收款后，订单将标记为已支付，并为用户开通本课程访问资格。',
-        cancel: '取消后订单将变为已取消，不会产生课程访问资格。',
+        confirm: '确认收款后，订单会标记为已收款，并开通本课程访问权限。',
+        cancel: '取消后订单会关闭，课程不会开通。',
         refund:
-          '退款只撤销该订单产生的课程访问资格，不影响人工赠送或其他订单资格；此操作需要当前密码。',
+          '退款会关闭该订单对应的课程访问权限，不影响其他来源的课程权限；此操作需要当前密码。',
       }[activeAction.kind]
     : '';
 
@@ -519,7 +530,7 @@ function CourseOrdersPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="线下课程订单"
-        description="手工创建一人一课订单，并分别处理收款确认、取消和整单退款。"
+        description="登记线下课程收款，处理订单取消和退款。"
         action={
           canWrite ? (
             <Button
@@ -550,11 +561,14 @@ function CourseOrdersPage() {
               <div className="space-y-2">
                 <Label htmlFor="course-order-status">订单状态</Label>
                 <Select
-                  value={draftFilters.status || 'all'}
+                  value={draftFilters.status || ALL_STATUS_VALUE}
                   onValueChange={(value) =>
                     setDraftFilters((current) => ({
                       ...current,
-                      status: value === 'all' ? '' : (value as OrderStatus),
+                      status:
+                        value === ALL_STATUS_VALUE
+                          ? ''
+                          : (value as OrderStatus),
                     }))
                   }
                 >
@@ -562,41 +576,13 @@ function CourseOrdersPage() {
                     <SelectValue placeholder="全部状态" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value={ALL_STATUS_VALUE}>全部状态</SelectItem>
                     <SelectItem value="pending">待确认收款</SelectItem>
                     <SelectItem value="paid">已收款</SelectItem>
                     <SelectItem value="cancelled">已取消</SelectItem>
                     <SelectItem value="refunded">已退款</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="course-order-user">用户 ID</Label>
-                <Input
-                  id="course-order-user"
-                  value={draftFilters.userId}
-                  onChange={(event) =>
-                    setDraftFilters((current) => ({
-                      ...current,
-                      userId: event.target.value,
-                    }))
-                  }
-                  placeholder="按用户 ID 筛选"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="course-order-course">课程 ID</Label>
-                <Input
-                  id="course-order-course"
-                  value={draftFilters.courseId}
-                  onChange={(event) =>
-                    setDraftFilters((current) => ({
-                      ...current,
-                      courseId: event.target.value,
-                    }))
-                  }
-                  placeholder="按课程 ID 筛选"
-                />
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -643,7 +629,7 @@ function CourseOrdersPage() {
           <DialogHeader>
             <DialogTitle>创建线下课程订单</DialogTitle>
             <DialogDescription>
-              每笔订单仅对应一位用户和一门课程；创建订单不会自动开通课程资格。
+              每笔订单对应一位用户和一门课程；创建订单不会自动开通课程访问权限。
             </DialogDescription>
           </DialogHeader>
           {createMutation.error && (
@@ -711,7 +697,7 @@ function CourseOrdersPage() {
                 {(field) => (
                   <TextField
                     field={field}
-                    label="资格天数"
+                    label="访问天数"
                     type="number"
                     placeholder="例如 30"
                     required
@@ -735,8 +721,8 @@ function CourseOrdersPage() {
               {(field) => (
                 <TextField
                   field={field}
-                  label="外部交易号（可选）"
-                  placeholder="用于防止重复登记"
+                  label="付款凭证号（可选）"
+                  placeholder="如有，请填写收款凭证编号"
                   disabled={createMutation.isPending}
                 />
               )}
@@ -791,17 +777,9 @@ function CourseOrdersPage() {
             <div className="bg-destructive/5 border-destructive/30 flex min-w-0 items-start gap-3 rounded-lg border p-3 text-sm">
               <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
               <dl className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[88px_1fr]">
-                <dt className="text-muted-foreground">订单号</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
-                  {activeAction.order.orderNo}
-                </dd>
-                <dt className="text-muted-foreground">目标用户</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
-                  {activeAction.order.userId}
-                </dd>
-                <dt className="text-muted-foreground">目标课程</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
-                  {activeAction.order.courseId}
+                <dt className="text-muted-foreground">订单编号</dt>
+                <dd className="min-w-0 text-xs">
+                  {orderReferenceLabel(activeAction.order.orderNo)}
                 </dd>
                 <dt className="text-muted-foreground">金额 / 天数</dt>
                 <dd>
@@ -814,7 +792,7 @@ function CourseOrdersPage() {
                     {statusLabel(activeAction.order.status)}
                   </Badge>
                 </dd>
-                <dt className="text-muted-foreground">资格影响</dt>
+                <dt className="text-muted-foreground">课程访问</dt>
                 <dd className="min-w-0 break-words">
                   {qualificationSummary(activeAction.order).detail}
                 </dd>

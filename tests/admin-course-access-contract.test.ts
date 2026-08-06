@@ -84,13 +84,13 @@ test('successful writes invalidate the selected course grant query and errors ke
   assert.doesNotMatch(source, /onError:\s*\(\)\s*=>\s*grantForm\.reset/);
 });
 
-test('manual grants offer an existing user candidate without removing ID fallback', async () => {
+test('manual grants offer an existing user candidate without exposing ID fallback', async () => {
   const source = await read();
   const picker = await read('src/routes/admin/-admin-entity-pickers.tsx');
 
   assert.match(source, /AdminUserSearchPicker/);
   assert.match(picker, /users\.read/);
-  assert.match(picker, /保留手动输入用户 ID/);
+  assert.doesNotMatch(picker, /用户 ID|手动输入用户 ID|保留手动输入/);
 });
 
 test('manual grant picker preserves TanStack Form blur and validation feedback', async () => {

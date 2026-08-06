@@ -76,7 +76,7 @@ function need(configs: Record<string, string>, keys: string[]): string | null {
 
 function configuredAppName(configs: Record<string, string>) {
   const appName = configs.app_name || envConfigs.app_name;
-  return appName.toLowerCase().includes('shipany') ? '浮光 AIGC' : appName;
+  return appName || '浮光 AIGC';
 }
 
 function configuredSuccessUrl(group: string, configs: Record<string, string>) {

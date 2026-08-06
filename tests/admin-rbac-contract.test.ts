@@ -97,13 +97,14 @@ test('business billing navigation is absent from the admin shell', async () => {
   );
 });
 
-test('shared Dashboard errors redirect 401 with the current callback path', async () => {
+test('shared Dashboard errors keep 401 in a recoverable state', async () => {
   const state = await read('src/components/admin/admin-state.tsx');
   const table = await read('src/components/data-table.tsx');
 
   assert.match(state, /error\.isUnauthorized/);
-  assert.match(state, /callbackUrl/);
-  assert.match(state, /router\.push\(/);
+  assert.doesNotMatch(state, /callbackUrl/);
+  assert.doesNotMatch(state, /router\.push\(/);
+  assert.match(state, /刷新页面/);
   assert.match(table, /<AdminErrorState/);
   assert.match(table, /onRetry=\{onRefresh \? handleRefresh : undefined\}/);
   assert.doesNotMatch(table, /error\.isUnauthorized/);
@@ -212,6 +213,18 @@ test('roles page uses only frozen RBAC endpoints and current-password writes', a
   assert.match(
     roles,
     /<AdminErrorState[\s\S]*permissionRegistryQuery\.refetch\(\)[\s\S]*rolePermissionsQuery\.refetch\(\)[\s\S]*retrying=\{[\s\S]*permissionRegistryQuery\.isFetching[\s\S]*rolePermissionsQuery\.isFetching[\s\S]*\}[\s\S]*compact/
+  );
+});
+
+test('role list translates backend statuses into user-facing labels', async () => {
+  const roles = await read('src/routes/admin/roles.tsx');
+  const labels = await read('src/components/admin/admin-labels.ts');
+
+  assert.match(roles, /adminStatusLabel/);
+  assert.match(labels, /active:\s*'启用'/);
+  assert.match(
+    roles,
+    /cell: \(r\) => \(r\.isSystem \? '系统角色' : adminStatusLabel\(r\.status\)\)/
   );
 });
 

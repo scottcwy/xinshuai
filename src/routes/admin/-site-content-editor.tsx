@@ -443,26 +443,8 @@ export function SiteContentDraftEditor({
                   {content.inquiryServices.map((service, index) => (
                     <div
                       key={`${service.id}-${index}`}
-                      className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_1fr_100px_auto]"
+                      className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_100px_auto]"
                     >
-                      <TextInput
-                        id={`site-config-service-${index}-id`}
-                        label="服务标识"
-                        value={service.id}
-                        onChange={(id) =>
-                          update({
-                            inquiryServices: updateAt(
-                              content.inquiryServices,
-                              index,
-                              {
-                                ...service,
-                                id,
-                              }
-                            ),
-                          })
-                        }
-                        disabled={!canWrite || saveMutation.isPending}
-                      />
                       <TextInput
                         id={`site-config-service-${index}-label`}
                         label="展示名称"
@@ -929,14 +911,7 @@ function PrincipleEditor({
   onChange: (items: HomeContentPrinciple[]) => void;
 }) {
   return (
-    <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_1fr_100px_auto]">
-      <TextInput
-        id={`home-principle-${index}-id`}
-        label="条目标识"
-        value={item.id}
-        onChange={(id) => onChange(updateAt(items, index, { ...item, id }))}
-        disabled={disabled}
-      />
+    <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_100px_auto]">
       <TextInput
         id={`home-principle-${index}-title`}
         label="标题"
@@ -967,7 +942,7 @@ function PrincipleEditor({
       >
         <Trash2 className="size-3.5" />
       </Button>
-      <div className="sm:col-span-4">
+      <div className="sm:col-span-3">
         <LongTextInput
           id={`home-principle-${index}-description`}
           label="说明"
@@ -1055,18 +1030,7 @@ function RepeatableBusinessEditor({
             key={`${business.id}-${index}`}
             className="space-y-3 rounded-md border p-3"
           >
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <TextInput
-                id={`home-business-${index}-id`}
-                label="条目标识"
-                value={business.id}
-                onChange={(id) =>
-                  onChange(
-                    updateAt(content.businesses, index, { ...business, id })
-                  )
-                }
-                disabled={disabled}
-              />
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <TextInput
                 id={`home-business-${index}-title`}
                 label="标题"
@@ -1256,14 +1220,7 @@ function FaqItemEditor({
 }) {
   return (
     <div className="space-y-3 rounded-md border p-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_100px_auto]">
-        <TextInput
-          id={`home-faq-${index}-id`}
-          label="条目标识"
-          value={item.id}
-          onChange={(id) => onChange(updateAt(items, index, { ...item, id }))}
-          disabled={disabled}
-        />
+      <div className="grid gap-3 sm:grid-cols-[1fr_100px_auto]">
         <TextInput
           id={`home-faq-${index}-question`}
           label="问题"
@@ -1684,14 +1641,7 @@ function FeedbackItemEditor({
 }) {
   return (
     <div className="space-y-3 rounded-md border p-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_100px_auto]">
-        <TextInput
-          id={`home-feedback-${index}-id`}
-          label="条目标识"
-          value={item.id}
-          onChange={(id) => onChange(updateAt(items, index, { ...item, id }))}
-          disabled={disabled}
-        />
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_100px_auto]">
         <TextInput
           id={`home-feedback-${index}-author`}
           label="署名"

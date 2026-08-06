@@ -85,10 +85,10 @@ test('admin overview distinguishes forbidden status access from service failures
 
 test('monitoring service uses real project data and never fakes values', async () => {
   const service = await read('src/modules/operations/monitoring-service.ts');
-  assert.match(service, /media_job/);
-  assert.match(service, /worker_heartbeat/);
-  assert.match(service, /storage_capacity_snapshot/);
-  assert.match(service, /system_alert/);
+  assert.match(service, /mediaJob/);
+  assert.match(service, /workerHeartbeat/);
+  assert.match(service, /storageCapacitySnapshot/);
+  assert.match(service, /systemAlert/);
   assert.match(service, /pg_stat_activity/);
   assert.match(service, /max_connections/);
   assert.match(service, /db_max_connections/);

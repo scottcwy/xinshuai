@@ -150,10 +150,6 @@ function AdminPage() {
                       : statusQuery.data.app.data?.ready
                         ? '就绪'
                         : '未就绪'}
-                    {statusQuery.data.app.ok &&
-                    statusQuery.data.app.data?.version
-                      ? ` · ${statusQuery.data.app.data.version.slice(0, 12)}`
-                      : ''}
                   </p>
                 </div>
                 <div className="min-w-0">
@@ -172,7 +168,7 @@ function AdminPage() {
                   </p>
                 </div>
                 <div className="min-w-0">
-                  <p className="text-muted-foreground text-xs">Worker</p>
+                  <p className="text-muted-foreground text-xs">后台处理服务</p>
                   <p className="truncate font-medium">
                     {!statusQuery.data.worker.ok
                       ? '不可用'

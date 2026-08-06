@@ -414,8 +414,8 @@ function BrandPage() {
       id: 'logo',
       header: m['admin.brand.logo_col'](),
       cell: (brand) => (
-        <span className="text-muted-foreground font-mono text-xs">
-          {brand.logoImageAssetId ?? '—'}
+        <span className="text-muted-foreground text-sm">
+          {brand.logoImageAssetId ? '已设置' : '未设置'}
         </span>
       ),
     },
@@ -544,7 +544,7 @@ function BrandPage() {
         </form.Field>
         <form.Field name="logoImageAssetId">
           {(field) => (
-            <MediaAssetField field={field} label="Logo 素材标识" kind="image" />
+            <MediaAssetField field={field} label="Logo 图片" kind="image" />
           )}
         </form.Field>
         <form.Field name="websiteUrl">

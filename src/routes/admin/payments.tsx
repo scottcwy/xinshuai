@@ -89,7 +89,9 @@ function PaymentsPage() {
     },
     {
       header: m['admin.payments.user'](),
-      cell: (o) => <span className="text-sm">{o.userEmail || o.userId}</span>,
+      cell: (o) => (
+        <span className="text-sm">{o.userEmail || '用户信息不可用'}</span>
+      ),
     },
     {
       header: m['admin.payments.amount'](),

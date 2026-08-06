@@ -99,7 +99,9 @@ function SubscriptionsPage() {
     },
     {
       header: m['admin.subscriptions.user'](),
-      cell: (s) => <span className="text-sm">{s.userEmail || s.userId}</span>,
+      cell: (s) => (
+        <span className="text-sm">{s.userEmail || '用户信息不可用'}</span>
+      ),
     },
     {
       header: m['admin.subscriptions.amount'](),

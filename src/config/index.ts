@@ -1,5 +1,5 @@
 export const AUTH_SECRET_PLACEHOLDER =
-  'shipany-dev-secret-change-in-production';
+  'fuguang-aigc-dev-secret-change-in-production';
 
 // Isomorphic env access:
 // - Public (client-visible) vars are VITE_-prefixed and read from
@@ -17,7 +17,9 @@ export const envConfigs: Record<string, string> = {
   // App (public)
   app_url: publicEnv('VITE_APP_URL') ?? 'http://localhost:3000',
   app_name: publicEnv('VITE_APP_NAME') ?? '浮光 AIGC',
-  app_description: publicEnv('VITE_APP_DESCRIPTION') ?? 'Ship your SaaS faster',
+  app_description:
+    publicEnv('VITE_APP_DESCRIPTION') ??
+    '浮光 AIGC 专注于 AI 应用落地、商业影像与知识学习。',
   app_logo: publicEnv('VITE_APP_LOGO') ?? '/logo.png',
 
   // Database

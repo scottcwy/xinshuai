@@ -96,6 +96,18 @@ test('AppLayout locks the unauthorized admin redirect to one navigation', async 
   );
 });
 
+test('AdminErrorState does not redirect an expired API session back into sign-in', async () => {
+  const state = await readFile(
+    new URL('../src/components/admin/admin-state.tsx', import.meta.url),
+    'utf8'
+  );
+
+  assert.doesNotMatch(state, /useRouter/);
+  assert.doesNotMatch(state, /router\.push\([\s\S]*sign-in/);
+  assert.match(state, /登录状态已失效/);
+  assert.match(state, /刷新页面/);
+});
+
 async function collectAdminSources(directory: URL): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const sources: string[] = [];

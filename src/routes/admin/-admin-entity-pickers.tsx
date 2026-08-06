@@ -48,11 +48,11 @@ export function getAdminFieldError(field: {
   return String(first);
 }
 
-function SearchLabel({ htmlFor }: { htmlFor: string }) {
+function SearchLabel({ htmlFor, label }: { htmlFor: string; label: string }) {
   return (
     <Label htmlFor={htmlFor} className="text-muted-foreground text-xs">
       <Search className="mr-1 inline-block size-3.5" />
-      搜索已有记录
+      {label}
     </Label>
   );
 }
@@ -101,7 +101,7 @@ export function AdminUserSearchPicker({
   return (
     <div className="space-y-3">
       <div className="space-y-2">
-        <SearchLabel htmlFor={`${id}-search`} />
+        <SearchLabel htmlFor={`${id}-search`} label="搜索用户" />
         <Input
           id={`${id}-search`}
           value={search}
@@ -144,7 +144,13 @@ export function AdminUserSearchPicker({
           }}
           disabled={disabled || usersQuery.isPending}
         >
-          <SelectTrigger id={`${id}-select`} className="w-full">
+          <SelectTrigger
+            id={`${id}-select`}
+            className="w-full"
+            onBlur={onBlur}
+            aria-invalid={Boolean(error)}
+            aria-required="true"
+          >
             <SelectValue placeholder="从已有用户中选择" />
           </SelectTrigger>
           <SelectContent>
@@ -156,11 +162,13 @@ export function AdminUserSearchPicker({
               users.map((user) => (
                 <SelectItem key={user.id} value={user.id}>
                   <span className="min-w-0 truncate">
-                    {user.name || user.email || user.id}
+                    {user.name || user.email || '未命名用户'}
                   </span>
-                  <span className="text-muted-foreground max-w-[14rem] truncate font-mono text-xs">
-                    {user.email || user.id}
-                  </span>
+                  {user.name && user.email ? (
+                    <span className="text-muted-foreground max-w-[14rem] truncate text-xs">
+                      {user.email}
+                    </span>
+                  ) : null}
                 </SelectItem>
               ))
             )}
@@ -168,31 +176,7 @@ export function AdminUserSearchPicker({
         </Select>
       )}
 
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor={`${id}-manual`}>用户 ID</Label>
-          {value && (
-            <Badge variant="outline" className="max-w-full font-mono text-xs">
-              当前：{value}
-            </Badge>
-          )}
-        </div>
-        <Input
-          id={`${id}-manual`}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          placeholder="手动输入用户 ID"
-          disabled={disabled}
-          required
-          className="font-mono text-xs"
-          aria-invalid={Boolean(error)}
-        />
-        {error && <p className="text-destructive text-sm">{error}</p>}
-        <p className="text-muted-foreground text-xs leading-5">
-          保留手动输入用户 ID；候选列表只用于减少录入错误。
-        </p>
-      </div>
+      {error && <p className="text-destructive text-sm">{error}</p>}
     </div>
   );
 }
@@ -238,22 +222,19 @@ export function AdminCoursePicker({
         return false;
       }
       if (!normalizedSearch) return true;
-      return (
-        course.title.toLowerCase().includes(normalizedSearch) ||
-        course.id.toLowerCase().includes(normalizedSearch)
-      );
+      return course.title.toLowerCase().includes(normalizedSearch);
     });
   }, [coursesQuery.data?.items, restrictedOnly, search]);
 
   return (
     <div className="space-y-3">
       <div className="space-y-2">
-        <SearchLabel htmlFor={`${id}-search`} />
+        <SearchLabel htmlFor={`${id}-search`} label="搜索课程" />
         <Input
           id={`${id}-search`}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="按课程名称或 ID 搜索"
+          placeholder="按课程名称搜索"
           disabled={disabled || !canReadCourses}
           autoComplete="off"
         />
@@ -293,7 +274,13 @@ export function AdminCoursePicker({
           }}
           disabled={disabled || coursesQuery.isPending}
         >
-          <SelectTrigger id={`${id}-select`} className="w-full">
+          <SelectTrigger
+            id={`${id}-select`}
+            className="w-full"
+            onBlur={onBlur}
+            aria-invalid={Boolean(error)}
+            aria-required="true"
+          >
             <SelectValue placeholder="从已有课程中选择" />
           </SelectTrigger>
           <SelectContent>
@@ -302,12 +289,9 @@ export function AdminCoursePicker({
                 暂无匹配课程
               </SelectItem>
             ) : (
-              courses.map((course) => (
-                <SelectItem key={course.id} value={course.id}>
-                  <span className="min-w-0 truncate">{course.title}</span>
-                  <span className="text-muted-foreground font-mono text-xs">
-                    {course.id}
-                  </span>
+              courses.map(({ id: courseId, title }) => (
+                <SelectItem key={courseId} value={courseId}>
+                  <span className="min-w-0 truncate">{title}</span>
                 </SelectItem>
               ))
             )}
@@ -315,29 +299,8 @@ export function AdminCoursePicker({
         </Select>
       )}
 
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor={`${id}-manual`}>课程 ID</Label>
-          {restrictedOnly && (
-            <Badge variant="outline">仅已发布的受限课程</Badge>
-          )}
-        </div>
-        <Input
-          id={`${id}-manual`}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          placeholder="手动输入课程 ID"
-          disabled={disabled}
-          required
-          className="font-mono text-xs"
-          aria-invalid={Boolean(error)}
-        />
-        {error && <p className="text-destructive text-sm">{error}</p>}
-        <p className="text-muted-foreground text-xs leading-5">
-          保留手动输入课程 ID；提交订单时会再次校验用户、课程状态和访问策略。
-        </p>
-      </div>
+      {restrictedOnly && <Badge variant="outline">仅已发布的受限课程</Badge>}
+      {error && <p className="text-destructive text-sm">{error}</p>}
     </div>
   );
 }

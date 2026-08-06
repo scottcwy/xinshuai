@@ -49,7 +49,7 @@ function sectionFailure(source: string, now: Date, error: unknown) {
 // ── 应用：存活 / 就绪 / 版本 / Node 运行时 / 启动时间 ──────────────────────
 
 async function collectApp(now: Date) {
-  const source = 'process + /health 就绪检查';
+  const source = '应用状态检查';
   const readyIssues: string[] = [];
   let ready = true;
 
@@ -119,7 +119,7 @@ function readNumber(
 
 async function collectDatabase(now: Date) {
   const provider = envConfigs.database_provider;
-  const source = `${provider || 'unknown'} 连接探测 + 连接统计`;
+  const source = '数据库连接状态';
 
   const startedAt = Date.now();
   let probeMs = 0;
@@ -254,7 +254,7 @@ async function collectMediaSummary(now: Date) {
   ]);
   return {
     ok: true,
-    source: 'media_job',
+    source: '媒体处理服务',
     collectedAt: now.toISOString(),
     data: {
       statusCounts: reduceStatusCounts(statusRows),
@@ -298,7 +298,7 @@ async function collectMediaDetail(now: Date) {
   ]);
   return {
     collectedAt: now.toISOString(),
-    source: 'media_job',
+    source: '媒体处理服务',
     statusCounts: reduceStatusCounts(statusRows),
     last24h: reduceStatusCounts(last24hRows),
     stuckJobs: stuckJobs.map((row: { job: any }) => serializeMediaJob(row.job)),
@@ -320,7 +320,7 @@ async function collectWorker(now: Date) {
   if (!heartbeat) {
     return {
       ok: true,
-      source: 'worker_heartbeat',
+      source: '后台处理服务',
       collectedAt: now.toISOString(),
       data: {
         present: false,
@@ -334,7 +334,7 @@ async function collectWorker(now: Date) {
   }
   return {
     ok: true,
-    source: 'worker_heartbeat',
+    source: '后台处理服务',
     collectedAt: now.toISOString(),
     data: {
       present: true,
@@ -366,7 +366,7 @@ async function collectCapacity(now: Date) {
   if (!snapshot) {
     return {
       ok: true,
-      source: 'storage_capacity_snapshot',
+      source: '存储容量统计',
       collectedAt: now.toISOString(),
       data: {
         present: false,
@@ -386,7 +386,7 @@ async function collectCapacity(now: Date) {
   const businessBytes = publicAssetsBytes + courseMediaBytes + attachmentsBytes;
   return {
     ok: true,
-    source: 'storage_capacity_snapshot',
+    source: '存储容量统计',
     collectedAt: now.toISOString(),
     data: {
       present: true,
@@ -442,7 +442,7 @@ async function collectAlerts(now: Date) {
     openBySeverity.info + openBySeverity.warning + openBySeverity.critical;
   return {
     ok: true,
-    source: 'system_alert',
+    source: '系统告警',
     collectedAt: now.toISOString(),
     data: {
       openTotal,
@@ -470,10 +470,10 @@ export async function collectOperationsStatus(now = new Date()) {
       sectionFailure('媒体任务', now, error)
     ),
     collectWorker(now).catch((error) =>
-      sectionFailure('Media Worker 心跳', now, error)
+      sectionFailure('后台处理服务', now, error)
     ),
     collectCapacity(now).catch((error) =>
-      sectionFailure('对象存储容量', now, error)
+      sectionFailure('存储容量统计', now, error)
     ),
     collectAlerts(now).catch((error) => sectionFailure('系统告警', now, error)),
   ]);

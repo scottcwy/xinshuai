@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Filter, Info, Pencil, Play, Trash2 } from 'lucide-react';
+import { Info, Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
@@ -29,7 +29,6 @@ import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -53,6 +52,19 @@ const PAGE_SIZE = 10;
 type KindFilter = 'all' | 'image' | 'video';
 type StatusFilter = 'all' | 'processing' | 'ready' | 'failed';
 const titleSchema = z.string().trim().min(1, '标题不能为空').max(200);
+
+function mediaKindFilterLabel(kind: KindFilter) {
+  return { all: '全部类型', image: '图片', video: '视频' }[kind];
+}
+
+function mediaStatusFilterLabel(status: StatusFilter) {
+  return {
+    all: '全部状态',
+    processing: '处理中',
+    ready: '就绪',
+    failed: '失败',
+  }[status];
+}
 
 function parseMediaTitle(value: string) {
   const result = titleSchema.safeParse(value);
@@ -98,13 +110,7 @@ function assertMediaUploadAccepted(
     !normalizedExpectedMime ||
     normalizedResponseMime !== normalizedExpectedMime
   ) {
-    const message =
-      typeof asset?.errorMessage === 'string'
-        ? asset.errorMessage
-        : typeof asset?.errorCode === 'string'
-          ? asset.errorCode
-          : '媒体上传未完成，请检查文件类型后重试';
-    throw new Error(message);
+    throw new Error('媒体上传未完成，请检查文件类型后重试');
   }
   return result;
 }
@@ -116,8 +122,6 @@ function MediaPage() {
   const [page, setPage] = useState(1);
   const [kind, setKind] = useState<KindFilter>('all');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [draftCreatedBy, setDraftCreatedBy] = useState('');
-  const [createdBy, setCreatedBy] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AdminMediaAsset | null>(
     null
@@ -165,10 +169,10 @@ function MediaPage() {
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => setPage(1), [kind, status, createdBy]);
+  useEffect(() => setPage(1), [kind, status]);
 
   const listQuery = useQuery({
-    queryKey: ['admin-media-assets', page, kind, status, createdBy],
+    queryKey: ['admin-media-assets', page, kind, status],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -176,7 +180,6 @@ function MediaPage() {
       });
       if (kind !== 'all') params.set('kind', kind);
       if (status !== 'all') params.set('status', status);
-      if (createdBy) params.set('createdBy', createdBy);
       const result = await apiGet<PageResult<unknown>>(
         `/api/admin/media-assets?${params}`
       );
@@ -334,7 +337,7 @@ function MediaPage() {
           </Badge>
           {asset.errorMessage && (
             <p className="text-destructive max-w-[180px] text-xs break-words">
-              处理未完成：{asset.errorMessage}
+              处理未完成，请稍后重试。
             </p>
           )}
         </div>
@@ -491,19 +494,13 @@ function MediaPage() {
           title="媒体操作未完成，请重试"
         />
       )}
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCreatedBy(draftCreatedBy.trim());
-        }}
-      >
+      <div className="flex flex-wrap items-end gap-2">
         <Select
           value={kind}
           onValueChange={(value) => setKind(value as KindFilter)}
         >
           <SelectTrigger className="w-full sm:w-36" aria-label="媒体类型筛选">
-            <SelectValue />
+            <SelectValue>{mediaKindFilterLabel(kind)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部类型</SelectItem>
@@ -516,7 +513,7 @@ function MediaPage() {
           onValueChange={(value) => setStatus(value as StatusFilter)}
         >
           <SelectTrigger className="w-full sm:w-36" aria-label="媒体状态筛选">
-            <SelectValue />
+            <SelectValue>{mediaStatusFilterLabel(status)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部状态</SelectItem>
@@ -525,19 +522,7 @@ function MediaPage() {
             <SelectItem value="failed">失败</SelectItem>
           </SelectContent>
         </Select>
-        <Input
-          id="media-created-by"
-          value={draftCreatedBy}
-          onChange={(event) => setDraftCreatedBy(event.target.value)}
-          placeholder="按创建人标识筛选"
-          aria-label="按创建人标识筛选"
-          className="w-full sm:w-56"
-        />
-        <Button type="submit" variant="outline">
-          <Filter className="size-4" />
-          应用筛选
-        </Button>
-      </form>
+      </div>
       <Card>
         <CardContent>
           <DataTable

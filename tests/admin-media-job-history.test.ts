@@ -58,7 +58,7 @@ test('media job history route and service preserve object scope and stable pagin
   assert.match(service, /asc\(mediaJob\.id\)/);
 });
 
-test('media task page defaults to history and keeps exact lookup and retry', async () => {
+test('media task page defaults to history and opens selected tasks without raw IDs', async () => {
   const page = await read('src/routes/admin/media-tasks.tsx');
 
   assert.match(page, /queryKey:\s*\[\s*'admin-media-jobs',\s*page,/);
@@ -67,7 +67,19 @@ test('media task page defaults to history and keeps exact lookup and retry', asy
   assert.match(page, /<DataTable/);
   assert.match(page, /任务历史/);
   assert.match(page, /全部任务状态/);
-  assert.match(page, /素材标识/);
+  assert.match(
+    page,
+    /<SelectValue>\{jobStatusFilterLabel\(status\)\}<\/SelectValue>/
+  );
+  assert.match(
+    page,
+    /<SelectValue>\{jobKindFilterLabel\(kind\)\}<\/SelectValue>/
+  );
+  assert.doesNotMatch(
+    page,
+    /任务标识|素材标识|任务 ID|素材 ID|assetIdInput|media-job-id/
+  );
+  assert.match(page, /setJobId\(item\.id\)/);
   assert.match(
     page,
     /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(jobId\)\}/
@@ -105,4 +117,17 @@ test('media upload rejects a ready response with a missing ID or wrong MIME', as
   assert.match(page, /asset\?\.id/);
   assert.match(page, /asset\?\.mimeType/);
   assert.match(page, /normalizeMediaMime/);
+});
+
+test('media filters render user-facing selected labels', async () => {
+  const page = await read('src/routes/admin/media.tsx');
+
+  assert.match(
+    page,
+    /<SelectValue>\{mediaKindFilterLabel\(kind\)\}<\/SelectValue>/
+  );
+  assert.match(
+    page,
+    /<SelectValue>\{mediaStatusFilterLabel\(status\)\}<\/SelectValue>/
+  );
 });

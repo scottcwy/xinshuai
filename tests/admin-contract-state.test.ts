@@ -190,7 +190,7 @@ test('media pages consume frozen management APIs including paginated job history
     tasks,
     /\/api\/admin\/media-jobs\/\$\{encodeURIComponent\(id\)\}\/retry/
   );
-  assert.match(tasks, /通过任务标识查询处理进度/);
+  assert.match(tasks, /查看媒体处理进度，失败任务可重新处理/);
   assert.doesNotMatch(tasks, /当前 API 未提供全量任务列表/);
   assert.match(tasks, /\/api\/admin\/media-jobs\?\$\{params\}/);
   assert.match(tasks, /AdminConflictState/);
@@ -198,13 +198,20 @@ test('media pages consume frozen management APIs including paginated job history
   assert.match(tasks, /media\.write/);
 });
 
-test('media assets expose the frozen createdBy server-side filter', async () => {
+test('media assets keep filters limited to user-facing media fields', async () => {
   const media = await read('src/routes/admin/media.tsx');
 
-  assert.match(media, /createdBy/);
-  assert.match(media, /params\.set\('createdBy'/);
-  assert.match(media, /media-created-by/);
-  assert.match(media, /应用筛选/);
+  assert.doesNotMatch(media, /createdBy/);
+  assert.doesNotMatch(media, /media-created-by/);
+  assert.doesNotMatch(media, /应用筛选/);
+});
+
+test('media task labels do not expose unknown backend values', async () => {
+  const tasks = await read('src/routes/admin/media-tasks.tsx');
+
+  assert.match(tasks, /return '其他状态';/);
+  assert.doesNotMatch(tasks, /return status \|\|/);
+  assert.doesNotMatch(tasks, /setDraftJobId/);
 });
 
 test('media assets expose a detail view backed by the frozen single-asset endpoint', async () => {

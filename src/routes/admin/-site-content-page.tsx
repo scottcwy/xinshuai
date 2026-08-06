@@ -567,9 +567,6 @@ export function SiteContentPage({
                         <p className="text-muted-foreground mt-1 text-xs">
                           发布时间：{formatDate(version.publishedAt)}
                         </p>
-                        <p className="text-muted-foreground font-mono text-xs break-all">
-                          {version.id}
-                        </p>
                       </div>
                       {canPublish && (
                         <Button

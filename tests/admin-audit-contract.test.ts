@@ -14,10 +14,10 @@ test('audit log page consumes the frozen list and export contracts', async () =>
   assert.match(audit, /\/api\/admin\/exports\/audit-logs\.csv/);
   assert.match(audit, /action/);
   assert.match(audit, /resourceType/);
-  assert.match(audit, /resourceId/);
-  assert.match(audit, /actorId/);
-  assert.match(audit, /beforeJson/);
-  assert.match(audit, /afterJson/);
+  assert.doesNotMatch(audit, /resourceId/);
+  assert.doesNotMatch(audit, /actorId/);
+  assert.doesNotMatch(audit, /beforeJson/);
+  assert.doesNotMatch(audit, /afterJson/);
   assert.match(audit, /createdAt/);
   assert.match(audit, /columnPreferenceKey="audit-logs"/);
 });
@@ -28,7 +28,7 @@ test('audit log export exposes the current filters before download', async () =>
   assert.match(audit, /导出当前筛选/);
   assert.match(audit, /当前筛选/);
   assert.match(audit, /formatFilterSummary/);
-  assert.match(audit, /对象标识/);
+  assert.doesNotMatch(audit, /对象标识|操作者标识/);
   assert.doesNotMatch(audit, /固定字段/);
   assert.doesNotMatch(audit, /beforeJson[\s\S]*变更前/);
   assert.doesNotMatch(audit, /afterJson[\s\S]*变更后/);

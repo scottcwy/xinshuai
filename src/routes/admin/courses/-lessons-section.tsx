@@ -205,7 +205,7 @@ export function LessonFormFields({
                 <SelectItem value="none">不关联作业</SelectItem>
                 {assignments.map((assignment) => (
                   <SelectItem key={assignment.id} value={assignment.id}>
-                    {assignment.name} · {assignment.id}
+                    {assignment.name}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -520,10 +520,6 @@ function UserDetailPage() {
 
             <dl className="grid min-w-0 gap-4 border-t pt-5 text-sm sm:grid-cols-2">
               <div className="min-w-0">
-                <dt className="text-muted-foreground">用户 ID</dt>
-                <dd className="mt-1 font-mono text-xs break-all">{user.id}</dd>
-              </div>
-              <div className="min-w-0">
                 <dt className="text-muted-foreground">注册时间</dt>
                 <dd className="mt-1 break-words">
                   {formatDate(user.createdAt)}

@@ -56,3 +56,23 @@ test('alerts expose the complete frozen alert type allowlist', async () => {
   assert.match(source, /inquiry_notification_failure/);
   assert.match(source, /留言通知未送达/);
 });
+
+test('alert filters and summaries render user-facing copy only', async () => {
+  const [alerts, operations] = await Promise.all([
+    read('src/routes/admin/alerts.tsx'),
+    read('src/routes/admin/operations/index.tsx'),
+  ]);
+
+  for (const expression of [
+    'statusFilterLabel(draftFilters.status)',
+    'severityFilterLabel(draftFilters.severity)',
+    'typeFilterLabel(draftFilters.type)',
+    'adminAlertSummary(alert.type)',
+    'adminAlertSummary(resolvingAlert.type)',
+  ]) {
+    assert.equal(alerts.includes(expression), true, expression);
+  }
+  assert.match(operations, /adminAlertSummary\(alert\.type\)/);
+  assert.doesNotMatch(alerts, /alert\.message|resolvingAlert\.message/);
+  assert.doesNotMatch(operations, /alert\.message/);
+});

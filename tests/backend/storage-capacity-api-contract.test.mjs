@@ -30,7 +30,6 @@ test('admin operations monitoring reads the latest capacity snapshot read-only',
   const service = await read('src/modules/operations/monitoring-service.ts');
   assert.match(service, /storageCapacitySnapshot/);
   assert.match(service, /STORAGE_CAPACITY_STALE_AFTER_MS/);
-  assert.match(service, /storage_capacity_snapshot/);
   assert.doesNotMatch(service, /collectStorageCapacitySnapshot/);
 });
 

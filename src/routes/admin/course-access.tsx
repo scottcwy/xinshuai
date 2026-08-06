@@ -79,7 +79,7 @@ const PAGE_SIZE = 20;
 const COURSE_PAGE_SIZE = 100;
 
 const grantSchema = z.object({
-  userId: z.string().trim().min(1, '请输入用户 ID'),
+  userId: z.string().trim().min(1, '请选择用户'),
   days: z
     .string()
     .trim()
@@ -122,7 +122,7 @@ function sourceLabel(sourceType: CourseAccessGrant['sourceType']) {
       manual: '人工赠送',
       order: '课程订单',
       compensation: '延期补偿',
-    }[sourceType] ?? sourceType
+    }[sourceType] ?? '其他来源'
   );
 }
 
@@ -320,23 +320,10 @@ function CourseAccessPage() {
 
   const columns: Column<CourseAccessGrant>[] = [
     {
-      id: 'userId',
-      header: '用户 ID',
-      className: 'max-w-[190px] break-all font-mono text-xs',
-      cell: (grant) => grant.userId,
-    },
-    {
       id: 'source',
       header: '来源',
       cell: (grant) => (
-        <div className="min-w-[130px] space-y-1">
-          <Badge variant="outline">{sourceLabel(grant.sourceType)}</Badge>
-          {grant.sourceId && (
-            <p className="text-muted-foreground max-w-[180px] font-mono text-xs break-all">
-              {grant.sourceId}
-            </p>
-          )}
-        </div>
+        <Badge variant="outline">{sourceLabel(grant.sourceType)}</Badge>
       ),
     },
     {
@@ -379,10 +366,9 @@ function CourseAccessPage() {
           <p className="text-muted-foreground">
             创建于 {formatDate(grant.createdAt)}
           </p>
-          <p className="font-mono break-all">授予人：{grant.grantedBy}</p>
           {grant.revokedAt && (
             <p className="text-destructive break-words">
-              {`撤销于 ${formatDate(grant.revokedAt)}；撤销人 ${grant.revokedBy || '—'}；${grant.revokeReason || '未提供原因'}`}
+              {`撤销于 ${formatDate(grant.revokedAt)}；${grant.revokeReason || '未提供原因'}`}
             </p>
           )}
         </div>
@@ -403,7 +389,7 @@ function CourseAccessPage() {
             className="size-11 sm:size-8"
             onClick={() => openRevokeDialog(grant)}
             disabled={revokeMutation.isPending}
-            aria-label={`撤销用户 ${grant.userId} 的课程访问资格`}
+            aria-label="撤销当前课程访问资格"
             title="撤销课程访问资格"
           >
             <Ban className="size-4" />
@@ -484,9 +470,6 @@ function CourseAccessPage() {
                   {restrictedCourses.map((course) => (
                     <SelectItem key={course.id} value={course.id}>
                       <span className="min-w-0 truncate">{course.title}</span>
-                      <span className="text-muted-foreground font-mono text-xs">
-                        {course.id}
-                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -669,9 +652,7 @@ function CourseAccessPage() {
               <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
               <dl className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[88px_1fr]">
                 <dt className="text-muted-foreground">目标用户</dt>
-                <dd className="min-w-0 font-mono text-xs break-all">
-                  {revokingGrant.userId}
-                </dd>
+                <dd>当前课程用户</dd>
                 <dt className="text-muted-foreground">来源</dt>
                 <dd>{sourceLabel(revokingGrant.sourceType)}</dd>
                 <dt className="text-muted-foreground">生效区间</dt>

@@ -531,7 +531,7 @@ function InquiriesPage() {
                       service: event.target.value,
                     }))
                   }
-                  placeholder="按服务名称或标识筛选"
+                  placeholder="按服务名称筛选"
                 />
               </Field>
               <Field>

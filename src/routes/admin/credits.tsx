@@ -72,7 +72,9 @@ function CreditsPage() {
     },
     {
       header: m['admin.credits.user'](),
-      cell: (c) => <span className="text-sm">{c.userEmail || c.userId}</span>,
+      cell: (c) => (
+        <span className="text-sm">{c.userEmail || '用户信息不可用'}</span>
+      ),
     },
     {
       header: m['admin.credits.amount'](),

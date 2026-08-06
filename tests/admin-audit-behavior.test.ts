@@ -9,8 +9,6 @@ test('audit query serializes canonical action and resource filters', () => {
       {
         action: 'role.created',
         resourceType: 'role',
-        resourceId: '',
-        actorId: '',
         from: '',
         to: '',
       },

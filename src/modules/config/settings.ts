@@ -210,7 +210,7 @@ export function getSettings(): Setting[] {
       name: 'app_name',
       title: '应用名称',
       type: 'text',
-      placeholder: '我的应用',
+      placeholder: '浮光 AIGC',
       group: 'appinfo',
       tab: 'general',
     },
@@ -218,7 +218,7 @@ export function getSettings(): Setting[] {
       name: 'app_description',
       title: '应用简介',
       type: 'textarea',
-      placeholder: '更快上线你的 SaaS 产品',
+      placeholder: '浮光 AIGC 专注于 AI 应用落地、商业影像与知识学习。',
       group: 'appinfo',
       tab: 'general',
     },
@@ -563,7 +563,7 @@ export function getSettings(): Setting[] {
       name: 'alipay_notify_url',
       title: '异步通知地址（Webhook）',
       type: 'text',
-      placeholder: 'https://hersoul.cn/api/payment/notify/alipay',
+      placeholder: 'https://example.com/api/payment/notify/alipay',
       group: 'alipay',
       tab: 'payment',
     },
@@ -628,7 +628,7 @@ export function getSettings(): Setting[] {
       name: 'wechat_notify_url',
       title: '异步通知地址（Webhook）',
       type: 'text',
-      placeholder: 'https://hersoul.cn/api/payment/notify/wechat',
+      placeholder: 'https://example.com/api/payment/notify/wechat',
       group: 'wechat',
       tab: 'payment',
     },
@@ -700,7 +700,6 @@ export function getSettings(): Setting[] {
     },
 
     // ─── Storage / S3-compatible (R2/COS) ────────────────────────────
-    // Keys mirror the original ShipAny Two (`r2_*`) so existing DB config is read as-is.
     {
       name: 'r2_access_key',
       title: 'S3 兼容访问密钥',

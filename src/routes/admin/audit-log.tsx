@@ -33,22 +33,14 @@ import {
 
 interface AuditLog {
   id: string;
-  actorId: string | null;
   action: string;
   resourceType: string;
-  resourceId: string | null;
-  beforeJson: unknown;
-  afterJson: unknown;
-  ip: string | null;
-  userAgent: string | null;
   createdAt: string;
 }
 
 interface AuditFilters {
   action: string;
   resourceType: string;
-  resourceId: string;
-  actorId: string;
   from: string;
   to: string;
 }
@@ -56,8 +48,6 @@ interface AuditFilters {
 const EMPTY_FILTERS: AuditFilters = {
   action: '',
   resourceType: '',
-  resourceId: '',
-  actorId: '',
   from: '',
   to: '',
 };
@@ -146,7 +136,7 @@ const AUDIT_ACTION_FILTERS = [
 ];
 
 const AUDIT_RESOURCE_FILTERS = [
-  { value: 'all', label: '全部对象' },
+  { value: 'all', label: '全部记录类型' },
   ...Object.entries(AUDIT_RESOURCE_LABELS).map(([value, label]) => ({
     value,
     label,
@@ -195,9 +185,7 @@ function resourceLabel(resourceType: string) {
 function formatFilterSummary(filters: AuditFilters) {
   const labels: Record<keyof AuditFilters, string> = {
     action: '操作',
-    resourceType: '对象',
-    resourceId: '对象标识',
-    actorId: '操作者标识',
+    resourceType: '记录类型',
     from: '开始时间',
     to: '结束时间',
   };
@@ -278,8 +266,6 @@ function AuditLogPage() {
     setFilters({
       action: draftFilters.action.trim(),
       resourceType: draftFilters.resourceType.trim(),
-      resourceId: draftFilters.resourceId.trim(),
-      actorId: draftFilters.actorId.trim(),
       from: toIso(draftFilters.from),
       to: toIso(draftFilters.to),
     });
@@ -307,28 +293,8 @@ function AuditLogPage() {
     },
     {
       id: 'resourceType',
-      header: '对象',
+      header: '记录类型',
       cell: (log) => resourceLabel(log.resourceType),
-    },
-    {
-      id: 'resourceId',
-      header: '对象标识',
-      className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (log) => (
-        <span className="text-muted-foreground block font-mono text-xs break-all select-text">
-          {log.resourceId || '—'}
-        </span>
-      ),
-    },
-    {
-      id: 'actorId',
-      header: '操作者标识',
-      className: 'max-w-[180px] break-all font-mono text-xs',
-      cell: (log) => (
-        <span className="text-muted-foreground block font-mono text-xs break-all select-text">
-          {log.actorId || '—'}
-        </span>
-      ),
     },
   ];
 
@@ -337,7 +303,7 @@ function AuditLogPage() {
       <AdminPageHeader
         eyebrow="管理后台"
         title="审计日志"
-        description="查询管理操作和处理记录；可按时间、对象或操作者筛选。"
+        description="查询管理操作记录，可按操作、记录类型和时间范围筛选。"
         action={
           <Button
             variant="outline"
@@ -395,7 +361,7 @@ function AuditLogPage() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="audit-resourceType">对象</Label>
+                <Label htmlFor="audit-resourceType">记录类型</Label>
                 <Select
                   value={draftFilters.resourceType || undefined}
                   onValueChange={(value) =>
@@ -406,7 +372,7 @@ function AuditLogPage() {
                   }
                 >
                   <SelectTrigger id="audit-resourceType">
-                    <SelectValue placeholder="全部对象" />
+                    <SelectValue placeholder="全部记录类型" />
                   </SelectTrigger>
                   <SelectContent>
                     {AUDIT_RESOURCE_FILTERS.map((option) => (
@@ -417,24 +383,6 @@ function AuditLogPage() {
                   </SelectContent>
                 </Select>
               </div>
-              {[
-                ['resourceId', '对象标识'],
-                ['actorId', '操作者标识'],
-              ].map(([name, label]) => (
-                <div key={name} className="space-y-2">
-                  <Label htmlFor={`audit-${name}`}>{label}</Label>
-                  <Input
-                    id={`audit-${name}`}
-                    value={draftFilters[name as keyof AuditFilters]}
-                    onChange={(event) =>
-                      setDraftFilters((current) => ({
-                        ...current,
-                        [name]: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-              ))}
               <div className="space-y-2">
                 <Label htmlFor="audit-from">开始时间</Label>
                 <Input
@@ -521,7 +469,7 @@ function AuditLogPage() {
             />
           )}
           <dl className="bg-muted/30 grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-[100px_1fr]">
-            <dt className="text-muted-foreground">资源</dt>
+            <dt className="text-muted-foreground">导出范围</dt>
             <dd>审计日志</dd>
             <dt className="text-muted-foreground">当前筛选</dt>
             <dd className="break-all">{formatFilterSummary(filters)}</dd>

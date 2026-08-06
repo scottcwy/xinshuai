@@ -188,7 +188,7 @@ export function GradingReviewDialog({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-medium">
-                    {review.reviewerName || review.reviewerId || '未命名教师'}
+                    {review.reviewerName || '未命名教师'}
                   </span>
                   <Badge variant={gradeVariant(review.grade)}>
                     {gradeLabel(review.grade)}
@@ -344,7 +344,7 @@ export function GradingReviewDialog({
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">
-                          {attachment.originalName || attachment.assetId}
+                          {attachment.originalName || '未命名附件'}
                         </p>
                         <p className="text-muted-foreground mt-1 text-xs">
                           {formatMediaBytes(attachment.sizeBytes)}

@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -9,7 +8,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
-import { usePathname, useRouter } from '@/core/i18n/navigation';
 import { ApiError, apiGet } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { adminErrorMessage } from '@/components/admin/admin-labels';
@@ -289,24 +287,6 @@ export function AdminErrorState({
   title?: string;
   compact?: boolean;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const redirectingRef = useRef(false);
-
-  useEffect(() => {
-    if (!(error instanceof ApiError) || !error.isUnauthorized) {
-      redirectingRef.current = false;
-      return;
-    }
-    if (redirectingRef.current) return;
-
-    redirectingRef.current = true;
-    const search = typeof window !== 'undefined' ? window.location.search : '';
-    router.push(
-      `/sign-in?callbackUrl=${encodeURIComponent(`${pathname}${search}`)}`
-    );
-  }, [error, pathname, router]);
-
   if (error instanceof ApiError && error.isForbidden) {
     return <AdminForbiddenState compact={compact} />;
   }
@@ -323,9 +303,13 @@ export function AdminErrorState({
             登录状态已失效
           </p>
           <p className="text-muted-foreground mt-1 text-sm">
-            请重新登录后继续操作。
+            请刷新页面，系统会重新检查登录状态。
           </p>
         </div>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          <RefreshCw />
+          刷新页面
+        </Button>
       </AdminStateSurface>
     );
   }
@@ -385,9 +369,6 @@ export function AdminContractState({
   onRetry,
   retrying = false,
 }: {
-  endpoint: string;
-  fields: string;
-  errorCodes: string;
   connected?: boolean;
   onRetry?: () => void;
   retrying?: boolean;
@@ -571,19 +552,13 @@ export function AdminContractRiskState({
 export function AdminContractPage({
   title,
   description,
-  endpoint,
   queryEndpoint,
-  fields,
-  errorCodes,
   workflow,
   riskOperations,
 }: {
   title: string;
   description: string;
-  endpoint: string;
   queryEndpoint?: string;
-  fields: string;
-  errorCodes: string;
   workflow?: readonly string[];
   riskOperations?: readonly AdminContractRiskOperation[];
 }) {
@@ -627,13 +602,7 @@ export function AdminContractPage({
       {riskOperations && riskOperations.length > 0 && (
         <AdminContractRiskState operations={riskOperations} />
       )}
-      {!queryEndpoint && (
-        <AdminContractState
-          endpoint={endpoint}
-          fields={fields}
-          errorCodes={errorCodes}
-        />
-      )}
+      {!queryEndpoint && <AdminContractState />}
       {queryEndpoint && query.isPending && <AdminLoadingState />}
       {queryEndpoint && query.isError && (
         <AdminErrorState
@@ -642,14 +611,7 @@ export function AdminContractPage({
           retrying={query.isFetching}
         />
       )}
-      {queryEndpoint && query.isSuccess && (
-        <AdminContractState
-          endpoint={endpoint}
-          fields={fields}
-          errorCodes={errorCodes}
-          connected
-        />
-      )}
+      {queryEndpoint && query.isSuccess && <AdminContractState connected />}
     </div>
   );
 }

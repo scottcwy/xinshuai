@@ -69,10 +69,7 @@ const PAGE_SIZE = 10;
 
 export const socialAccountSchema = z.object({
   name: z.string().min(1, '名称不能为空').max(100, '名称最多100个字符'),
-  logoImageAssetId: z
-    .string()
-    .max(100, 'Logo 素材标识最多100个字符')
-    .optional(),
+  logoImageAssetId: z.string().max(100, 'Logo 文件名最多100个字符').optional(),
   url: z
     .string()
     .max(2000, '链接最多2000个字符')
@@ -477,16 +474,6 @@ function SocialLinksPage() {
           )}
         </div>
       ),
-    },
-    {
-      id: 'logoImageAssetId',
-      header: '素材标识',
-      cell: (account) =>
-        account.logoImageAssetId ? (
-          <span className="font-mono text-xs">{account.logoImageAssetId}</span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
     },
     {
       id: 'sortOrder',

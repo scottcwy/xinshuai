@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { AlertTriangle, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
@@ -27,8 +27,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Field, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -56,7 +54,11 @@ function jobStatusLabel(status: string) {
   if (status === 'running') return '处理中';
   if (status === 'succeeded' || status === 'completed') return '已完成';
   if (status === 'failed') return '失败';
-  return status || '未知';
+  return '其他状态';
+}
+
+function jobStatusFilterLabel(status: string) {
+  return status ? jobStatusLabel(status) : '全部任务状态';
 }
 
 function jobStatusVariant(status: string) {
@@ -73,15 +75,12 @@ function MediaTasksPage() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [kind, setKind] = useState('');
-  const [assetIdInput, setAssetIdInput] = useState('');
-  const [assetId, setAssetId] = useState('');
-  const [draftJobId, setDraftJobId] = useState('');
   const [jobId, setJobId] = useState('');
   const [writeError, setWriteError] = useState<Error | null>(null);
   const [writeConflict, setWriteConflict] = useState<ApiError | null>(null);
 
   const historyQuery = useQuery({
-    queryKey: ['admin-media-jobs', page, status, kind, assetId],
+    queryKey: ['admin-media-jobs', page, status, kind],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -89,7 +88,6 @@ function MediaTasksPage() {
       });
       if (status) params.set('status', status);
       if (kind) params.set('kind', kind);
-      if (assetId) params.set('assetId', assetId);
       return normalizeAdminMediaJobList(
         await apiGet<PageResult<unknown>>(`/api/admin/media-jobs?${params}`)
       );
@@ -158,7 +156,6 @@ function MediaTasksPage() {
       setWriteError(null);
       setWriteConflict(null);
       setJobId(replacement.id);
-      setDraftJobId(replacement.id);
       invalidateMediaViews([previousJobId, replacement.id], relatedAssetId);
     },
     onError: (error: Error) => {
@@ -172,12 +169,6 @@ function MediaTasksPage() {
     },
   });
 
-  function submitSearch() {
-    setWriteError(null);
-    setWriteConflict(null);
-    setJobId(draftJobId.trim());
-  }
-
   function reloadAfterConflict() {
     setWriteConflict(null);
     retryMutation.reset();
@@ -190,19 +181,9 @@ function MediaTasksPage() {
 
   const historyColumns: Column<AdminMediaJob>[] = [
     {
-      id: 'job',
-      header: '任务标识',
-      cell: (item) => <span className="text-xs break-all">{item.id}</span>,
-    },
-    {
-      id: 'asset',
-      header: '素材标识',
-      cell: (item) => <span className="text-xs break-all">{item.assetId}</span>,
-    },
-    {
       id: 'kind',
-      header: '类型',
-      cell: (item) => (item.kind === 'transcode' ? '转码' : item.kind),
+      header: '处理类型',
+      cell: (item) => jobKindLabel(item.kind),
     },
     {
       id: 'status',
@@ -230,8 +211,8 @@ function MediaTasksPage() {
         <Button
           size="sm"
           variant="ghost"
+          className="min-h-11 sm:min-h-8"
           onClick={() => {
-            setDraftJobId(item.id);
             setJobId(item.id);
           }}
         >
@@ -246,7 +227,7 @@ function MediaTasksPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 媒体与运维"
         title="媒体任务"
-        description="通过任务标识查询处理进度、重试次数和失败原因。"
+        description="查看媒体处理进度，失败任务可重新处理。"
       />
 
       {!canWrite && permissionsQuery.isSuccess && (
@@ -256,17 +237,10 @@ function MediaTasksPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">任务历史</CardTitle>
-          <CardDescription>按处理状态和关联素材筛选历史任务。</CardDescription>
+          <CardDescription>按状态和处理类型查看历史任务。</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <form
-            className="grid gap-3 md:grid-cols-[180px_180px_minmax(220px,1fr)_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setAssetId(assetIdInput.trim());
-              setPage(1);
-            }}
-          >
+          <div className="flex flex-wrap gap-3">
             <Select
               value={status || 'all'}
               onValueChange={(value) => {
@@ -276,7 +250,7 @@ function MediaTasksPage() {
               }}
             >
               <SelectTrigger aria-label="任务状态筛选">
-                <SelectValue />
+                <SelectValue>{jobStatusFilterLabel(status)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">全部任务状态</SelectItem>
@@ -295,25 +269,14 @@ function MediaTasksPage() {
               }}
             >
               <SelectTrigger aria-label="任务类型筛选">
-                <SelectValue />
+                <SelectValue>{jobKindFilterLabel(kind)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">全部任务类型</SelectItem>
                 <SelectItem value="transcode">转码</SelectItem>
               </SelectContent>
             </Select>
-            <Input
-              value={assetIdInput}
-              onChange={(event) => setAssetIdInput(event.target.value)}
-              placeholder="素材标识"
-              aria-label="素材标识"
-              maxLength={191}
-            />
-            <Button type="submit" variant="outline">
-              <Search data-icon="inline-start" />
-              筛选
-            </Button>
-          </form>
+          </div>
           <DataTable
             columns={historyColumns}
             data={historyQuery.data?.items ?? []}
@@ -329,44 +292,6 @@ function MediaTasksPage() {
             loading={historyQuery.isFetching}
             error={historyQuery.error}
           />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">查询任务</CardTitle>
-          <CardDescription>
-            输入任务标识后，可查看处理进度并在需要时重新尝试。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitSearch();
-            }}
-          >
-            <div className="min-w-0 flex-1">
-              <Field>
-                <FieldLabel htmlFor="media-job-id">任务标识</FieldLabel>
-                <Input
-                  id="media-job-id"
-                  value={draftJobId}
-                  onChange={(event) => setDraftJobId(event.target.value)}
-                  placeholder="输入任务标识"
-                />
-              </Field>
-            </div>
-            <Button
-              type="submit"
-              className="min-h-11 sm:min-h-8"
-              disabled={!draftJobId.trim() || jobQuery.isFetching}
-            >
-              <Search className="size-4" />
-              查询任务
-            </Button>
-          </form>
         </CardContent>
       </Card>
 
@@ -413,9 +338,8 @@ function MediaTasksPage() {
                   {jobStatusLabel(job.status)}
                 </Badge>
               </CardTitle>
-              <CardDescription className="mt-2 break-all">
-                任务标识：{job.id} · 任务类型：
-                {job.kind === 'transcode' ? '转码' : job.kind}
+              <CardDescription className="mt-2">
+                处理类型：{jobKindLabel(job.kind)}
               </CardDescription>
             </div>
             {canWrite && (
@@ -469,7 +393,7 @@ function MediaTasksPage() {
               <div className="bg-destructive/5 border-destructive/30 flex min-w-0 gap-3 rounded-md border p-3 text-sm">
                 <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
                 <p className="min-w-0 break-words">
-                  {job.errorMessage || '任务处理未完成，请稍后重试。'}
+                  任务处理未完成，请稍后重试。
                 </p>
               </div>
             ) : (
@@ -515,7 +439,7 @@ function AssetSummary({ asset }: { asset: AdminMediaAsset }) {
     <div className="bg-muted/20 mt-3 rounded-md border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-sm font-medium break-words">
-          {asset.title || asset.originalName || asset.id}
+          {asset.title || asset.originalName || '未命名素材'}
         </p>
         <Badge
           variant={
@@ -554,6 +478,14 @@ function AssetSummary({ asset }: { asset: AdminMediaAsset }) {
       )}
     </div>
   );
+}
+
+function jobKindLabel(kind: string) {
+  return kind === 'transcode' ? '转码' : '其他处理';
+}
+
+function jobKindFilterLabel(kind: string) {
+  return kind ? jobKindLabel(kind) : '全部任务类型';
 }
 
 export const Route = createFileRoute('/admin/media-tasks')({

@@ -144,8 +144,7 @@ export function MediaAssetPicker({
         <span className="min-w-0 truncate">
           {selectedAsset?.title ||
             selectedAsset?.originalName ||
-            value ||
-            `选择已就绪${assetLabel}`}
+            (value ? `已选择${assetLabel}` : `选择已就绪${assetLabel}`)}
         </span>
       </Button>
       {value && (
@@ -219,10 +218,10 @@ export function MediaAssetPicker({
                       <AssetIcon className="text-muted-foreground size-4 shrink-0" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">
-                          {asset.title || asset.originalName || asset.id}
+                          {asset.title || asset.originalName || '未命名媒体'}
                         </span>
                         <span className="text-muted-foreground mt-1 block text-xs break-all">
-                          {asset.originalName || asset.id} ·{' '}
+                          {asset.originalName ? `${asset.originalName} · ` : ''}
                           {formatMediaBytes(asset.sizeBytes)}
                           {asset.durationSeconds != null
                             ? ` · ${asset.durationSeconds}s`

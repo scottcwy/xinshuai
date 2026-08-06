@@ -32,6 +32,17 @@ const operatorRoutes = [
   'src/routes/admin/-media-edit-dialogs.tsx',
   'src/routes/admin/-media-playback-dialog.tsx',
   'src/routes/admin/media-tasks.tsx',
+  'src/routes/admin/course-orders.tsx',
+  'src/routes/admin/credits.tsx',
+  'src/routes/admin/payments.tsx',
+  'src/routes/admin/subscriptions.tsx',
+  'src/routes/admin/users/$userId.tsx',
+  'src/routes/admin/courses/-lessons-section.tsx',
+  'src/routes/admin/-grading-review-dialog.tsx',
+  'src/routes/admin/-site-content-page.tsx',
+  'src/routes/admin/-site-content-editor.tsx',
+  'src/routes/admin/index.tsx',
+  'src/routes/admin/social-links.tsx',
   'src/routes/admin/alerts.tsx',
   'src/routes/admin/audit-log.tsx',
   'src/routes/admin/-site-content-types.ts',
@@ -58,21 +69,146 @@ test('non-course admin pages keep operator copy free of implementation terms', a
   assert.doesNotMatch(source, /JSON\.stringify\(/);
 });
 
-test('operator pages retain only secondary identifiers needed for operations', async () => {
-  const [brand, media, mediaDetailDialog, audit] = await Promise.all([
+test('operator pages hide raw identifiers and internal diagnostics', async () => {
+  const [
+    brand,
+    media,
+    mediaDetailDialog,
+    mediaTasks,
+    audit,
+    courseAccess,
+    operations,
+    operationsMedia,
+    pickers,
+    alerts,
+    state,
+    layout,
+  ] = await Promise.all([
     read('src/routes/admin/brand.tsx'),
     read('src/routes/admin/media.tsx'),
     read('src/routes/admin/-media-detail-dialog.tsx'),
+    read('src/routes/admin/media-tasks.tsx'),
     read('src/routes/admin/audit-log.tsx'),
+    read('src/routes/admin/course-access.tsx'),
+    read('src/routes/admin/operations/index.tsx'),
+    read('src/routes/admin/operations/media.tsx'),
+    read('src/routes/admin/-admin-entity-pickers.tsx'),
+    read('src/routes/admin/alerts.tsx'),
+    read('src/components/admin/admin-state.tsx'),
+    read('src/components/app-layout.tsx'),
   ]);
 
-  assert.match(brand, /素材标识/);
-  assert.match(mediaDetailDialog, /素材标识/);
-  assert.match(audit, /对象标识|操作者标识/);
-  assert.doesNotMatch(brand, /Logo 资产 ID/);
-  assert.doesNotMatch(media, /按创建者 ID 筛选|资产 ID/);
-  assert.doesNotMatch(mediaDetailDialog, /资产 ID/);
-  assert.doesNotMatch(audit, /对象 ID|操作者 ID/);
+  const operatorCopy = [
+    brand,
+    media,
+    mediaDetailDialog,
+    mediaTasks,
+    audit,
+    courseAccess,
+    operations,
+    operationsMedia,
+    pickers,
+    alerts,
+    state,
+    layout,
+  ].join('\n');
+
+  for (const phrase of [
+    '素材标识',
+    '创建人标识',
+    '任务标识',
+    '任务 ID',
+    '对象标识',
+    '操作者标识',
+    '处理人标识',
+    '告警标识',
+    '素材 ID',
+    '用户 ID',
+    '课程 ID',
+    '作业 ID',
+    '附件 ID',
+    '服务标识',
+    '条目标识',
+    'Worker',
+    '版本哈希',
+    'Media Worker',
+    'Worker ID',
+    '来源：',
+    '采集：',
+    'errorCodes=',
+    'managementRoles: string[]',
+  ]) {
+    assert.equal(operatorCopy.includes(phrase), false, phrase);
+  }
+
+  assert.doesNotMatch(mediaDetailDialog, /\{detailQuery\.data\.id\}/);
+  assert.doesNotMatch(mediaDetailDialog, /\{detailQuery\.data\.createdBy\}/);
+  assert.doesNotMatch(mediaTasks, /任务标识：\{job\.id\}/);
+  assert.doesNotMatch(
+    mediaTasks,
+    /\{asset\.title \|\| asset\.originalName \|\| asset\.id\}/
+  );
+  assert.doesNotMatch(courseAccess, /\{grant\.sourceId\}/);
+  assert.doesNotMatch(pickers, /\|\| user\.id/);
+  assert.doesNotMatch(pickers, /\{course\.id\}/);
+  assert.doesNotMatch(
+    operationsMedia,
+    /item\.errorMessage \|\| item\.errorCode/
+  );
+
+  const courseOrders = await read('src/routes/admin/course-orders.tsx');
+  const credits = await read('src/routes/admin/credits.tsx');
+  const payments = await read('src/routes/admin/payments.tsx');
+  const subscriptions = await read('src/routes/admin/subscriptions.tsx');
+  const userDetail = await read('src/routes/admin/users/$userId.tsx');
+  const lessons = await read('src/routes/admin/courses/-lessons-section.tsx');
+  const grading = await read('src/routes/admin/-grading-review-dialog.tsx');
+  const siteContent = await read('src/routes/admin/-site-content-page.tsx');
+  const siteEditor = await read('src/routes/admin/-site-content-editor.tsx');
+  const overview = await read('src/routes/admin/index.tsx');
+  const socialLinks = await read('src/routes/admin/social-links.tsx');
+
+  assert.doesNotMatch(courseOrders, /用户：\{order\.userId\}/);
+  assert.doesNotMatch(courseOrders, /课程：\{order\.courseId\}/);
+  assert.doesNotMatch(courseOrders, /按用户 ID筛选|按课程 ID筛选/);
+  assert.doesNotMatch(credits, /c\.userEmail \|\| c\.userId/);
+  assert.doesNotMatch(payments, /o\.userEmail \|\| o\.userId/);
+  assert.doesNotMatch(subscriptions, /s\.userEmail \|\| s\.userId/);
+  assert.doesNotMatch(userDetail, /用户 ID|\{user\.id\}/);
+  assert.doesNotMatch(lessons, /\{assignment\.name\} · \{assignment\.id\}/);
+  assert.doesNotMatch(
+    grading,
+    /attachment\.originalName \|\| attachment\.assetId/
+  );
+  assert.doesNotMatch(
+    siteContent,
+    /<(?:div|dd|p|span|td)[^>]*>\s*\{version\.id\}\s*<\/(?:div|dd|p|span|td)>/
+  );
+  assert.doesNotMatch(siteEditor, /label="(?:服务标识|条目标识)"/);
+  assert.doesNotMatch(overview, /version\.slice\(/);
+  assert.doesNotMatch(overview, />Worker</);
+  assert.doesNotMatch(socialLinks, /素材标识/);
+});
+
+test('brand defaults and footer contain only the current site identity', async () => {
+  const [config, settings, footer, credit, labels] = await Promise.all([
+    read('src/config/index.ts'),
+    read('src/modules/config/settings.ts'),
+    read('src/components/site-footer.tsx'),
+    read('src/components/site-credit.tsx'),
+    read('src/components/admin/admin-labels.ts'),
+  ]);
+  const source = [config, settings, footer, credit, labels].join('\n');
+
+  assert.match(config, /浮光 AIGC/);
+  assert.doesNotMatch(
+    source,
+    /ShipAny|shipany|hersoul\.cn|Ship your SaaS faster|shipany\.ai/
+  );
+  assert.doesNotMatch(settings, /original ShipAny/);
+  assert.doesNotMatch(source, /BuiltWithShipAny|shipany\.ai/);
+  assert.doesNotMatch(labels, /return message;/);
+  assert.doesNotMatch(labels, /labels\[status\] \|\| status/);
 });
 
 test('audit copy names every current role and assignment operation', async () => {

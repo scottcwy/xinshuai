@@ -83,7 +83,7 @@ test('admin user-facing fallbacks use the Chinese brand and copy', async () => {
     read('src/components/image-uploader.tsx'),
     read('src/modules/config/settings-test-specs.ts'),
     read('src/modules/config/settings-test.ts'),
-    read('src/components/built-with-shipany.tsx'),
+    read('src/components/site-credit.tsx'),
     read('src/components/rich-text-editor.tsx'),
     read('src/components/admin/admin-labels.ts'),
     read('src/routes/admin/posts.tsx'),

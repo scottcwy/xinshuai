@@ -37,7 +37,7 @@ function jobStatusLabel(status: string) {
   if (status === 'running') return '处理中';
   if (status === 'succeeded' || status === 'completed') return '已完成';
   if (status === 'failed') return '失败';
-  return status || '未知';
+  return '其他状态';
 }
 
 function jobStatusVariant(status: string) {
@@ -49,16 +49,6 @@ function jobStatusVariant(status: string) {
 
 const jobColumns: Column<MediaTaskItem>[] = [
   {
-    id: 'id',
-    header: '任务 ID',
-    cell: (item) => <span className="text-xs break-all">{item.id}</span>,
-  },
-  {
-    id: 'assetId',
-    header: '素材 ID',
-    cell: (item) => <span className="text-xs break-all">{item.assetId}</span>,
-  },
-  {
     id: 'status',
     header: '状态',
     cell: (item) => (
@@ -69,7 +59,7 @@ const jobColumns: Column<MediaTaskItem>[] = [
   },
   {
     id: 'attempts',
-    header: '尝试次数',
+    header: '处理次数',
     cell: (item) => item.attempts,
   },
   {
@@ -78,23 +68,19 @@ const jobColumns: Column<MediaTaskItem>[] = [
     cell: (item) => formatDateTime(item.startedAt),
   },
   {
-    id: 'leaseExpiresAt',
-    header: '租约过期',
-    cell: (item) => formatDateTime(item.leaseExpiresAt),
-  },
-  {
     id: 'updatedAt',
     header: '更新时间',
     cell: (item) => formatDateTime(item.updatedAt),
   },
   {
     id: 'error',
-    header: '错误',
-    cell: (item) => (
-      <span className="text-xs leading-5">
-        {item.errorMessage || item.errorCode || '—'}
-      </span>
-    ),
+    header: '处理结果',
+    cell: (item) =>
+      item.status === 'failed' ? (
+        <span className="text-destructive text-xs leading-5">处理失败</span>
+      ) : (
+        '—'
+      ),
   },
 ];
 
@@ -126,7 +112,7 @@ function OperationsMediaPage() {
       <div className="space-y-6 p-6 lg:p-8">
         <AdminForbiddenState
           title="仅管理员可访问"
-          description="媒体任务运维监控仅对真实 admin 角色开放，教师与学员不可访问。"
+          description="媒体处理状态仅对管理员开放。"
         />
       </div>
     );
@@ -139,7 +125,7 @@ function OperationsMediaPage() {
       <AdminPageHeader
         eyebrow="管理后台 / 系统状态"
         title="媒体任务运维详情"
-        description="媒体任务状态、最近 24 小时统计、卡住任务与失败任务，全部来自真实 media_job 数据。"
+        description="查看媒体处理状态、近期任务和异常情况。"
         action={
           <div className="flex items-center gap-3">
             <Link
@@ -176,11 +162,6 @@ function OperationsMediaPage() {
       )}
       {detailQuery.isSuccess && detail && (
         <>
-          <p className="text-muted-foreground text-xs">
-            来源：{detail.source} · 采集：{formatDateTime(detail.collectedAt)} ·
-            缓存 {STATUS_CACHE_MS / 1000} 秒
-          </p>
-
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatBlock
               label="全部任务"
@@ -193,7 +174,7 @@ function OperationsMediaPage() {
               label="处理中"
               value={detail.statusCounts.running ?? 0}
             />
-            <StatBlock label="卡住任务" value={detail.stuckJobs.length} />
+            <StatBlock label="长时间未完成" value={detail.stuckJobs.length} />
             <StatBlock
               label="失败任务"
               value={detail.statusCounts.failed ?? 0}
@@ -221,7 +202,7 @@ function OperationsMediaPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm">全量状态计数</CardTitle>
+                <CardTitle className="text-sm">全部任务状态</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <StatBlock
@@ -247,7 +228,7 @@ function OperationsMediaPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-sm">
-                卡住任务（running 且租约已过期，最多 20 条）
+                长时间未完成的任务（最多 20 条）
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -263,7 +244,7 @@ function OperationsMediaPage() {
                 />
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  当前没有卡住任务
+                  当前没有长时间未完成的任务
                 </p>
               )}
             </CardContent>

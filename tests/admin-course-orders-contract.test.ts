@@ -59,9 +59,42 @@ test('course orders expose all frozen states and order qualification linkage', a
   for (const status of ['pending', 'paid', 'cancelled', 'refunded']) {
     assert.match(source, new RegExp(status));
   }
-  assert.match(source, /由订单 \$\{order\.orderNo\} 开通/);
-  assert.match(source, /订单 \$\{order\.orderNo\} 已退款/);
-  assert.match(source, /订单确认收款后才会写入资格/);
+  assert.match(source, /课程已开通/);
+  assert.match(source, /课程访问已关闭/);
+  assert.match(source, /确认收款后开通课程/);
+  assert.doesNotMatch(source, /由订单 \$\{order\.orderNo\} 开通/);
+  assert.doesNotMatch(source, /订单 \$\{order\.orderNo\} 已退款/);
+});
+
+test('course order display translates internal values into Chinese user copy', async () => {
+  const source = await read();
+
+  assert.match(source, /const ALL_STATUS_VALUE = '全部状态'/);
+  assert.doesNotMatch(source, /value="all"|value === 'all'|\|\| 'all'/);
+  assert.match(source, /offline: '线下收款'/);
+  assert.match(source, /已登记付款凭证/);
+  assert.match(source, /未登记付款凭证/);
+  assert.match(source, /function orderReferenceLabel/);
+  assert.doesNotMatch(source, /\{order\.orderNo\}|\{order\.externalTradeNo\}/);
+  assert.doesNotMatch(source, /\{activeAction\.order\.orderNo\}/);
+});
+
+test('course order list and confirmations hide internal user and course identifiers', async () => {
+  const source = await read();
+
+  assert.match(
+    source,
+    /interface OrderFilters \{\s*status: '' \| OrderStatus;\s*\}/s
+  );
+  assert.doesNotMatch(source, /用户 ID|课程 ID|按用户 ID筛选|按课程 ID筛选/);
+  assert.doesNotMatch(
+    source,
+    /用户：\{order\.userId\}|课程：\{order\.courseId\}/
+  );
+  assert.doesNotMatch(
+    source,
+    /\{activeAction\.order\.userId\}|\{activeAction\.order\.courseId\}/
+  );
 });
 
 test('course order failures retain form state and conflicts can reload queries', async () => {
@@ -95,8 +128,10 @@ test('course order creation offers existing user and restricted course candidate
   assert.match(source, /AdminCoursePicker/);
   assert.match(picker, /users\.read/);
   assert.match(picker, /courses\.read/);
-  assert.match(picker, /保留手动输入用户 ID/);
-  assert.match(picker, /保留手动输入课程[\s\S]*?ID；提交订单时/);
+  assert.match(picker, /搜索用户/);
+  assert.match(picker, /搜索课程/);
+  assert.doesNotMatch(picker, /搜索已有记录/);
+  assert.doesNotMatch(picker, /用户 ID|课程 ID|手动输入|保留手动输入/);
 });
 
 test('course order picker IDs do not collide with the filter controls', async () => {

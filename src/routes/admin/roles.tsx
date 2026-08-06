@@ -25,7 +25,10 @@ import {
 import { changedFields } from '@/lib/form-utils';
 import { m } from '@/paraglide/messages.js';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
-import { adminTableLabels } from '@/components/admin/admin-labels';
+import {
+  adminStatusLabel,
+  adminTableLabels,
+} from '@/components/admin/admin-labels';
 import {
   AdminConflictState,
   AdminErrorState,
@@ -440,7 +443,7 @@ function RolesPage() {
     {
       id: 'status',
       header: m['admin.roles.status_col'](),
-      cell: (r) => (r.isSystem ? '系统角色' : r.status),
+      cell: (r) => (r.isSystem ? '系统角色' : adminStatusLabel(r.status)),
     },
     {
       id: 'description',
