@@ -71,3 +71,11 @@ test('public site consumes published CMS content without static business fallbac
   assert.doesNotMatch(about, /\bteamMembers\b/);
   assert.doesNotMatch(contact, /\bsiteContent\b/);
 });
+
+test('public footer mounts the configured ICP registration link', async () => {
+  const conversion = await read('src/blocks/staraigc/conversion.tsx');
+
+  assert.match(conversion, /site\.icpNumber/);
+  assert.match(conversion, /site\.icpUrl/);
+  assert.match(conversion, /href=\{site\.icpUrl\}/);
+});

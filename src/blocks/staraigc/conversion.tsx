@@ -119,6 +119,8 @@ const fallbackSiteConfig = {
   contactEmail: 'hello@staraigc.cn',
   address: null,
   contactPhone: null,
+  icpNumber: null,
+  icpUrl: null,
   footerSlogan: '让 AI 进入真实业务现场',
 } as const;
 
@@ -218,6 +220,23 @@ export function StarAIGCFooter() {
             </nav>
             <p className="text-sm text-[#b9b9cc]">{site.footerSlogan}</p>
           </div>
+
+          {site.icpNumber ? (
+            <div className="mt-5 text-center text-sm text-[#b9b9cc]">
+              {site.icpUrl ? (
+                <a
+                  href={site.icpUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition hover:text-white"
+                >
+                  {site.icpNumber}
+                </a>
+              ) : (
+                <span>{site.icpNumber}</span>
+              )}
+            </div>
+          ) : null}
         </div>
       </footer>
     </>
