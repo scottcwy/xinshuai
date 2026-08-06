@@ -33,9 +33,6 @@ const operatorRoutes = [
   'src/routes/admin/-media-playback-dialog.tsx',
   'src/routes/admin/media-tasks.tsx',
   'src/routes/admin/course-orders.tsx',
-  'src/routes/admin/credits.tsx',
-  'src/routes/admin/payments.tsx',
-  'src/routes/admin/subscriptions.tsx',
   'src/routes/admin/users/$userId.tsx',
   'src/routes/admin/courses/-lessons-section.tsx',
   'src/routes/admin/-grading-review-dialog.tsx',
@@ -157,9 +154,6 @@ test('operator pages hide raw identifiers and internal diagnostics', async () =>
   );
 
   const courseOrders = await read('src/routes/admin/course-orders.tsx');
-  const credits = await read('src/routes/admin/credits.tsx');
-  const payments = await read('src/routes/admin/payments.tsx');
-  const subscriptions = await read('src/routes/admin/subscriptions.tsx');
   const userDetail = await read('src/routes/admin/users/$userId.tsx');
   const lessons = await read('src/routes/admin/courses/-lessons-section.tsx');
   const grading = await read('src/routes/admin/-grading-review-dialog.tsx');
@@ -171,9 +165,6 @@ test('operator pages hide raw identifiers and internal diagnostics', async () =>
   assert.doesNotMatch(courseOrders, /用户：\{order\.userId\}/);
   assert.doesNotMatch(courseOrders, /课程：\{order\.courseId\}/);
   assert.doesNotMatch(courseOrders, /按用户 ID筛选|按课程 ID筛选/);
-  assert.doesNotMatch(credits, /c\.userEmail \|\| c\.userId/);
-  assert.doesNotMatch(payments, /o\.userEmail \|\| o\.userId/);
-  assert.doesNotMatch(subscriptions, /s\.userEmail \|\| s\.userId/);
   assert.doesNotMatch(userDetail, /用户 ID|\{user\.id\}/);
   assert.doesNotMatch(lessons, /\{assignment\.name\} · \{assignment\.id\}/);
   assert.doesNotMatch(

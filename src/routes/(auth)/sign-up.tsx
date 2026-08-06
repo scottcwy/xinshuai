@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { authClient, signUp, useSession } from '@/core/auth/client';
 import { Link, useRouter } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
-import { apiPost } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { localizeHref } from '@/paraglide/runtime.js';
 import { usePublicConfig } from '@/hooks/use-public-config';
@@ -27,7 +26,6 @@ const signUpSchema = z
     email: z.string().email(m['common.sign.email_placeholder']()),
     password: z.string().min(8),
     confirmPassword: z.string().min(8),
-    inviteCode: z.string(),
   })
   .refine((d) => d.password === d.confirmPassword, {
     path: ['confirmPassword'],
@@ -87,7 +85,6 @@ function SignUpPage() {
 
   const configsLoaded = configQuery.isSuccess;
   const emailEnabled = configs.email_auth_enabled !== 'false';
-  const inviteCodeRequired = configs.invite_code_required === 'true';
 
   const form = useForm({
     defaultValues: {
@@ -95,32 +92,11 @@ function SignUpPage() {
       email: '',
       password: '',
       confirmPassword: '',
-      inviteCode: '',
     },
     validators: { onSubmit: signUpSchema },
     onSubmit: async ({ value }) => {
       setError('');
-      const trimmedInvite = value.inviteCode.trim();
-      if (inviteCodeRequired && !trimmedInvite) {
-        setError(m['common.sign.invite_code_required']());
-        return;
-      }
       try {
-        // Pre-validate invite code so we don't create an unredeemable account.
-        if (inviteCodeRequired) {
-          try {
-            await apiPost('/api/invite-codes/validate', {
-              code: trimmedInvite,
-            });
-          } catch (err) {
-            setError(
-              (err instanceof Error && err.message) ||
-                m['common.sign.invite_code_invalid']()
-            );
-            return;
-          }
-        }
-
         const result = await signUp.email({
           name: value.name,
           email: value.email,
@@ -129,16 +105,6 @@ function SignUpPage() {
         if (result.error) {
           setError(result.error.message || 'Sign up failed');
           return;
-        }
-
-        // Try to redeem when feature is enabled.
-        // - Without email verification: we have a session immediately, redeem now.
-        // - With email verification: redeem after sign-in; we still attempt now in
-        //   case autoSignIn is on, and silently swallow the unauthorized failure.
-        if (inviteCodeRequired && trimmedInvite) {
-          try {
-            await apiPost('/api/invite-codes/redeem', { code: trimmedInvite });
-          } catch {}
         }
 
         if (result.data?.token) {
@@ -230,19 +196,6 @@ function SignUpPage() {
                   />
                 )}
               </form.Field>
-              {inviteCodeRequired && (
-                <form.Field name="inviteCode">
-                  {(field) => (
-                    <TextField
-                      field={field}
-                      label={m['common.sign.invite_code_title']()}
-                      type="text"
-                      required
-                      placeholder={m['common.sign.invite_code_placeholder']()}
-                    />
-                  )}
-                </form.Field>
-              )}
               <Field>
                 <form.Subscribe selector={(s) => s.isSubmitting}>
                   {(isSubmitting) => (

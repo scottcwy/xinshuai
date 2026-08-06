@@ -9,7 +9,6 @@ const PUBLIC_ROUTES = [
   '/team/5',
   '/portfolio',
   '/portfolio/1',
-  '/pricing',
 ] as const;
 
 type LayoutShiftWindow = Window & { __layoutShiftScore?: number };

@@ -298,15 +298,6 @@ export function getSettings(): Setting[] {
       tab: 'auth',
       defaultValue: 'true',
     },
-    {
-      name: 'invite_code_required',
-      title: '注册时要求邀请码',
-      type: 'switch',
-      group: 'email_auth',
-      tab: 'auth',
-      defaultValue: 'false',
-    },
-
     // ─── Auth / Google ───────────────────────────────────────────────
     {
       name: 'google_auth_enabled',

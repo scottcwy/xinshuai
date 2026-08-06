@@ -28,13 +28,9 @@ test('root query provider is keyed by the authenticated user scope', async () =>
   assert.match(rootRoute, /key=\{queryScope\}/);
 });
 
-test('current-user queries include the authenticated user identity', async () => {
+test('current-user permission queries include the authenticated user identity', async () => {
   const hook = await readFile(
     new URL('../src/hooks/use-user-permissions.ts', import.meta.url),
-    'utf8'
-  );
-  const layout = await readFile(
-    new URL('../src/components/app-layout.tsx', import.meta.url),
     'utf8'
   );
 
@@ -44,7 +40,6 @@ test('current-user queries include the authenticated user identity', async () =>
     hook,
     /enabled: enabled && !sessionPending && Boolean\(userId\)/
   );
-  assert.match(layout, /queryKey: \['user-info', session\?\.user\?\.id\]/);
 });
 
 test('Dashboard-specific components do not import backend modules', async () => {
@@ -139,10 +134,4 @@ test('Dashboard route sources use only the admin API namespace', async () => {
   );
 
   assert.deepEqual(nonAdminApiCalls, []);
-
-  const route = await readFile(
-    new URL('../src/routes/admin/route.tsx', import.meta.url),
-    'utf8'
-  );
-  assert.match(route, /includeMembershipGate=\{false\}/);
 });

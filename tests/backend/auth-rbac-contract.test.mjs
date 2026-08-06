@@ -79,17 +79,16 @@ test('better-auth reads the unified email verification policy', async () => {
   assert.doesNotMatch(auth, /requireEmailVerification:\s*true/);
 });
 
-test('registration flow has no invite-code gate while legacy invite tools remain isolated', async () => {
-  const authRoutes = await read('src/routes/api/auth/$.ts');
-  const redeemRoute = await read('src/routes/api/invite-codes/redeem.ts');
-  const validateRoute = await read('src/routes/api/invite-codes/validate.ts');
+test('registration flow has no invite-code dependency or public invite routes', async () => {
+  const [authRoutes, signUpRoute] = await Promise.all([
+    read('src/routes/api/auth/$.ts'),
+    read('src/routes/(auth)/sign-up.tsx'),
+  ]);
 
   assert.doesNotMatch(authRoutes, /invite/i);
-  assert.match(redeemRoute, /createFileRoute\('\/api\/invite-codes\/redeem'\)/);
-  assert.match(
-    validateRoute,
-    /createFileRoute\('\/api\/invite-codes\/validate'\)/
-  );
+  assert.doesNotMatch(signUpRoute, /invite[_-]?code|inviteCode/);
+  assert.equal(await exists('src/routes/api/invite-codes/redeem.ts'), false);
+  assert.equal(await exists('src/routes/api/invite-codes/validate.ts'), false);
 });
 
 test('high-risk operations expose per-request current-password verification', async () => {

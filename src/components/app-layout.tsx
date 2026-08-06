@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from '@/core/auth/client';
 import { usePathname, useRouter } from '@/core/i18n/navigation';
 import { matchesAdminRoutePattern } from '@/lib/admin-route-match';
-import { ApiError, apiGet } from '@/lib/api-client';
+import { ApiError } from '@/lib/api-client';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
   AdminContractState,
@@ -42,7 +41,6 @@ export function AppLayout({
   routePermissions,
   failClosedUnknownRoutes = false,
   permissionEndpoint,
-  includeMembershipGate = true,
   unauthorizedRedirect = '/forbidden',
   userMenuLabels,
 }: {
@@ -59,7 +57,6 @@ export function AppLayout({
   routePermissions?: AdminRoutePermissionRule[];
   failClosedUnknownRoutes?: boolean;
   permissionEndpoint?: string;
-  includeMembershipGate?: boolean;
   unauthorizedRedirect?: string;
   userMenuLabels?: UserMenuLabels;
 }) {
@@ -71,14 +68,6 @@ export function AppLayout({
   // the effect and overwrite callbackUrl with the sign-in path itself.
   const redirectingRef = useRef(false);
 
-  const userInfoQuery = useQuery({
-    queryKey: ['user-info', session?.user?.id],
-    queryFn: () => apiGet<{ needsInvite?: boolean }>('/api/user/info'),
-    staleTime: 60_000,
-    enabled: includeMembershipGate && Boolean(session?.user?.id),
-  });
-  const needsInvite =
-    includeMembershipGate && userInfoQuery.data?.needsInvite === true;
   const permissionCodes =
     requiredPermissions ?? (requirePermission ? [requirePermission] : []);
   const permissionGate = permissionCodes.length > 0;
@@ -121,15 +110,6 @@ export function AppLayout({
       return;
     }
 
-    if (includeMembershipGate && userInfoQuery.isPending) return;
-    if (needsInvite) {
-      if (!redirectingRef.current) {
-        redirectingRef.current = true;
-        router.push('/redeem-invite');
-      }
-      return;
-    }
-
     if (!permissionGate && !pagePermissionGate) return;
 
     if (permissionsQuery.isPending) return;
@@ -149,9 +129,6 @@ export function AppLayout({
     requirePermission,
     pagePermissionGate,
     unauthorizedRedirect,
-    includeMembershipGate,
-    userInfoQuery.isPending,
-    needsInvite,
     permissionsQuery.isPending,
     permissionsQuery.isError,
     hasRequiredPermission,
@@ -159,10 +136,6 @@ export function AppLayout({
   ]);
 
   if (isPending || !session?.user) {
-    return <AdminShellLoadingState />;
-  }
-
-  if (includeMembershipGate && (userInfoQuery.isPending || needsInvite)) {
     return <AdminShellLoadingState />;
   }
 

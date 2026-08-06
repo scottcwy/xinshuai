@@ -4,34 +4,31 @@ import test from 'node:test';
 
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
+const exists = async (path) => {
+  try {
+    await read(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
-test('settings and credits permissions are registered and used exactly', async () => {
-  const [
-    permissions,
-    config,
-    customConfig,
-    settingsTest,
-    credits,
-    userCredits,
-  ] = await Promise.all([
-    read('src/core/auth/permissions.ts'),
-    read('src/routes/api/admin/config.ts'),
-    read('src/routes/api/admin/config/custom.ts'),
-    read('src/routes/api/admin/settings/test.ts'),
-    read('src/routes/api/admin/credits.ts'),
-    read('src/routes/api/admin/users/credits.ts'),
-  ]);
+test('active settings and ticket permissions are registered and used exactly', async () => {
+  const [permissions, config, customConfig, settingsTest, tickets, ticket] =
+    await Promise.all([
+      read('src/core/auth/permissions.ts'),
+      read('src/routes/api/admin/config.ts'),
+      read('src/routes/api/admin/config/custom.ts'),
+      read('src/routes/api/admin/settings/test.ts'),
+      read('src/routes/api/admin/tickets.ts'),
+      read('src/routes/api/admin/tickets/$id.ts'),
+    ]);
 
   for (const code of [
     'settings.read',
     'settings.write',
-    'credits.read',
-    'credits.write',
     'tickets.read',
     'tickets.write',
-    'invite-codes.read',
-    'invite-codes.write',
-    'payments.read',
   ]) {
     const escapedCode = code.replace('.', '\\.');
     assert.match(permissions, new RegExp(`code:\\s*'${escapedCode}'`));
@@ -41,35 +38,12 @@ test('settings and credits permissions are registered and used exactly', async (
   assert.match(customConfig, /settings\.read/);
   assert.match(customConfig, /settings\.write/);
   assert.match(settingsTest, /settings\.write/);
-  assert.match(credits, /credits\.read/);
-  assert.match(userCredits, /credits\.write/);
-
-  const [tickets, ticket, invites, orders, subscriptions] = await Promise.all([
-    read('src/routes/api/admin/tickets.ts'),
-    read('src/routes/api/admin/tickets/$id.ts'),
-    read('src/routes/api/admin/invite-codes.ts'),
-    read('src/routes/api/admin/orders.ts'),
-    read('src/routes/api/admin/subscriptions.ts'),
-  ]);
   assert.match(tickets, /tickets\.read/);
   assert.match(ticket, /tickets\.write/);
-  assert.match(invites, /invite-codes\.read/);
-  assert.match(invites, /invite-codes\.write/);
-  assert.match(orders, /payments\.read/);
-  assert.match(subscriptions, /payments\.read/);
 
-  const combined = [
-    config,
-    customConfig,
-    settingsTest,
-    credits,
-    userCredits,
-    tickets,
-    ticket,
-    invites,
-    orders,
-    subscriptions,
-  ].join('\n');
+  const combined = [config, customConfig, settingsTest, tickets, ticket].join(
+    '\n'
+  );
   assert.doesNotMatch(combined, /admin\.settings\.|admin\.\*/);
 });
 
@@ -77,18 +51,12 @@ test('localized admin routes keep stable error codes and hide unknown errors', a
   const paths = [
     'src/routes/api/admin/config.ts',
     'src/routes/api/admin/config/custom.ts',
-    'src/routes/api/admin/credits.ts',
-    'src/routes/api/admin/users/credits.ts',
     'src/routes/api/admin/posts.ts',
     'src/routes/api/admin/categories.ts',
     'src/routes/api/admin/tickets.ts',
     'src/routes/api/admin/tickets/$id.ts',
     'src/routes/api/tickets.ts',
     'src/routes/api/tickets/$id.ts',
-    'src/routes/api/credits.ts',
-    'src/routes/api/apikeys.ts',
-    'src/routes/api/invite-codes/validate.ts',
-    'src/routes/api/invite-codes/redeem.ts',
   ];
   const combined = (await Promise.all(paths.map(read))).join('\n');
 
@@ -99,22 +67,16 @@ test('localized admin routes keep stable error codes and hide unknown errors', a
   assert.match(combined, /respErrorFromUnknown/);
 });
 
-test('legacy image upload is disabled and callers use scoped safe media pipelines', async () => {
-  const [legacyRoute, userRoute, uploader, editor, client, apiDocs] =
-    await Promise.all([
-      read('src/routes/api/storage/upload-image.ts'),
-      read('src/routes/api/me/images.ts'),
-      read('src/components/image-uploader.tsx'),
-      read('src/components/rich-text-editor.tsx'),
-      read('src/lib/media-upload-client.ts'),
-      read('docs/backend/API.md'),
-    ]);
+test('legacy image upload is removed and callers use scoped safe media pipelines', async () => {
+  const [userRoute, uploader, editor, client, apiDocs] = await Promise.all([
+    read('src/routes/api/me/images.ts'),
+    read('src/components/image-uploader.tsx'),
+    read('src/components/rich-text-editor.tsx'),
+    read('src/lib/media-upload-client.ts'),
+    read('docs/backend/API.md'),
+  ]);
 
-  assert.match(legacyRoute, /LEGACY_UPLOAD_DISABLED/);
-  assert.doesNotMatch(
-    legacyRoute,
-    /request\.formData|arrayBuffer|writeFile|image\/svg\+xml/
-  );
+  assert.equal(await exists('src/routes/api/storage/upload-image.ts'), false);
   assert.doesNotMatch(`${uploader}\n${editor}`, /\/api\/storage\/upload-image/);
   assert.match(uploader, /uploadUserImage/);
   assert.match(editor, /uploadAdminImage/);
