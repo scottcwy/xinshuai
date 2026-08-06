@@ -2,6 +2,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { Plus, Upload } from 'lucide-react';
 
+import type { AdminVideoUploadProgress } from '@/lib/admin-media-video-upload';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import {
   Select,
   SelectContent,
@@ -37,6 +39,8 @@ export function MediaUploadDialog({
   mutation,
   onRetry,
   onReload,
+  onStartUpload,
+  videoProgress,
   uploadKind,
   setUploadKind,
   uploadTitle,
@@ -51,6 +55,8 @@ export function MediaUploadDialog({
   mutation: UseMutationResult<unknown, Error, MediaUploadInput>;
   onRetry: () => void;
   onReload: () => void;
+  onStartUpload: (input: MediaUploadInput) => void;
+  videoProgress: AdminVideoUploadProgress | null;
   uploadKind: 'image' | 'video';
   setUploadKind: Dispatch<SetStateAction<'image' | 'video'>>;
   uploadTitle: string;
@@ -60,6 +66,19 @@ export function MediaUploadDialog({
   fileInputRef: RefObject<HTMLInputElement | null>;
   onClose: () => void;
 }) {
+  const progress = videoProgress ?? {
+    phase: 'authorizing' as const,
+    percent: 0,
+  };
+  const progressLabel =
+    progress.phase === 'authorizing'
+      ? '正在准备上传'
+      : progress.phase === 'uploading'
+        ? '正在上传视频'
+        : progress.phase === 'confirming'
+          ? '正在确认上传'
+          : '处理中';
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium">
@@ -87,6 +106,7 @@ export function MediaUploadDialog({
             <FieldLabel htmlFor="media-upload-kind">类型</FieldLabel>
             <Select
               value={uploadKind}
+              disabled={mutation.isPending}
               onValueChange={(value) => {
                 setUploadKind(value as 'image' | 'video');
                 setSelectedFile(null);
@@ -129,9 +149,21 @@ export function MediaUploadDialog({
             />
           </Field>
         </div>
+        {uploadKind === 'video' && mutation.isPending ? (
+          <div className="space-y-2" aria-live="polite">
+            <div className="flex items-center justify-between text-sm">
+              <span>视频上传进度</span>
+              <span className="text-muted-foreground tabular-nums">
+                {progress.percent}%
+              </span>
+            </div>
+            <Progress value={progress.percent} aria-label="视频上传进度" />
+            <p className="text-muted-foreground text-xs">{progressLabel}</p>
+          </div>
+        ) : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            取消
+            {mutation.isPending ? '取消上传' : '取消'}
           </Button>
           <Button
             disabled={
@@ -139,7 +171,7 @@ export function MediaUploadDialog({
             }
             onClick={() => {
               if (selectedFile)
-                mutation.mutate({
+                onStartUpload({
                   file: selectedFile,
                   kind: uploadKind,
                   title: uploadTitle.trim(),

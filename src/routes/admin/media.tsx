@@ -11,12 +11,18 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import {
+  uploadAdminVideo,
+  type AdminVideoUploadProgress,
+  type AdminVideoUploadResult,
+} from '@/lib/admin-media-video-upload';
+import {
   apiDelete,
   apiGet,
   apiPatch,
   apiPost,
   type PageResult,
 } from '@/lib/api-client';
+import { sliceUploadToCos } from '@/lib/cos-client';
 import { useAdminWriteFeedback } from '@/hooks/use-admin-write-feedback';
 import { useUserPermissions } from '@/hooks/use-user-permissions';
 import {
@@ -46,7 +52,10 @@ import {
   normalizeAdminMediaAsset,
   type AdminMediaAsset,
 } from './-media-types';
-import { MediaUploadDialog } from './-media-upload-dialog';
+import {
+  MediaUploadDialog,
+  type MediaUploadInput,
+} from './-media-upload-dialog';
 
 const PAGE_SIZE = 10;
 type KindFilter = 'all' | 'image' | 'video';
@@ -85,34 +94,41 @@ type AdminMediaUploadResult = {
   };
 };
 
+type AdminMediaUploadMutationResult =
+  | AdminMediaUploadResult
+  | AdminVideoUploadResult;
+
 function normalizeMediaMime(value: unknown) {
   return typeof value === 'string'
     ? value.split(';', 1)[0].trim().toLowerCase()
     : '';
 }
 
-function assertMediaUploadAccepted(
+function assertImageUploadAccepted(
   result: AdminMediaUploadResult,
-  expectedKind: 'image' | 'video',
   expectedMimeType: string
 ) {
   const asset = result.asset;
-  const acceptedStatuses =
-    expectedKind === 'video' ? ['processing', 'ready'] : ['ready'];
   const normalizedExpectedMime = normalizeMediaMime(expectedMimeType);
   const normalizedResponseMime = normalizeMediaMime(asset?.mimeType);
   if (
     typeof asset?.id !== 'string' ||
     !asset.id ||
-    asset?.kind !== expectedKind ||
-    typeof asset.status !== 'string' ||
-    !acceptedStatuses.includes(asset.status) ||
+    asset?.kind !== 'image' ||
+    asset.status !== 'ready' ||
     !normalizedExpectedMime ||
     normalizedResponseMime !== normalizedExpectedMime
   ) {
     throw new Error('媒体上传未完成，请检查文件类型后重试');
   }
   return result;
+}
+
+function createIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `media-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 function MediaPage() {
@@ -140,6 +156,11 @@ function MediaPage() {
   const [uploadTitle, setUploadTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadCancelRequestedRef = useRef(false);
+  const uploadStartLockRef = useRef(false);
+  const [uploadProgress, setUploadProgress] =
+    useState<AdminVideoUploadProgress | null>(null);
   const {
     writeConflict,
     writeError,
@@ -164,6 +185,7 @@ function MediaPage() {
       editMutation.reset();
       deleteMutation.reset();
       playbackMutation.reset();
+      setUploadProgress(null);
     },
   });
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
@@ -201,36 +223,101 @@ function MediaPage() {
     retry: false,
   });
 
-  const uploadMutation = useMutation({
-    mutationFn: async (input: {
-      file: File;
-      kind: 'image' | 'video';
-      title: string;
-      idempotencyKey: string;
-    }) => {
+  const uploadMutation = useMutation<
+    AdminMediaUploadMutationResult,
+    Error,
+    MediaUploadInput
+  >({
+    mutationFn: async (input) => {
       const parsedTitle = parseMediaTitle(input.title);
-      const body = new FormData();
-      body.append('file', input.file);
-      body.append('kind', input.kind);
-      body.append('title', parsedTitle);
-      return assertMediaUploadAccepted(
-        await apiPost<AdminMediaUploadResult>('/api/admin/media-assets', body, {
-          headers: { 'Idempotency-Key': input.idempotencyKey },
-        }),
-        input.kind,
-        input.file.type
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      uploadCancelRequestedRef.current = false;
+      setUploadProgress(
+        input.kind === 'video' ? { phase: 'authorizing', percent: 0 } : null
       );
+
+      try {
+        if (input.kind === 'image') {
+          const body = new FormData();
+          body.append('file', input.file);
+          body.append('kind', 'image');
+          body.append('title', parsedTitle);
+          return assertImageUploadAccepted(
+            await apiPost<AdminMediaUploadResult>(
+              '/api/admin/media-assets',
+              body,
+              {
+                headers: { 'Idempotency-Key': input.idempotencyKey },
+                signal: controller.signal,
+              }
+            ),
+            input.file.type
+          );
+        }
+
+        return await uploadAdminVideo({
+          file: input.file,
+          title: parsedTitle,
+          idempotencyKey: input.idempotencyKey,
+          signal: controller.signal,
+          onProgress: setUploadProgress,
+          dependencies: {
+            authorize: (body, signal) =>
+              apiPost<unknown>(
+                '/api/admin/media-assets/video/authorize',
+                body,
+                { signal }
+              ),
+            uploadToCos: ({ authorization, file, onProgress, signal }) =>
+              sliceUploadToCos({
+                bucket: authorization.bucket,
+                region: authorization.region,
+                key: authorization.key,
+                credentials: authorization.credentials,
+                expiresAt: authorization.expiresAt,
+                file,
+                onProgress,
+                signal,
+              }),
+            confirm: (body, signal) =>
+              apiPost<unknown>('/api/admin/media-assets/video/confirm', body, {
+                signal,
+              }),
+            cancel: (body) =>
+              apiPost('/api/admin/media-assets/video/cancel', body),
+          },
+        });
+      } finally {
+        if (uploadAbortRef.current === controller) {
+          uploadAbortRef.current = null;
+        }
+      }
     },
-    onSuccess: () => {
-      toast.success('媒体上传已提交');
+    onSuccess: (_result, input) => {
+      toast.success(
+        input.kind === 'video' ? '视频已上传，正在处理' : '媒体上传已提交'
+      );
       setCreateOpen(false);
       setSelectedFile(null);
       setUploadTitle('');
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       clearFeedback();
       invalidate();
     },
-    onError: handleWriteError,
+    onError: (error) => {
+      setUploadProgress(null);
+      if (uploadCancelRequestedRef.current) {
+        clearFeedback();
+        return;
+      }
+      handleWriteError(error);
+    },
+    onSettled: () => {
+      uploadStartLockRef.current = false;
+      uploadCancelRequestedRef.current = false;
+    },
   });
 
   const editMutation = useMutation({
@@ -284,13 +371,35 @@ function MediaPage() {
     onError: handleWriteError,
   });
 
+  function startUpload(input: MediaUploadInput) {
+    if (uploadStartLockRef.current || uploadMutation.isPending) return;
+    uploadStartLockRef.current = true;
+    uploadMutation.mutate(input);
+  }
+
+  function retryUpload() {
+    const input = uploadMutation.variables;
+    if (!input) return;
+    startUpload({
+      ...input,
+      idempotencyKey:
+        input.kind === 'video' ? createIdempotencyKey() : input.idempotencyKey,
+    });
+  }
+
+  function cancelUpload() {
+    const controller = uploadAbortRef.current;
+    if (!controller) return;
+    uploadCancelRequestedRef.current = true;
+    controller.abort();
+  }
+
   function retryLastWrite() {
-    retryWrite([
-      uploadMutation,
-      editMutation,
-      deleteMutation,
-      playbackMutation,
-    ]);
+    if (uploadMutation.error && uploadMutation.variables) {
+      retryUpload();
+      return;
+    }
+    retryWrite([editMutation, deleteMutation, playbackMutation]);
   }
 
   const columns: Column<AdminMediaAsset>[] = [
@@ -448,18 +557,30 @@ function MediaPage() {
             <MediaUploadDialog
               open={createOpen}
               onOpenChange={(open) => {
-                if (open) clearFeedback();
+                if (open) {
+                  clearFeedback();
+                  if (
+                    !uploadMutation.isPending &&
+                    !uploadStartLockRef.current
+                  ) {
+                    uploadMutation.reset();
+                  }
+                }
                 if (!open) {
+                  cancelUpload();
                   setSelectedFile(null);
                   setUploadTitle('');
                   setUploadKind('image');
+                  setUploadProgress(null);
                   if (fileInputRef.current) fileInputRef.current.value = '';
                 }
                 setCreateOpen(open);
               }}
               mutation={uploadMutation}
-              onRetry={retryLastWrite}
+              onRetry={retryUpload}
               onReload={reloadAfterConflict}
+              onStartUpload={startUpload}
+              videoProgress={uploadProgress}
               uploadKind={uploadKind}
               setUploadKind={setUploadKind}
               uploadTitle={uploadTitle}
@@ -467,7 +588,10 @@ function MediaPage() {
               selectedFile={selectedFile}
               setSelectedFile={setSelectedFile}
               fileInputRef={fileInputRef}
-              onClose={() => setCreateOpen(false)}
+              onClose={() => {
+                cancelUpload();
+                setCreateOpen(false);
+              }}
             />
           ) : undefined
         }
