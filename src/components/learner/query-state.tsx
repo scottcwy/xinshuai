@@ -40,19 +40,22 @@ export function LearnerQueryError({
   return (
     <div
       role="alert"
-      className={`border border-white/10 bg-white/[0.035] ${compact ? 'p-5' : 'p-7 sm:p-9'}`}
+      className={`learner-page__surface ${compact ? 'p-5' : 'p-7 sm:p-9'}`}
     >
-      <Icon aria-hidden="true" className="size-5 text-[#f59e0b]" />
-      <h2 className="mt-4 text-lg font-semibold break-words text-white">
+      <Icon
+        aria-hidden="true"
+        className="size-5 text-[var(--learner-accent)]"
+      />
+      <h2 className="mt-4 text-lg font-semibold break-words text-[var(--learner-ink)]">
         {state.title}
       </h2>
-      <p className="mt-2 max-w-2xl text-sm leading-6 break-words text-white/55">
+      <p className="mt-2 max-w-2xl text-sm leading-6 break-words text-[var(--learner-body)]">
         {state.description}
       </p>
       <button
         type="button"
         onClick={onRetry}
-        className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-md border border-white/14 px-4 text-sm font-semibold text-white hover:bg-white/7"
+        className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-md border border-[var(--learner-border)] px-4 text-sm font-semibold text-[var(--learner-ink)] hover:bg-[var(--learner-surface-raised)]"
       >
         <RefreshCw aria-hidden="true" className="size-4" />
         重试
@@ -107,11 +110,11 @@ export function LearnerLoading({
   return (
     <div
       role="status"
-      className={`animate-pulse border border-white/8 bg-white/[0.03] motion-reduce:animate-none ${compact ? 'h-28 p-5' : 'min-h-52 p-8'}`}
+      className={`learner-page__surface-muted animate-pulse motion-reduce:animate-none ${compact ? 'h-28 p-5' : 'min-h-52 p-8'}`}
     >
-      <span className="text-sm text-white/45">{label}</span>
-      <div className="mt-5 h-3 w-2/3 bg-white/8" />
-      <div className="mt-3 h-3 w-1/2 bg-white/6" />
+      <span className="text-sm text-[var(--learner-muted)]">{label}</span>
+      <div className="mt-5 h-3 w-2/3 bg-[var(--learner-border)]" />
+      <div className="mt-3 h-3 w-1/2 bg-[var(--learner-border-subtle)]" />
     </div>
   );
 }
@@ -120,7 +123,7 @@ export function RefreshNotice() {
   return (
     <span
       role="status"
-      className="inline-flex items-center gap-2 text-xs text-white/45"
+      className="inline-flex items-center gap-2 text-xs text-[var(--learner-muted)]"
     >
       <RefreshCw className="size-3 animate-spin motion-reduce:animate-none" />
       正在刷新

@@ -139,10 +139,12 @@ export function AssignmentWorkspace({
     <section aria-labelledby="assignment-title" className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-[#f59e0b]">作业</p>
+          <p className="text-xs font-semibold text-[var(--learner-accent)]">
+            作业
+          </p>
           <h2
             id="assignment-title"
-            className="mt-2 text-xl font-semibold break-words text-white"
+            className="mt-2 text-xl font-semibold break-words text-[var(--learner-ink)]"
           >
             {assignment?.name || '作业提交'}
           </h2>
@@ -156,10 +158,10 @@ export function AssignmentWorkspace({
         <ReadonlyDoc
           doc={assignment.contentDoc}
           media={mediaContext}
-          className="mt-4 text-sm text-white/65"
+          className="learner-page__rich-doc mt-4 text-sm"
         />
       ) : assignment?.contentText ? (
-        <p className="mt-4 text-sm leading-7 break-words whitespace-pre-wrap text-white/60">
+        <p className="learner-page__reading-copy mt-4 break-words whitespace-pre-wrap">
           {assignment.contentText}
         </p>
       ) : null}
@@ -175,25 +177,25 @@ export function AssignmentWorkspace({
       ) : null}
 
       {readOnly ? (
-        <div className="mt-6 border border-white/10 bg-white/[0.025] p-4 text-sm leading-6 text-white/48">
+        <div className="learner-page__surface-muted mt-6 p-4 text-sm leading-6 text-[var(--learner-body)]">
           {readOnlyMessage ||
             '管理员预览模式（只读）：不发起作业提交、附件上传或下载授权。'}
         </div>
       ) : accessEnded ? (
-        <div className="mt-6 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-4 text-sm leading-6 text-white/65">
+        <div className="learner-page__warning mt-6 p-4 text-sm leading-6 text-[var(--learner-body)]">
           课程访问资格已结束。你可查看历史提交和批改，但不能新建提交。
         </div>
       ) : (
         <form
-          className="mt-6 border border-white/10 bg-white/[0.025] p-4 sm:p-5"
+          className="learner-page__surface-muted mt-6 p-4 sm:p-5"
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
-          <label className="block text-sm font-medium text-white">
+          <label className="block text-sm font-medium text-[var(--learner-ink)]">
             提交正文
-            <span className="ml-2 text-xs text-white/40">
+            <span className="ml-2 text-xs text-[var(--learner-muted)]">
               支持表格、图片、视频（直传）和附件；视频与附件合计限额见页面提示。
             </span>
           </label>
@@ -218,7 +220,7 @@ export function AssignmentWorkspace({
             <button
               type="submit"
               disabled={submitMutation.isPending || busy}
-              className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#6366f1] px-5 text-sm font-medium text-white transition-colors hover:bg-[#4f52e5] disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[var(--learner-accent)] px-5 text-sm font-semibold text-[var(--primary-foreground)] transition-colors hover:bg-[var(--learner-accent-hover)] disabled:pointer-events-none disabled:opacity-50"
             >
               {submitMutation.isPending ? (
                 <LoaderCircle className="size-4 animate-spin" />
@@ -228,7 +230,7 @@ export function AssignmentWorkspace({
               {submitMutation.isPending ? '提交中' : '提交作业'}
             </button>
             {busy ? (
-              <span className="text-sm text-white/45">
+              <span className="text-sm text-[var(--learner-muted)]">
                 媒体上传进行中，暂不能提交。
               </span>
             ) : null}
@@ -273,7 +275,9 @@ function SubmissionHistory({
 
   return (
     <div className="mt-10">
-      <h3 className="text-base font-semibold text-white">提交历史</h3>
+      <h3 className="text-base font-semibold text-[var(--learner-ink)]">
+        提交历史
+      </h3>
       {query.isPending ? (
         <LearnerLoading label="正在加载提交历史" compact />
       ) : null}
@@ -285,7 +289,9 @@ function SubmissionHistory({
         />
       ) : null}
       {items.length === 0 && !query.isPending ? (
-        <p className="mt-3 text-sm text-white/40">还没有提交记录。</p>
+        <p className="mt-3 text-sm text-[var(--learner-muted)]">
+          还没有提交记录。
+        </p>
       ) : null}
       <div className="mt-3 space-y-3">
         {items.map((submission) => (
@@ -304,12 +310,12 @@ function SubmissionHistory({
         ))}
       </div>
       {totalPages > 1 ? (
-        <div className="mt-4 flex items-center gap-2 text-sm text-white/45">
+        <div className="mt-4 flex items-center gap-2 text-sm text-[var(--learner-muted)]">
           <button
             type="button"
             disabled={page <= 1}
             onClick={() => setPage(page - 1)}
-            className="border border-white/10 px-2.5 py-1 disabled:opacity-40"
+            className="border border-[var(--learner-border)] px-2.5 py-1 hover:bg-[var(--learner-surface-raised)] disabled:opacity-40"
           >
             上一页
           </button>
@@ -320,7 +326,7 @@ function SubmissionHistory({
             type="button"
             disabled={page >= totalPages}
             onClick={() => setPage(page + 1)}
-            className="border border-white/10 px-2.5 py-1 disabled:opacity-40"
+            className="border border-[var(--learner-border)] px-2.5 py-1 hover:bg-[var(--learner-surface-raised)] disabled:opacity-40"
           >
             下一页
           </button>
@@ -353,23 +359,23 @@ function SubmissionCard({
   readOnly?: boolean;
 }) {
   return (
-    <article className="border border-white/10 bg-white/[0.02] p-4">
+    <article className="learner-page__surface-muted p-4">
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full flex-wrap items-center gap-2 text-left text-sm text-white"
+        className="flex w-full flex-wrap items-center gap-2 text-left text-sm text-[var(--learner-ink)]"
       >
         <span className="font-medium">第 {submission.attemptNo} 次提交</span>
         {submission.isLate ? (
-          <span className="border border-[#f59e0b]/30 px-1.5 py-0.5 text-xs text-[#f59e0b]">
+          <span className="border border-[var(--learner-border)] bg-[var(--learner-surface-muted)] px-1.5 py-0.5 text-xs text-[var(--learner-accent)]">
             迟交
           </span>
         ) : null}
-        <time className="text-white/35">
+        <time className="text-[var(--learner-muted)]">
           {formatChinaDate(submission.submittedAt)}
         </time>
         <ChevronDown
-          className={`ml-auto size-4 text-white/40 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          className={`ml-auto size-4 text-[var(--learner-muted)] transition-transform ${expanded ? 'rotate-180' : ''}`}
         />
       </button>
       {expanded ? (
@@ -378,10 +384,10 @@ function SubmissionCard({
             <ReadonlyDoc
               doc={submission.contentDoc}
               media={mediaContext}
-              className="text-sm text-white/62"
+              className="learner-page__rich-doc text-sm"
             />
           ) : (
-            <p className="text-sm leading-6 break-words whitespace-pre-wrap text-white/62">
+            <p className="learner-page__reading-copy text-sm break-words whitespace-pre-wrap">
               {submission.contentHtml}
             </p>
           )}
@@ -413,21 +419,21 @@ function ReviewCard({
 }) {
   return (
     <div
-      className={`mt-3 border p-3 ${review.invalidatedAt ? 'border-white/8 bg-white/[0.02] opacity-65' : 'border-[#6366f1]/25 bg-[#6366f1]/8'}`}
+      className={`mt-3 border p-3 ${review.invalidatedAt ? 'border-[var(--learner-border-subtle)] bg-[var(--learner-surface-muted)] opacity-65' : 'border-[var(--learner-accent)]/30 bg-[var(--learner-review-surface)]'}`}
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <strong className="text-white">
+        <strong className="text-[var(--learner-ink)]">
           {latest ? '最新批改' : '批改记录'}
           {review.grade === null ? '' : ` · ${review.grade} 分`}
         </strong>
         {review.invalidatedAt ? (
-          <span className="border border-white/12 px-1.5 py-0.5 text-white/55">
+          <span className="border border-[var(--learner-border)] px-1.5 py-0.5 text-[var(--learner-body)]">
             已失效
           </span>
         ) : (
-          <span className="text-[#a7a9ff]">当前有效</span>
+          <span className="text-[var(--learner-link)]">当前有效</span>
         )}
-        <time className="ml-auto text-white/35">
+        <time className="ml-auto text-[var(--learner-muted)]">
           {formatChinaDate(review.createdAt)}
         </time>
       </div>
@@ -435,14 +441,14 @@ function ReviewCard({
         <RestrictedDoc
           doc={review.feedbackDoc}
           allowStrike={false}
-          className="mt-2 text-sm text-white/62"
+          className="learner-page__rich-doc mt-2 text-sm"
         />
       ) : (
-        <p className="mt-2 text-sm leading-6 break-words whitespace-pre-wrap text-white/62">
+        <p className="learner-page__reading-copy mt-2 text-sm break-words whitespace-pre-wrap">
           {review.feedback}
         </p>
       )}
-      <p className="mt-2 text-xs text-white/35">
+      <p className="mt-2 text-xs text-[var(--learner-muted)]">
         批改人：{review.reviewerName}
       </p>
     </div>
@@ -466,7 +472,7 @@ function AssignmentAttachmentAccess({
       type="button"
       disabled={mutation.isPending}
       onClick={() => mutation.mutate()}
-      className="inline-flex min-h-9 max-w-full items-center gap-1.5 border border-white/10 px-2.5 text-xs text-white/60 hover:text-white"
+      className="inline-flex min-h-9 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2.5 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
     >
       {mutation.isPending ? (
         <LoaderCircle className="size-3 animate-spin" />
@@ -498,7 +504,7 @@ function AttachmentDownload({
       type="button"
       disabled={mutation.isPending}
       onClick={() => mutation.mutate()}
-      className="inline-flex min-h-8 max-w-full items-center gap-1.5 border border-white/10 px-2 text-xs text-white/60 hover:text-white"
+      className="inline-flex min-h-8 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
     >
       {mutation.isPending ? (
         <LoaderCircle className="size-3 animate-spin" />

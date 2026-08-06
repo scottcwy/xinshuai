@@ -72,17 +72,19 @@ function LearnerAssignmentPage() {
     <main className="mx-auto w-[min(100%-2rem,900px)] py-8 sm:py-12">
       <Link
         href={`/learn/courses/${assignmentQuery.data.courseId}?courseVersionId=${encodeURIComponent(assignmentQuery.data.courseVersionId)}`}
-        className="inline-flex min-h-10 items-center gap-2 text-sm text-white/52 hover:text-white"
+        className="inline-flex min-h-10 items-center gap-2 text-sm text-[var(--learner-muted)] hover:text-[var(--learner-ink)]"
       >
         <ArrowLeft className="size-4" />
         返回课程
       </Link>
-      <header className="mt-5 border-b border-white/10 pb-6">
-        <p className="text-xs font-semibold text-[#f59e0b]">课程作业</p>
-        <h1 className="mt-3 text-3xl font-semibold break-words text-white">
+      <header className="mt-5 border-b border-[var(--learner-border-subtle)] pb-7">
+        <p className="text-xs font-semibold text-[var(--learner-accent)]">
+          课程作业
+        </p>
+        <h1 className="mt-3 text-3xl font-semibold break-words text-[var(--learner-ink)]">
           作业与提交历史
         </h1>
-        <p className="mt-3 text-sm leading-6 text-white/48">
+        <p className="mt-3 text-sm leading-6 text-[var(--learner-body)]">
           关联小节：{assignmentQuery.data.lessonTitle}
         </p>
       </header>

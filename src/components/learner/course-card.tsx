@@ -22,41 +22,46 @@ export function LearnerCourseCard({
   const StatusIcon = historical ? History : BookOpen;
 
   return (
-    <article className="group grid min-w-0 overflow-hidden border border-white/10 bg-white/[0.035] transition hover:border-white/20 md:grid-cols-[12rem_minmax(0,1fr)]">
-      <div className="relative flex aspect-[16/9] items-center justify-center overflow-hidden bg-[#131020] md:aspect-auto">
-        <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(99,102,241,.2),transparent_48%,rgba(245,158,11,.1))]" />
-        <BookOpen
-          aria-hidden="true"
-          className="relative size-9 text-white/25"
-        />
+    <article className="learner-page__surface group grid min-w-0 overflow-hidden transition duration-200 hover:-translate-y-0.5 hover:border-[var(--learner-accent)]/55 hover:shadow-[0_18px_42px_rgba(41,52,73,0.12)] md:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="relative flex aspect-[16/9] items-center justify-center overflow-hidden bg-[var(--learner-surface-raised)] md:aspect-auto">
+        <span className="absolute top-5 left-5 text-[10px] font-semibold tracking-[0.16em] text-[var(--learner-muted)]">
+          COURSE
+        </span>
+        <div className="relative grid size-16 place-items-center border border-[var(--learner-border)] bg-[var(--learner-surface)]">
+          <BookOpen
+            aria-hidden="true"
+            className="size-8 text-[var(--learner-accent)]"
+          />
+        </div>
+        <span className="absolute right-5 bottom-5 size-2 rounded-full bg-[var(--learner-accent)]" />
       </div>
       <div className="flex min-w-0 flex-col p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-[#a7a9ff]">
+          <span className="font-semibold text-[var(--learner-accent)]">
             {course.category}
           </span>
-          <span className="text-white/25">/</span>
-          <span className="inline-flex items-center gap-1.5 text-white/55">
+          <span className="text-[var(--learner-quiet)]">/</span>
+          <span className="inline-flex items-center gap-1.5 text-[var(--learner-muted)]">
             <StatusIcon aria-hidden="true" className="size-3.5" />
             {label}
           </span>
         </div>
-        <h2 className="mt-3 text-xl leading-7 font-semibold break-words text-white">
+        <h2 className="mt-3 text-xl leading-7 font-semibold break-words text-[var(--learner-ink)]">
           {course.title}
         </h2>
         {course.excerpt ? (
-          <p className="mt-2 line-clamp-2 text-sm leading-6 break-words text-white/50">
+          <p className="mt-2 line-clamp-2 text-sm leading-6 break-words text-[var(--learner-body)]">
             {course.excerpt}
           </p>
         ) : (
-          <p className="mt-2 flex items-center gap-2 text-sm text-white/35">
+          <p className="mt-2 flex items-center gap-2 text-sm text-[var(--learner-quiet)]">
             <Clock3 className="size-3.5" />
             课程介绍待补充
           </p>
         )}
         <Link
           href={`/learn/courses/${course.id}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
-          className="mt-5 inline-flex min-h-10 items-center gap-2 self-start text-sm font-semibold text-white hover:text-[#a7a9ff]"
+          className="mt-5 inline-flex min-h-10 items-center gap-2 self-start text-sm font-semibold text-[var(--learner-ink)] hover:text-[var(--learner-accent)]"
         >
           {action}
           <ArrowRight

@@ -45,12 +45,12 @@ export function LearnerShell({ children }: { children: ReactNode }) {
 
   if (isPending || !session?.user) {
     return (
-      <div className="learner-page grid min-h-svh place-items-center bg-[#09060e] text-white">
+      <div className="learner-page grid min-h-svh place-items-center bg-[var(--learner-bg)] text-[var(--learner-ink)]">
         <div
           role="status"
-          className="flex items-center gap-3 text-sm text-white/60"
+          className="flex items-center gap-3 text-sm text-[var(--learner-muted)]"
         >
-          <span className="size-2 animate-pulse rounded-full bg-[#f59e0b] motion-reduce:animate-none" />
+          <span className="size-2 animate-pulse rounded-full bg-[var(--learner-accent)] motion-reduce:animate-none" />
           {m['learner.auth.checking']()}
         </div>
       </div>
@@ -81,27 +81,30 @@ export function LearnerShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="learner-page min-h-svh bg-[#09060e] font-[var(--font-landing)] text-[#d9d9eb]">
+    <div className="learner-page min-h-svh bg-[var(--learner-bg)] font-[var(--font-landing)] text-[var(--learner-body)]">
       {isAdminPreview ? (
-        <div className="border-b border-[#f59e0b]/25 bg-[#f59e0b]/10 px-4 py-2">
+        <div className="border-b border-[var(--learner-warning-border)] bg-[var(--learner-warning-surface)] px-4 py-2">
           <div className="mx-auto flex w-[min(100%-2rem,1320px)] flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-2 font-semibold text-white">
-              <Eye aria-hidden="true" className="size-3.5 text-[#f59e0b]" />
+            <span className="inline-flex items-center gap-2 font-semibold text-[var(--learner-ink)]">
+              <Eye
+                aria-hidden="true"
+                className="size-3.5 text-[var(--learner-accent)]"
+              />
               管理员预览模式（只读）
             </span>
-            <span className="hidden text-white/50 sm:inline">
+            <span className="hidden text-[var(--learner-muted)] sm:inline">
               仅展示本人可见内容，不发起任何写入请求。
             </span>
             <span className="flex items-center gap-3">
               <Link
                 href="/learn"
-                className="inline-flex min-h-8 items-center text-white/62 hover:text-white"
+                className="inline-flex min-h-8 items-center text-[var(--learner-body)] hover:text-[var(--learner-ink)]"
               >
                 退出预览
               </Link>
               <Link
                 href="/admin"
-                className="inline-flex min-h-8 items-center rounded-md border border-white/14 px-3 font-semibold text-white hover:bg-white/6"
+                className="inline-flex min-h-8 items-center rounded-md border border-[var(--learner-border)] px-3 font-semibold text-[var(--learner-ink)] hover:bg-[var(--learner-surface-raised)]"
               >
                 返回后台
               </Link>
@@ -109,18 +112,18 @@ export function LearnerShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       ) : null}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#09060e]/92 backdrop-blur-xl">
+      <header className="learner-page__header sticky top-0 z-40 border-b">
         <div className="mx-auto flex h-16 w-[min(100%-2rem,1320px)] items-center justify-between gap-4">
           <Link
-            href={preview ? '/learn?preview=1' : '/learn'}
-            className="flex min-w-0 items-center gap-3"
+            href="/"
+            className="learner-page__brand flex min-w-0 items-center gap-3"
           >
             <img
               src="/logo.png"
               alt="浮光AIGC"
               className="h-10 w-28 object-contain object-left"
             />
-            <span className="hidden border-l border-white/12 pl-3 text-sm font-semibold text-white/72 sm:inline">
+            <span className="hidden border-l border-[var(--learner-border)] pl-3 text-sm font-semibold text-[var(--learner-body)] sm:inline">
               {m['learner.nav.learning_center']()}
             </span>
           </Link>
@@ -139,7 +142,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
-                  className="flex h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-white/58 transition hover:bg-white/6 hover:text-white aria-[current=page]:bg-white/9 aria-[current=page]:text-white"
+                  className="flex h-10 items-center gap-2 rounded-full px-3 text-sm font-medium text-[var(--learner-muted)] transition hover:bg-[var(--learner-state)] hover:text-[var(--learner-ink)] aria-[current=page]:bg-[var(--learner-nav-active)] aria-[current=page]:text-[var(--learner-ink)]"
                 >
                   <Icon aria-hidden="true" className="size-4" />
                   {item.label}
@@ -149,7 +152,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={logout}
-              className="ml-2 flex size-10 items-center justify-center rounded-md text-white/58 hover:bg-white/6 hover:text-white"
+              className="ml-2 flex size-10 items-center justify-center rounded-full text-[var(--learner-muted)] hover:bg-[var(--learner-state)] hover:text-[var(--learner-ink)]"
               aria-label="退出登录"
               title="退出登录"
             >
@@ -159,7 +162,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
           <button
             ref={menuButtonRef}
             type="button"
-            className="flex size-10 items-center justify-center rounded-md border border-white/12 text-white md:hidden"
+            className="flex size-10 items-center justify-center rounded-md border border-[var(--learner-border)] text-[var(--learner-ink)] md:hidden"
             aria-label={mobileOpen ? '关闭导航' : '打开导航'}
             aria-expanded={mobileOpen}
             aria-controls="learner-mobile-navigation"
@@ -176,7 +179,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
           <nav
             id="learner-mobile-navigation"
             aria-label="移动端学员导航"
-            className="border-t border-white/8 px-4 py-3 md:hidden"
+            className="border-t border-[var(--learner-border-subtle)] bg-[var(--learner-header)] px-4 py-3 md:hidden"
           >
             {nav.map((item, index) => {
               const Icon = item.icon;
@@ -185,7 +188,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
                   key={item.href}
                   ref={index === 0 ? firstMobileLinkRef : undefined}
                   href={item.href}
-                  className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-white/72 hover:bg-white/6 hover:text-white"
+                  className="flex min-h-11 items-center gap-3 rounded-full px-3 text-sm text-[var(--learner-body)] hover:bg-[var(--learner-state)] hover:text-[var(--learner-ink)]"
                   onClick={() => setMobileOpen(false)}
                 >
                   <Icon className="size-4" />
@@ -196,7 +199,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={logout}
-              className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-sm text-white/72 hover:bg-white/6 hover:text-white"
+              className="flex min-h-11 w-full items-center gap-3 rounded-full px-3 text-sm text-[var(--learner-body)] hover:bg-[var(--learner-state)] hover:text-[var(--learner-ink)]"
             >
               <LogOut className="size-4" />
               {m['learner.nav.sign_out']()}
