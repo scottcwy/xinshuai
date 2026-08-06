@@ -15,15 +15,17 @@ test('all P0 route files mount dedicated StarAIGC blocks', async () => {
     'team/$id.tsx',
     'portfolio/index.tsx',
     'portfolio/$id.tsx',
-    'academy.tsx',
+    'academy/index.tsx',
     'contact.tsx',
   ];
   for (const route of routes) {
     const source = await read(`src/routes/${route}`);
     assert.match(source, /@\/blocks\/staraigc\//, route);
     assert.match(source, /createFileRoute/, route);
-    assert.match(source, /staraigcHead/, route);
   }
+
+  const academyLayout = await read('src/routes/academy.tsx');
+  assert.match(academyLayout, /staraigcHead/);
 });
 
 test('dynamic routes pass route ids to API-backed detail blocks', async () => {

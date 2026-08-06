@@ -77,10 +77,10 @@ test('admin shell gates entry with the explicit Dashboard permission', async () 
   );
 });
 
-test('admin shell sends users without admin access to the learner home', async () => {
+test('admin shell sends users without admin access to a dedicated forbidden page', async () => {
   const route = await read('src/routes/admin/route.tsx');
 
-  assert.match(route, /unauthorizedRedirect="\/learn"/);
+  assert.match(route, /unauthorizedRedirect="\/forbidden"/);
   assert.doesNotMatch(route, /unauthorizedRedirect="\/settings"/);
 });
 

@@ -264,7 +264,7 @@ function AdminLayout() {
   ];
 
   const footerNavItems: NavItem[] = [
-    { href: '/', label: m['common.systems.home'](), icon: Home, newTab: true },
+    { href: '/', label: m['common.systems.home'](), icon: Home },
   ];
 
   return (
@@ -275,7 +275,7 @@ function AdminLayout() {
       brandHref="/admin"
       profileHref="/settings/profile"
       requiredPermissions={['admin.access']}
-      unauthorizedRedirect="/learn"
+      unauthorizedRedirect="/forbidden"
       routePermissions={adminPagePermissions}
       failClosedUnknownRoutes
       includeMembershipGate={false}

@@ -43,7 +43,7 @@ export function AppLayout({
   failClosedUnknownRoutes = false,
   permissionEndpoint,
   includeMembershipGate = true,
-  unauthorizedRedirect = '/settings',
+  unauthorizedRedirect = '/forbidden',
   userMenuLabels,
 }: {
   children: React.ReactNode;
@@ -135,7 +135,7 @@ export function AppLayout({
     if (permissionsQuery.isPending) return;
     if (permissionsQuery.isError) return;
 
-    if (!hasRequiredPermission) {
+    if (!hasRequiredPermission || !hasPagePermission) {
       if (!redirectingRef.current) {
         redirectingRef.current = true;
         router.push(unauthorizedRedirect);
@@ -155,6 +155,7 @@ export function AppLayout({
     permissionsQuery.isPending,
     permissionsQuery.isError,
     hasRequiredPermission,
+    hasPagePermission,
   ]);
 
   if (isPending || !session?.user) {
