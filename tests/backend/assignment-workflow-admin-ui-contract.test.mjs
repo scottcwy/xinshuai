@@ -90,6 +90,74 @@ test('assignment video authorization response is validated at runtime', async ()
   );
 });
 
+test('assignment media client accepts local MinIO presigned authorization', async () => {
+  const { assertAssignmentVideoAuthorization } =
+    await import('../../src/components/editor/media-upload.ts');
+  const authorization = assertAssignmentVideoAuthorization({
+    provider: 'minio',
+    sessionId: 'session-1',
+    assetId: 'asset-1',
+    key: 'assignment-media/u/a/original.mp4',
+    bucket: 'codex-assignment-media-1250000000',
+    region: 'us-east-1',
+    uploadUrl:
+      'http://127.0.0.1:19000/codex-assignment-media-1250000000/assignment-media/u/a/original.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256',
+    contentType: 'video/mp4',
+  });
+  assert.equal(authorization.provider, 'minio');
+  assert.equal(authorization.contentType, 'video/mp4');
+});
+
+test('local MinIO uploader PUTs the file and reports upload progress', async () => {
+  const { uploadFileToMinio } = await import('../../src/lib/minio-client.ts');
+  const originalXmlHttpRequest = globalThis.XMLHttpRequest;
+  const file = new File(['video bytes'], 'demo.mp4', { type: 'video/mp4' });
+  const calls = [];
+
+  class FakeXmlHttpRequest {
+    upload = {};
+    status = 0;
+
+    open(method, url) {
+      calls.push({ method, url });
+    }
+
+    setRequestHeader(name, value) {
+      calls.push({ header: name, value });
+    }
+
+    send(body) {
+      calls.push({ body });
+      this.status = 200;
+      this.upload.onprogress?.({ loaded: file.size, total: file.size });
+      this.onload?.();
+    }
+
+    abort() {
+      this.onabort?.();
+    }
+  }
+
+  globalThis.XMLHttpRequest = FakeXmlHttpRequest;
+  try {
+    const progress = [];
+    await uploadFileToMinio({
+      uploadUrl: 'http://127.0.0.1:19000/presigned',
+      file,
+      contentType: 'video/mp4',
+      onProgress: (value) => progress.push(value),
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(calls.slice(0, 2), [
+      { method: 'PUT', url: 'http://127.0.0.1:19000/presigned' },
+      { header: 'Content-Type', value: 'video/mp4' },
+    ]);
+    assert.deepEqual(progress, [100]);
+  } finally {
+    globalThis.XMLHttpRequest = originalXmlHttpRequest;
+  }
+});
+
 test('assignment media client does not accept a failed or mismatched asset envelope', async () => {
   const { assertAssignmentUploadReady } =
     await import('../../src/components/editor/media-upload.ts');
@@ -431,4 +499,17 @@ test('dead global-assignment option helpers are removed from admin types', async
   assert.doesNotMatch(source, /mergeAdminAssignmentOptions/);
   assert.doesNotMatch(source, /filterAdminAssignmentOptionsByCourse/);
   assert.doesNotMatch(source, /normalizeAdminAssignmentOption/);
+});
+
+test('assignment creation bootstraps a real draft before media upload', async () => {
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+  const media = await read('src/components/editor/media-upload.ts');
+
+  assert.match(form, /onEnsureMedia/);
+  assert.match(form, /createdAssignmentIdFromResponse\(/);
+  assert.match(form, /createdAssignmentVersionIdFromResponse\(/);
+  assert.match(form, /assignments\/\$assignmentId\/edit/);
+  assert.doesNotMatch(form, /assignmentId: assignmentId \|\| ''/);
+  assert.match(media, /scope: UploadScope \| null/);
+  assert.doesNotMatch(media, /assignments\/\/media/);
 });

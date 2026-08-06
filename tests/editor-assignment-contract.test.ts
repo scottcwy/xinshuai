@@ -6,6 +6,18 @@ const editorSource = await readFile(
   new URL('../src/components/editor/assignment-editor.tsx', import.meta.url),
   'utf8'
 );
+const mediaUploadSource = await readFile(
+  new URL('../src/components/editor/media-upload.ts', import.meta.url),
+  'utf8'
+);
+const assignmentFormSource = await readFile(
+  new URL('../src/routes/admin/-assignment-form.tsx', import.meta.url),
+  'utf8'
+);
+const readOnlySource = await readFile(
+  new URL('../src/components/editor/readonly-doc.tsx', import.meta.url),
+  'utf8'
+);
 
 test('assignment editor registers every persisted asset node', () => {
   assert.match(editorSource, /assetNodeSpec\('assetImage'\)/);
@@ -85,4 +97,69 @@ test('media uploads insert block nodes inside the selected table cell', () => {
   assert.match(editorSource, /tableCellInsertionPosition/);
   assert.match(editorSource, /cellNode\.content\.size/);
   assert.match(editorSource, /insertContentAt\(insertionPosition/);
+});
+
+test('assignment editor exposes media controls for a context or draft bootstrap', () => {
+  assert.match(editorSource, /onEnsureMedia/);
+  for (const label of ['上传图片', '上传视频', '上传附件']) {
+    assert.match(editorSource, new RegExp(`label="${label}"`));
+  }
+});
+
+test('assignment media previews use temporary browser URLs without persisting posters', () => {
+  assert.match(editorSource, /EditorMediaContext\.Provider/);
+  assert.match(editorSource, /getPreviewUrl/);
+  assert.match(editorSource, /URL\.createObjectURL/);
+  assert.match(editorSource, /URL\.revokeObjectURL/);
+  assert.match(editorSource, /data-asset-preview="image"/);
+  assert.match(editorSource, /data-asset-preview="video"/);
+  assert.match(editorSource, /preload="metadata"/);
+  assert.match(editorSource, /currentTime = 0/);
+  assert.doesNotMatch(editorSource, /poster=/);
+});
+
+test('media drops use their pointer coordinates to place assets in the target cell', () => {
+  assert.match(
+    editorSource,
+    /posAtCoords\(\{\s*left: event\.clientX,\s*top: event\.clientY,\s*\}\s*\);/
+  );
+  assert.match(editorSource, /tableCellInsertionPosition/);
+  assert.match(editorSource, /insertContentAt\(insertionPosition/);
+  assert.doesNotMatch(
+    editorSource,
+    /return resolved\.start\(depth\) \+ cellNode\.content\.size;/
+  );
+});
+
+test('create-mode media bootstrapping never constructs an empty upload scope', () => {
+  assert.match(assignmentFormSource, /onEnsureMedia/);
+  assert.match(assignmentFormSource, /createdAssignmentIdFromResponse/);
+  assert.match(assignmentFormSource, /assignments\/\$assignmentId\/edit/);
+  assert.doesNotMatch(
+    assignmentFormSource,
+    /assignmentId: assignmentId \|\| ''/
+  );
+  assert.match(mediaUploadSource, /scope: UploadScope \| null/);
+  assert.doesNotMatch(mediaUploadSource, /\/assignments\/\/media/);
+});
+
+test('assignment media uploads keep the scoped image, video, and attachment endpoints', () => {
+  assert.match(mediaUploadSource, /Idempotency-Key/);
+  assert.match(mediaUploadSource, /\/video\/authorize/);
+  assert.match(mediaUploadSource, /\/video\/confirm/);
+  assert.match(mediaUploadSource, /\/video\/cancel/);
+  assert.match(mediaUploadSource, /form\.append\('file', file\)/);
+  assert.match(editorSource, /\/media\/\$\{assetId\}\/access/);
+});
+
+test('video previews open the loaded inline URL without an editor poster', () => {
+  assert.match(
+    editorSource,
+    /window\.open\(previewUrl, '_blank', 'noopener,noreferrer'\)/
+  );
+  assert.match(
+    readOnlySource,
+    /href=\{state\.url\}[\s\S]*aria-label="打开视频"/
+  );
+  assert.doesNotMatch(readOnlySource, /poster=/);
 });

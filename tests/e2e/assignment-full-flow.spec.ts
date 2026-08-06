@@ -30,6 +30,7 @@ const COURSE_TITLE = `E2E 全链路课程 ${RUN}`;
 const CHAPTER_TITLE = `E2E 章节 ${RUN}`;
 const LESSON_TITLE = `E2E 小节 ${RUN}`;
 const ASSIGNMENT_NAME = `E2E 作业 ${RUN}`;
+const ASSIGNMENT_IMAGE_NAME = `assignment-${RUN}.png`;
 const SUBMISSION_TEXT = `这是我的作业提交 ${RUN}`;
 const SUBMISSION_IMAGE_NAME = `submission-${RUN}.png`;
 const SUBMISSION_IMAGE = Buffer.from(
@@ -118,22 +119,74 @@ test('admin 建课→建作业→发布→列表/编辑', async ({ page }) => {
   );
   // The form page renders the form only — the assignment list stays hidden.
   await expect(page.getByText('作业列表', { exact: true })).toHaveCount(0);
+  for (const label of ['上传图片', '上传视频', '上传附件']) {
+    await expect(page.getByRole('button', { name: label })).toBeVisible();
+  }
   await page.locator('#assignment-name').fill(ASSIGNMENT_NAME);
   await fillEditor(page, '作业要求：完成 E2E 全链路提交', { index: 0 });
-  await Promise.all([
-    page.waitForResponse(
-      (res) =>
-        res.request().method() === 'POST' &&
-        res.url().includes('/api/admin/courses/') &&
-        res.url().endsWith('/assignments') &&
-        res.status() === 201
-    ),
-    page.getByRole('button', { name: '创建草稿' }).click(),
-  ]);
-  // A successful save auto-navigates back to the assignment list.
+
+  // Media input on the create page first creates a real draft, then uploads
+  // against that returned assignment id. The editor shows the local preview
+  // before the version is saved.
+  const fileChooserPromise = page.waitForEvent('filechooser');
+  const draftResponsePromise = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'POST' &&
+      res.url().includes('/api/admin/courses/') &&
+      res.url().endsWith('/assignments') &&
+      res.status() === 201
+  );
+  const uploadResponsePromise = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'POST' &&
+      res.url().includes('/api/admin/courses/') &&
+      res.url().endsWith('/media') &&
+      res.status() === 201
+  );
+  await page.getByRole('button', { name: '上传图片' }).click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: ASSIGNMENT_IMAGE_NAME,
+    mimeType: 'image/png',
+    buffer: SUBMISSION_IMAGE,
+  });
+  await draftResponsePromise;
+  const uploadResponse = await uploadResponsePromise;
+  expect(new URL(uploadResponse.url()).pathname).toMatch(
+    /\/assignments\/[^/]+\/media$/
+  );
+  await expect(
+    page.locator('[data-asset-type="image"] img').first()
+  ).toBeVisible();
+  for (const label of ['上传图片', '上传视频', '上传附件']) {
+    await expect(page.getByRole('button', { name: label })).toBeVisible();
+  }
+
+  const saveResponsePromise = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'PATCH' &&
+      res.url().includes('/api/admin/assignments/') &&
+      res.status() === 200
+  );
+  await page.getByRole('button', { name: '保存并进入编辑' }).click();
+  await saveResponsePromise;
+  // A successful save auto-navigates to the real assignment edit page.
   await expect(page).toHaveURL(
-    new RegExp(`/admin/courses/${courseId}/assignments$`),
+    new RegExp(`/admin/courses/${courseId}/assignments/[^/]+/edit$`),
     { timeout: 10_000 }
+  );
+  const createdPath = new URL(page.url()).pathname.split('/');
+  assignmentId = createdPath[createdPath.length - 2] || '';
+  expect(assignmentId).toBeTruthy();
+  await expect(
+    page.locator('[data-asset-type="image"] img').first()
+  ).toBeVisible();
+
+  // Binding is managed from the course assignment list, so return there
+  // after verifying the create-to-edit transition.
+  await page.goto(`/admin/courses/${courseId}/assignments`);
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/courses/${courseId}/assignments$`)
   );
   await expect(page.getByText('作业列表', { exact: true })).toBeVisible();
   await expect(page.getByText(ASSIGNMENT_NAME).first()).toBeVisible();

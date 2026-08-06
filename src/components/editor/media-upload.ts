@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { apiPost } from '@/lib/api-client';
 import { sliceUploadToCos } from '@/lib/cos-client';
+import { uploadFileToMinio } from '@/lib/minio-client';
 
 export const VIDEO_MAX_COUNT = 5;
 export const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
@@ -70,12 +71,19 @@ type AssignmentUploadResponse = {
 };
 
 type AssignmentVideoAuthorization = {
+  provider: 'cos' | 'minio';
   sessionId: string;
   assetId: string;
   key: string;
   bucket: string;
   region: string;
-  credentials: { tmpSecretId: string; tmpSecretKey: string; token: string };
+  credentials?: {
+    tmpSecretId: string;
+    tmpSecretKey: string;
+    token: string;
+  };
+  uploadUrl?: string;
+  contentType?: string;
 };
 
 export function assertAssignmentVideoAuthorization(
@@ -91,20 +99,36 @@ export function assertAssignmentVideoAuthorization(
     !Array.isArray(value.credentials)
       ? (value.credentials as Record<string, unknown>)
       : {};
+  const provider = value.provider === 'minio' ? 'minio' : 'cos';
   const fields = [
     value.sessionId,
     value.assetId,
     value.key,
     value.bucket,
     value.region,
-    credentials.tmpSecretId,
-    credentials.tmpSecretKey,
-    credentials.token,
   ];
   if (!fields.every((field) => typeof field === 'string' && field.trim())) {
     throw new Error('视频上传授权响应无效，请重新发起上传');
   }
-  return input as AssignmentVideoAuthorization;
+  if (provider === 'minio') {
+    if (
+      typeof value.uploadUrl !== 'string' ||
+      !value.uploadUrl.trim() ||
+      typeof value.contentType !== 'string' ||
+      !value.contentType.trim()
+    ) {
+      throw new Error('视频上传授权响应无效，请重新发起上传');
+    }
+  } else if (
+    ![
+      credentials.tmpSecretId,
+      credentials.tmpSecretKey,
+      credentials.token,
+    ].every((field) => typeof field === 'string' && field.trim())
+  ) {
+    throw new Error('视频上传授权响应无效，请重新发起上传');
+  }
+  return { ...(input as AssignmentVideoAuthorization), provider };
 }
 
 function normalizeMimeType(value: string) {
@@ -241,6 +265,12 @@ export function validateAssignmentUploads(
 }
 
 function mediaBaseUrl(scope: UploadScope) {
+  if (
+    !scope.assignmentId.trim() ||
+    (scope.scope === 'admin' && !scope.courseId.trim())
+  ) {
+    throw new Error('媒体上传需要有效的作业上下文，请先创建草稿');
+  }
   return scope.scope === 'admin'
     ? `/api/admin/courses/${scope.courseId}/assignments/${scope.assignmentId}/media`
     : `/api/me/assignments/${scope.assignmentId}/media`;
@@ -282,15 +312,25 @@ async function uploadVideo(
     })
   );
   try {
-    await sliceUploadToCos({
-      bucket: authorization.bucket,
-      region: authorization.region,
-      key: authorization.key,
-      credentials: authorization.credentials,
-      file,
-      onProgress,
-      signal,
-    });
+    if (authorization.provider === 'minio') {
+      await uploadFileToMinio({
+        uploadUrl: authorization.uploadUrl!,
+        file,
+        contentType: authorization.contentType || file.type || 'video/mp4',
+        onProgress,
+        signal,
+      });
+    } else {
+      await sliceUploadToCos({
+        bucket: authorization.bucket,
+        region: authorization.region,
+        key: authorization.key,
+        credentials: authorization.credentials!,
+        file,
+        onProgress,
+        signal,
+      });
+    }
     const result = await apiPost<AssignmentUploadResponse>(
       `${base}/video/confirm`,
       { sessionId: authorization.sessionId }
@@ -312,12 +352,16 @@ async function uploadVideo(
   return authorization.assetId;
 }
 
-export function useAssignmentMediaUpload(scope: UploadScope) {
+export function useAssignmentMediaUpload(scope: UploadScope | null) {
   const [uploads, setUploads] = useState<UploadItem[]>([]);
 
   /** Uploads files and resolves with the assetIds that became ready. */
   const addFiles = useCallback(
-    async (files: File[]): Promise<string[]> => {
+    async (files: File[], scopeOverride?: UploadScope): Promise<string[]> => {
+      const activeScope = scopeOverride ?? scope;
+      if (!activeScope) {
+        throw new Error('媒体上传需要有效的作业上下文，请先创建草稿');
+      }
       const validation = validateAssignmentUploads(uploads, files);
       if (validation) {
         throw validation;
@@ -335,7 +379,7 @@ export function useAssignmentMediaUpload(scope: UploadScope) {
           const assetId =
             kind === 'video'
               ? await uploadVideo(
-                  scope,
+                  activeScope,
                   file,
                   (progress) => {
                     setUploads((current) =>
@@ -347,7 +391,7 @@ export function useAssignmentMediaUpload(scope: UploadScope) {
                   abort.signal
                 )
               : await uploadNonVideo(
-                  scope,
+                  activeScope,
                   file,
                   (progress) => {
                     setUploads((current) =>

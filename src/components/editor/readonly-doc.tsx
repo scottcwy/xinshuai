@@ -140,15 +140,26 @@ function AssetBlock({
       <figure className="my-2">
         {state.status === 'ready' && state.url ? (
           <>
-            <video
-              controls
-              playsInline
-              preload="metadata"
-              className="max-h-[480px] w-full rounded border bg-black"
+            <a
+              href={state.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="打开视频"
+              className="block overflow-hidden rounded border bg-black"
             >
-              <source src={state.url} />
-              当前浏览器无法播放该视频，请下载后查看。
-            </video>
+              <video
+                muted
+                playsInline
+                preload="metadata"
+                className="max-h-[480px] w-full object-contain"
+                onLoadedMetadata={(event) => {
+                  event.currentTarget.currentTime = 0;
+                }}
+              >
+                <source src={state.url} />
+                当前浏览器无法加载该视频，请下载后查看。
+              </video>
+            </a>
             <div className="text-muted-foreground mt-1 flex items-center justify-between text-xs">
               <span>{caption || '视频'}</span>
               <button

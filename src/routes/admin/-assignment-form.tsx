@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, LoaderCircle, Save, Send } from 'lucide-react';
@@ -16,11 +16,16 @@ import {
   AssignmentEditor,
   buildDefaultMediaContext,
   editorDocHasText,
+  type AssignmentEditorMediaContext,
 } from '@/components/editor/assignment-editor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import {
+  createdAssignmentIdFromResponse,
+  createdAssignmentVersionIdFromResponse,
+} from './-assignment-form-utils';
 import {
   normalizeAdminAssignmentDetail,
   type AdminAssignmentDetail,
@@ -113,6 +118,13 @@ export function AssignmentFormPage({
   const [busy, setBusy] = useState(false);
   const [validation, setValidation] = useState('');
   const writeLockRef = useRef(false);
+  const [draftAssignmentId, setDraftAssignmentId] = useState<string>();
+  const [draftCurrentVersionId, setDraftCurrentVersionId] = useState<string>();
+  const draftAssignmentIdRef = useRef<string | undefined>(undefined);
+  const draftCurrentVersionIdRef = useRef<string | undefined>(undefined);
+  const createDraftForMediaRef = useRef<Promise<
+    AssignmentEditorMediaContext | undefined
+  > | null>(null);
 
   useEffect(() => {
     if (mode !== 'edit' || !detail) return;
@@ -155,14 +167,92 @@ export function AssignmentFormPage({
       : snapshot !== initialSnapshot;
   useUnsavedGuard(dirty, busy);
 
-  const mediaContext = useMemo(
-    () =>
-      buildDefaultMediaContext(
-        { scope: 'admin', courseId, assignmentId: assignmentId || '' },
-        assignmentId || ''
-      ),
-    [courseId, assignmentId]
-  );
+  const effectiveAssignmentId =
+    mode === 'edit' ? assignmentId?.trim() : draftAssignmentId;
+  const mediaContext = useMemo(() => {
+    if (!effectiveAssignmentId) return undefined;
+    return buildDefaultMediaContext(
+      { scope: 'admin', courseId, assignmentId: effectiveAssignmentId },
+      effectiveAssignmentId
+    );
+  }, [courseId, effectiveAssignmentId]);
+
+  const ensureMediaContext = useCallback(async (): Promise<
+    AssignmentEditorMediaContext | undefined
+  > => {
+    if (mode !== 'create') return mediaContext;
+
+    const existingAssignmentId =
+      draftAssignmentIdRef.current || draftAssignmentId;
+    if (existingAssignmentId) {
+      return buildDefaultMediaContext(
+        { scope: 'admin', courseId, assignmentId: existingAssignmentId },
+        existingAssignmentId
+      );
+    }
+    if (createDraftForMediaRef.current) {
+      return createDraftForMediaRef.current;
+    }
+    if (!name.trim()) {
+      throw new Error('请先填写作业名称，再上传媒体');
+    }
+    if (!doc || !editorDocHasText(doc)) {
+      throw new Error('请先填写作业正文，再上传媒体');
+    }
+
+    const promise = (async () => {
+      const created = await apiPost<AdminAssignmentDetail>(
+        `/api/admin/courses/${encodeURIComponent(courseId)}/assignments`,
+        {
+          name,
+          contentDoc: doc,
+          availableFrom: fromDateTimeInput(availableFrom),
+          dueAt: fromDateTimeInput(dueAt),
+          maxAttempts: maxAttempts.trim() ? Number(maxAttempts) : null,
+          changeNote: changeNote.trim() || null,
+        }
+      );
+      const createdId = createdAssignmentIdFromResponse(created);
+      if (!createdId) {
+        throw new Error('草稿已创建，但接口未返回有效的作业 ID，无法上传媒体');
+      }
+      const versionId = createdAssignmentVersionIdFromResponse(created);
+      if (!versionId) {
+        throw new Error('草稿已创建，但接口未返回有效的当前版本 ID');
+      }
+      draftAssignmentIdRef.current = createdId;
+      draftCurrentVersionIdRef.current = versionId;
+      setDraftAssignmentId(createdId);
+      setDraftCurrentVersionId(versionId);
+      await queryClient.invalidateQueries({
+        queryKey: ['admin-course-assignments', courseId],
+      });
+      toast.success('草稿已创建，正在准备媒体上传');
+      return buildDefaultMediaContext(
+        { scope: 'admin', courseId, assignmentId: createdId },
+        createdId
+      );
+    })();
+    createDraftForMediaRef.current = promise;
+    try {
+      return await promise;
+    } finally {
+      if (createDraftForMediaRef.current === promise) {
+        createDraftForMediaRef.current = null;
+      }
+    }
+  }, [
+    availableFrom,
+    courseId,
+    doc,
+    draftAssignmentId,
+    maxAttempts,
+    mediaContext,
+    mode,
+    name,
+    changeNote,
+    queryClient,
+  ]);
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -183,29 +273,60 @@ export function AssignmentFormPage({
           }
         );
       }
-      return apiPost(
+      const existingAssignmentId =
+        draftAssignmentIdRef.current || draftAssignmentId;
+      if (existingAssignmentId) {
+        return apiPatch(
+          `/api/admin/assignments/${encodeURIComponent(existingAssignmentId)}`,
+          {
+            ...payload,
+            expectedCurrentVersionId:
+              draftCurrentVersionIdRef.current || draftCurrentVersionId,
+          }
+        );
+      }
+      return apiPost<AdminAssignmentDetail>(
         `/api/admin/courses/${encodeURIComponent(courseId)}/assignments`,
         payload
       );
     },
-    onSuccess: async () => {
-      toast.success(mode === 'edit' ? '已保存为新版本' : '草稿已创建');
+    onSuccess: async (savedAssignment: unknown) => {
+      const targetAssignmentId =
+        mode === 'create'
+          ? createdAssignmentIdFromResponse(savedAssignment) ||
+            draftAssignmentIdRef.current
+          : assignmentId?.trim();
+      if (mode === 'create' && !targetAssignmentId) {
+        toast.error('草稿已创建，但接口未返回有效的作业 ID，无法进入编辑页面');
+        return;
+      }
       await queryClient.invalidateQueries({
         queryKey: ['admin-course-assignments', courseId],
       });
-      if (assignmentId) {
+      if (targetAssignmentId) {
         await Promise.all([
           queryClient.invalidateQueries({
-            queryKey: ['admin-assignment-detail', assignmentId],
+            queryKey: ['admin-assignment-detail', targetAssignmentId],
           }),
           queryClient.invalidateQueries({
-            queryKey: ['admin-assignment-versions', assignmentId],
+            queryKey: ['admin-assignment-versions', targetAssignmentId],
           }),
           queryClient.invalidateQueries({
-            queryKey: ['admin-assignment-version', assignmentId],
+            queryKey: ['admin-assignment-version', targetAssignmentId],
           }),
         ]);
       }
+      if (mode === 'create') {
+        if (!targetAssignmentId) return;
+        toast.success('草稿已创建');
+        await navigate({
+          to: '/admin/courses/$courseId/assignments/$assignmentId/edit',
+          params: { courseId, assignmentId: targetAssignmentId },
+          ignoreBlocker: true,
+        });
+        return;
+      }
+      toast.success('已保存为新版本');
       // The unsaved-guard blocker still sees the form as dirty right after a
       // successful save (state is not reset, detail not refetched yet), so a
       // plain navigate gets silently blocked. Content is persisted at this
@@ -373,8 +494,8 @@ export function AssignmentFormPage({
           {mode === 'create' ? '新建作业' : '编辑作业'}
         </h1>
         <p className="text-muted-foreground mt-2 max-w-3xl text-sm">
-          使用富文本编辑器编写正文：支持表格、正文内联图片、视频（COS
-          分片直传）与附件。 保存生成不可变版本；发布后学员看到发布版本。
+          使用富文本编辑器编写正文：支持表格、正文内联图片、视频直传与附件。
+          保存生成不可变版本；发布后学员看到发布版本。
         </p>
       </header>
 
@@ -445,8 +566,14 @@ export function AssignmentFormPage({
             placeholder="输入作业要求、题目、表格或插入媒体…"
             disabled={pending}
             media={mediaContext}
+            onEnsureMedia={mode === 'create' ? ensureMediaContext : undefined}
             onBusyChange={setBusy}
           />
+          {mode === 'create' ? (
+            <p className="text-muted-foreground text-sm">
+              首次上传媒体会先创建草稿；保存后进入编辑页面继续修改和发布。
+            </p>
+          ) : null}
           {validation ? (
             <p className="text-destructive text-sm" role="alert">
               {validation}
@@ -468,7 +595,11 @@ export function AssignmentFormPage({
             ) : (
               <Save data-icon="inline-start" />
             )}
-            {mode === 'create' ? '创建草稿' : '保存为新版本'}
+            {mode === 'create' && draftAssignmentId
+              ? '保存并进入编辑'
+              : mode === 'create'
+                ? '创建草稿'
+                : '保存为新版本'}
           </Button>
           {mode === 'edit' ? (
             <Button

@@ -1,6 +1,7 @@
 import {
   createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -72,6 +73,7 @@ export type AssignmentEditorScene =
 export type AssignmentEditorMediaContext = {
   scope: UploadScope;
   assignmentId: string;
+  getPreviewUrl?: (assetId: string) => string | undefined;
   getMediaUrl: (
     assetId: string,
     disposition?: 'inline' | 'download'
@@ -86,14 +88,24 @@ export function buildDefaultMediaContext(
   scope: UploadScope,
   assignmentId: string
 ): AssignmentEditorMediaContext {
+  const normalizedAssignmentId = assignmentId.trim();
+  if (
+    !normalizedAssignmentId ||
+    (scope.scope === 'admin' && !scope.courseId.trim())
+  ) {
+    throw new Error('媒体上下文需要有效的作业 ID');
+  }
   return {
-    scope,
-    assignmentId,
+    scope: {
+      ...scope,
+      assignmentId: normalizedAssignmentId,
+    },
+    assignmentId: normalizedAssignmentId,
     getMediaUrl: async (assetId, disposition = 'inline') => {
       const base =
         scope.scope === 'admin'
-          ? `/api/admin/courses/${scope.courseId}/assignments/${assignmentId}/media/${assetId}/access`
-          : `/api/me/assignments/${assignmentId}/media/${assetId}/access`;
+          ? `/api/admin/courses/${scope.courseId}/assignments/${normalizedAssignmentId}/media/${assetId}/access`
+          : `/api/me/assignments/${normalizedAssignmentId}/media/${assetId}/access`;
       const result = await apiPost<{ url: string }>(base, { disposition });
       return result.url;
     },
@@ -200,6 +212,7 @@ function assetHTMLAttributes(
 
 function AssetNodeView(props: NodeViewProps) {
   const { node, deleteNode, editor } = props;
+  const media = useContext(EditorMediaContext);
   const type = node.type.name as AssetNodeType;
   const assetId = (node.attrs.assetId as string) || '';
   const label =
@@ -213,16 +226,96 @@ function AssetNodeView(props: NodeViewProps) {
       : type === 'assetVideo'
         ? Video
         : FileText;
+  const localPreviewUrl = media?.getPreviewUrl?.(assetId);
+  const [preview, setPreview] = useState<{
+    status: 'loading' | 'ready' | 'error' | 'unavailable';
+    url?: string;
+  }>({ status: media && assetId ? 'loading' : 'unavailable' });
+
+  useEffect(() => {
+    let active = true;
+    if (!media || !assetId) {
+      setPreview({ status: 'unavailable' });
+      return () => {
+        active = false;
+      };
+    }
+    if (localPreviewUrl) {
+      setPreview({ status: 'ready', url: localPreviewUrl });
+      return () => {
+        active = false;
+      };
+    }
+    setPreview({ status: 'loading' });
+    media
+      .getMediaUrl(assetId, 'inline')
+      .then((url) => {
+        if (active) setPreview({ status: 'ready', url });
+      })
+      .catch(() => {
+        if (active) setPreview({ status: 'error' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [assetId, localPreviewUrl, media]);
+
+  const previewUrl = preview.status === 'ready' ? preview.url : undefined;
+  const openVideo = useCallback(() => {
+    if (!previewUrl) return;
+    window.open(previewUrl, '_blank', 'noopener,noreferrer');
+  }, [previewUrl]);
   return (
     <NodeViewWrapper
       as="div"
       contentEditable={false}
       data-asset-type={assetKind(type)}
       data-asset-id={assetId}
-      className="border-border bg-muted/40 my-2 flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
+      className={cn(
+        'border-border bg-muted/40 my-2 flex items-center gap-2 rounded-md border px-3 py-2 text-sm',
+        type !== 'assetFile' && 'block p-2'
+      )}
     >
-      <Icon className="text-muted-foreground size-4" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {type === 'assetImage' && previewUrl ? (
+        <img
+          src={previewUrl}
+          alt={String(node.attrs.alt || node.attrs.caption || '图片')}
+          data-asset-preview="image"
+          className="max-h-[360px] max-w-full rounded object-contain"
+        />
+      ) : type === 'assetVideo' && previewUrl ? (
+        <button
+          type="button"
+          aria-label="打开视频"
+          title="打开视频"
+          className="block w-full cursor-pointer overflow-hidden rounded bg-black"
+          onClick={() => openVideo()}
+        >
+          <video
+            src={previewUrl}
+            muted
+            playsInline
+            preload="metadata"
+            data-asset-preview="video"
+            className="max-h-[360px] w-full object-contain"
+            onLoadedMetadata={(event) => {
+              event.currentTarget.currentTime = 0;
+            }}
+          />
+        </button>
+      ) : type === 'assetFile' ? (
+        <>
+          <Icon className="text-muted-foreground size-4" />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </>
+      ) : (
+        <>
+          <Icon className="text-muted-foreground size-4" />
+          <span className="min-w-0 flex-1 truncate">
+            {preview.status === 'loading' ? '媒体加载中…' : '媒体预览不可用'}
+          </span>
+        </>
+      )}
       {editor.isEditable ? (
         <button
           type="button"
@@ -380,7 +473,26 @@ function tableCellInsertionPosition(selection: Selection | CellSelection) {
       cellNode.type.name === 'tableCell' ||
       cellNode.type.name === 'tableHeader'
     ) {
-      return resolved.start(depth) + cellNode.content.size;
+      const cellStart = resolved.start(depth);
+      const targetPosition =
+        selection instanceof CellSelection ? null : resolved.pos;
+      let insertionPosition = cellStart + cellNode.content.size;
+      if (targetPosition !== null) {
+        cellNode.forEach((child, offset) => {
+          if (insertionPosition !== cellStart + cellNode.content.size) return;
+          const childStart = cellStart + offset;
+          const childEnd = childStart + child.nodeSize;
+          if (targetPosition <= childStart) {
+            insertionPosition = childStart;
+          } else if (targetPosition < childEnd) {
+            insertionPosition =
+              targetPosition - childStart <= child.nodeSize / 2
+                ? childStart
+                : childEnd;
+          }
+        });
+      }
+      return insertionPosition;
     }
   }
   return null;
@@ -423,6 +535,7 @@ export function AssignmentEditor({
   disabled = false,
   allowStrike = true,
   media,
+  onEnsureMedia,
   className,
   onBusyChange,
   onUploadError,
@@ -435,16 +548,17 @@ export function AssignmentEditor({
   allowStrike?: boolean;
   /** Enables media nodes + uploads (publisher and learner scenes). */
   media?: AssignmentEditorMediaContext;
+  /** Creates a real assignment draft before the first create-mode upload. */
+  onEnsureMedia?: () => Promise<AssignmentEditorMediaContext | undefined>;
   className?: string;
   onBusyChange?: (busy: boolean) => void;
   onUploadError?: (message: string) => void;
 }) {
-  const uploadsApi = useAssignmentMediaUpload(
-    media?.scope ?? {
-      scope: 'learner',
-      assignmentId: media?.assignmentId || '',
-    }
-  );
+  const [ensuredMedia, setEnsuredMedia] =
+    useState<AssignmentEditorMediaContext>();
+  const [isEnsuringMedia, setIsEnsuringMedia] = useState(false);
+  const activeMedia = media ?? ensuredMedia;
+  const uploadsApi = useAssignmentMediaUpload(activeMedia?.scope ?? null);
   const lastEmitted = useRef(JSON.stringify(value ?? emptyDoc()));
   const imageInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
@@ -453,6 +567,37 @@ export function AssignmentEditor({
   const contentErrorRef = useRef(false);
   const handleFilesRef = useRef<(files: File[]) => void>(() => undefined);
   const uploadSelectionRef = useRef<SelectionBookmark | null>(null);
+  const previewUrlsRef = useRef(new Map<string, string>());
+  const [previewRevision, setPreviewRevision] = useState(0);
+
+  useEffect(() => {
+    if (media) setEnsuredMedia(media);
+  }, [media]);
+
+  useEffect(
+    () => () => {
+      for (const url of previewUrlsRef.current.values()) {
+        URL.revokeObjectURL(url);
+      }
+      previewUrlsRef.current.clear();
+    },
+    []
+  );
+
+  const registerPreview = useCallback((assetId: string, file: File) => {
+    const previous = previewUrlsRef.current.get(assetId);
+    if (previous) URL.revokeObjectURL(previous);
+    previewUrlsRef.current.set(assetId, URL.createObjectURL(file));
+    setPreviewRevision((current) => current + 1);
+  }, []);
+
+  const nodeViewMedia = useMemo<EditorMediaContextValue>(() => {
+    if (!activeMedia) return null;
+    return {
+      ...activeMedia,
+      getPreviewUrl: (assetId) => previewUrlsRef.current.get(assetId),
+    };
+  }, [activeMedia, previewRevision]);
 
   const reportError = useCallback(
     (message: string) => {
@@ -508,7 +653,23 @@ export function AssignmentEditor({
         const files = event.dataTransfer?.files;
         if (files && files.length > 0) {
           event.preventDefault();
-          uploadSelectionRef.current = view.state.selection.getBookmark();
+          uploadSelectionRef.current = null;
+          const coords = view.posAtCoords({
+            left: event.clientX,
+            top: event.clientY,
+          });
+          if (coords) {
+            try {
+              uploadSelectionRef.current = Selection.near(
+                view.state.doc.resolve(coords.pos),
+                -1
+              ).getBookmark();
+            } catch {
+              uploadSelectionRef.current = view.state.selection.getBookmark();
+            }
+          } else {
+            uploadSelectionRef.current = view.state.selection.getBookmark();
+          }
           handleFilesRef.current(Array.from(files));
           return true;
         }
@@ -547,8 +708,8 @@ export function AssignmentEditor({
   }, [editor, disabled]);
 
   useEffect(() => {
-    onBusyChange?.(uploadsApi.hasPendingUploads);
-  }, [uploadsApi.hasPendingUploads, onBusyChange]);
+    onBusyChange?.(isEnsuringMedia || uploadsApi.hasPendingUploads);
+  }, [isEnsuringMedia, uploadsApi.hasPendingUploads, onBusyChange]);
 
   /**
    * Uploads local files (toolbar, paste or drop) and inserts the matching
@@ -557,8 +718,24 @@ export function AssignmentEditor({
    */
   const uploadAndInsert = useCallback(
     async (files: File[]) => {
-      if (!editor || !media || files.length === 0) return;
+      if (!editor || files.length === 0) return;
       setUploadError('');
+      let uploadMedia = activeMedia;
+      if (!uploadMedia && onEnsureMedia) {
+        setIsEnsuringMedia(true);
+        try {
+          uploadMedia = await onEnsureMedia();
+          if (uploadMedia) setEnsuredMedia(uploadMedia);
+        } catch (error) {
+          reportError(
+            (error as { message?: string }).message || '无法创建草稿'
+          );
+          return;
+        } finally {
+          setIsEnsuringMedia(false);
+        }
+      }
+      if (!uploadMedia) return;
       let pendingSelection = uploadSelectionRef.current;
       uploadSelectionRef.current = null;
       for (const file of files) {
@@ -568,9 +745,12 @@ export function AssignmentEditor({
             ? ('image' as const)
             : ('file' as const);
         try {
-          const ready = await uploadsApi.addFiles([file]);
+          const ready = await uploadsApi.addFiles([file], uploadMedia.scope);
           if (ready.length === 0) continue;
           const assetId = ready[0];
+          if (kind === 'image' || kind === 'video') {
+            registerPreview(assetId, file);
+          }
           const savedSelection = pendingSelection;
           pendingSelection = null;
           let insertionPosition: number | null = null;
@@ -638,7 +818,14 @@ export function AssignmentEditor({
         }
       }
     },
-    [editor, media, uploadsApi, reportError]
+    [
+      activeMedia,
+      editor,
+      onEnsureMedia,
+      registerPreview,
+      reportError,
+      uploadsApi,
+    ]
   );
 
   useEffect(() => {
@@ -668,6 +855,8 @@ export function AssignmentEditor({
       />
     );
   }
+
+  const mediaControlsEnabled = Boolean(activeMedia || onEnsureMedia);
 
   const chain = () => editor.chain().focus();
   const tableChain = () => editor.chain();
@@ -944,7 +1133,7 @@ export function AssignmentEditor({
           <Unlink className="size-4" />
         </ToolbarButton>
         <span className="bg-border mx-1 h-5 w-px" />
-        {media ? (
+        {mediaControlsEnabled ? (
           <>
             <ToolbarButton
               label="上传图片"
@@ -1049,7 +1238,9 @@ export function AssignmentEditor({
       />
 
       <div className="max-h-[45vh] overflow-y-auto">
-        <EditorContent editor={editor} />
+        <EditorMediaContext.Provider value={nodeViewMedia}>
+          <EditorContent editor={editor} />
+        </EditorMediaContext.Provider>
       </div>
     </div>
   );

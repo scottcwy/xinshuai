@@ -113,6 +113,10 @@ export const envConfigs: Record<string, string> = {
   cos_secret_id: procEnv.COS_SECRET_ID ?? '',
   cos_secret_key: procEnv.COS_SECRET_KEY ?? '',
   cos_sts_endpoint: procEnv.COS_STS_ENDPOINT ?? 'sts.tencentcloudapi.com',
+  // Assignment video upload provider. Production defaults to Tencent COS;
+  // local MinIO testing must opt in explicitly.
+  assignment_video_upload_provider:
+    procEnv.ASSIGNMENT_VIDEO_UPLOAD_PROVIDER ?? 'cos',
 
   // AI
   // OpenAI / Anthropic are admin-panel-only (like Gemini/Fal). No env fallback:
