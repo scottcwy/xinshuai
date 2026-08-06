@@ -10,16 +10,11 @@ test.describe('route navigation contract', () => {
     await expect(page).toHaveTitle(/浮光AIGC/);
   });
 
-  test('renders an academy detail state instead of the catalog on a detail URL', async ({
-    page,
-  }) => {
-    await page.goto('/academy/missing-route-course');
+  test('does not serve the retired academy detail URL', async ({ page }) => {
+    const response = await page.goto('/academy/missing-route-course');
 
     await expect(page).toHaveURL(/\/academy\/missing-route-course$/);
-    await expect(page.getByText('返回课程目录')).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: '课程不可用' })
-    ).toBeVisible();
+    expect(response?.status()).toBe(404);
     await expect(page.locator('.staraigc-course-list')).toHaveCount(0);
   });
 

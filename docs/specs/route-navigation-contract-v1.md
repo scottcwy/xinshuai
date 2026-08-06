@@ -16,7 +16,7 @@
 - `/settings` 使用 `src/routes/settings/route.tsx` 作为布局路由，并通过 `<Outlet />` 渲染子页面。
 - `src/routes/academy.tsx` 是学院父级布局，通过 `<Outlet />` 渲染当前子路由。
 - `src/routes/academy/index.tsx` 渲染学院目录；目录课程标题和主 CTA 直接进入 `/learn/courses/:courseId`。
-- `src/routes/academy/$courseId.tsx` 仍渲染现有直接详情页，但不是学院目录的 canonical 课程入口；父级不会覆盖子级内容。
+- 旧 `src/routes/academy/$courseId.tsx` 兼容详情页已删除；学院目录课程入口统一进入学习区，父级不会覆盖目录内容。
 - `/settings` 是 `/settings/profile` 的兼容入口；应用内设置导航已直接指向 canonical 页面。
 - 管理后台头像菜单的“个人资料”入口直接在当前标签页打开 `/settings/profile`；浏览器返回可回到原后台页面，不创建新标签页。
 - 未登录访问受保护页面时，当前通过 `callbackUrl` 记录内部目标并跳转 `/sign-in`。
@@ -47,7 +47,7 @@
 
 - 课程标题和主 CTA 使用 `/learn/courses/:courseId`，不得使用 `/academy/:courseId` 作为目录跳转目标。
 - 未登录访问学习区时，按现有 LearnerShell 规则跳转登录页并保留学习区 callback URL。
-- 现有 `/academy/:courseId` 直达页暂保留，不由学院目录引用；删除或重定向该兼容入口需另行批准。
+- `/academy/:courseId` 已退役，直接访问返回 404；不得新增该兼容入口或将其作为学院目录跳转目标。
 
 ### 设置页
 
@@ -101,7 +101,7 @@
 ## 实现状态
 
 - `/admin`、`/learn`、`/settings` 布局使用 `<Outlet />`：`IMPLEMENTED`。
-- `/academy/:courseId` 的详情路由声明和正确的父子渲染关系：`VERIFIED`。
+- `/academy` 父级通过 `<Outlet />` 渲染目录，`/academy/:courseId` 退役并返回 404：`VERIFIED`。
 - `/academy` 目录课程入口指向 `/learn/courses/:courseId`：`IMPLEMENTED`。
 - `/settings/profile` canonical 入口和应用内直接导航：`VERIFIED`。
 - 安全的 `callbackUrl` 校验：`IMPLEMENTED`；统一认证回跳验收：`PLANNED`。
@@ -130,7 +130,7 @@
 执行约束：
 
 1. 先读取本 SPEC、`AGENTS.md` 及相关现有路由实现；实现必须在新的 Git worktree 中进行，分支使用 `codex/route-navigation-v1` 或等价 `codex/` 前缀。不得直接修改主工作树，也不得覆盖已有用户改动。
-2. 学院目录课程入口采用学习区方案：课程标题和主 CTA 进入 `/learn/courses/:courseId`，不得新增或继续使用 `/academy/:courseId` 作为目录跳转目标；现有直达页是否删除或重定向另行决策。
+2. 学院目录课程入口采用学习区方案：课程标题和主 CTA 进入 `/learn/courses/:courseId`，不得新增或继续使用 `/academy/:courseId` 作为目录跳转目标；旧兼容入口已删除。
 3. 按当前项目已有 TanStack 路由范式，将学院目录放入 `src/routes/academy/index.tsx`，让 `src/routes/academy.tsx` 成为带 `<Outlet />` 的父级布局，并确保 `$courseId` 子路由可直接访问、刷新和返回。
 4. 将应用内设置导航统一指向 `/settings/profile` 或 `/settings/tickets`，保留 `/settings` 作为兼容重定向。
 5. 检查并最小化认证跳转：canonicalize 在前，未登录只跳登录页一次，登录后安全地回到原目标；保持协议 `redirect` 与站内 `callbackUrl` 的语义分离，不新建第二套跳转框架。

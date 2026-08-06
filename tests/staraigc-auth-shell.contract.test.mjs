@@ -94,11 +94,10 @@ test('sign-in ships remember-me without social login chrome', async () => {
   assert.doesNotMatch(page, /signIn\.social/);
 });
 
-test('sign-up keeps invite-code pre-validation intact', async () => {
+test('sign-up has no invite-code dependency', async () => {
   const page = await read('src/routes/(auth)/sign-up.tsx');
 
-  assert.match(page, /\/api\/invite-codes\/validate/);
-  assert.match(page, /\/api\/invite-codes\/redeem/);
+  assert.doesNotMatch(page, /invite[_-]?code|inviteCode/);
   assert.match(page, /sendVerificationEmail/);
   assert.doesNotMatch(page, /google_sign_in|github_sign_in/);
 });

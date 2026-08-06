@@ -63,7 +63,6 @@ test('admin user-facing fallbacks use the Chinese brand and copy', async () => {
     adminIndex,
     adminState,
     tickets,
-    inviteCodes,
     tableLabels,
     uploader,
     testSpecs,
@@ -78,7 +77,6 @@ test('admin user-facing fallbacks use the Chinese brand and copy', async () => {
     read('src/routes/admin/index.tsx'),
     read('src/components/admin/admin-state.tsx'),
     read('src/routes/admin/tickets.tsx'),
-    read('src/routes/admin/invite-codes.tsx'),
     read('src/components/admin/admin-labels.ts'),
     read('src/components/image-uploader.tsx'),
     read('src/modules/config/settings-test-specs.ts'),
@@ -98,7 +96,6 @@ test('admin user-facing fallbacks use the Chinese brand and copy', async () => {
   assert.doesNotMatch(adminState, /内部 Dashboard|>Endpoint</);
   assert.doesNotMatch(adminRouteSources, /内部 Dashboard|>Endpoint</);
   assert.doesNotMatch(tickets, /['"]Failed['"]/);
-  assert.doesNotMatch(inviteCodes, /['"]Failed['"]/);
   assert.match(tableLabels, /admin\.table/);
   assert.match(tableLabels, /adminErrorMessage/);
   assert.match(uploader, /localizeUploadMessage/);

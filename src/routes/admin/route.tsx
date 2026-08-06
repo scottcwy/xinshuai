@@ -278,7 +278,6 @@ function AdminLayout() {
       unauthorizedRedirect="/forbidden"
       routePermissions={adminPagePermissions}
       failClosedUnknownRoutes
-      includeMembershipGate={false}
       userMenuLabels={adminUserMenuLabels}
     >
       <Outlet />

@@ -40,7 +40,6 @@ export const PUBLIC_RUNTIME_CONFIG_KEYS = [
   'google_one_tap_enabled',
   'google_client_id',
   'github_auth_enabled',
-  'invite_code_required',
   'password_reset_enabled',
   'select_payment_enabled',
   'default_payment_provider',

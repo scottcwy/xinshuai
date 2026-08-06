@@ -805,7 +805,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - `POST /api/admin/course-orders/:orderId/cancel`
 - `POST /api/admin/course-orders/:orderId/refund`
 
-不使用现有通用 SaaS `/api/admin/orders`。一张课程订单只对应一个用户和一门课程，课程订单字段包含 `id, orderNo, userId, courseId, amountCents, status, paymentMethod, externalTradeNo, accessDays, createdBy, confirmedBy, paidAt, cancelledAt, refundedBy, refundedAt, createdAt, updatedAt`。订单只允许 `restricted` 且已发布课程，创建时服务端强制写入 `pending`。
+不使用通用 SaaS 订单接口。一张课程订单只对应一个用户和一门课程，课程订单字段包含 `id, orderNo, userId, courseId, amountCents, status, paymentMethod, externalTradeNo, accessDays, createdBy, confirmedBy, paidAt, cancelledAt, refundedBy, refundedAt, createdAt, updatedAt`。订单只允许 `restricted` 且已发布课程，创建时服务端强制写入 `pending`。
 
 状态机固定为：
 
@@ -823,7 +823,7 @@ pending --cancel---> cancelled
 Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IMPLEMENTED`。
 
 管理媒体上传（image/video）和附件上传已实现，状态：`FROZEN / IMPLEMENTED`。
-旧 `/api/storage/upload-image` 路由仅保留停用响应 `LEGACY_UPLOAD_DISABLED`，不是可用上传入口；客户端必须使用下列正式上传 API，不得把该兼容路径当作成功上传协议。
+客户端必须使用下列正式上传 API；不提供通用兼容上传端点。
 
 已实现接口状态：`FROZEN / IMPLEMENTED`。
 

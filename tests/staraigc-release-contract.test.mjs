@@ -18,17 +18,15 @@ test('public landing starts secondary content requests with the home request', a
 });
 
 test('public queries define an explicit freshness window', async () => {
-  const [client, academy, detail] = await Promise.all([
+  const [client, academy] = await Promise.all([
     read('src/lib/staraigc-public-content.ts'),
     read('src/blocks/staraigc/academy-page.tsx'),
-    read('src/blocks/staraigc/academy-course-page.tsx'),
   ]);
 
   assert.match(client, /PUBLIC_CONTENT_QUERY_OPTIONS/);
   assert.match(client, /staleTime:\s*60_000/);
   assert.match(client, /gcTime:\s*10 \* 60_000/);
   assert.match(academy, /PUBLIC_CONTENT_QUERY_OPTIONS/);
-  assert.match(detail, /PUBLIC_CONTENT_QUERY_OPTIONS/);
 });
 
 test('successful public content routes opt into short shared caching', async () => {
@@ -99,18 +97,4 @@ test('third-party integrations mount only after hydration', async () => {
     rootComponent,
     /<GoogleAnalytics|<Plausible|<CustomerService/
   );
-});
-
-test('dynamic Academy detail remains a separate route from the catalog', async () => {
-  const [route, detail, catalog] = await Promise.all([
-    read('src/routes/academy/$courseId.tsx'),
-    read('src/blocks/staraigc/academy-course-page.tsx'),
-    read('src/blocks/staraigc/academy-page.tsx'),
-  ]);
-
-  assert.match(route, /createFileRoute\('\/academy\/\$courseId'\)/);
-  assert.match(detail, /api\/public\/courses\/\$\{courseId\}/);
-  assert.match(detail, /staraigc-academy-detail/);
-  assert.doesNotMatch(detail, /staraigc-course-list/);
-  assert.match(catalog, /staraigc-course-list/);
 });
