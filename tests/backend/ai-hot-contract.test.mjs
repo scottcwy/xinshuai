@@ -25,6 +25,7 @@ test('ai-hot sync pipeline is wired: script, parser, dedup writer, public read',
     exists('src/modules/ai-hot/feed.ts'),
     exists('src/modules/ai-hot/service.ts'),
     exists('src/routes/api/public/ai-hot-post.ts'),
+    exists('src/routes/api/public/ai-hot-posts.ts'),
   ]);
 
   const feed = await read('src/modules/ai-hot/feed.ts');
@@ -35,6 +36,7 @@ test('ai-hot sync pipeline is wired: script, parser, dedup writer, public read',
   const service = await read('src/modules/ai-hot/service.ts');
   assert.match(service, /syncAiHotPosts/);
   assert.match(service, /getLatestAiHotPost/);
+  assert.match(service, /getLatestAiHotPosts/);
   assert.match(service, /eq\(post\.slug, slug\)/);
   assert.match(service, /PostStatus\.PUBLISHED/);
   // 不新增业务表：复用现有 post 表，按 slug 去重
@@ -47,6 +49,10 @@ test('ai-hot sync pipeline is wired: script, parser, dedup writer, public read',
   const route = await read('src/routes/api/public/ai-hot-post.ts');
   assert.match(route, /createFileRoute\('\/api\/public\/ai-hot-post'\)/);
   assert.match(route, /NOT_FOUND/);
+
+  const listRoute = await read('src/routes/api/public/ai-hot-posts.ts');
+  assert.match(listRoute, /createFileRoute\('\/api\/public\/ai-hot-posts'\)/);
+  assert.match(listRoute, /getLatestAiHotPosts/);
 
   const postsService = await read('src/modules/posts/service.ts');
   assert.match(postsService, /AI_HOT = 'ai-hot'/);
@@ -66,4 +72,17 @@ test('ai-hot public contract is frozen: id/title/description/publishedAt/url, pu
   assert.match(service, /url: string/);
   // 未发布不返回：只查 published
   assert.match(service, /eq\(post\.status, PostStatus\.PUBLISHED\)/);
+});
+
+test('ai-hot list contract returns the newest three published posts', async () => {
+  const service = await read('src/modules/ai-hot/service.ts');
+  const route = await read('src/routes/api/public/ai-hot-posts.ts');
+
+  assert.match(service, /getLatestAiHotPosts/);
+  assert.match(
+    service,
+    /\.orderBy\(desc\(post\.createdAt\), desc\(post\.id\)\)/
+  );
+  assert.match(service, /\.limit\(3\)/);
+  assert.match(route, /respData\(posts/);
 });

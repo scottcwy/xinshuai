@@ -27,3 +27,22 @@ test('academy catalog consumes published courses and stays on the official site'
   assert.match(detail, /\/learn/);
   assert.match(route, /createFileRoute\('\/academy\/\$courseId'\)/);
 });
+
+test('academy mounts the newest three AI hot posts', async () => {
+  const [catalog, board, hook] = await Promise.all([
+    read('src/blocks/staraigc/academy-page.tsx'),
+    read('src/blocks/staraigc/ai-news-board.tsx'),
+    read('src/hooks/use-latest-ai-hot-posts.ts'),
+  ]);
+
+  assert.match(hook, /\/api\/public\/ai-hot-posts/);
+  assert.match(board, /useLatestAiHotPosts/);
+  assert.match(board, /posts\.map/);
+  assert.match(board, /post\.url/);
+
+  const newsIndex = catalog.indexOf('<AiNewsBoard />');
+  const introIndex = catalog.indexOf(
+    '<div className="staraigc-academy-intro">'
+  );
+  assert.ok(newsIndex >= 0 && newsIndex < introIndex);
+});
