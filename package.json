@@ -42,6 +42,7 @@
     "integration:smoke": "node scripts/integration-smoke.mjs",
     "test:e2e": "playwright test",
     "test:ops": "playwright test --config=playwright.ops.config.ts",
+    "ops:validate": "node scripts/validate-production-config.mjs",
     "ops:local:smoke": "node scripts/prodlike-smoke.mjs",
     "ops:local:down": "node scripts/prodlike-down.mjs",
     "test:e2e:install": "playwright install chromium",

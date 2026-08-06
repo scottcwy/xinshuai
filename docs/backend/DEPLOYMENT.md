@@ -159,6 +159,27 @@ Web/Worker。作业视频直传要求 `COS_BUCKET` 与 `R2_PRIVATE_BUCKET` 相�
 
 媒体与留言新增配置必须通过 Compose Secret 或权限 `600` 的环境文件提供，至少包括公开 Bucket 域名、公开/私有 R2 Bucket 与凭证、播放 token 独立签名 Secret、ClamAV 地址、媒体临时目录、Turnstile secret/expected hostname，以及容量采集只读凭证。播放 token Secret 不复用 `AUTH_SECRET`，Turnstile secret 不下发浏览器。
 
+### COS CAM 权限
+
+`COS_SECRET_ID/COS_SECRET_KEY` 对应的服务端 CAM 子账号只需要调用 STS
+`GetFederationToken`（CAM Action `sts:GetFederationToken`）。长期身份不下发浏览器，
+也不使用备份 Bucket 凭证。STS 返回的临时身份只允许以下上传动作，并且资源只能是
+一个私有业务 Bucket 中的一个服务端生成 Object Key：
+
+```text
+cos:PutObject
+cos:InitiateMultipartUpload
+cos:ListMultipartUploads
+cos:ListParts
+cos:UploadPart
+cos:CompleteMultipartUpload
+cos:AbortMultipartUpload
+```
+
+策略资源不得使用整个 Bucket、通配符或 `R2_BACKUP_*` Bucket；应用 confirm/HEAD 使用
+单独的 `R2_PRIVATE_*` S3-compatible 凭证。CAM 策略在腾讯云控制台由授权管理员配置，
+本仓库只提供校验和说明，不直接修改控制台。
+
 ### 视频直传 CORS 与请求边界
 
 新视频 API 只接收 authorize/confirm/cancel 的 JSON；视频字节必须由浏览器直接

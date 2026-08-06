@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { validateProductionCosDirectUploadConfig } from '../src/config/cos-direct-upload.mjs';
+
 export const DEFAULT_COMPOSE_FILE = 'compose.prodlike.yml';
 export const DEFAULT_ENV_FILE = 'deploy/compose.env.example';
 
@@ -29,6 +31,7 @@ const REQUIRED_ENV_KEYS = [
   'VITE_APP_URL',
   'CONFIG_ENCRYPTION_KEY',
   'MEDIA_PLAYBACK_SECRET',
+  'ASSIGNMENT_VIDEO_UPLOAD_PROVIDER',
   'CADDY_SITE_ADDRESS',
   'CADDY_BIND_IP',
   'CADDY_HTTP_PORT',
@@ -54,6 +57,11 @@ const OPTIONAL_ENV_KEYS = [
   'R2_BACKUP_ACCESS_KEY',
   'R2_BACKUP_SECRET_KEY',
   'R2_BACKUP_REGION',
+  'COS_BUCKET',
+  'COS_REGION',
+  'COS_SECRET_ID',
+  'COS_SECRET_KEY',
+  'COS_STS_ENDPOINT',
 ];
 
 const ENV_FILE_KEYS = [...REQUIRED_ENV_KEYS, ...OPTIONAL_ENV_KEYS];
@@ -184,6 +192,19 @@ export function validateComposeEnvironment(environment) {
   if (environment.DOCKER_HOST) {
     throw new Error('DOCKER_HOST must not be supplied in a Compose env file');
   }
+
+  if (environment.STARAIGC_ENV === 'production') {
+    validateProductionEnvironment(environment);
+  }
+}
+
+export function validateProductionEnvironment(environment) {
+  if (environment.STARAIGC_ENV !== 'production') {
+    throw new Error(
+      `Production validation requires STARAIGC_ENV=production, got ${environment.STARAIGC_ENV || '<missing>'}`
+    );
+  }
+  validateProductionCosDirectUploadConfig(environment);
 }
 
 export function assertLocalComposeEnvironment(environment) {

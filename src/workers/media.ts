@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
 import { closeDb } from '@/core/db';
+import { validateProductionCosDirectUploadConfig } from '@/config/cos-direct-upload.mjs';
 import { runMediaWorker } from '@/modules/media/worker';
 
 const isMainModule =
@@ -18,6 +19,9 @@ export async function runMediaWorkerProcess(
     signalTarget?: SignalTarget;
   } = {}
 ) {
+  if (process.env.STARAIGC_ENV === 'production') {
+    validateProductionCosDirectUploadConfig();
+  }
   const controller = new AbortController();
   const signalTarget = input.signalTarget || process;
   const abort = () => controller.abort();

@@ -13,6 +13,31 @@
 
 在单台 4C8G CVM 上可靠处理低并发视频。不追求 DRM、多码率、实时转码或分布式吞吐。课程视频源文件和播放产物保存在私有业务 R2 Bucket，本机磁盘只保存临时工作文件。
 
+## COS 运行时配置
+
+作业视频直传使用腾讯 COS；代码保留 `R2_PRIVATE_*` 名称用于现有 S3-compatible
+confirm、HEAD、签名和清理链路。生产必须配置五个 `COS_*` 变量：
+
+```text
+COS_BUCKET
+COS_REGION
+COS_SECRET_ID
+COS_SECRET_KEY
+COS_STS_ENDPOINT
+```
+
+校验契约为 `COS_BUCKET == R2_PRIVATE_BUCKET`、`COS_REGION == R2_PRIVATE_REGION`，
+并从 `R2_PRIVATE_ENDPOINT` 的 COS hostname 检查实际地域与 `COS_REGION` 一致。
+`COS_STS_ENDPOINT` 没有隐式默认值；缺失、endpoint 非腾讯 STS 或地域不匹配时，授权
+返回 `503 COS_STS_UNAVAILABLE`，ready 状态不能由配置失败产生。生产启动前运行
+`pnpm ops:validate`；`/health/ready` 和 Media Worker 还会重复执行 fail-closed 校验。
+`R2_BACKUP_*` 只供备份/容量一次性命令使用，不注入 Web 或 Worker。
+
+服务端 CAM 身份只调用 `sts:GetFederationToken`；STS 临时策略只允许必要的 Multipart
+actions，并绑定一个私有业务 Bucket 的一个服务端 Object Key，不得访问整个 Bucket 或
+备份 Bucket。COS CORS 只允许精确的生产和显式管理端来源，禁止 `Allow-Origin: *`；
+方法、请求头和暴露头按 `DEPLOYMENT.md` 的发布检查执行。
+
 ## 作业媒体（Assignment Media）
 
 frozen spec §8-§10/§13-§14 的作业媒体语义：

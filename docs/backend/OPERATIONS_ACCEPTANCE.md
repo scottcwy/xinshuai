@@ -13,6 +13,30 @@
 | 真实依赖 smoke | GitHub Environment 审批后 | Cookie 身份、admin/teacher 对象权限、真实 R2 签名播放、附件授权            | ClamAV 恶意样本拒绝及清理         |
 | 发布演练       | 每月及重大迁移前          | 迁移副本、备份恢复、回滚决策                                               | 实际 RPO/RTO 和负责人签字         |
 
+## COS 生产验收清单
+
+以下项目必须在预发或生产发布窗口逐项留存证据；本仓库只执行本地配置校验，不修改
+生产服务器或腾讯云控制台：
+
+- [ ] 使用受控 `.env.production` 执行 `pnpm ops:validate`，通过五个 `COS_*` 变量、
+      完整 `R2_PRIVATE_*` 配置、`COS_BUCKET == R2_PRIVATE_BUCKET`、
+      `COS_REGION == R2_PRIVATE_REGION` 和 `R2_PRIVATE_ENDPOINT` 地域校验。
+- [ ] 确认 `COS_STS_ENDPOINT` 没有隐式默认值；缺失或地域不匹配时，`/health/ready`、
+      Worker 启动和视频 authorize 都 fail closed，返回或记录稳定的
+      `COS_STS_UNAVAILABLE`，且不产生会话/资产。
+- [ ] 检查 Compose 渲染结果：`app` 和 `media-worker` 获得 COS/provider 与私有业务
+      存储声明，任何服务环境不注入 `R2_BACKUP_*`。
+- [ ] 在 CAM 中核对服务端 `sts:GetFederationToken`，并验证返回策略只允许一个 Bucket、
+      一个服务端 Object Key 和规定的 Multipart actions；不得有通配符或备份 Bucket。
+- [ ] 在 COS 中核对精确 `Allow-Origin`、Multipart 所需方法/请求头和 `ETag`/
+      `x-cos-request-id` 暴露头；禁止 `*`，实际来源完成浏览器预检和小文件上传。
+- [ ] 用专用测试账号完成 authorize、分片上传、confirm、Worker 安全处理及播放/下载；
+      应用和边缘日志不得出现长期/临时密钥、COS token、Cookie 或签名 URL。
+
+发布失败时只切回上一组 app/worker/tools 不可变镜像 digest；不删除新增数据库结构、
+直传会话或已存在 COS 对象。回滚后重新检查 `/health/ready`、Worker 心跳和旧版本兼容性，
+未完成会话交给过期清理；schema 不兼容时按 `DEPLOYMENT.md` 的备份恢复边界处理。
+
 ## Playwright Ops
 
 本地对预发环境执行：

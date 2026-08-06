@@ -114,9 +114,10 @@ export const envConfigs: Record<string, string> = {
   cos_region: procEnv.COS_REGION ?? '',
   cos_secret_id: procEnv.COS_SECRET_ID ?? '',
   cos_secret_key: procEnv.COS_SECRET_KEY ?? '',
-  cos_sts_endpoint: procEnv.COS_STS_ENDPOINT ?? 'sts.tencentcloudapi.com',
-  // Assignment video upload provider. Production defaults to Tencent COS;
-  // local MinIO testing must opt in explicitly.
+  // Missing STS endpoint must fail closed in the shared COS validator.
+  cos_sts_endpoint: procEnv.COS_STS_ENDPOINT ?? '',
+  // Assignment video upload provider. Runtime defaults to COS for existing
+  // deployments; production Compose/preflight requires an explicit COS value.
   assignment_video_upload_provider:
     procEnv.ASSIGNMENT_VIDEO_UPLOAD_PROVIDER ?? 'cos',
 

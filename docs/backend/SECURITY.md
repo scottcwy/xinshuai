@@ -102,6 +102,8 @@
 ## 作业媒体安全（Assignment Media）
 
 - 视频直传使用腾讯 COS 分片直传：授权接口签发短期、最小权限 STS 临时凭据，只允许指定 Bucket、指定服务端 Key（或严格前缀）、必要上传动作（Put/Initiate/List/UploadPart/Complete/Abort），默认 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET` 且 `COS_REGION === R2_PRIVATE_REGION`（上传与确认/签名共用同一私有 Bucket）；永久 SecretId/SecretKey 只在服务端 TC3 签名中使用，不得出现在客户端、响应、日志或错误信息。
+- 生产服务端 CAM 身份只需要 `sts:GetFederationToken`；临时策略资源只绑定一个私有业务 Bucket 和一个服务端生成 Object Key，不得访问整个 Bucket 或备份 Bucket。`R2_BACKUP_*` 只给一次性备份/容量命令使用，不能注入 app/worker。
+- COS CORS 只允许 `https://sseeaai.com` 及明确登记的管理域名，允许方法、请求头和暴露头以 `DEPLOYMENT.md` 为准，禁止 `Allow-Origin: *`；CAM/CORS 控制台配置必须由发布运维核对。
 - 依赖说明：`cos-js-sdk-v5@1.10.1` 发布产物内嵌 `fast-xml-parser@4.5.0`；`pnpm.overrides` 将其在依赖树中固定为 5.10.1，仅清除依赖树中的 4.5.0（audit 不再报），不改变 COS 运行时 bundle 行为。COS 解析对象为腾讯云可信响应，残余风险低；上游发布新版本后应升级并移除 override。
 - 客户端不能通过修改 Key、assetId、MIME、大小或 owner 绑定他人资源：对象 Key 由服务端生成并绑定上传者与资产 ID；作业会话绑定 `actorId + assignmentId`，后台会话固定绑定 `scopeType=admin-media + scopeId=assetId`。confirm/cancel 只允许会话创建者操作；跨用户操作必须同时通过业务作用域和 `media.write` 管理权限。保存/提交前服务端确认每个资产存在、`ready`、未删除、类型匹配且可被当前业务主体引用（学员只允许本人资产，发布端允许本人或媒体库资产）。
 - 非视频上传的 Node 流式校验（真实 MIME、ClamAV、扩展名、大小）与视频完成确认的 HEAD 核对（存在、大小、Content-Type）都不可由前端限制替代；前端限制只是体验优化。

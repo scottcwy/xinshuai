@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 
-import { envConfigs } from '@/config';
+import { getCosDirectUploadConfig } from '@/config/cos-direct-upload.mjs';
 
 import { assertKeyBucketClass } from './keys';
 
@@ -210,6 +210,10 @@ export type CosUploadCredentials = {
   token: string;
 };
 
+export function getValidatedCosUploadConfig() {
+  return getCosDirectUploadConfig();
+}
+
 export async function issueCosUploadCredentials(input: {
   bucket: string;
   region: string;
@@ -217,35 +221,29 @@ export async function issueCosUploadCredentials(input: {
   durationSeconds?: number;
   now?: Date;
 }) {
-  const secretId = envConfigs.cos_secret_id.trim();
-  const secretKey = envConfigs.cos_secret_key.trim();
-  const region = input.region || envConfigs.cos_region.trim();
-  const endpoint =
-    envConfigs.cos_sts_endpoint.trim() || 'sts.tencentcloudapi.com';
+  const config = getValidatedCosUploadConfig();
+  const bucket = input.bucket.trim();
+  const region = (input.region || config.region).trim().toLowerCase();
   const durationSeconds = input.durationSeconds ?? 7200;
   if (
-    !secretId ||
-    !secretKey ||
+    !bucket ||
+    bucket !== config.bucket ||
     !region ||
-    !input.bucket ||
-    !input.key ||
+    region !== config.region ||
+    !input.key.trim() ||
     !Number.isSafeInteger(durationSeconds) ||
     durationSeconds < 60 ||
-    durationSeconds > 7200 ||
-    !/^[A-Za-z0-9.-]+(?::\d+)?$/.test(endpoint)
+    durationSeconds > 7200
   ) {
-    throw cosStsError(
-      'COS_STS_UNAVAILABLE',
-      'COS 直传未配置（缺少 COS_BUCKET/COS_REGION/COS_SECRET_*）'
-    );
+    throw cosStsError('COS_STS_UNAVAILABLE', 'COS 直传配置或请求参数无效');
   }
   return requestStsToken({
-    secretId,
-    secretKey,
+    secretId: config.secretId,
+    secretKey: config.secretKey,
     region,
-    endpoint,
+    endpoint: config.stsEndpoint,
     sessionName: 'assignment-media-upload',
-    policy: cosStsPolicy({ bucket: input.bucket, region, key: input.key }),
+    policy: cosStsPolicy({ bucket, region, key: input.key }),
     durationSeconds,
     now: input.now,
   });
