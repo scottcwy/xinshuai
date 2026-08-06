@@ -19,7 +19,7 @@ frozen spec §8-§10/§13-§14 的作业媒体语义：
 
 - 每个后台 Assignment Version 或每次学员 Submission：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB，仅接受 MP4/WebM；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB，仅接受 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV，明确禁止 ZIP/RAR 等压缩包。MIME、真实文件签名与扩展名必须匹配（例如 `video/mp4` 只接受 `.mp4`，`text/plain` 只接受 `.txt`）；历史内容超过新限制时保持只读可访问，再次保存/提交必须满足当前限制。
 - 图片、PDF、附件继续走 Node 流式上传（`multipart/form-data`，ClamAV + 真实 MIME 校验，服务端决定 Bucket 与 Key），返回 `assetId` 而非永久 URL。
-- 视频严格走腾讯 COS 分片直传：授权接口先校验 `COS_BUCKET/COS_REGION`、私有 Bucket 一致性并签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），STS 成功后才写入 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回可恢复的 `503 COS_STS_UNAVAILABLE`，不创建视频资产或会话。浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件。confirm 只根据数据库 `source_key` 执行 HEAD，核对对象存在、大小与 Content-Type 后写入 `session=completed`、保持 `asset=processing` 并创建唯一 `media_job=pending`；重复 confirm 返回既有资产和任务，不重复创建。作业任务 kind 为 `video-scan`，管理媒体任务 kind 为 `transcode`；ready 只能由 Worker 处理完成后写入。HEAD 失败、大小或 MIME 不匹配时会话和资产同步进入失败状态，资产清除 `manifestKey` 并软删除，不能显示为成功。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
+- 视频严格走腾讯 COS 分片直传：授权接口先校验 `COS_BUCKET/COS_REGION`、私有 Bucket 一致性并签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），STS 成功后才写入 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回可恢复的 `503 COS_STS_UNAVAILABLE`，不留下持久化预留状态。浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件、不接入转码；confirm 只对数据库绑定的 `sourceKey` 执行 HEAD，核对对象存在、大小与 Content-Type 后保持资产 `processing`，并创建 `media_job(status=pending)`。作业视频使用 `kind=video-scan`，管理后台视频使用 `kind=transcode`；两者都必须等 Media Worker 完成后才可变为 `ready`。HEAD 失败、大小或 MIME 不匹配时会话和资产同步进入失败状态，资产清除 `manifestKey` 并软删除，不能显示为成功。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
 - 作业媒体对象 Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`，由服务端生成并绑定上传者与资产 ID，不可覆盖、不可目录穿越、不可跨用户伪造。
 - 媒体引用以 `media_asset` 为真源；正文只保存 `assetId` 与展示属性。草稿、发布版本、历史版本与 Submission 引用的资产不可删除（删除返回 `409 RESOURCE_IN_USE`）；移除编辑器节点只影响下一次保存产生的新版本。
 - 私有资产读取一律使用短期签名 URL（默认 10 分钟），播放用原生 `<video controls playsInline preload="metadata">`，播放失败保留下载兜底。
@@ -27,27 +27,33 @@ frozen spec §8-§10/§13-§14 的作业媒体语义：
 ## 处理链路
 
 ```text
-Direct video upload
-  -> API authorize (JSON)
-  -> browser multipart upload to COS
-  -> API confirm -> HEAD database source_key
-  -> media_asset(processing) + media_job(pending)
+Video direct upload
+  -> authorize (small JSON)
+  -> COS Multipart Upload (browser <-> COS)
+  -> confirm database-bound sourceKey with HEAD
+  -> media_asset(processing), media_job(pending)
 
 Media Worker
   -> lease one PostgreSQL job
-  -> download source
-  -> video-scan: local security scan + FFprobe
-  -> transcode: FFprobe + FFmpeg single-rendition HLS
-  -> upload and verify required output
+  -> HEAD private-business source
+  -> download source to a worker-local temporary file
+  -> ClamAV local-file scan
+  -> FFprobe
+  -> video-scan: media_asset(ready), no HLS
+  -> transcode: FFmpeg single-rendition HLS
+  -> upload an isolated manifest and segments generation
+  -> verify manifest and every referenced segment
   -> media_asset(ready), media_job(succeeded)
-  -> delete temporary files
+  -> delete the worker temporary directory
 ```
 
-当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，FFmpeg 最长运行两小时；转码、manifest、分片或对象确认失败时，资产保持 `processing` 以等待自动重试并保留错误原因，耗尽三次后置为 `failed` 并创建 `media_failure` 告警。HLS 源文件下载、产物上传、对象确认和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。
+当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，任务最长运行两小时；ClamAV、FFprobe、下载、转码、manifest、分片或对象确认失败时，资产保持 `processing` 以等待自动重试并保留稳定错误原因，耗尽三次后置为 `failed` 并创建 `media_failure` 告警。HLS 源文件下载、产物上传、对象确认和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。作业视频不生成 HLS，只有 ClamAV 和 FFprobe 均完成后才可进入 `ready`。
 
-图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频 authorize/confirm 请求只处理小 JSON，不等待 Worker。所有旧 multipart 图片和附件必须流式落盘，禁止把大文件完整读入内存。
+图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频 confirm 请求不等待 Worker。视频只在 Worker 临时目录保存源文件，下载受 HEAD 大小和磁盘余量约束，禁止把大文件完整读入 Node 内存。
 
-旧图片、普通附件和迁移期兼容视频入口使用 `multipart/form-data`；新视频路径不解析 multipart body。管理端旧路径只提交 `file, kind, title`，学员附件只提交 `file`；服务端决定 Bucket 和对象 Key。ClamAV 不可用、超时或报错时统一失败关闭，清理临时文件且不产生可用资产。
+图片和附件使用 `multipart/form-data`；视频使用 COS Multipart Upload，应用只处理授权、confirm 和任务调度。管理端只提交 `file, kind, title`，学员附件只提交 `file`；服务端决定 Bucket 和对象 Key。ClamAV 不可用、超时或报错时统一失败关闭，清理临时文件且不产生可用资产。
+
+旧图片、普通附件和迁移期兼容视频入口使用 `multipart/form-data`；新视频路径不解析 multipart body。所有旧 multipart 图片和附件必须流式落盘，禁止把大文件完整读入内存。管理端旧路径只提交 `file, kind, title`，学员附件只提交 `file`；服务端决定 Bucket 和对象 Key。
 
 管理图片、视频 authorize 和学员作业视频 authorize 可用 `Idempotency-Key`，管理视频请求体也支持 `idempotencyKey`；按 actor 和 endpoint 保留 24 小时，重放不重复创建资产/会话。流式 SHA-256 与元数据共同形成旧 multipart request hash。V1 全局旧 multipart 视频上传并发为 1，图片和附件合计并发为 4，使用 PostgreSQL 到期租约。新视频请求不受应用临时卷和视频 multipart 超时影响。当前已实现的图片和附件入口在 PUT 失败时也会按确定性 Key 尝试补偿删除 R2 对象。
 

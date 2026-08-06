@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { buildS3ObjectUrl } from '@/core/storage/object-url';
@@ -27,21 +27,28 @@ export type R2ObjectInput = {
   filePath: string;
   contentType: string;
   disposition?: 'inline' | 'attachment';
+  signal?: AbortSignal;
 };
 
 export type R2ObjectDownloadInput = {
   bucketClass: R2BucketClass;
   key: string;
   filePath: string;
+  expectedSizeBytes?: number | null;
+  signal?: AbortSignal;
 };
 
-export type R2ObjectHeadInput = Pick<R2ObjectInput, 'bucketClass' | 'key'>;
+export type R2ObjectHeadInput = Pick<R2ObjectInput, 'bucketClass' | 'key'> & {
+  signal?: AbortSignal;
+};
 
-export type R2ObjectHead = {
+export type R2ObjectHeadResult = {
   exists: boolean;
   sizeBytes: number | null;
   contentType: string | null;
 };
+
+export type R2ObjectHead = R2ObjectHeadResult;
 
 export type R2SignedGetInput = {
   bucketClass: R2BucketClass;
@@ -59,12 +66,18 @@ export type R2ListClient = {
 export type R2ObjectStore = {
   putObject(input: R2ObjectInput): Promise<void>;
   deleteObject(
-    input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
+    input: Pick<R2ObjectInput, 'bucketClass' | 'key'> & {
+      signal?: AbortSignal;
+    }
   ): Promise<void>;
   headObject(input: R2ObjectHeadInput): Promise<boolean>;
   headObjectMetadata?(input: R2ObjectHeadInput): Promise<R2ObjectHead>;
+  /** Optional metadata form; legacy adapters may provide only headObject. */
+  headObjectInfo?: (input: R2ObjectHeadInput) => Promise<R2ObjectHeadResult>;
   readObjectText(
-    input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
+    input: Pick<R2ObjectInput, 'bucketClass' | 'key'> & {
+      signal?: AbortSignal;
+    }
   ): Promise<string>;
 };
 
@@ -158,13 +171,21 @@ export async function listR2ObjectKeys(
 
 export async function headR2Object(
   input: R2ObjectHeadInput
-): Promise<R2ObjectHead> {
+): Promise<R2ObjectHeadResult> {
   const { url } = objectUrl(input.bucketClass, input.key);
   const client = await clientFor(input.bucketClass);
   let response: Response;
   try {
-    response = await client.fetch(new Request(url, { method: 'HEAD' }));
-  } catch {
+    response = await client.fetch(
+      new Request(url, { method: 'HEAD', signal: input.signal })
+    );
+  } catch (error) {
+    if (
+      input.signal?.aborted ||
+      (error as { name?: string })?.name === 'AbortError'
+    ) {
+      throw error;
+    }
     throw r2Error('R2 对象确认服务暂不可用');
   }
   if (response.status === 404) {
@@ -207,10 +228,17 @@ export const r2ObjectStore: R2ObjectStore = {
           method: 'PUT',
           headers,
           body: createReadStream(input.filePath) as unknown as BodyInit,
+          signal: input.signal,
           duplex: 'half',
         } as RequestInit & { duplex: 'half' })
       );
-    } catch {
+    } catch (error) {
+      if (
+        input.signal?.aborted ||
+        (error as { name?: string })?.name === 'AbortError'
+      ) {
+        throw error;
+      }
       throw r2Error('R2 上传服务暂不可用');
     }
     if (response.status === 403) {
@@ -226,8 +254,16 @@ export const r2ObjectStore: R2ObjectStore = {
     const client = await clientFor(input.bucketClass);
     let response: Response;
     try {
-      response = await client.fetch(new Request(url, { method: 'DELETE' }));
-    } catch {
+      response = await client.fetch(
+        new Request(url, { method: 'DELETE', signal: input.signal })
+      );
+    } catch (error) {
+      if (
+        input.signal?.aborted ||
+        (error as { name?: string })?.name === 'AbortError'
+      ) {
+        throw error;
+      }
       throw r2Error('R2 删除服务暂不可用');
     }
     if (response.status === 403) {
@@ -246,15 +282,29 @@ export const r2ObjectStore: R2ObjectStore = {
     return headR2Object(input);
   },
 
+  async headObjectInfo(input) {
+    return headR2Object(input);
+  },
+
   readObjectText(input) {
     return readR2ObjectText(input);
   },
 };
 
 export async function downloadR2Object(input: R2ObjectDownloadInput) {
+  const expectedSizeBytes = input.expectedSizeBytes;
+  if (
+    expectedSizeBytes !== undefined &&
+    expectedSizeBytes !== null &&
+    (!Number.isSafeInteger(expectedSizeBytes) || expectedSizeBytes < 0)
+  ) {
+    throw r2Error('媒体源对象大小无效', 'MEDIA_SOURCE_METADATA_INVALID');
+  }
   const { url } = objectUrl(input.bucketClass, input.key);
   const client = await clientFor(input.bucketClass);
-  const response = await client.fetch(new Request(url, { method: 'GET' }));
+  const response = await client.fetch(
+    new Request(url, { method: 'GET', signal: input.signal })
+  );
   if (!response.ok || !response.body) {
     throw r2Error(
       `R2 下载失败（${response.status}）`,
@@ -262,19 +312,65 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
     );
   }
 
-  await pipeline(
+  if (expectedSizeBytes !== undefined && expectedSizeBytes !== null) {
+    const rawContentLength = response.headers.get('content-length');
+    const contentLength =
+      rawContentLength === null ? null : Number(rawContentLength);
+    if (
+      contentLength !== null &&
+      Number.isSafeInteger(contentLength) &&
+      contentLength !== expectedSizeBytes
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      throw r2Error('R2 下载大小与 HEAD 不一致', 'MEDIA_SOURCE_SIZE_MISMATCH');
+    }
+  }
+
+  let downloadedBytes = 0;
+  const sizeGuard =
+    expectedSizeBytes === undefined || expectedSizeBytes === null
+      ? null
+      : new Transform({
+          transform(chunk, _encoding, callback) {
+            downloadedBytes += chunk.length;
+            if (downloadedBytes > expectedSizeBytes) {
+              callback(
+                r2Error(
+                  'R2 下载大小超过 HEAD 声明',
+                  'MEDIA_SOURCE_SIZE_MISMATCH'
+                )
+              );
+              return;
+            }
+            callback(null, chunk);
+          },
+        });
+
+  const streams = [
     Readable.fromWeb(response.body as any),
-    createWriteStream(input.filePath)
-  );
+    ...(sizeGuard ? [sizeGuard] : []),
+    createWriteStream(input.filePath),
+  ];
+  await pipeline(streams as any, { signal: input.signal });
+  if (
+    expectedSizeBytes !== undefined &&
+    expectedSizeBytes !== null &&
+    downloadedBytes !== expectedSizeBytes
+  ) {
+    throw r2Error('R2 下载大小与 HEAD 不一致', 'MEDIA_SOURCE_SIZE_MISMATCH');
+  }
 }
 
 export async function readR2ObjectText(input: {
   bucketClass: R2BucketClass;
   key: string;
+  signal?: AbortSignal;
 }) {
   const { url } = objectUrl(input.bucketClass, input.key);
   const client = await clientFor(input.bucketClass);
-  const response = await client.fetch(new Request(url, { method: 'GET' }));
+  const response = await client.fetch(
+    new Request(url, { method: 'GET', signal: input.signal })
+  );
   if (!response.ok) {
     throw r2Error(
       `R2 读取失败（${response.status}）`,

@@ -90,6 +90,9 @@ services:
     restart: unless-stopped
     volumes:
       - clamav_data:/var/lib/clamav
+      # Worker scans by path so clamd must see the same temporary file tree.
+      # The scanner never needs write access to worker files.
+      - ${MEDIA_TEMP_HOST_PATH:?MEDIA_TEMP_HOST_PATH is required}:/opt/staraigc/tmp/media:ro
     mem_limit: 1900m
     cpus: 0.5
     pids_limit: 200

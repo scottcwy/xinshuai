@@ -162,7 +162,7 @@ export type MalwareScanResult = {
 };
 
 export type ClamAvScanner = {
-  scan(filePath: string): Promise<MalwareScanResult>;
+  scan(filePath: string, signal?: AbortSignal): Promise<MalwareScanResult>;
 };
 
 export function assertClamAvClean(result: MalwareScanResult) {

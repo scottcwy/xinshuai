@@ -1,0 +1,214 @@
+import { createConnection, type Socket } from 'node:net';
+
+import { envConfigs } from '@/config';
+
+import type { ClamAvScanner, MalwareScanResult } from './validation';
+
+export const MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS = 30 * 1000;
+
+type ClamAvFileScannerConfig = {
+  host: string;
+  port: number;
+  timeoutMs?: number;
+};
+
+type WorkerScanError = Error & { code?: string };
+
+function workerScanError(code: string, message: string): WorkerScanError {
+  const error = new Error(message) as WorkerScanError;
+  error.code = code;
+  return error;
+}
+
+function parseResponse(response: string): MalwareScanResult | null {
+  const normalized = response
+    .replaceAll('\0', '')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return null;
+  if (normalized.includes('FOUND')) {
+    return {
+      status: 'infected',
+      signature: normalized.match(/:\s*(.+?)\s+FOUND(?:\s|$)/)?.[1],
+    };
+  }
+  if (normalized === 'OK' || /(^|:\s)OK(?:$|\s)/.test(normalized)) {
+    return { status: 'clean' };
+  }
+  if (normalized.includes('ERROR')) return { status: 'error' };
+  return null;
+}
+
+function assertSafeFilePath(filePath: string) {
+  if (
+    !filePath.trim() ||
+    filePath.includes('\0') ||
+    filePath.includes('\n') ||
+    filePath.includes('\r')
+  ) {
+    throw workerScanError('MEDIA_SCAN_UNAVAILABLE', '媒体临时文件路径无效');
+  }
+}
+
+function connectToClamAv(input: {
+  host: string;
+  port: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}) {
+  return new Promise<Socket>((resolve, reject) => {
+    const socket = createConnection({ host: input.host, port: input.port });
+    let settled = false;
+    let abortListener: (() => void) | undefined;
+    const finish = (handler: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (abortListener)
+        input.signal?.removeEventListener('abort', abortListener);
+      handler();
+    };
+    const fail = (error: Error) => finish(() => reject(error));
+    socket.once('connect', () => finish(() => resolve(socket)));
+    socket.once('error', fail);
+    socket.once('close', () =>
+      fail(new Error('ClamAV connection closed before connect'))
+    );
+    socket.once('timeout', () => fail(new Error('ClamAV scan timeout')));
+    socket.setTimeout(input.timeoutMs);
+    abortListener = () => {
+      fail(workerScanError('MEDIA_WORKER_TIMEOUT', '媒体任务超时'));
+      socket.destroy();
+    };
+    if (input.signal?.aborted) {
+      abortListener();
+      return;
+    }
+    input.signal?.addEventListener('abort', abortListener, { once: true });
+  });
+}
+
+function scanSocket(input: {
+  socket: Socket;
+  filePath: string;
+  signal?: AbortSignal;
+  timeoutMs: number;
+}) {
+  return new Promise<MalwareScanResult>((resolve, reject) => {
+    const { socket } = input;
+    let response = '';
+    let settled = false;
+    let abortListener: (() => void) | undefined;
+
+    const finish = (handler: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (abortListener)
+        input.signal?.removeEventListener('abort', abortListener);
+      handler();
+    };
+    const resolveResponse = (value: MalwareScanResult) =>
+      finish(() => resolve(value));
+    const rejectResponse = (error: Error) => finish(() => reject(error));
+    const inspectResponse = () => {
+      const parsed = parseResponse(response);
+      if (parsed) resolveResponse(parsed);
+    };
+
+    socket.on('data', (chunk: Buffer) => {
+      response = `${response}${chunk.toString('utf8')}`.slice(-4000);
+      inspectResponse();
+    });
+    socket.once('end', () => {
+      const parsed = parseResponse(response);
+      if (parsed) resolveResponse(parsed);
+      else rejectResponse(new Error('ClamAV closed before returning a result'));
+    });
+    socket.once('close', () => {
+      if (!settled) {
+        rejectResponse(
+          new Error('ClamAV connection closed before returning a result')
+        );
+      }
+    });
+    socket.once('error', rejectResponse);
+    socket.once('timeout', () =>
+      rejectResponse(new Error('ClamAV scan timeout'))
+    );
+    socket.setTimeout(input.timeoutMs);
+
+    abortListener = () => {
+      rejectResponse(workerScanError('MEDIA_WORKER_TIMEOUT', '媒体任务超时'));
+      socket.destroy();
+    };
+    if (input.signal?.aborted) {
+      abortListener();
+      return;
+    }
+    input.signal?.addEventListener('abort', abortListener, { once: true });
+
+    try {
+      socket.write(`SCAN ${input.filePath}\n`, (error) => {
+        if (error) rejectResponse(error);
+      });
+    } catch (error) {
+      rejectResponse(
+        error instanceof Error ? error : new Error('ClamAV scan failed')
+      );
+    }
+  });
+}
+
+export function createClamAvFileScanner(
+  config?: Partial<ClamAvFileScannerConfig>
+): ClamAvScanner {
+  return {
+    async scan(filePath, signal) {
+      const host = config?.host ?? envConfigs.media_clamav_host.trim();
+      const port =
+        config?.port ?? Number.parseInt(envConfigs.media_clamav_port, 10);
+      const timeoutMs = config?.timeoutMs ?? MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS;
+
+      try {
+        assertSafeFilePath(filePath);
+        if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+          return { status: 'unavailable' };
+        }
+        if (!Number.isInteger(timeoutMs) || timeoutMs < 1) {
+          return { status: 'unavailable' };
+        }
+        if (signal?.aborted) {
+          throw workerScanError('MEDIA_WORKER_TIMEOUT', '媒体任务超时');
+        }
+        const socket = await connectToClamAv({
+          host,
+          port,
+          timeoutMs,
+          signal,
+        });
+        try {
+          return await scanSocket({ socket, filePath, signal, timeoutMs });
+        } finally {
+          socket.destroy();
+        }
+      } catch (error) {
+        if ((error as WorkerScanError)?.code === 'MEDIA_WORKER_TIMEOUT') {
+          throw error;
+        }
+        return { status: 'unavailable' };
+      }
+    },
+  };
+}
+
+export function assertWorkerClamAvClean(result: MalwareScanResult) {
+  if (result.status === 'clean') return;
+  if (result.status === 'infected') {
+    throw workerScanError(
+      'MEDIA_INFECTED',
+      result.signature
+        ? `ClamAV 检测到 ${result.signature}`
+        : 'ClamAV 检测到恶意文件'
+    );
+  }
+  throw workerScanError('MEDIA_SCAN_UNAVAILABLE', 'ClamAV 不可用或扫描失败');
+}

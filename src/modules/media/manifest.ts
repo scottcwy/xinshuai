@@ -51,6 +51,7 @@ export type HlsObjectStore = Pick<R2ObjectStore, 'headObject'> & {
   readObjectText?: (input: {
     bucketClass: 'private-business';
     key: string;
+    signal?: AbortSignal;
   }) => Promise<string>;
 };
 
@@ -98,6 +99,7 @@ export async function assertHlsObjectSet(input: {
   manifestKey: string;
   manifest: string;
   objectStore: HlsObjectStore;
+  signal?: AbortSignal;
 }) {
   assertHlsKeys(input);
 
@@ -105,6 +107,7 @@ export async function assertHlsObjectSet(input: {
   const sourceExists = await input.objectStore.headObject({
     bucketClass: 'private-business',
     key: input.sourceKey,
+    signal: input.signal,
   });
   if (!sourceExists) {
     throw manifestError('MEDIA_HLS_OBJECT_MISSING', '媒体源文件对象不存在');
@@ -113,6 +116,7 @@ export async function assertHlsObjectSet(input: {
   const manifestExists = await input.objectStore.headObject({
     bucketClass: 'private-business',
     key: input.manifestKey,
+    signal: input.signal,
   });
   if (!manifestExists) {
     throw manifestError('MEDIA_HLS_OBJECT_MISSING', 'HLS manifest 对象不存在');
@@ -137,6 +141,7 @@ export async function assertHlsObjectSet(input: {
             input.manifestKey,
             segmentName
           ),
+          signal: input.signal,
         }),
       }))
     );
@@ -156,18 +161,23 @@ export async function readVerifiedHlsManifest(input: {
   sourceKey: string;
   manifestKey: string;
   objectStore?: HlsObjectStore;
+  signal?: AbortSignal;
 }) {
   assertHlsKeys(input);
   const objectStore = input.objectStore || r2ObjectStore;
   const readObjectText =
     input.objectStore?.readObjectText ||
-    ((readInput: { bucketClass: 'private-business'; key: string }) =>
-      readR2ObjectText(readInput));
+    ((readInput: {
+      bucketClass: 'private-business';
+      key: string;
+      signal?: AbortSignal;
+    }) => readR2ObjectText(readInput));
   let manifest: string;
   try {
     manifest = await readObjectText({
       bucketClass: 'private-business',
       key: input.manifestKey,
+      signal: input.signal,
     });
   } catch (error) {
     if ((error as { code?: string })?.code === 'MEDIA_OBJECT_NOT_FOUND') {
@@ -183,6 +193,7 @@ export async function readVerifiedHlsManifest(input: {
     ...input,
     manifest,
     objectStore,
+    signal: input.signal,
   });
   return manifest;
 }

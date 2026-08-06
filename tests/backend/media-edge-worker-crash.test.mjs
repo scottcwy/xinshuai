@@ -13,6 +13,7 @@ import test, { after, afterEach, describe } from 'node:test';
 
 import {
   createBarrier,
+  createFakeClamAvScanner,
   createFakeDownload,
   createFakeFfmpegRunner,
   createFakeFfprobeInspector,
@@ -231,6 +232,10 @@ if (!isBackendTestRuntime) {
     const now = new Date();
     const assetId = getUuid();
     const jobId = getUuid();
+    const sourceKey =
+      typeof options.sourceKey === 'function'
+        ? options.sourceKey(assetId)
+        : options.sourceKey || `media/source/${assetId}/original.mp4`;
     await db()
       .insert(mediaAsset)
       .values({
@@ -238,13 +243,13 @@ if (!isBackendTestRuntime) {
         kind: 'video',
         bucketClass: 'private-business',
         title: 'edge-test',
-        sourceKey: `media/source/${assetId}/original.mp4`,
+        sourceKey,
         manifestKey: null,
         originalName: 'test.mp4',
         mimeType: 'video/mp4',
         sha256: 'a'.repeat(64),
         createdBy: options.createdBy || null,
-        ownerUserId: null,
+        ownerUserId: options.ownerUserId || null,
         pendingExpiresAt: null,
         status: 'processing',
         errorCode: null,
@@ -260,7 +265,7 @@ if (!isBackendTestRuntime) {
       .values({
         id: jobId,
         assetId,
-        kind: 'transcode',
+        kind: options.kind || 'transcode',
         status: options.jobStatus || 'pending',
         attempts: options.attempts || 0,
         leaseOwner: options.leaseOwner || null,
@@ -278,6 +283,335 @@ if (!isBackendTestRuntime) {
   function seedFakeSource(fakeStore, assetId) {
     fakeStore.seed('private-business', `media/source/${assetId}/original.mp4`);
   }
+
+  function seedFakeSourceKey(fakeStore, sourceKey) {
+    fakeStore.seed('private-business', sourceKey);
+  }
+
+  describe('direct-upload worker processing', () => {
+    afterEach(async () => {
+      await db().delete(mediaJob);
+      await db().delete(mediaAsset);
+    });
+
+    test('video-scan performs ClamAV and FFprobe without creating HLS', async () => {
+      const actorId = testActorId();
+      const { assetId, jobId } = await seedVideoJob({
+        kind: 'video-scan',
+        ownerUserId: actorId,
+        sourceKey: (id) => `assignment-media/${actorId}/${id}/original.mp4`,
+      });
+      const sourceKey = `assignment-media/${actorId}/${assetId}/original.mp4`;
+      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-scan-'));
+      const fakeStore = createFakeR2ObjectStore();
+      seedFakeSourceKey(fakeStore, sourceKey);
+      const events = [];
+      const scanner = {
+        async scan() {
+          events.push('clamav');
+          return { status: 'clean' };
+        },
+      };
+      const probe = async () => {
+        events.push('ffprobe');
+        return {
+          hasVideoStream: true,
+          durationSeconds: 12,
+          container: 'matroska,webm',
+          sourceWidth: 1280,
+          sourceHeight: 720,
+          sourceFps: 24,
+        };
+      };
+      const ffmpeg = async () => {
+        events.push('ffmpeg');
+      };
+      const origTempDir = envConfigs.media_temp_dir;
+      envConfigs.media_temp_dir = tempDir;
+
+      try {
+        await processNextMediaJob({
+          workerId: 'worker-direct-scan-test',
+          objectStore: fakeStore,
+          downloadObject: createFakeDownload().download,
+          probeVideoSource: probe,
+          ffmpegRunner: ffmpeg,
+          clamav: scanner,
+        });
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+
+        assert.deepEqual(events, ['clamav', 'ffprobe']);
+        assert.equal(asset.status, 'ready');
+        assert.equal(asset.manifestKey, null);
+        assert.equal(asset.durationSeconds, 12);
+        assert.equal(job.status, 'succeeded');
+        assert.deepEqual(fakeStore.keysForBucket('private-business'), [
+          sourceKey,
+        ]);
+      } finally {
+        envConfigs.media_temp_dir = origTempDir;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    test('infected direct-upload video fails closed before FFprobe', async () => {
+      const actorId = testActorId();
+      const { assetId, jobId } = await seedVideoJob({
+        kind: 'video-scan',
+        ownerUserId: actorId,
+        sourceKey: (id) => `assignment-media/${actorId}/${id}/original.mp4`,
+      });
+      const sourceKey = `assignment-media/${actorId}/${assetId}/original.mp4`;
+      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-infected-'));
+      const fakeStore = createFakeR2ObjectStore();
+      seedFakeSourceKey(fakeStore, sourceKey);
+      let probeCalled = false;
+      const origTempDir = envConfigs.media_temp_dir;
+      envConfigs.media_temp_dir = tempDir;
+
+      try {
+        await processNextMediaJob({
+          workerId: 'worker-direct-infected-test',
+          objectStore: fakeStore,
+          downloadObject: createFakeDownload().download,
+          probeVideoSource: async () => {
+            probeCalled = true;
+            throw new Error('FFprobe must not run for infected input');
+          },
+          ffmpegRunner: createFakeFfmpegRunner().run,
+          clamav: {
+            async scan() {
+              return { status: 'infected', signature: 'Eicar-Test-Signature' };
+            },
+          },
+        });
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+
+        assert.equal(probeCalled, false);
+        assert.equal(asset.status, 'processing');
+        assert.equal(asset.manifestKey, null);
+        assert.equal(asset.errorCode, 'MEDIA_INFECTED');
+        assert.equal(job.status, 'pending');
+        assert.equal(job.errorCode, 'MEDIA_INFECTED');
+      } finally {
+        envConfigs.media_temp_dir = origTempDir;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    test('source HEAD size mismatch prevents download and readiness', async () => {
+      const { assetId, jobId } = await seedVideoJob();
+      const tempDir = await mkdtemp(
+        join(tmpdir(), 'media-edge-size-mismatch-')
+      );
+      const fakeStore = createFakeR2ObjectStore();
+      seedFakeSource(fakeStore, assetId);
+      let downloadCalled = false;
+      const origTempDir = envConfigs.media_temp_dir;
+      envConfigs.media_temp_dir = tempDir;
+
+      try {
+        await processNextMediaJob({
+          workerId: 'worker-size-mismatch-test',
+          objectStore: {
+            ...fakeStore,
+            async headObjectInfo() {
+              return {
+                exists: true,
+                sizeBytes: 2048,
+                contentType: 'video/mp4',
+              };
+            },
+          },
+          downloadObject: async () => {
+            downloadCalled = true;
+          },
+          probeVideoSource: createFakeFfprobeInspector().inspect,
+          ffmpegRunner: createFakeFfmpegRunner().run,
+          clamav: createFakeClamAvScanner(),
+        });
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+
+        assert.equal(downloadCalled, false);
+        assert.equal(asset.status, 'processing');
+        assert.equal(asset.errorCode, 'MEDIA_SOURCE_SIZE_MISMATCH');
+        assert.equal(job.status, 'pending');
+        assert.equal(job.errorCode, 'MEDIA_SOURCE_SIZE_MISMATCH');
+      } finally {
+        envConfigs.media_temp_dir = origTempDir;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    test('download transport errors persist a stable storage error code', async () => {
+      const { assetId, jobId } = await seedVideoJob();
+      const tempDir = await mkdtemp(
+        join(tmpdir(), 'media-edge-download-error-')
+      );
+      const fakeStore = createFakeR2ObjectStore();
+      seedFakeSource(fakeStore, assetId);
+      const origTempDir = envConfigs.media_temp_dir;
+      envConfigs.media_temp_dir = tempDir;
+
+      try {
+        await processNextMediaJob({
+          workerId: 'worker-download-error-test',
+          objectStore: fakeStore,
+          downloadObject: async () => {
+            throw Object.assign(new Error('socket closed'), {
+              code: 'ECONNRESET',
+            });
+          },
+          clamav: createFakeClamAvScanner(),
+        });
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+
+        assert.equal(asset.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+        assert.equal(job.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+        assert.equal(job.status, 'pending');
+      } finally {
+        envConfigs.media_temp_dir = origTempDir;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    test('disk capacity failure leaves no worker directory', async () => {
+      const { assetId, jobId } = await seedVideoJob();
+      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-disk-'));
+      const fakeStore = createFakeR2ObjectStore();
+      seedFakeSource(fakeStore, assetId);
+      const origTempDir = envConfigs.media_temp_dir;
+      envConfigs.media_temp_dir = tempDir;
+
+      try {
+        await processNextMediaJob({
+          workerId: 'worker-disk-test',
+          objectStore: fakeStore,
+          checkDiskSpace: async () => {
+            throw Object.assign(new Error('disk full'), {
+              code: 'MEDIA_DISK_SPACE_UNAVAILABLE',
+            });
+          },
+          clamav: createFakeClamAvScanner(),
+        });
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+
+        assert.equal(asset.errorCode, 'MEDIA_DISK_SPACE_UNAVAILABLE');
+        assert.equal(job.errorCode, 'MEDIA_DISK_SPACE_UNAVAILABLE');
+        assert.equal(job.status, 'pending');
+        assert.deepEqual(
+          (await readdir(tempDir)).filter((entry) =>
+            entry.startsWith('worker-')
+          ),
+          []
+        );
+      } finally {
+        envConfigs.media_temp_dir = origTempDir;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    test('expired worker cannot write failure state after losing its lease', async () => {
+      const { assetId, jobId, now } = await seedVideoJob();
+      const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-expired-'));
+      const fakeStore = createFakeR2ObjectStore();
+      seedFakeSource(fakeStore, assetId);
+      const origTempDir = envConfigs.media_temp_dir;
+      envConfigs.media_temp_dir = tempDir;
+
+      try {
+        await processNextMediaJob({
+          workerId: 'worker-expired-failure-test',
+          now,
+          objectStore: fakeStore,
+          downloadObject: createFakeDownload().download,
+          probeVideoSource: fakeProbeVideoSource,
+          clamav: createFakeClamAvScanner(),
+          ffmpegRunner: async () => {
+            await db()
+              .update(mediaJob)
+              .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
+              .where(eq(mediaJob.id, jobId));
+            throw Object.assign(
+              new Error('FFmpeg crashed after lease expiry'),
+              {
+                code: 'MEDIA_TRANSCODE_FAILED',
+              }
+            );
+          },
+        });
+
+        const [asset] = await db()
+          .select()
+          .from(mediaAsset)
+          .where(eq(mediaAsset.id, assetId))
+          .limit(1);
+        const [job] = await db()
+          .select()
+          .from(mediaJob)
+          .where(eq(mediaJob.id, jobId))
+          .limit(1);
+
+        assert.equal(asset.status, 'processing');
+        assert.equal(job.status, 'running');
+        assert.equal(job.leaseOwner, 'worker-expired-failure-test');
+        assert.equal(job.errorCode, null);
+      } finally {
+        envConfigs.media_temp_dir = origTempDir;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
 
   describe('PostgreSQL media worker edge cases', { concurrency: false }, () => {
     afterEach(async () => {
@@ -424,6 +758,7 @@ if (!isBackendTestRuntime) {
         try {
           oldWorker = processNextMediaJob({
             workerId: 'worker-expired-output',
+            clamav: createFakeClamAvScanner(),
             now,
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
@@ -442,6 +777,7 @@ if (!isBackendTestRuntime) {
 
           await processNextMediaJob({
             workerId: 'worker-takeover-output',
+            clamav: createFakeClamAvScanner(),
             now: new Date(now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
@@ -562,6 +898,7 @@ if (!isBackendTestRuntime) {
         try {
           const processed = await processNextMediaJob({
             workerId: 'worker-fail-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -598,6 +935,7 @@ if (!isBackendTestRuntime) {
         try {
           const processed = await processNextMediaJob({
             workerId: 'worker-partial-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -641,6 +979,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-ready-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -697,6 +1036,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-missing-manifest-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -749,6 +1089,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-missing-segment-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -811,6 +1152,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-confirmation-failure-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -837,6 +1179,7 @@ if (!isBackendTestRuntime) {
 
           await processNextMediaJob({
             workerId: 'worker-confirmation-retry-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -879,6 +1222,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-remote-get-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: createFakeDownload().download,
             probeVideoSource: fakeProbeVideoSource,
@@ -926,6 +1270,7 @@ if (!isBackendTestRuntime) {
           await assert.rejects(
             processNextMediaJob({
               workerId: 'worker-cleanup-failure-test',
+              clamav: createFakeClamAvScanner(),
               objectStore: fakeStore,
               downloadObject: createFakeDownload().download,
               probeVideoSource: fakeProbeVideoSource,
@@ -966,6 +1311,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-exhausted-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -1022,6 +1368,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-cleanup-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,
@@ -1045,6 +1392,7 @@ if (!isBackendTestRuntime) {
         const { assetId, jobId } = await seedVideoJob();
         await processNextMediaJob({
           workerId: 'worker-temp-create-test',
+          clamav: createFakeClamAvScanner(),
           objectStore: createFakeR2ObjectStore(),
           createWorkDir: async () => {
             throw Object.assign(new Error('temp directory unavailable'), {
@@ -1084,6 +1432,7 @@ if (!isBackendTestRuntime) {
         try {
           await processNextMediaJob({
             workerId: 'worker-state-test',
+            clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
             downloadObject: fakeDownload.download,
             probeVideoSource: fakeProbeVideoSource,

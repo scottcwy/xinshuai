@@ -277,6 +277,7 @@ export function createFakeDownload(options = {}) {
   const calls = [];
   const shouldFail = options.shouldFail ?? false;
   const failAfterCalls = options.failAfterCalls ?? Infinity;
+  const defaultSizeBytes = options.sizeBytes ?? 1024;
 
   async function download(input) {
     calls.push({ ...input, at: Date.now() });
@@ -286,12 +287,15 @@ export function createFakeDownload(options = {}) {
       });
     }
     await mkdir(dirname(input.filePath), { recursive: true });
-    // Minimal ftyp box for video/mp4 magic bytes
+    // Minimal ftyp box for video/mp4 magic bytes. Match the claimed source
+    // size so the worker can exercise the post-download size invariant.
     const ftyp = Buffer.from([
       0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
       0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
     ]);
-    await writeFile(input.filePath, ftyp);
+    const body = Buffer.alloc(input.expectedSizeBytes ?? defaultSizeBytes);
+    ftyp.copy(body);
+    await writeFile(input.filePath, body);
   }
 
   return { calls, download };
