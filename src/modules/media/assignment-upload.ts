@@ -38,6 +38,10 @@ import {
   type CosUploadCredentials,
 } from './cos-sts';
 import { assignmentMediaObjectKey } from './keys';
+import {
+  createMinioUploadAuthorization,
+  type MinioUploadAuthorization,
+} from './minio-upload';
 import { parseMultipartUpload, type MultipartUpload } from './multipart';
 import { r2ObjectStore, type R2ObjectStore } from './r2';
 import {
@@ -533,12 +537,15 @@ export async function createAssignmentNonVideoUpload(
 }
 
 export type AssignmentVideoAuthorization = {
+  provider: 'cos' | 'minio';
   sessionId: string;
   assetId: string;
   key: string;
   bucket: string;
   region: string;
-  credentials: CosUploadCredentials;
+  credentials?: CosUploadCredentials;
+  uploadUrl?: string;
+  contentType?: string;
   expiresAt: Date;
 };
 
@@ -555,9 +562,10 @@ export type AuthorizeAssignmentVideoUploadInput = {
 };
 
 /**
- * Frozen spec §10: authorization step for direct COS video upload. Validate
- * configuration and obtain least-privilege STS credentials before creating
- * persistent pending state, so an unavailable COS service cannot orphan it.
+ * Authorization step for direct assignment video upload. Production uses COS
+ * STS; local MinIO testing opts into a short-lived S3 presigned PUT URL. Both
+ * providers validate storage before creating persistent pending state, so an
+ * unavailable storage service cannot orphan an asset or upload session.
  */
 export async function authorizeAssignmentVideoUpload(
   input: AuthorizeAssignmentVideoUploadInput
@@ -591,35 +599,68 @@ export async function authorizeAssignmentVideoUpload(
     );
   }
 
-  const bucket = envConfigs.cos_bucket.trim();
-  const region = envConfigs.cos_region.trim();
-  if (!bucket || !region) {
-    throw assignmentMediaError(
-      'COS_STS_UNAVAILABLE',
-      'COS 直传未配置（缺少 COS_BUCKET/COS_REGION）'
-    );
-  }
-  // Frozen spec §10/§19: the browser uploads to COS, but confirm/HEAD/delete
-  // and signed URLs use the existing R2_PRIVATE_* S3-compatible config. Both
-  // must point at the same private bucket, otherwise uploads silently fail.
-  const privateBucket = envConfigs.r2_private_bucket.trim();
-  if (!privateBucket || privateBucket !== bucket) {
-    throw assignmentMediaError(
-      'COS_STS_UNAVAILABLE',
-      'COS_BUCKET 必须与 R2_PRIVATE_BUCKET 指向同一个私有 Bucket'
-    );
-  }
-
+  const provider =
+    envConfigs.assignment_video_upload_provider.trim().toLowerCase() === 'minio'
+      ? 'minio'
+      : 'cos';
   const assetId = getUuid();
   const sourceKey = assignmentMediaObjectKey(input.actorId, assetId, extension);
-  const expiresAt = new Date(now.getTime() + ASSIGNMENT_MEDIA_PENDING_TTL_MS);
+  const sessionExpiresAt = new Date(
+    now.getTime() + ASSIGNMENT_MEDIA_PENDING_TTL_MS
+  );
+  let bucket: string;
+  let region: string;
+  let uploadGrant:
+    | { provider: 'cos'; credentials: CosUploadCredentials; expiresAt: Date }
+    | MinioUploadAuthorization;
 
-  const issued = await issueCosUploadCredentials({
-    bucket,
-    region,
-    key: sourceKey,
-    now,
-  });
+  if (provider === 'minio') {
+    bucket = envConfigs.r2_private_bucket.trim();
+    region = envConfigs.r2_private_region.trim();
+    const issued = await createMinioUploadAuthorization({
+      config: {
+        bucket,
+        endpoint: envConfigs.r2_private_endpoint,
+        accessKey: envConfigs.r2_private_access_key,
+        secretKey: envConfigs.r2_private_secret_key,
+        region,
+      },
+      key: sourceKey,
+      contentType: mimeType,
+      now,
+    });
+    uploadGrant = issued;
+  } else {
+    bucket = envConfigs.cos_bucket.trim();
+    region = envConfigs.cos_region.trim();
+    if (!bucket || !region) {
+      throw assignmentMediaError(
+        'COS_STS_UNAVAILABLE',
+        'COS 直传未配置（缺少 COS_BUCKET/COS_REGION）'
+      );
+    }
+    // The browser uploads to COS, but confirm/HEAD/delete and signed URLs use
+    // the existing R2_PRIVATE_* S3-compatible config. Both must point at the
+    // same private bucket, otherwise uploads silently fail.
+    const privateBucket = envConfigs.r2_private_bucket.trim();
+    if (!privateBucket || privateBucket !== bucket) {
+      throw assignmentMediaError(
+        'COS_STS_UNAVAILABLE',
+        'COS_BUCKET 必须与 R2_PRIVATE_BUCKET 指向同一个私有 Bucket'
+      );
+    }
+    const issued = await issueCosUploadCredentials({
+      bucket,
+      region,
+      key: sourceKey,
+      now,
+    });
+    uploadGrant = {
+      provider: 'cos',
+      credentials: issued.credentials,
+      expiresAt: issued.expiredAt,
+    };
+  }
 
   const sessionId = await db().transaction(async (tx: any) => {
     await assertAssignmentActive(
@@ -649,7 +690,7 @@ export async function authorizeAssignmentVideoUpload(
         sha256: null,
         createdBy: input.actorId,
         ownerUserId: input.actorId,
-        pendingExpiresAt: expiresAt,
+        pendingExpiresAt: sessionExpiresAt,
         status: 'processing',
         errorCode: null,
         errorMessage: null,
@@ -679,7 +720,7 @@ export async function authorizeAssignmentVideoUpload(
         uploadId: null,
         scopeType: 'assignment',
         scopeId: input.assignmentId,
-        expiresAt,
+        expiresAt: sessionExpiresAt,
         confirmedAt: null,
         errorCode: null,
         errorMessage: null,
@@ -709,13 +750,19 @@ export async function authorizeAssignmentVideoUpload(
   });
 
   return {
+    provider,
     sessionId,
     assetId,
     key: sourceKey,
     bucket,
     region,
-    credentials: issued.credentials,
-    expiresAt: issued.expiredAt,
+    ...(uploadGrant.provider === 'minio'
+      ? {
+          uploadUrl: uploadGrant.uploadUrl,
+          contentType: uploadGrant.contentType,
+        }
+      : { credentials: uploadGrant.credentials }),
+    expiresAt: uploadGrant.expiresAt,
   };
 }
 

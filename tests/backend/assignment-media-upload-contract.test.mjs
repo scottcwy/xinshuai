@@ -237,6 +237,19 @@ test('video authorization obtains COS credentials before creating DB state', asy
   );
 });
 
+test('video authorization has an explicit local MinIO provider branch', async () => {
+  const source = await read('src/modules/media/assignment-upload.ts');
+  const authorize = source.slice(
+    source.indexOf('export async function authorizeAssignmentVideoUpload'),
+    source.indexOf('export type HeadObjectResult')
+  );
+  assert.match(authorize, /envConfigs\.assignment_video_upload_provider/);
+  assert.match(authorize, /createMinioUploadAuthorization/);
+  assert.match(authorize, /provider === 'minio'/);
+  assert.match(authorize, /uploadUrl/);
+  assert.match(authorize, /issueCosUploadCredentials/);
+});
+
 test('video confirmation fails closed when object Content-Type is missing or mismatched', async () => {
   const { assertAssignmentVideoObjectMatches } =
     await import('../../src/modules/media/assignment-upload.ts');
