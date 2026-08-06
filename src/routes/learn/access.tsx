@@ -74,14 +74,16 @@ function LearnerAccessPage() {
   );
 
   return (
-    <main className="mx-auto w-[min(100%-2rem,1000px)] py-10 sm:py-14">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-7">
+    <main className="mx-auto w-[min(100%-2rem,1000px)] py-12 sm:py-16">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--learner-border-subtle)] pb-8">
         <div>
-          <p className="text-xs font-semibold text-[#f59e0b]">账户记录</p>
-          <h1 className="mt-3 text-3xl font-semibold text-white">
+          <p className="text-xs font-semibold text-[var(--learner-accent)]">
+            账户记录
+          </p>
+          <h1 className="mt-3 text-3xl font-semibold text-[var(--learner-ink)]">
             课程访问资格
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-white/50">
+          <p className="mt-3 max-w-2xl text-sm leading-7 text-[var(--learner-body)]">
             此页仅展示本人资格流水。资格延长、撤销和订单确认由管理员处理。
           </p>
         </div>
@@ -102,7 +104,7 @@ function LearnerAccessPage() {
         </div>
       ) : null}
       {grantsQuery.data?.items.length === 0 ? (
-        <p className="mt-7 border border-dashed border-white/10 p-8 text-center text-sm text-white/42">
+        <p className="mt-8 border border-dashed border-[var(--learner-border)] bg-[var(--learner-surface-muted)] p-8 text-center text-sm text-[var(--learner-muted)]">
           暂无课程访问资格记录。免费课程不会产生资格流水。
         </p>
       ) : null}
@@ -119,11 +121,11 @@ function LearnerAccessPage() {
           return (
             <article
               key={grant.id}
-              className="grid min-w-0 gap-4 border border-white/10 bg-white/[0.03] p-5 sm:grid-cols-[minmax(0,1fr)_auto]"
+              className="learner-page__surface grid min-w-0 gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_auto]"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-[#a7a9ff]">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--learner-link)]">
                     <SourceIcon className="size-3.5" />
                     {grant.sourceType === 'order'
                       ? '课程订单'
@@ -132,22 +134,22 @@ function LearnerAccessPage() {
                         : '延期补偿'}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1.5 ${status.kind === 'active' ? 'text-[#58cba4]' : status.kind === 'revoked' ? 'text-[#ffabb6]' : 'text-[#f8b84e]'}`}
+                    className={`inline-flex items-center gap-1.5 ${status.kind === 'active' ? 'text-[var(--learner-success)]' : status.kind === 'revoked' ? 'text-[var(--learner-danger)]' : 'text-[var(--learner-accent)]'}`}
                   >
                     <StatusIcon className="size-3.5" />
                     {status.label}
                   </span>
                 </div>
-                <h2 className="mt-3 text-lg font-semibold break-words text-white">
+                <h2 className="mt-3 text-lg font-semibold break-words text-[var(--learner-ink)]">
                   {courseNames.get(grant.courseId) || '课程信息暂不可用'}
                 </h2>
                 {!courseNames.has(grant.courseId) ? (
-                  <p className="mt-1 text-xs break-all text-white/30">
+                  <p className="mt-1 text-xs break-all text-[var(--learner-quiet)]">
                     课程 ID：{grant.courseId}
                   </p>
                 ) : null}
                 {grant.reason ? (
-                  <p className="mt-3 text-sm leading-6 break-words text-white/48">
+                  <p className="mt-3 text-sm leading-6 break-words text-[var(--learner-body)]">
                     原因：{grant.reason}
                   </p>
                 ) : null}
@@ -159,21 +161,21 @@ function LearnerAccessPage() {
               </div>
               <dl className="grid content-start gap-3 text-xs sm:min-w-56">
                 <div>
-                  <dt className="text-white/32">生效时间</dt>
-                  <dd className="mt-1 text-white/62">
+                  <dt className="text-[var(--learner-quiet)]">生效时间</dt>
+                  <dd className="mt-1 text-[var(--learner-body)]">
                     {formatChinaDate(grant.startsAt)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-white/32">到期时间</dt>
-                  <dd className="mt-1 text-white/62">
+                  <dt className="text-[var(--learner-quiet)]">到期时间</dt>
+                  <dd className="mt-1 text-[var(--learner-body)]">
                     {formatChinaDate(grant.expiresAt)}
                   </dd>
                 </div>
                 {grant.revokedAt ? (
                   <div>
-                    <dt className="text-white/32">撤销时间</dt>
-                    <dd className="mt-1 text-white/62">
+                    <dt className="text-[var(--learner-quiet)]">撤销时间</dt>
+                    <dd className="mt-1 text-[var(--learner-body)]">
                       {formatChinaDate(grant.revokedAt)}
                     </dd>
                   </div>
@@ -189,16 +191,18 @@ function LearnerAccessPage() {
             type="button"
             disabled={page <= 1}
             onClick={() => setPage((value) => Math.max(1, value - 1))}
-            className="min-h-10 border border-white/12 px-4 text-sm disabled:opacity-30"
+            className="min-h-10 border border-[var(--learner-border)] px-4 text-sm hover:bg-[var(--learner-surface-raised)] disabled:opacity-30"
           >
             上一页
           </button>
-          <span className="text-xs text-white/40">第 {page} 页</span>
+          <span className="text-xs text-[var(--learner-muted)]">
+            第 {page} 页
+          </span>
           <button
             type="button"
             disabled={page * 20 >= (grantsQuery.data?.total ?? 0)}
             onClick={() => setPage((value) => value + 1)}
-            className="min-h-10 border border-white/12 px-4 text-sm disabled:opacity-30"
+            className="min-h-10 border border-[var(--learner-border)] px-4 text-sm hover:bg-[var(--learner-surface-raised)] disabled:opacity-30"
           >
             下一页
           </button>

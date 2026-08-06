@@ -250,15 +250,15 @@ function LearnerLessonPage() {
 
   return (
     <main className="mx-auto w-full max-w-[1440px] lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
-      <aside className="sticky top-16 hidden h-[calc(100svh-4rem)] overflow-y-auto border-r border-white/10 bg-[#0b0811] p-4 lg:block">
+      <aside className="sticky top-16 hidden h-[calc(100svh-4rem)] overflow-y-auto border-r border-[var(--learner-border-subtle)] bg-[var(--learner-header)] p-4 lg:block">
         <Link
           href={`/learn/courses/${courseId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
-          className="mb-4 flex min-h-10 items-center gap-2 px-2 text-sm text-white/52 hover:text-white"
+          className="mb-4 flex min-h-10 items-center gap-2 px-2 text-sm text-[var(--learner-muted)] hover:text-[var(--learner-ink)]"
         >
           <ArrowLeft className="size-4" />
           返回课程
         </Link>
-        <p className="px-2 pb-3 text-xs font-semibold text-white/35">
+        <p className="px-2 pb-3 text-xs font-semibold text-[var(--learner-muted)]">
           课程目录
         </p>
         {outline}
@@ -270,11 +270,11 @@ function LearnerLessonPage() {
             href={`/learn/courses/${courseId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
             aria-label="返回课程"
             title="返回课程"
-            className="grid size-10 shrink-0 place-items-center border border-white/12"
+            className="grid size-10 shrink-0 place-items-center border border-[var(--learner-border)]"
           >
             <ArrowLeft className="size-4" />
           </Link>
-          <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-white">
+          <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-[var(--learner-ink)]">
             {course.title}
           </span>
           <Drawer
@@ -285,14 +285,16 @@ function LearnerLessonPage() {
             <DrawerTrigger
               aria-label="打开课程目录"
               aria-expanded={outlineOpen}
-              className="grid size-10 shrink-0 place-items-center border border-white/12 text-white"
+              className="grid size-10 shrink-0 place-items-center border border-[var(--learner-border)] text-[var(--learner-ink)]"
             >
               <ListTree className="size-4" />
             </DrawerTrigger>
-            <DrawerContent className="border-white/10 bg-[#0b0811] text-white">
-              <DrawerHeader className="border-b border-white/10">
-                <DrawerTitle className="text-white">课程目录</DrawerTitle>
-                <DrawerDescription className="line-clamp-2 text-white/45">
+            <DrawerContent className="border-[var(--learner-border)] bg-[var(--learner-header)] text-[var(--learner-ink)]">
+              <DrawerHeader className="border-b border-[var(--learner-border-subtle)]">
+                <DrawerTitle className="text-[var(--learner-ink)]">
+                  课程目录
+                </DrawerTitle>
+                <DrawerDescription className="line-clamp-2 text-[var(--learner-muted)]">
                   {course.title}
                 </DrawerDescription>
               </DrawerHeader>
@@ -305,20 +307,23 @@ function LearnerLessonPage() {
 
         <nav
           aria-label="面包屑"
-          className="hidden flex-wrap items-center gap-2 text-xs text-white/38 lg:flex"
+          className="hidden flex-wrap items-center gap-2 text-xs text-[var(--learner-muted)] lg:flex"
         >
-          <Link href="/learn" className="hover:text-white">
+          <Link href="/learn" className="hover:text-[var(--learner-ink)]">
             我的学习
           </Link>
           <span>/</span>
           <Link
             href={`/learn/courses/${courseId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
-            className="max-w-56 truncate hover:text-white"
+            className="max-w-56 truncate hover:text-[var(--learner-ink)]"
           >
             {course.title}
           </Link>
           <span>/</span>
-          <span aria-current="page" className="max-w-56 truncate text-white/62">
+          <span
+            aria-current="page"
+            className="max-w-56 truncate text-[var(--learner-body)]"
+          >
             {lesson.title}
           </span>
         </nav>
@@ -335,34 +340,36 @@ function LearnerLessonPage() {
           </div>
         ) : null}
         {lesson.videoAssetId && preview ? (
-          <div className="mt-5 border border-white/10 bg-white/[0.03] p-4 text-sm text-white/48">
+          <div className="learner-page__surface-muted mt-5 p-4 text-sm text-[var(--learner-body)]">
             预览模式不发起播放授权，视频仅以目录展示。
           </div>
         ) : null}
 
-        <article className="py-7">
+        <article className="py-8 sm:py-10">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-semibold text-[#f59e0b]">
+            <span className="font-semibold text-[var(--learner-accent)]">
               {current.chapterTitle}
             </span>
-            <span className="text-white/30">·</span>
-            <span className="text-white/45">
+            <span className="text-[var(--learner-quiet)]">·</span>
+            <span className="text-[var(--learner-muted)]">
               {lesson.isRequired ? '必修小节' : '选修小节'}
             </span>
           </div>
-          <h1 className="mt-3 text-2xl leading-tight font-semibold break-words text-white sm:text-3xl">
+          <h1 className="mt-3 text-2xl leading-tight font-semibold break-words text-[var(--learner-ink)] sm:text-3xl">
             {lesson.title}
           </h1>
           {lesson.description ? (
-            <p className="mt-4 text-sm leading-7 break-words whitespace-pre-wrap text-white/58">
+            <p className="learner-page__reading-copy mt-4 break-words whitespace-pre-wrap">
               {lesson.description}
             </p>
           ) : (
-            <p className="mt-4 text-sm text-white/35">本小节暂无文字说明。</p>
+            <p className="mt-4 text-sm text-[var(--learner-quiet)]">
+              本小节暂无文字说明。
+            </p>
           )}
 
           {preview ? (
-            <div className="mt-6 border border-white/10 bg-white/[0.03] p-4 text-sm text-white/48">
+            <div className="learner-page__surface-muted mt-6 p-4 text-sm text-[var(--learner-body)]">
               预览模式不写入学习进度。
             </div>
           ) : (
@@ -378,13 +385,13 @@ function LearnerLessonPage() {
                     positionSeconds: current.positionSeconds,
                   })
                 }
-                className="inline-flex min-h-11 items-center gap-2 rounded-md bg-white px-4 text-sm font-semibold text-[#09060e] disabled:bg-[#1a976f] disabled:text-white"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--learner-accent)] px-4 text-sm font-semibold text-[var(--primary-foreground)] transition hover:bg-[var(--learner-accent-hover)] disabled:bg-[var(--learner-success)] disabled:text-[#eef7f2]"
               >
                 <Check className="size-4" />
                 {current.state === 'completed' ? '已完成' : '标记为已完成'}
               </button>
               {current.completedAt ? (
-                <span className="text-xs text-white/40">
+                <span className="text-xs text-[var(--learner-muted)]">
                   完成于 {formatChinaDate(current.completedAt)}
                 </span>
               ) : null}
@@ -393,9 +400,9 @@ function LearnerLessonPage() {
           {!preview && syncError ? (
             <div
               role="alert"
-              className="mt-4 flex flex-wrap items-center gap-3 border border-[#f59e0b]/25 bg-[#f59e0b]/7 p-3 text-sm text-white/62"
+              className="learner-page__warning mt-4 flex flex-wrap items-center gap-3 p-3 text-sm text-[var(--learner-body)]"
             >
-              <CircleAlert className="size-4 text-[#f59e0b]" />
+              <CircleAlert className="size-4 text-[var(--learner-accent)]" />
               <span className="min-w-0 flex-1 break-words">
                 播放进度未同步：{syncError}
               </span>
@@ -406,7 +413,7 @@ function LearnerLessonPage() {
                     positionSeconds: current.positionSeconds,
                   })
                 }
-                className="inline-flex items-center gap-1.5 font-semibold text-white"
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--learner-ink)]"
               >
                 <RotateCcw className="size-3.5" />
                 重试
@@ -416,7 +423,10 @@ function LearnerLessonPage() {
         </article>
 
         {lesson.assignments.map((assignment) => (
-          <div key={assignment.id} className="border-t border-white/10 py-7">
+          <div
+            key={assignment.id}
+            className="border-t border-[var(--learner-border-subtle)] py-8 sm:py-10"
+          >
             <AssignmentWorkspace
               assignmentId={assignment.id}
               assignment={assignment}
@@ -432,7 +442,7 @@ function LearnerLessonPage() {
             {!preview ? (
               <Link
                 href={`/learn/assignments/${assignment.id}?courseVersionId=${encodeURIComponent(course.courseVersionId)}&lessonId=${encodeURIComponent(lesson.id)}`}
-                className="mt-4 inline-flex text-sm font-semibold text-[#a7a9ff]"
+                className="mt-4 inline-flex text-sm font-semibold text-[var(--learner-link)] hover:text-[var(--learner-accent)]"
               >
                 在独立页打开作业
               </Link>
@@ -442,19 +452,19 @@ function LearnerLessonPage() {
 
         <nav
           aria-label="小节导航"
-          className="grid gap-3 border-t border-white/10 py-7 sm:grid-cols-2"
+          className="grid gap-3 border-t border-[var(--learner-border-subtle)] py-8 sm:grid-cols-2"
         >
           {current.previousLessonId ? (
             <Link
               href={`/learn/courses/${courseId}/lessons/${current.previousLessonId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
-              className="flex min-h-14 items-center gap-3 border border-white/10 px-4 text-sm text-white/62 hover:bg-white/5 hover:text-white"
+              className="flex min-h-14 items-center gap-3 border border-[var(--learner-border)] px-4 text-sm text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
             >
               <ArrowLeft className="size-4" />
               上一节
             </Link>
           ) : (
             <span
-              className="flex min-h-14 items-center border border-white/6 px-4 text-sm text-white/25"
+              className="flex min-h-14 items-center border border-[var(--learner-border-subtle)] px-4 text-sm text-[var(--learner-quiet)]"
               aria-disabled="true"
             >
               已是第一节
@@ -463,14 +473,14 @@ function LearnerLessonPage() {
           {current.nextLessonId ? (
             <Link
               href={`/learn/courses/${courseId}/lessons/${current.nextLessonId}?courseVersionId=${encodeURIComponent(course.courseVersionId)}`}
-              className="flex min-h-14 items-center justify-end gap-3 border border-white/10 px-4 text-sm text-white/62 hover:bg-white/5 hover:text-white"
+              className="flex min-h-14 items-center justify-end gap-3 border border-[var(--learner-border)] px-4 text-sm text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
             >
               下一节
               <ArrowRight className="size-4" />
             </Link>
           ) : (
             <span
-              className="flex min-h-14 items-center justify-end border border-white/6 px-4 text-sm text-white/25"
+              className="flex min-h-14 items-center justify-end border border-[var(--learner-border-subtle)] px-4 text-sm text-[var(--learner-quiet)]"
               aria-disabled="true"
             >
               已是最后一节
@@ -498,16 +508,16 @@ function LessonBlocked({
     : '';
   return (
     <main className="mx-auto w-[min(100%-2rem,720px)] py-14">
-      <div className="border border-white/10 p-8">
-        <h1 className="text-xl font-semibold break-words text-white">
+      <div className="learner-page__surface p-8">
+        <h1 className="text-xl font-semibold break-words text-[var(--learner-ink)]">
           {title}
         </h1>
-        <p className="mt-3 text-sm leading-6 break-words text-white/50">
+        <p className="mt-3 text-sm leading-6 break-words text-[var(--learner-body)]">
           {description}
         </p>
         <Link
           href={`/learn/courses/${courseId}${courseSearch}`}
-          className="mt-5 inline-flex text-sm font-semibold text-[#a7a9ff]"
+          className="mt-5 inline-flex text-sm font-semibold text-[var(--learner-link)] hover:text-[var(--learner-accent)]"
         >
           返回课程记录
         </Link>

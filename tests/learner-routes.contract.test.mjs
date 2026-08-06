@@ -203,7 +203,10 @@ describe('learner locked chapters and admin preview', () => {
     assert.match(source, /第[\s\S]{0,60}天 · 尚未解锁/);
     assert.match(source, /formatUnlockHint\(chapter\)/);
     assert.match(source, /if \(historical \|\| locked\)/);
-    assert.match(source, /Lock className="size-3\.5 text-white\/30"/);
+    assert.match(
+      source,
+      /Lock className="size-3\.5 text-\[var\(--learner-quiet\)\]"/
+    );
   });
 
   it('preview mode suppresses progress, playback, and submission writes', () => {

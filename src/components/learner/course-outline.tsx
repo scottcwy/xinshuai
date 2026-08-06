@@ -56,11 +56,11 @@ export function CourseOutline({
             <AccordionItem
               key={chapter.id}
               value={chapter.id}
-              className="border-white/8"
+              className="border-[var(--learner-border-subtle)]"
             >
-              <AccordionTrigger className="min-h-14 px-3 text-white hover:no-underline">
+              <AccordionTrigger className="min-h-14 px-3 text-[var(--learner-ink)] hover:bg-[var(--learner-surface-raised)] hover:no-underline">
                 <span className="min-w-0 pr-3 text-left">
-                  <span className="block text-[11px] font-semibold text-white/35">
+                  <span className="block text-[11px] font-semibold text-[var(--learner-muted)]">
                     章节 {String(chapterIndex + 1).padStart(2, '0')}
                   </span>
                   <span className="mt-1 block text-sm leading-5 break-words">
@@ -68,7 +68,7 @@ export function CourseOutline({
                   </span>
                 </span>
                 {locked ? (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 border border-[#f59e0b]/25 bg-[#f59e0b]/7 px-2 py-1 text-[11px] font-semibold text-[#f8b84e]">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 border border-[var(--learner-warning-border)] bg-[var(--learner-warning-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--learner-accent)]">
                     <Lock aria-hidden="true" className="size-3" />第{' '}
                     {chapter.unlockDay} 天 · 尚未解锁
                   </span>
@@ -92,20 +92,20 @@ export function CourseOutline({
                             aria-hidden="true"
                           >
                             {locked ? (
-                              <Lock className="size-3.5 text-white/30" />
+                              <Lock className="size-3.5 text-[var(--learner-quiet)]" />
                             ) : progress?.state === 'completed' ? (
-                              <Check className="size-4 text-[#58cba4]" />
+                              <Check className="size-4 text-[var(--learner-success)]" />
                             ) : current ? (
-                              <Play className="size-4 fill-current text-[#f59e0b]" />
+                              <Play className="size-4 fill-current text-[var(--learner-accent)]" />
                             ) : (
-                              <Circle className="size-3.5 text-white/30" />
+                              <Circle className="size-3.5 text-[var(--learner-quiet)]" />
                             )}
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm leading-5 break-words">
                               {lessonIndex + 1}. {lesson.title}
                             </span>
-                            <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-white/38">
+                            <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--learner-muted)]">
                               {locked ? (
                                 <span>{formatUnlockHint(chapter)}</span>
                               ) : (
@@ -141,7 +141,7 @@ export function CourseOutline({
                         return (
                           <li
                             key={lesson.id}
-                            className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62"
+                            className="flex min-w-0 gap-2 px-3 py-2.5 text-[var(--learner-body)]"
                           >
                             {content}
                           </li>
@@ -152,7 +152,7 @@ export function CourseOutline({
                           <Link
                             href={`/learn/courses/${courseId}/lessons/${lesson.id}${courseVersionId ? `?courseVersionId=${encodeURIComponent(courseVersionId)}` : ''}`}
                             aria-current={current ? 'page' : undefined}
-                            className="flex min-w-0 gap-2 px-3 py-2.5 text-white/62 transition hover:bg-white/5 hover:text-white aria-[current=page]:bg-[#f59e0b]/10 aria-[current=page]:text-white"
+                            className="flex min-w-0 gap-2 px-3 py-2.5 text-[var(--learner-body)] transition hover:bg-[var(--learner-state)] hover:text-[var(--learner-ink)] aria-[current=page]:bg-[var(--learner-nav-active)] aria-[current=page]:text-[var(--learner-ink)]"
                             onClick={onNavigate}
                           >
                             {content}

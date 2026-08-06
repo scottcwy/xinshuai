@@ -268,7 +268,7 @@ export function HlsLessonPlayer({
   }, [authorization?.manifestUrl, lessonId]);
 
   return (
-    <div className="overflow-hidden border border-white/10 bg-black">
+    <div className="learner-page__video overflow-hidden">
       <div className="relative aspect-video">
         <video
           ref={videoRef}
@@ -281,7 +281,7 @@ export function HlsLessonPlayer({
         {state === 'authorizing' || state === 'renewing' ? (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center bg-black/82 text-sm text-white/72"
+            className="absolute inset-0 grid place-items-center bg-[rgba(13,15,17,0.88)] text-sm text-[var(--learner-body)]"
           >
             <span className="flex items-center gap-2">
               <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
@@ -292,16 +292,16 @@ export function HlsLessonPlayer({
         {state === 'error' || state === 'unsupported' ? (
           <div
             role="alert"
-            className="absolute inset-0 flex flex-col items-center justify-center bg-black/88 p-6 text-center"
+            className="absolute inset-0 flex flex-col items-center justify-center bg-[rgba(13,15,17,0.94)] p-6 text-center"
           >
-            <AlertTriangle className="size-6 text-[#f59e0b]" />
-            <p className="mt-3 max-w-md text-sm leading-6 break-words text-white/72">
+            <AlertTriangle className="size-6 text-[var(--learner-accent)]" />
+            <p className="mt-3 max-w-md text-sm leading-6 break-words text-[var(--learner-body)]">
               {message}
             </p>
           </div>
         ) : null}
       </div>
-      <div className="flex min-h-10 items-center justify-between gap-3 border-t border-white/8 px-3 text-xs text-white/42">
+      <div className="flex min-h-11 items-center justify-between gap-3 border-t border-[var(--learner-border-subtle)] bg-[var(--learner-surface-muted)] px-3 text-xs text-[var(--learner-muted)]">
         <span>{state === 'ready' ? '播放位置会自动同步' : '安全播放'}</span>
         {state === 'error' ? (
           <span className="inline-flex items-center gap-1">
