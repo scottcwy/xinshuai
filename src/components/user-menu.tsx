@@ -12,15 +12,10 @@ import {
 import { useTheme } from 'next-themes';
 
 import { signOut } from '@/core/auth/client';
-import { useRouter } from '@/core/i18n/navigation';
+import { Link, useRouter } from '@/core/i18n/navigation';
 import { localeNames } from '@/config/locale';
 import { m } from '@/paraglide/messages.js';
-import {
-  getLocale,
-  locales,
-  localizeHref,
-  setLocale,
-} from '@/paraglide/runtime.js';
+import { getLocale, locales, setLocale } from '@/paraglide/runtime.js';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -131,11 +126,7 @@ export function UserMenu({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             {profileHref && (
-              <DropdownMenuItem
-                onClick={() => {
-                  window.open(localizeHref(profileHref), '_blank');
-                }}
-              >
+              <DropdownMenuItem render={<Link href={profileHref} />}>
                 <UserIcon className="size-4" />
                 {labels?.profile || m['common.nav.profile']()}
               </DropdownMenuItem>

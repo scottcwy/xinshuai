@@ -17,6 +17,7 @@
 - `src/routes/academy.tsx` 是学院父级布局，通过 `<Outlet />` 渲染当前子路由。
 - `src/routes/academy/index.tsx` 渲染学院目录，`src/routes/academy/$courseId.tsx` 渲染课程详情；父级不会覆盖子级内容。
 - `/settings` 是 `/settings/profile` 的兼容入口；应用内设置导航已直接指向 canonical 页面。
+- 管理后台头像菜单的“个人资料”入口直接在当前标签页打开 `/settings/profile`；浏览器返回可回到原后台页面，不创建新标签页。
 - 未登录访问受保护页面时，当前通过 `callbackUrl` 记录内部目标并跳转 `/sign-in`。
 - 登录页同时处理协议/认证流程的 `redirect` 和站内页面回跳的 `callbackUrl`；两者语义不同，不得混用。
 - 管理员后台 footer 当前在同一标签页打开 `/`。这属于链接行为，不是路由重定向。
@@ -54,6 +55,7 @@
 - `/settings/tickets` 是工单设置的 canonical URL。
 - `/settings` 仅作为兼容入口，执行一次性、可预测的重定向到 `/settings/profile`。
 - 所有应用内导航、按钮和菜单必须直接指向 `/settings/profile` 或 `/settings/tickets`，不得故意经过 `/settings`。
+- 管理后台头像菜单的“个人资料”入口必须在当前标签页打开 `/settings/profile`，并保留返回后台页面的历史记录。
 
 ### 认证回跳
 
@@ -105,6 +107,7 @@
 - 安全的 `callbackUrl` 校验：`IMPLEMENTED`；统一认证回跳验收：`PLANNED`。
 - `/forbidden` 独立授权失败体验：`VERIFIED`；入口权限和页面权限均使用该出口。
 - 后台首页链接当前标签页行为：`VERIFIED`。
+- 后台头像菜单个人资料入口当前标签页行为：`VERIFIED`。
 - 学院详情采用站内方案 A 或外部方案 B：`OPEN DECISION`。
 
 ## 验收标准
@@ -113,7 +116,7 @@
 
 1. 直接访问 `/`，URL 保持 `/`，不因登录身份跳到工作区。
 2. 未登录直接访问 `/settings/profile`、`/learn/access`、`/admin`，每个场景最多一次跳到 `/sign-in`；完成登录后回到原始 canonical 目标。
-3. 访问 `/settings` 只跳一次到 `/settings/profile`；从个人头像、学习区导航、设置菜单进入个人设置时直接落到 `/settings/profile`。
+3. 访问 `/settings` 只跳一次到 `/settings/profile`；从个人头像、学习区导航、设置菜单进入个人设置时直接落到 `/settings/profile`；后台头像菜单的“个人资料”在当前标签页打开，且浏览器返回回到后台原页面。
 4. 从 `/academy` 点击课程，若选 A，详情 URL 显示详情内容而不是目录；刷新详情页结果不变；不存在的 `courseId` 显示资源不存在态。若选 B，点击行为明确进入外部详情地址且不存在站内伪详情页面。
 5. `/academy` 目录、`/learn` 学习区和 `/admin` 后台互不覆盖内容；布局子路由刷新后仍正确渲染。
 6. 已登录但无管理权限访问 `/admin` 时显示授权失败页，不跳 `/sign-in`，不静默跳 `/learn`。

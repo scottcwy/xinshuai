@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { E2E_EMAILS, E2E_PASSWORD, signIn } from './-flow-helpers';
+
 test.describe('route navigation contract', () => {
   test('keeps the public root stable', async ({ page }) => {
     await page.goto('/');
@@ -39,5 +41,28 @@ test.describe('route navigation contract', () => {
     await expect(
       page.getByRole('link', { name: '返回学习中心' })
     ).toBeVisible();
+  });
+
+  test('opens the admin profile in the current tab and preserves back navigation', async ({
+    page,
+    context,
+  }) => {
+    await signIn(page, E2E_EMAILS.admin, E2E_PASSWORD, /\/admin$/);
+
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
+    }
+
+    const pageCountBefore = context.pages().length;
+    await page
+      .getByRole('button', { name: new RegExp(E2E_EMAILS.admin) })
+      .click();
+    await page.getByRole('menuitem', { name: '个人资料', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/settings\/profile$/);
+    expect(context.pages()).toHaveLength(pageCountBefore);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/admin$/);
   });
 });
