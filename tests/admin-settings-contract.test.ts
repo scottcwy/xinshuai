@@ -15,6 +15,7 @@ test('service settings page renders registry fields and custom configs', async (
   assert.match(page, /\/api\/admin\/config\/custom/);
   assert.match(page, /AdminConfigSchema/);
   assert.match(page, /Tabs/);
+  assert.match(page, /<Tabs\b[^>]*className="flex-col"[^>]*>/);
   assert.match(page, /Switch/);
   assert.match(page, /Textarea/);
   assert.match(page, /Select/);

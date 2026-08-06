@@ -144,12 +144,12 @@ export function AcademyPageBlock() {
               />
               <div>
                 <span>{course.category}</span>
-                <Link href={`/academy/${course.id}`}>
+                <Link href={`/learn/courses/${course.id}`}>
                   <h2>{course.title}</h2>
                 </Link>
                 <p>{course.excerpt || '课程介绍待补充'}</p>
                 <Link
-                  href={`/academy/${course.id}`}
+                  href={`/learn/courses/${course.id}`}
                   className="staraigc-text-link"
                 >
                   查看课程

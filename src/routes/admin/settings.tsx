@@ -256,7 +256,10 @@ function AdminSettingsPage() {
       )}
 
       {schemaQuery.data && customQuery.data && (
-        <Tabs defaultValue={schemaQuery.data.tabs[0]?.name ?? 'custom'}>
+        <Tabs
+          className="flex-col"
+          defaultValue={schemaQuery.data.tabs[0]?.name ?? 'custom'}
+        >
           <div className="overflow-x-auto pb-1">
             <TabsList className="min-w-max">
               {schemaQuery.data.tabs.map((tab) => (

@@ -1,6 +1,6 @@
 # 路由与跳转契约 v1
 
-> 状态：`FROZEN`（路由层级、认证、授权与跳转原则已冻结；学院详情最终边界仍为 `OPEN DECISION`）
+> 状态：`FROZEN`（路由层级、认证、授权与跳转原则已冻结；学院目录课程入口统一进入学习区）
 >
 > 适用范围：公共站点、学院、学习区、设置页、管理后台及登录回跳。
 
@@ -15,7 +15,8 @@
 - `/learn` 使用 `src/routes/learn/route.tsx` 作为学习区布局路由，并通过 `<Outlet />` 渲染子页面。
 - `/settings` 使用 `src/routes/settings/route.tsx` 作为布局路由，并通过 `<Outlet />` 渲染子页面。
 - `src/routes/academy.tsx` 是学院父级布局，通过 `<Outlet />` 渲染当前子路由。
-- `src/routes/academy/index.tsx` 渲染学院目录，`src/routes/academy/$courseId.tsx` 渲染课程详情；父级不会覆盖子级内容。
+- `src/routes/academy/index.tsx` 渲染学院目录；目录课程标题和主 CTA 直接进入 `/learn/courses/:courseId`。
+- `src/routes/academy/$courseId.tsx` 仍渲染现有直接详情页，但不是学院目录的 canonical 课程入口；父级不会覆盖子级内容。
 - `/settings` 是 `/settings/profile` 的兼容入口；应用内设置导航已直接指向 canonical 页面。
 - 管理后台头像菜单的“个人资料”入口直接在当前标签页打开 `/settings/profile`；浏览器返回可回到原后台页面，不创建新标签页。
 - 未登录访问受保护页面时，当前通过 `callbackUrl` 记录内部目标并跳转 `/sign-in`。
@@ -40,14 +41,13 @@
 
 ### 学院父子路由
 
-`/academy` 必须是可承载子路由的父级布局，目录必须位于 `src/routes/academy/index.tsx`，详情必须位于 `src/routes/academy/$courseId.tsx`。父级不得直接覆盖子级页面；父级若包含共享壳层，必须通过 `<Outlet />` 渲染当前子页面。
+`/academy` 必须是可承载子路由的父级布局，目录必须位于 `src/routes/academy/index.tsx`。父级不得直接覆盖子级页面；父级若包含共享壳层，必须通过 `<Outlet />` 渲染当前子页面。
 
-课程详情的最终边界是 `OPEN DECISION`：
+学院目录的课程入口已冻结为学习区具体课程：
 
-- 方案 A：详情留在站内 `/academy/:courseId`。选定后，该路径必须渲染详情内容、加载态、错误态、返回目录入口和课程不存在态。
-- 方案 B：学院详情统一跳转外部 `academy.staraigc.cn`。选定后，站内不得保留一个看似可用但实际显示目录的详情页面，外部跳转必须由明确的链接行为触发并保留可回到本站的入口。
-
-在产品冻结 A 或 B 之前，开发者不得声称学院详情链路已完成；但无论选 A 还是 B，都必须消除“URL 是详情、内容却是目录”的状态。
+- 课程标题和主 CTA 使用 `/learn/courses/:courseId`，不得使用 `/academy/:courseId` 作为目录跳转目标。
+- 未登录访问学习区时，按现有 LearnerShell 规则跳转登录页并保留学习区 callback URL。
+- 现有 `/academy/:courseId` 直达页暂保留，不由学院目录引用；删除或重定向该兼容入口需另行批准。
 
 ### 设置页
 
@@ -96,19 +96,18 @@
 
 - 公共页面与学院数据边界：`docs/FRONTEND.md`。
 - 学院详情外部/站内边界待决记录：`docs/dashboard/BACKEND-BLOCKERS.md`、`docs/dashboard/README.md`。
-- 已知学院详情显示目录问题：`docs/CLIENT-DELIVERY-FUNCTION-CATALOG.md`。
 - 实际路由实现：`src/routes/`、`src/components/app-layout.tsx`、`src/components/learner/learner-shell.tsx`。
 
 ## 实现状态
 
 - `/admin`、`/learn`、`/settings` 布局使用 `<Outlet />`：`IMPLEMENTED`。
 - `/academy/:courseId` 的详情路由声明和正确的父子渲染关系：`VERIFIED`。
+- `/academy` 目录课程入口指向 `/learn/courses/:courseId`：`IMPLEMENTED`。
 - `/settings/profile` canonical 入口和应用内直接导航：`VERIFIED`。
 - 安全的 `callbackUrl` 校验：`IMPLEMENTED`；统一认证回跳验收：`PLANNED`。
 - `/forbidden` 独立授权失败体验：`VERIFIED`；入口权限和页面权限均使用该出口。
 - 后台首页链接当前标签页行为：`VERIFIED`。
 - 后台头像菜单个人资料入口当前标签页行为：`VERIFIED`。
-- 学院详情采用站内方案 A 或外部方案 B：`OPEN DECISION`。
 
 ## 验收标准
 
@@ -117,7 +116,7 @@
 1. 直接访问 `/`，URL 保持 `/`，不因登录身份跳到工作区。
 2. 未登录直接访问 `/settings/profile`、`/learn/access`、`/admin`，每个场景最多一次跳到 `/sign-in`；完成登录后回到原始 canonical 目标。
 3. 访问 `/settings` 只跳一次到 `/settings/profile`；从个人头像、学习区导航、设置菜单进入个人设置时直接落到 `/settings/profile`；后台头像菜单的“个人资料”在当前标签页打开，且浏览器返回回到后台原页面。
-4. 从 `/academy` 点击课程，若选 A，详情 URL 显示详情内容而不是目录；刷新详情页结果不变；不存在的 `courseId` 显示资源不存在态。若选 B，点击行为明确进入外部详情地址且不存在站内伪详情页面。
+4. 从 `/academy` 点击课程，URL 必须进入 `/learn/courses/:courseId`（未登录时先进入带 callback 的登录页），不得进入 `/academy/:courseId`；登录且有资格时显示学习区课程内容。
 5. `/academy` 目录、`/learn` 学习区和 `/admin` 后台互不覆盖内容；布局子路由刷新后仍正确渲染。
 6. 已登录但无管理权限访问 `/admin` 时显示授权失败页，不跳 `/sign-in`，不静默跳 `/learn`。
 7. 外部 `callbackUrl`、认证页 callback、非法 URL 均被拒绝，并回到安全默认页。
@@ -131,7 +130,7 @@
 执行约束：
 
 1. 先读取本 SPEC、`AGENTS.md` 及相关现有路由实现；实现必须在新的 Git worktree 中进行，分支使用 `codex/route-navigation-v1` 或等价 `codex/` 前缀。不得直接修改主工作树，也不得覆盖已有用户改动。
-2. 先确认学院详情采用方案 A（站内 `/academy/:courseId`）还是方案 B（外部学院域名）。若没有明确产品决定，停止在该边界上扩展实现，并报告阻塞点；无论如何先修复父子路由覆盖问题。
+2. 学院目录课程入口采用学习区方案：课程标题和主 CTA 进入 `/learn/courses/:courseId`，不得新增或继续使用 `/academy/:courseId` 作为目录跳转目标；现有直达页是否删除或重定向另行决策。
 3. 按当前项目已有 TanStack 路由范式，将学院目录放入 `src/routes/academy/index.tsx`，让 `src/routes/academy.tsx` 成为带 `<Outlet />` 的父级布局，并确保 `$courseId` 子路由可直接访问、刷新和返回。
 4. 将应用内设置导航统一指向 `/settings/profile` 或 `/settings/tickets`，保留 `/settings` 作为兼容重定向。
 5. 检查并最小化认证跳转：canonicalize 在前，未登录只跳登录页一次，登录后安全地回到原目标；保持协议 `redirect` 与站内 `callbackUrl` 的语义分离，不新建第二套跳转框架。

@@ -16,7 +16,8 @@ test('academy catalog consumes published courses and stays on the official site'
   assert.match(catalog, /\/api\/public\/courses\?page=/);
   assert.match(catalog, /PageResult<PublicAcademyCourse>/);
   assert.match(catalog, /AcademyCatalogState/);
-  assert.match(catalog, /\/academy\/\$\{course\.id\}/);
+  assert.match(catalog, /\/learn\/courses\/\$\{course\.id\}/);
+  assert.doesNotMatch(catalog, /\/academy\/\$\{course\.id\}/);
   assert.doesNotMatch(catalog, /academyCourses/);
   assert.doesNotMatch(catalog, /academy\.staraigc\.cn/);
   assert.doesNotMatch(catalog, /target="_blank"/);
