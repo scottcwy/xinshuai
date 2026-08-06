@@ -2,6 +2,8 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { envConfigs } from '@/config';
 
+import { assertKeyBucketClass } from './keys';
+
 type CosStsError = Error & { code: string };
 
 function cosStsError(code: string, message: string): CosStsError {
@@ -126,13 +128,24 @@ async function requestStsToken(input: {
       'COS 临时凭据签发失败，请检查 COS 配置后重试'
     );
   }
+  const providerExpiredAt = Number(body.Response.ExpiredTime);
+  const expiredAt = Number.isSafeInteger(providerExpiredAt)
+    ? new Date(providerExpiredAt * 1000)
+    : new Date(now.getTime() + input.durationSeconds * 1000);
+  if (!Number.isFinite(expiredAt.getTime()) || expiredAt <= now) {
+    throw cosStsError(
+      'COS_STS_UNAVAILABLE',
+      'COS 临时凭据签发失败，请检查 COS 配置后重试'
+    );
+  }
+
   return {
     credentials: {
       tmpSecretId: body.Response.Credentials.TmpSecretId,
       tmpSecretKey: body.Response.Credentials.TmpSecretKey,
       token: body.Response.Credentials.Token,
     },
-    expiredAt: new Date((body.Response.ExpiredTime || 0) * 1000),
+    expiredAt,
   };
 }
 
@@ -155,8 +168,25 @@ export function cosStsPolicy(input: {
   region: string;
   key: string;
 }) {
+  if (
+    !input.bucket.trim() ||
+    !input.region.trim() ||
+    !input.key.trim() ||
+    input.bucket !== input.bucket.trim() ||
+    input.region !== input.region.trim()
+  ) {
+    throw cosStsError('COS_STS_UNAVAILABLE', 'COS 直传配置或对象 Key 无效');
+  }
+  try {
+    assertKeyBucketClass(input.key, 'private-business');
+  } catch {
+    throw cosStsError('COS_STS_UNAVAILABLE', 'COS 直传对象 Key 无效');
+  }
   const appidMatch = input.bucket.match(/^(?:.*)-(\d+)$/);
   const appid = appidMatch?.[1] || '';
+  if (!appid || /[?*\\]/.test(input.bucket)) {
+    throw cosStsError('COS_STS_UNAVAILABLE', 'COS Bucket 配置无效');
+  }
   const resource = `qcs::cos:${input.region}:uid/${appid}:${input.bucket}/${input.key}`;
   return {
     version: '2.0',
@@ -190,20 +220,30 @@ export async function issueCosUploadCredentials(input: {
   const secretId = envConfigs.cos_secret_id.trim();
   const secretKey = envConfigs.cos_secret_key.trim();
   const region = input.region || envConfigs.cos_region.trim();
-  if (!secretId || !secretKey || !region || !input.bucket) {
+  const endpoint =
+    envConfigs.cos_sts_endpoint.trim() || 'sts.tencentcloudapi.com';
+  const durationSeconds = input.durationSeconds ?? 7200;
+  if (
+    !secretId ||
+    !secretKey ||
+    !region ||
+    !input.bucket ||
+    !input.key ||
+    !Number.isSafeInteger(durationSeconds) ||
+    durationSeconds < 60 ||
+    durationSeconds > 7200 ||
+    !/^[A-Za-z0-9.-]+(?::\d+)?$/.test(endpoint)
+  ) {
     throw cosStsError(
       'COS_STS_UNAVAILABLE',
       'COS 直传未配置（缺少 COS_BUCKET/COS_REGION/COS_SECRET_*）'
     );
   }
-  // GetFederationToken allows up to 7200s; a 2h window covers slow
-  // 500MB uploads without a separate refresh endpoint.
-  const durationSeconds = input.durationSeconds ?? 7200;
   return requestStsToken({
     secretId,
     secretKey,
     region,
-    endpoint: envConfigs.cos_sts_endpoint.trim() || 'sts.tencentcloudapi.com',
+    endpoint,
     sessionName: 'assignment-media-upload',
     policy: cosStsPolicy({ bucket: input.bucket, region, key: input.key }),
     durationSeconds,

@@ -3,7 +3,7 @@ import {
   type MediaJobStatus,
 } from '@/modules/media/policy';
 
-export const MEDIA_JOB_KINDS = ['transcode'] as const;
+export const MEDIA_JOB_KINDS = ['transcode', 'video-scan'] as const;
 export type MediaJobKind = (typeof MEDIA_JOB_KINDS)[number];
 
 export interface AdminMediaJobFilters {

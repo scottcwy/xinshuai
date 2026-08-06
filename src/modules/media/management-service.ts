@@ -52,6 +52,7 @@ import {
 import { assertMediaTitle } from '@/modules/media/validation';
 import { getUuid } from '@/lib/hash';
 
+import { cleanupExpiredDirectVideoUploads } from './direct-upload';
 import type { AdminMediaJobFilters } from './job-list-policy';
 
 type MediaManagementError = Error & { code: string };
@@ -371,7 +372,30 @@ export async function cleanupDeletedMediaAssets(input: {
     .where(isNotNull(mediaAsset.deletedAt))
     .orderBy(asc(mediaAsset.updatedAt), asc(mediaAsset.id))
     .limit(500);
+  const report = (error: unknown) => {
+    errors.push(error);
+    input.onError?.(error);
+  };
+  const directCleanup = await cleanupExpiredDirectVideoUploads({
+    scopeType: 'admin-media',
+    now,
+    objectStore: defaultMediaStorageCleanupStore,
+    onError: report,
+    audit: ({ tx, actorId, action, resourceId, after, now: auditNow }) =>
+      writeAuditLogInTransaction(tx, {
+        actorId,
+        action,
+        resourceType: 'media_asset',
+        resourceId,
+        before: null,
+        after,
+        createdAt: auditNow,
+      }),
+  });
+  const directlyDeletedAssetIds = new Set(directCleanup.deletedAssetIds);
+
   for (const asset of assets) {
+    if (directlyDeletedAssetIds.has(asset.id)) continue;
     try {
       await deleteMediaAssetStorage(asset);
       await db()
@@ -379,8 +403,7 @@ export async function cleanupDeletedMediaAssets(input: {
         .set({ manifestKey: null, updatedAt: now })
         .where(eq(mediaAsset.id, asset.id));
     } catch (error) {
-      errors.push(error);
-      input.onError?.(error);
+      report(error);
     }
   }
   return { errors };

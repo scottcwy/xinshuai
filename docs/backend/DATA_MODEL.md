@@ -75,7 +75,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：视频最多 5 个/
 - `submission.assignment_version_id` 固定提交实际对应的发布版本；`is_late` 在创建时根据 `due_at` 写入，之后不可变。
 - `submission.content_doc` 是提交正文真源（Tiptap JSON，与作业正文同一白名单），`content_html` 保留为服务端生成的兼容投影；`document_schema_version` 记录文档 schema 版本。
 - `assignment_version_attachment.type` 扩展为 `image|video|attachment`（从 `media_asset.kind` 派生，只有一个类型真源）；PDF 通过 `media_asset.mime_type` 区分，不再靠扩展名猜测。
-- `media_upload_session` 记录作业媒体直传会话（非视频 completed、视频 pending→completed/cancelled/failed/expired），包含服务端生成的 `source_key`、声明大小与作用域（`scope_type='assignment', scope_id=assignmentId`）；`upload_id` 列预留，当前取消分片由客户端 `cancelTask` + COS 生命周期规则兜底；过期会话与未绑定资产由清理任务处理。
+- `media_upload_session` 记录作业媒体直传会话（非视频 completed、视频 pending→completed/cancelled/failed/expired），包含服务端生成的 `source_key`、声明大小与作用域（`scope_type='assignment', scope_id=assignmentId`）；管理后台视频使用 `scope_type='admin-media', scope_id=assetId`。`upload_id` 列预留，当前取消分片由客户端 `cancelTask` + COS 生命周期规则兜底；过期会话与未绑定资产由清理任务处理。
 - `submission_review(submission_id, created_at, id)` 保留每次批改；当前批改是最新未失效记录。
 - `submission`、`submission_attachment` 和 `submission_review` 不级联删除；历史事实只能追加或由失效时间标记排除。
 - 创建 submission 时必须在同一事务中从 `content_doc` 提取媒体引用并校验 owner、未绑定状态、重复 ID、数量与大小（视频 5/500 MB/500 MB；图片、PDF、附件 5/50 MB/50 MB），写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
@@ -200,12 +200,13 @@ pending --cancel---> cancelled
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
 - `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
-- 对 `source_key` 属于 `media/source/{assetId}/...` 的课程转码视频，`ready` 是对象状态不变量：远端 manifest 必须可读取，源对象、`manifest_key` 指向的对象和 manifest 引用的全部 HLS 分片都必须存在且可确认。HLS generation 包含 `jobId + attempt`，使租约接管前后的产物与补偿清理互不覆盖，并可追溯到任务历史；读取兼容历史确定性路径。检查失败时 `manifest_key` 清空，资产保持 `processing` 或进入 `failed`，`error_code/error_message` 与对应 `media_job` 历史同时保留。
+- 对 `source_key` 属于 `media/source/{assetId}/...` 的课程转码视频，`ready` 是对象状态不变量：远端 manifest 必须可读取，源对象、`manifest_key` 指向的对象和 manifest 引用的全部 HLS 分片都必须存在且可确认。HLS generation 包含 `jobId + attempt`，使租约接管前后的产物与补偿清理互不覆盖，并可追溯到任务历史；读取兼容历史确定性路径。检查失败时 `manifest_key` 清空，资产保持 `processing` 或进入 `failed`，`error_code/error_message` 与对应 `media_job` 历史同时保留。新管理视频 confirm 先保持 `processing`，由 `transcode` 任务完成 HLS 后才成为 `ready`。
 - `media_job` 是追加历史；自动重试沿用同一任务的 attempts，人工重试追加新的 `pending` 任务，不覆盖失败任务。任务耗尽时资产保持 `failed` 并追加 `media_failure` 告警。
-- `assignment-media/{userId}/{assetId}/...` 是作业视频原文件直传命名空间，不进入课程 HLS Worker；其 `ready` 语义仍由作业上传确认流程负责，不能被课程 HLS reconciliation 改写。
+- `assignment-media/{userId}/{assetId}/...` 是作业视频原文件直传命名空间；confirm 只创建 `video-scan` 任务并保持资产 `processing`，Worker 完成安全扫描和 FFprobe 后才写 `ready`，不能被课程 HLS reconciliation 改写。
 - `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
 - 遗留附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`，具有 `pending_expires_at` 但没有 assignment scope，因此不能绑定作业提交。可提交媒体使用 `assignment-media/{userId}/{assetId}/original.{ext}`，由 `media_upload_session(scope_type='assignment', scope_id=assignmentId)` 记录归属；创建 submission 时在同一事务认领资产、写 `submission_attachment` 并清空 pending TTL，不移动对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
+- confirm 在同一事务锁定上传会话和资产，先复用该资产已有的 pending/running job，再创建唯一初始 job；重复 confirm 不重复创建任务。`media_job` 仍保留追加历史语义以支持人工重试，因此不增加破坏重试历史的全局唯一约束。
 - `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert。目标监控根据 `last_seen_at` 判定超过 2 分钟无心跳，但仓库当前只写入心跳，stale 检测、告警和通知尚未接线。
 - 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持内部运维分析；30 分钟周期调用由外部 scheduler 负责。
 - `audit_log(resource_type, resource_id, created_at)` 和 `audit_log(actor_id, created_at)` 支持追溯。

@@ -6,7 +6,7 @@
 - 入口元数据字段、`media_upload_request` 幂等记录、PostgreSQL 上传槽位租约、Worker 心跳和容量快照表已实现并通过迁移/契约检查；附件 Key 已固定为 `attachments/{userId}/{assetId}/original.{ext}`。
 - 媒体 service 会校验 `source_key` 与 `bucket_class` 的命名空间一致；任务进入 `running` 必须持有未过期租约，离开 `running` 必须清理租约，自动重试最多三次。
 - 课程转码视频的 source Key 保持确定性；每次 Worker 尝试使用 `media/hls/{assetId}/job-{jobId}/attempt-{attempt}/...` 隔离产物，旧 Worker 只能补偿清理自己的 generation。Worker GET 远端 manifest，并 HEAD 确认 source、manifest 和其引用的全部分片后才进入 `ready`；检查失败保留资产错误原因和 `media_job` 历史，不写入 `ready`。读取仍兼容历史 `media/hls/{assetId}/index.m3u8`。
-- 管理图片、视频上传和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权和附件下载授权已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实对象存储、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。管理媒体 DELETE 同步清理对象，Worker 每日重试软删除资产的失败清理，并清理过期作业上传会话。未绑定通用附件清理、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环。字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
+- 管理图片、视频直传授权和学员附件上传，以及独立 Media Worker、媒体管理、HLS 播放授权和附件下载授权已为 `FROZEN / IMPLEMENTED`，但仍需在配置真实对象存储、ClamAV 和 FFmpeg 的联调环境执行 HTTP/Worker Smoke。管理媒体 DELETE 同步清理对象，Worker 每日重试软删除资产的失败清理，并清理过期作业上传会话。未绑定通用附件清理、stale processing 告警和 Worker 心跳告警尚未形成生产调度闭环。字段和错误码以 `API.md` 为唯一权威，本文只描述处理与运行语义。
 - Submission 绑定时清除 `media_asset.pendingExpiresAt`，并在同一事务内完成附件数量、总大小和重复 ID 校验；该生命周期已实现并有后端回归测试。
 
 ## V1 目标
@@ -19,7 +19,7 @@ frozen spec §8-§10/§13-§14 的作业媒体语义：
 
 - 每个后台 Assignment Version 或每次学员 Submission：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB，仅接受 MP4/WebM；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB，仅接受 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV，明确禁止 ZIP/RAR 等压缩包。MIME、真实文件签名与扩展名必须匹配（例如 `video/mp4` 只接受 `.mp4`，`text/plain` 只接受 `.txt`）；历史内容超过新限制时保持只读可访问，再次保存/提交必须满足当前限制。
 - 图片、PDF、附件继续走 Node 流式上传（`multipart/form-data`，ClamAV + 真实 MIME 校验，服务端决定 Bucket 与 Key），返回 `assetId` 而非永久 URL。
-- 视频严格走腾讯 COS 分片直传：授权接口先校验 `COS_BUCKET/COS_REGION`、私有 Bucket 一致性并签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），STS 成功后才写入 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回可恢复的 `503 COS_STS_UNAVAILABLE`，不留下持久化预留状态。浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件、不接入转码；确认接口对预期 Key 执行 HEAD，核对对象存在、大小与 Content-Type 后才把资产置为 `ready`。HEAD 失败、大小或 MIME 不匹配时会话和资产同步进入失败状态，资产清除 `manifestKey` 并软删除，不能显示为成功。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
+- 视频严格走腾讯 COS 分片直传：授权接口先校验 `COS_BUCKET/COS_REGION`、私有 Bucket 一致性并签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），STS 成功后才写入 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回可恢复的 `503 COS_STS_UNAVAILABLE`，不创建视频资产或会话。浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件。confirm 只根据数据库 `source_key` 执行 HEAD，核对对象存在、大小与 Content-Type 后写入 `session=completed`、保持 `asset=processing` 并创建唯一 `media_job=pending`；重复 confirm 返回既有资产和任务，不重复创建。作业任务 kind 为 `video-scan`，管理媒体任务 kind 为 `transcode`；ready 只能由 Worker 处理完成后写入。HEAD 失败、大小或 MIME 不匹配时会话和资产同步进入失败状态，资产清除 `manifestKey` 并软删除，不能显示为成功。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
 - 作业媒体对象 Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`，由服务端生成并绑定上传者与资产 ID，不可覆盖、不可目录穿越、不可跨用户伪造。
 - 媒体引用以 `media_asset` 为真源；正文只保存 `assetId` 与展示属性。草稿、发布版本、历史版本与 Submission 引用的资产不可删除（删除返回 `409 RESOURCE_IN_USE`）；移除编辑器节点只影响下一次保存产生的新版本。
 - 私有资产读取一律使用短期签名 URL（默认 10 分钟），播放用原生 `<video controls playsInline preload="metadata">`，播放失败保留下载兜底。
@@ -27,31 +27,29 @@ frozen spec §8-§10/§13-§14 的作业媒体语义：
 ## 处理链路
 
 ```text
-Dashboard upload
-  -> API streams to temporary file
-  -> compute SHA-256 while streaming
-  -> MIME / ClamAV / FFprobe validation
-  -> upload source to private-business bucket
-  -> create media_asset(processing)
-  -> create media_job(pending)
+Direct video upload
+  -> API authorize (JSON)
+  -> browser multipart upload to COS
+  -> API confirm -> HEAD database source_key
+  -> media_asset(processing) + media_job(pending)
 
 Media Worker
   -> lease one PostgreSQL job
   -> download source
-  -> FFmpeg single-rendition HLS
-  -> upload manifest and segments
-  -> HEAD source, manifest, and every manifest-referenced segment
+  -> video-scan: local security scan + FFprobe
+  -> transcode: FFprobe + FFmpeg single-rendition HLS
+  -> upload and verify required output
   -> media_asset(ready), media_job(succeeded)
   -> delete temporary files
 ```
 
 当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，FFmpeg 最长运行两小时；转码、manifest、分片或对象确认失败时，资产保持 `processing` 以等待自动重试并保留错误原因，耗尽三次后置为 `failed` 并创建 `media_failure` 告警。HLS 源文件下载、产物上传、对象确认和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。
 
-图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频上传请求不等待 FFmpeg。所有文件必须流式落盘，禁止把大文件完整读入内存。
+图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频 authorize/confirm 请求只处理小 JSON，不等待 Worker。所有旧 multipart 图片和附件必须流式落盘，禁止把大文件完整读入内存。
 
-图片、视频和附件均使用 `multipart/form-data`。管理端只提交 `file, kind, title`，学员附件只提交 `file`；服务端决定 Bucket 和对象 Key。ClamAV 不可用、超时或报错时统一失败关闭，清理临时文件且不产生可用资产。
+旧图片、普通附件和迁移期兼容视频入口使用 `multipart/form-data`；新视频路径不解析 multipart body。管理端旧路径只提交 `file, kind, title`，学员附件只提交 `file`；服务端决定 Bucket 和对象 Key。ClamAV 不可用、超时或报错时统一失败关闭，清理临时文件且不产生可用资产。
 
-管理图片、视频和学员附件上传强制使用 `Idempotency-Key`，按用户和 endpoint 保留 24 小时；流式 SHA-256 与元数据共同形成 request hash。V1 全局视频上传并发为 1，图片和附件合计并发为 4，使用 PostgreSQL 到期租约。视频要求 `Content-Length`，临时卷可用空间必须大于请求体加 8 GB，部署临时卷不得小于 20 GB。当前已实现的图片和附件入口在 PUT 失败时也会按确定性 Key 尝试补偿删除 R2 对象。
+管理图片、视频 authorize 和学员作业视频 authorize 可用 `Idempotency-Key`，管理视频请求体也支持 `idempotencyKey`；按 actor 和 endpoint 保留 24 小时，重放不重复创建资产/会话。流式 SHA-256 与元数据共同形成旧 multipart request hash。V1 全局旧 multipart 视频上传并发为 1，图片和附件合计并发为 4，使用 PostgreSQL 到期租约。新视频请求不受应用临时卷和视频 multipart 超时影响。当前已实现的图片和附件入口在 PUT 失败时也会按确定性 Key 尝试补偿删除 R2 对象。
 
 ## R2 隔离
 

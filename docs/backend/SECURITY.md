@@ -52,14 +52,14 @@
 ## 上传校验
 
 1. 校验身份、对象权限和频率。
-2. 占用 PostgreSQL 上传租约和幂等键；大视频不得通过 `request.formData()` 整体读入内存。
-3. 流式写入随机临时文件并同步计算 SHA-256；视频先校验 Content-Length 和临时卷安全余量。
-4. 检查声明扩展名和大小。
-5. 通过文件头检查真实 MIME。
-6. 使用 ClamAV 扫描；不可用、超时或扫描错误时失败关闭，不写 R2 或可用资产。
-7. 视频使用 FFprobe 验证视频流、时长和容器。
-8. 服务端按业务用途选择公开或私有业务 Bucket，客户端不得指定 Bucket 或对象 Key。
-9. 上传完成或失败后删除临时文件；R2 成功而数据库失败时通过确定性 Key 补偿清理。
+2. 新视频只处理小 JSON：服务端生成 Object Key、校验业务作用域并占用 PostgreSQL 幂等记录；应用不得解析新视频 multipart body。
+3. 新视频 authorize 先校验 `video/mp4`/`video/webm`、扩展名、声明大小和配额，再校验 `COS_BUCKET == R2_PRIVATE_BUCKET`、region 一致性，最后签发只绑定单 Bucket + 单 Object Key 的短期 STS。
+4. 浏览器直接完成 COS Multipart Upload；confirm 只读取数据库中的 `media_upload_session.sourceKey` 执行 HEAD，校验存在、大小和 Content-Type，不能信任客户端提交的 Key。
+5. confirm 成功只写 `session=completed`、`asset=processing` 和唯一 `media_job=pending`；作业任务为 `video-scan`，后台视频任务为 `transcode`，ready 只能由 Worker 写入。
+6. 图片、普通附件和迁移期兼容视频继续使用既有 Node 流式临时文件、真实 MIME、ClamAV/FFprobe 与 R2 写入链路；新视频不走这条路径。
+7. 视频 Worker 从 COS 下载到受容量限制的临时文件后执行本地扫描和视频检查；ClamAV 不可用、超时或扫描错误时必须失败关闭，`EPIPE`、连接关闭、大小限制、COS 403 和网络异常必须转换为稳定业务错误码，不能以未处理异常暴露为 502/503。
+8. 服务端始终按业务用途选择 Bucket；客户端不得指定 Bucket、Key、权限或 backup Bucket。
+9. 上传、确认、取消或数据库写入失败后执行幂等补偿清理；对象删除失败不得回滚已落库的终态，必须由清理任务重试并可观测。
 
 默认上限：图片 10 MB、作业附件 50 MB、课程视频 4 GB；作业媒体（Assignment Media）单独执行 frozen 上限（视频 5 个/单个 500 MB/合计 500 MB；图片、PDF、附件 5 个/单个 50 MB/合计 50 MB）。V1 不允许 SVG。
 
@@ -101,10 +101,12 @@
 
 ## 作业媒体安全（Assignment Media）
 
-- 视频直传使用腾讯 COS 分片直传：授权接口签发短期、最小权限 STS 临时凭据，只允许指定 Bucket、指定服务端 Key（或严格前缀）、必要上传动作（Put/Initiate/List/UploadPart/Complete/Abort），默认 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；永久 SecretId/SecretKey 只在服务端 TC3 签名中使用，不得出现在客户端、响应、日志或错误信息。
+- 视频直传使用腾讯 COS 分片直传：授权接口签发短期、最小权限 STS 临时凭据，只允许指定 Bucket、指定服务端 Key（或严格前缀）、必要上传动作（Put/Initiate/List/UploadPart/Complete/Abort），默认 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET` 且 `COS_REGION === R2_PRIVATE_REGION`（上传与确认/签名共用同一私有 Bucket）；永久 SecretId/SecretKey 只在服务端 TC3 签名中使用，不得出现在客户端、响应、日志或错误信息。
 - 依赖说明：`cos-js-sdk-v5@1.10.1` 发布产物内嵌 `fast-xml-parser@4.5.0`；`pnpm.overrides` 将其在依赖树中固定为 5.10.1，仅清除依赖树中的 4.5.0（audit 不再报），不改变 COS 运行时 bundle 行为。COS 解析对象为腾讯云可信响应，残余风险低；上游发布新版本后应升级并移除 override。
-- 客户端不能通过修改 Key、assetId、MIME、大小或 owner 绑定他人资源：对象 Key 由服务端生成并绑定上传者与资产 ID；保存/提交前服务端确认每个资产存在、`ready`、未删除、类型匹配且可被当前业务主体引用（学员只允许本人资产，发布端允许本人或媒体库资产）。
+- 客户端不能通过修改 Key、assetId、MIME、大小或 owner 绑定他人资源：对象 Key 由服务端生成并绑定上传者与资产 ID；作业会话绑定 `actorId + assignmentId`，后台会话固定绑定 `scopeType=admin-media + scopeId=assetId`。confirm/cancel 只允许会话创建者操作；跨用户操作必须同时通过业务作用域和 `media.write` 管理权限。保存/提交前服务端确认每个资产存在、`ready`、未删除、类型匹配且可被当前业务主体引用（学员只允许本人资产，发布端允许本人或媒体库资产）。
 - 非视频上传的 Node 流式校验（真实 MIME、ClamAV、扩展名、大小）与视频完成确认的 HEAD 核对（存在、大小、Content-Type）都不可由前端限制替代；前端限制只是体验优化。
+- 直传错误只使用稳定错误码：`COS_STS_UNAVAILABLE`、`COS_UPLOAD_FORBIDDEN`、`MEDIA_UPLOAD_SESSION_INVALID`、`MEDIA_UPLOAD_SESSION_EXPIRED`、`MEDIA_UPLOAD_CONFIRM_MISMATCH`、`MEDIA_STORAGE_UNAVAILABLE`、`MEDIA_SCAN_UNAVAILABLE`、`MEDIA_INFECTED`、`MEDIA_FFPROBE_UNAVAILABLE`、`MEDIA_VIDEO_STREAM_MISSING`、`MEDIA_DISK_SPACE_UNAVAILABLE`、`MEDIA_UPLOAD_BUSY`、`IDEMPOTENCY_CONFLICT` 和 `FORBIDDEN`。Provider 错误消息、长期凭据、临时 Secret、COS Token、签名 URL 和视频内容不得进入响应或日志。
+- cancel 和过期清理将 pending 会话置为 `cancelled` 或 `expired`，预留资产软删除并尽力删除源对象；对象清理失败不能使数据库状态回滚，必须由清理任务重试并产生可观测记录。
 - 私有资源签名 URL 默认 10 分钟，播放/下载按需重新授权；临时 URL 不写入数据库、正文、日志或错误上报。新内容路径不使用未清洗的 `dangerouslySetInnerHTML`；表格与资产节点的可编辑属性经服务端白名单规范化。
 - 上传、确认、取消、保存、发布、批改与媒体删除写审计，审计不复制文件内容或临时 URL。
 - 被草稿、发布版本、历史版本或 Submission 引用的资产不得删除（`409 RESOURCE_IN_USE`）；COS 未完成分片由生命周期规则清理，未绑定资产由应用清理任务幂等清理并产生可观测失败。

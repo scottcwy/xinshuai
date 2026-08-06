@@ -37,6 +37,12 @@ export type R2ObjectDownloadInput = {
 
 export type R2ObjectHeadInput = Pick<R2ObjectInput, 'bucketClass' | 'key'>;
 
+export type R2ObjectHead = {
+  exists: boolean;
+  sizeBytes: number | null;
+  contentType: string | null;
+};
+
 export type R2SignedGetInput = {
   bucketClass: R2BucketClass;
   key: string;
@@ -56,6 +62,7 @@ export type R2ObjectStore = {
     input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
   ): Promise<void>;
   headObject(input: R2ObjectHeadInput): Promise<boolean>;
+  headObjectMetadata?(input: R2ObjectHeadInput): Promise<R2ObjectHead>;
   readObjectText(
     input: Pick<R2ObjectInput, 'bucketClass' | 'key'>
   ): Promise<string>;
@@ -149,6 +156,38 @@ export async function listR2ObjectKeys(
   return result.objects.map((object) => object.key);
 }
 
+export async function headR2Object(
+  input: R2ObjectHeadInput
+): Promise<R2ObjectHead> {
+  const { url } = objectUrl(input.bucketClass, input.key);
+  const client = await clientFor(input.bucketClass);
+  let response: Response;
+  try {
+    response = await client.fetch(new Request(url, { method: 'HEAD' }));
+  } catch {
+    throw r2Error('R2 对象确认服务暂不可用');
+  }
+  if (response.status === 404) {
+    return { exists: false, sizeBytes: null, contentType: null };
+  }
+  if (response.status === 403) {
+    throw r2Error('COS 对象访问被拒绝', 'COS_UPLOAD_FORBIDDEN');
+  }
+  if (!response.ok) {
+    throw r2Error(`R2 对象确认失败（${response.status}）`);
+  }
+  const sizeRaw = response.headers.get('content-length');
+  const sizeBytes = sizeRaw === null ? null : Number(sizeRaw);
+  return {
+    exists: true,
+    sizeBytes:
+      sizeBytes !== null && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0
+        ? sizeBytes
+        : null,
+    contentType: response.headers.get('content-type'),
+  };
+}
+
 export const r2ObjectStore: R2ObjectStore = {
   async putObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
@@ -161,14 +200,22 @@ export const r2ObjectStore: R2ObjectStore = {
       // Supplying this header lets aws4fetch sign without cloning the stream.
       'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
     });
-    const response = await client.fetch(
-      new Request(url, {
-        method: 'PUT',
-        headers,
-        body: createReadStream(input.filePath) as unknown as BodyInit,
-        duplex: 'half',
-      } as RequestInit & { duplex: 'half' })
-    );
+    let response: Response;
+    try {
+      response = await client.fetch(
+        new Request(url, {
+          method: 'PUT',
+          headers,
+          body: createReadStream(input.filePath) as unknown as BodyInit,
+          duplex: 'half',
+        } as RequestInit & { duplex: 'half' })
+      );
+    } catch {
+      throw r2Error('R2 上传服务暂不可用');
+    }
+    if (response.status === 403) {
+      throw r2Error('COS 对象访问被拒绝', 'COS_UPLOAD_FORBIDDEN');
+    }
     if (!response.ok) {
       throw r2Error(`R2 上传失败（${response.status}）`);
     }
@@ -177,21 +224,26 @@ export const r2ObjectStore: R2ObjectStore = {
   async deleteObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
     const client = await clientFor(input.bucketClass);
-    const response = await client.fetch(new Request(url, { method: 'DELETE' }));
+    let response: Response;
+    try {
+      response = await client.fetch(new Request(url, { method: 'DELETE' }));
+    } catch {
+      throw r2Error('R2 删除服务暂不可用');
+    }
+    if (response.status === 403) {
+      throw r2Error('COS 对象访问被拒绝', 'COS_UPLOAD_FORBIDDEN');
+    }
     if (!response.ok && response.status !== 404) {
       throw r2Error(`R2 删除失败（${response.status}）`);
     }
   },
 
   async headObject(input) {
-    const { url } = objectUrl(input.bucketClass, input.key);
-    const client = await clientFor(input.bucketClass);
-    const response = await client.fetch(new Request(url, { method: 'HEAD' }));
-    if (response.status === 404) return false;
-    if (!response.ok) {
-      throw r2Error(`R2 对象确认失败（${response.status}）`);
-    }
-    return true;
+    return (await headR2Object(input)).exists;
+  },
+
+  async headObjectMetadata(input) {
+    return headR2Object(input);
   },
 
   readObjectText(input) {

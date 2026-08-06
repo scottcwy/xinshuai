@@ -219,35 +219,45 @@ test('prodlike compose passes COS configuration without embedded credentials', a
 });
 
 test('video authorization obtains COS credentials before creating DB state', async () => {
-  const source = await read('src/modules/media/assignment-upload.ts');
-  const credentialIssue = source.indexOf(
-    'const issued = await issueCosUploadCredentials'
+  const [source, direct] = await Promise.all([
+    read('src/modules/media/assignment-upload.ts'),
+    read('src/modules/media/direct-upload.ts'),
+  ]);
+  const authorize = source.slice(
+    source.indexOf('export async function authorizeAssignmentVideoUpload')
   );
-  const transaction = source.indexOf(
-    'const sessionId = await db().transaction'
+  const credentialIssue = source.indexOf('authorizeDirectVideoUpload');
+  const grant = direct.indexOf(
+    'grant = await (input.createGrant || defaultCosGrant)'
   );
-  assert.ok(credentialIssue >= 0, 'authorization must issue credentials');
+  const assetTransaction = direct.indexOf(
+    'const result = await db().transaction'
+  );
+  assert.ok(credentialIssue >= 0, 'assignment must use shared direct service');
+  assert.match(direct, /issueCosUploadCredentials/);
   assert.ok(
-    transaction >= 0,
+    assetTransaction >= 0,
     'authorization must create state transactionally'
   );
   assert.ok(
-    credentialIssue < transaction,
+    grant >= 0 && grant < assetTransaction,
     'failed COS/STS authorization must not leave an asset or session behind'
   );
+  assert.match(authorize, /authorizeDirectVideoUpload/);
 });
 
-test('video authorization has an explicit local MinIO provider branch', async () => {
+test('assignment video authorization uses the shared COS provider', async () => {
   const source = await read('src/modules/media/assignment-upload.ts');
   const authorize = source.slice(
     source.indexOf('export async function authorizeAssignmentVideoUpload'),
     source.indexOf('export type HeadObjectResult')
   );
-  assert.match(authorize, /envConfigs\.assignment_video_upload_provider/);
-  assert.match(authorize, /createMinioUploadAuthorization/);
-  assert.match(authorize, /provider === 'minio'/);
-  assert.match(authorize, /uploadUrl/);
-  assert.match(authorize, /issueCosUploadCredentials/);
+  assert.match(authorize, /authorizeDirectVideoUpload/);
+  assert.doesNotMatch(
+    authorize,
+    /Minio|MinIO|assignment_video_upload_provider/
+  );
+  assert.match(authorize, /directVideoObjectKey\('assignment'/);
 });
 
 test('video confirmation fails closed when object Content-Type is missing or mismatched', async () => {
@@ -270,20 +280,19 @@ test('video confirmation fails closed when object Content-Type is missing or mis
           ...base,
           head: { exists: true, sizeBytes: 100, contentType },
         }),
-      (error) => error.code === 'ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH'
+      (error) => error.code === 'MEDIA_UPLOAD_CONFIRM_MISMATCH'
     );
   }
 });
 
 test('assignment quotas and terminal sessions are assignment-scoped and cleanup-safe', async () => {
-  const source = await read('src/modules/media/assignment-upload.ts');
+  const [source, direct] = await Promise.all([
+    read('src/modules/media/assignment-upload.ts'),
+    read('src/modules/media/direct-upload.ts'),
+  ]);
   const quota = source.slice(
     source.indexOf('async function countScopeUnboundAssets'),
     source.indexOf('async function assertAssignmentActive')
-  );
-  const sessionGuard = source.slice(
-    source.indexOf('function isAssignmentVideoSession'),
-    source.indexOf('async function loadUploadSession')
   );
   const confirm = source.slice(
     source.indexOf('export async function confirmAssignmentVideoUpload'),
@@ -299,10 +308,17 @@ test('assignment quotas and terminal sessions are assignment-scoped and cleanup-
 
   assert.match(quota, /mediaUploadSession\.scopeId, input\.assignmentId/);
   assert.match(quota, /excludeAssetId/);
-  assert.match(sessionGuard, /session\.kind === 'video'/);
-  assert.match(confirm, /asset\.status !== 'ready'/);
-  assert.match(cancel, /const \[updated\]/);
-  assert.match(cancel, /deleteObject/);
+  const directConfirm = direct.slice(
+    direct.indexOf('export async function confirmDirectVideoUpload'),
+    direct.indexOf('export type CancelDirectVideoUploadInput')
+  );
+
+  assert.match(source, /authorizeDirectVideoUpload/);
+  assert.match(directConfirm, /session\.kind !== 'video'/);
+  assert.match(directConfirm, /status: 'processing'/);
+  assert.match(confirm, /jobKind: 'video-scan'/);
+  assert.match(cancel, /cancelDirectVideoUpload/);
+  assert.match(direct, /deleteObject/);
   for (const status of ["'failed'", "'expired'", "'cancelled'"]) {
     assert.match(cleanup, new RegExp(status));
   }

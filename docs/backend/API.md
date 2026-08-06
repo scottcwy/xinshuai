@@ -788,7 +788,8 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 作业媒体分两类通道（frozen spec §9/§10）：
 
 - 非视频（图片、PDF、普通附件）：浏览器 `multipart/form-data` 上传到 `POST /api/admin/courses/:courseId/assignments/:assignmentId/media`（管理端，需要 `assignments.write` + 课程对象权限）或 `POST /api/me/assignments/:assignmentId/media`（学员端，需要已发布作业、有效资格且未到开放时间）。服务端流式落盘校验真实 MIME、ClamAV、扩展名与大小，写入 `media_asset`（`private-business`，Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`），创建 `media_upload_session(completed)` 并返回 `{ asset: { id, kind, originalName, mimeType, sizeBytes, status } }`。客户端只有在 `kind`、`mimeType` 与 `status=ready` 一致时才将上传项标记为成功。
-- 视频（MP4/WebM）：严格走 COS 分片直传，Node 不接收视频字节、不保存视频临时文件。流程：`POST …/media/video/authorize`（请求体 `{ filename, mimeType, sizeBytes }`）→ 服务端校验登录、业务权限、扩展名/MIME/声明大小与业务归属、`COS_BUCKET/COS_REGION` 及私有 Bucket 一致性，先签发仅绑定该 Bucket + 该 Key 的短期 STS 临时凭据（默认 2 小时，不暴露永久 SecretId/SecretKey），STS 成功后才创建 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回 `503 COS_STS_UNAVAILABLE`，不写入上传会话或资产。授权时服务端断言 `COS_BUCKET === R2_PRIVATE_BUCKET`（上传与确认/签名共用同一私有 Bucket）；浏览器用腾讯 COS 官方 SDK 分片上传（建议 8 MB 分片、并发 3，SDK 可刷新凭据）；上传完成 `POST …/media/video/confirm`（`{ sessionId }`）→ 服务端对预期 Key 执行 HEAD，核对存在、大小与 Content-Type 后把资产置为 `ready`、会话置为 `completed`；HEAD、大小或 MIME 不匹配时会话置为 `failed/expired`，资产置为 `failed` 并软删除，不能返回成功。失败或取消 `POST …/media/video/cancel`（`{ sessionId, reason? }`）会终止会话、软删除预留资产并尝试删除 COS 源对象，删除失败由 Worker 每日清理重试。授权、确认、取消都写审计，审计不含文件内容或临时 URL。
+- 视频（MP4/WebM）：严格走 COS 分片直传，Node 不接收视频字节、不保存视频临时文件。作业端使用 `POST …/media/video/authorize`（请求体 `{ filename, mimeType, sizeBytes }`），管理媒体使用 `POST /api/admin/media-assets/video/authorize`（请求体 `{ filename, mimeType, sizeBytes, title, idempotencyKey }`，幂等键也接受 `Idempotency-Key` header）；服务端校验登录、业务权限、扩展名/MIME/声明大小、业务作用域和配额，生成固定 Key，并校验 `COS_BUCKET === R2_PRIVATE_BUCKET` 与 region 一致后签发只绑定单 Bucket + 单 Object Key 的短期 STS。STS 成功后才创建 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回 `503 COS_STS_UNAVAILABLE`，不创建资产或会话。响应包含 `{ sessionId, assetId, key, bucket, region, credentials, expiresAt }`，永久 SecretId/SecretKey 永不出现在响应、日志或浏览器。
+- 浏览器用腾讯 COS 官方 SDK 分片上传（建议 8 MB 分片、并发 3）；上传完成调用 `POST …/media/video/confirm` 或 `POST /api/admin/media-assets/video/confirm`（`{ sessionId }`），服务端只使用数据库中的 `sourceKey` 执行 HEAD，核对存在、大小与 Content-Type，成功后写 `session=completed`、`asset=processing`、唯一 `media_job=pending`。confirm 重放返回同一资产和任务，不重复创建 job；资产只有 Worker 完成安全扫描及必要处理后才能变为 `ready`。HEAD、大小或 MIME 不匹配时会话置为 `failed`，资产置为 `failed` 并软删除。失败或取消调用对应 `POST …/media/video/cancel`（`{ sessionId, reason? }`），更新会话、软删除预留资产并尽力删除 COS 源对象；删除失败由清理任务重试。授权、确认、取消都写审计，审计不含文件内容、Key 以外的临时凭据或临时 URL。
 - 同一作业作用域上传额度：视频与图片/附件各最多 5 个在途/已完成会话；最终数量与大小在保存/提交时从正文引用再次校验。
 
 媒体读取：`POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/access`（`assignments.read` + 课程对象权限）与 `POST /api/me/assignments/:assignmentId/media/:assetId/access`（学员本人资格 + 发布版本/本人提交引用）返回 `{ url, disposition, expiresAt, mimeType, kind }`，签名 URL 默认 10 分钟、可请求 `{ disposition: "download" }`；不写入数据库、日志或正文。批改页与学员提交页的内嵌播放使用原生 `<video controls playsInline preload="metadata">` + 短期 inline URL；播放失败保留下载兜底，不接入转码。
@@ -853,6 +854,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 - `image` 只允许 JPEG、PNG、GIF、WebP，最大 10 MB，服务端固定写入 `public-assets`。扫描和 R2 写入成功后同步成为 `ready`，返回 HTTP `201`。
 - `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。每次 Worker 尝试写入包含 `jobId + attempt` 的独立 HLS generation；只有 GET 远端 manifest 并确认源对象、manifest 和其引用的全部分片后才转为 `ready`。
+- 管理媒体新视频必须使用上方 `/api/admin/media-assets/video/*` JSON 直传接口；旧 `POST /api/admin/media-assets` multipart 视频入口仅作为迁移期兼容面，不能作为新客户端路径，稳定后按发布计划禁用。新直传路径不解析视频 multipart body。
 - 所有文件流式写入临时文件并同步计算 SHA-256，禁止完整读入内存。ClamAV 不可用或超时统一 fail closed，不上传 R2、不创建可用资产。
 - V1 全局最多同时接收 1 个视频上传，图片和附件合计最多 4 个；槽位使用 PostgreSQL 带过期时间的租约。超限返回 `429 MEDIA_UPLOAD_BUSY` 和 `Retry-After`。
 - 视频开始接收前必须确认临时卷可用空间不少于请求体大小加 8 GB；不足返回 `503 MEDIA_TEMP_STORAGE_UNAVAILABLE`。
@@ -906,7 +908,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `GET /api/admin/media-assets/:assetId` 使用相同对象级权限。课程转码视频在返回详情前会重新确认真实 HLS 对象；确认对象缺失或 manifest 非法时返回 `status=failed`、错误原因和可重试任务历史，不继续返回 `ready`。临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE`，不把资产误降为 `failed`。`PATCH` 需要 `media.write` 和同源 Origin，请求体只接受 `{ title }`；教师只能修改自己创建的资产。DELETE 需要 `media.write`，教师只能删除自己创建的资产；任何课程小节、案例、站点内容、团队、品牌、社交账号或 submission attachment 正在引用时返回 `409 RESOURCE_IN_USE`，processing 或有 active job 时返回 `409 MEDIA_ASSET_BUSY`，并发状态变化返回 `409 MEDIA_STATE_CONFLICT`。删除与重试先锁定同一资产行，软删除资产不得留下 active job。无引用时先软删除并写 `media.asset_deleted` 审计，再同步删除 source 与该资产完整 HLS 前缀；对象清理失败返回 `503 MEDIA_STORAGE_CLEANUP_FAILED` 并写 critical 告警，重复 DELETE 会幂等重试，Worker 也会每日重试软删除资产的对象清理。
 
-`GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
+`GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode|video-scan, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
 
 `GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing、清空旧 `manifest_key` 并创建新的 pending replacement job，不覆盖旧 job。旧 generation 由原 job 历史和路径可追踪，资产删除时按完整 HLS 前缀清理。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计，快速重复请求不会创建重复任务。
 
@@ -939,15 +941,14 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ### 上传和播放错误
 
-- `400`：`MEDIA_KIND_INVALID, MEDIA_TITLE_INVALID, MEDIA_MIME_MISMATCH, MEDIA_MIME_UNKNOWN, MEDIA_VIDEO_STREAM_MISSING, MEDIA_DURATION_INVALID, PLAYBACK_TOKEN_INVALID, ASSIGNMENT_MEDIA_INVALID, ASSIGNMENT_MEDIA_LIMIT, ASSIGNMENT_UPLOAD_SESSION_INVALID`。
-- `403`：`ASSIGNMENT_MEDIA_FORBIDDEN`。
-- `409`：`ASSIGNMENT_MEDIA_NOT_READY, ASSIGNMENT_UPLOAD_SESSION_EXPIRED, ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH`。
+- `400`：`MEDIA_KIND_INVALID, MEDIA_TITLE_INVALID, MEDIA_MIME_MISMATCH, MEDIA_MIME_UNKNOWN, MEDIA_VIDEO_STREAM_MISSING, MEDIA_DURATION_INVALID, PLAYBACK_TOKEN_INVALID, ASSIGNMENT_MEDIA_INVALID, ASSIGNMENT_MEDIA_LIMIT, ASSIGNMENT_UPLOAD_SESSION_INVALID, MEDIA_UPLOAD_SESSION_INVALID`。
+- `403`：`FORBIDDEN, ASSIGNMENT_MEDIA_FORBIDDEN, COS_UPLOAD_FORBIDDEN`。
+- `409`：`ASSIGNMENT_MEDIA_NOT_READY, ASSIGNMENT_UPLOAD_SESSION_EXPIRED, ASSIGNMENT_UPLOAD_CONFIRM_MISMATCH, MEDIA_UPLOAD_SESSION_EXPIRED, MEDIA_UPLOAD_CONFIRM_MISMATCH, IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
 - `413`：`MEDIA_SIZE_LIMIT`。
-- `422`：`MEDIA_MALWARE_DETECTED`。
+- `422`：`MEDIA_MALWARE_DETECTED, MEDIA_INFECTED`。
 - `429`：`MEDIA_UPLOAD_BUSY, ATTACHMENT_RATE_LIMITED`。
-- `500`：`ASSIGNMENT_UPLOAD_SESSION_CREATE_FAILED`。
-- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_STORAGE_CLEANUP_FAILED, MEDIA_FFPROBE_UNAVAILABLE, COS_STS_UNAVAILABLE`。
-- `409`：`IDEMPOTENCY_CONFLICT, MEDIA_UPLOAD_IN_PROGRESS, MEDIA_NOT_READY, MEDIA_ASSET_BUSY, MEDIA_JOB_STATE_CONFLICT, MEDIA_STATE_CONFLICT, RESOURCE_IN_USE, ATTACHMENT_PENDING_LIMIT`。
+- `500`：`ASSIGNMENT_UPLOAD_SESSION_CREATE_FAILED, MEDIA_UPLOAD_SESSION_CREATE_FAILED, MEDIA_JOB_CREATE_FAILED`。
+- `503`：`MEDIA_SCAN_UNAVAILABLE, MEDIA_TEMP_STORAGE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE, MEDIA_STORAGE_CLEANUP_FAILED, MEDIA_FFPROBE_UNAVAILABLE, MEDIA_DISK_SPACE_UNAVAILABLE, COS_STS_UNAVAILABLE`。
 
 完整处理、租约、HLS、清理和容量语义见 [MEDIA.md](./MEDIA.md)。
 

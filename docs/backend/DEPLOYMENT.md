@@ -159,6 +159,25 @@ Web/Worker。作业视频直传要求 `COS_BUCKET` 与 `R2_PRIVATE_BUCKET` 相�
 
 媒体与留言新增配置必须通过 Compose Secret 或权限 `600` 的环境文件提供，至少包括公开 Bucket 域名、公开/私有 R2 Bucket 与凭证、播放 token 独立签名 Secret、ClamAV 地址、媒体临时目录、Turnstile secret/expected hostname，以及容量采集只读凭证。播放 token Secret 不复用 `AUTH_SECRET`，Turnstile secret 不下发浏览器。
 
+### 视频直传 CORS 与请求边界
+
+新视频 API 只接收 authorize/confirm/cancel 的 JSON；视频字节必须由浏览器直接
+发送到 COS Multipart Upload，不能经过 Caddy、App 或 Worker 的 HTTP 请求体。旧图片、
+普通附件和迁移期兼容视频入口仍按各自的既有 multipart 契约运行，新视频前端不得调用
+旧视频入口。
+
+私有业务 Bucket 的 COS CORS 必须按部署域名精确配置，生产主站至少为
+`https://sseeaai.com`；若管理后台使用独立域名，逐个显式加入，不使用 `*`。允许方法为
+`GET, HEAD, POST, PUT, DELETE, OPTIONS`，允许请求头至少覆盖
+`Content-Type, Content-Length, Origin, Authorization, X-Cos-*, X-Amz-*`，暴露
+`ETag, x-cos-request-id`。CORS 配置必须在 COS 控制台或受审计的基础设施配置中完成，
+并用实际域名执行一次浏览器 Multipart Upload smoke。
+
+直传与应用私有对象访问必须指向同一业务 Bucket 和地域：
+`COS_BUCKET == R2_PRIVATE_BUCKET`、`COS_REGION == R2_PRIVATE_REGION`，且地域必须与
+`R2_PRIVATE_ENDPOINT` 的 COS endpoint 一致。缺少或不一致时 authorize 返回
+`503 COS_STS_UNAVAILABLE`，不得创建资产或上传会话。
+
 ## 容器镜像构建
 
 `.github/workflows/backend-quality.yml` 是唯一 CI 和镜像构建 Workflow。它固定使用

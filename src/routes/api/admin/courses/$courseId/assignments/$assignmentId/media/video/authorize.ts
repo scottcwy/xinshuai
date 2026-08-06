@@ -42,6 +42,7 @@ async function POST({
         filename: body.filename,
         mimeType: body.mimeType,
         declaredSizeBytes: body.sizeBytes,
+        idempotencyKey: request.headers.get('Idempotency-Key') || undefined,
       })
     );
   } catch (error) {
