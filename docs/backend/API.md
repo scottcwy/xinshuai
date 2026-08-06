@@ -1003,4 +1003,6 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `pnpm ai-hot:sync` 从 `https://aihot.virxact.com/feed.xml`（可用 `AI_HOT_RSS_URL` 覆盖）拉取 AI Hot RSS，解析 title/description/link/image/发布日期后写入现有 `post` 表（不新增表、不迁移）：`type='ai-hot'`、`status='published'`、`slug='ai-hot-' + md5(link)`（确定性判重，重复运行幂等跳过）、`createdAt/updatedAt` 用条目发布日期、`categories` 复用为原文链接（仅 ai-hot 类型使用）、`content` 存原始 HTML 摘要。写入者为现有系统 admin 账号（`user_role` + `role` 查首个 admin，不硬编码 uuid）；找不到 admin、网络/解析失败或条目为空时打印明确错误并以非零退出码结束，不写入任何数据、不影响已有数据。
 
-`GET /api/public/ai-hot-post`：公开读取最新一条已发布 ai-hot 资讯，返回冻结契约 `{ id, title, description, publishedAt, url }`（`publishedAt` 为条目发布日期 ISO，`url` 为原文链接）；无数据或最新一条未发布时返回 `404 NOT_FOUND`，响应带 `PUBLIC_CONTENT_CACHE_HEADERS` 公共缓存头，无需登录、无管理权限要求。
+`GET /api/public/ai-hot-post`：公开读取最新一条已发布 ai-hot 资讯，返回冻结契约 `{ id, title, description, publishedAt, url }`（`publishedAt` 为条目发布日期 ISO，`url` 为原文链接）；没有已发布数据时返回 `404 NOT_FOUND`，响应带 `PUBLIC_CONTENT_CACHE_HEADERS` 公共缓存头，无需登录、无管理权限要求。
+
+`GET /api/public/ai-hot-posts`：公开读取最新最多三条已发布 ai-hot 资讯，返回上述契约数组，按 `publishedAt` 倒序排列；没有已发布数据时返回空数组，响应带 `PUBLIC_CONTENT_CACHE_HEADERS` 公共缓存头，无需登录、无管理权限要求。学院页的 AI 资讯展板使用此接口。

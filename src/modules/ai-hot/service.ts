@@ -8,7 +8,7 @@ import { getUuid } from '@/lib/hash';
 
 import { aiHotSlug, isHttpUrl, type AiHotFeedItem } from './feed';
 
-/** 公开冻结契约：最新一条 AI Hot 资讯。 */
+/** 公开冻结契约：AI Hot 资讯摘要。 */
 export interface AiHotPostContract {
   id: string;
   title: string;
@@ -16,6 +16,15 @@ export interface AiHotPostContract {
   publishedAt: string;
   url: string;
 }
+
+type AiHotPostRow = {
+  id: string;
+  slug: string;
+  title: string | null;
+  description: string | null;
+  createdAt: Date;
+  categories: string | null;
+};
 
 export interface AiHotSyncResult {
   inserted: number;
@@ -106,6 +115,37 @@ export async function syncAiHotPosts(
   return { inserted, skipped };
 }
 
+function toAiHotPost(row: AiHotPostRow): AiHotPostContract {
+  return {
+    id: row.id,
+    title: row.title || row.slug,
+    description: row.description || '',
+    publishedAt: new Date(row.createdAt).toISOString(),
+    url: row.categories || '',
+  };
+}
+
+/** 公开读取最新三条已发布 AI Hot 资讯；无数据返回空数组。 */
+export async function getLatestAiHotPosts(): Promise<AiHotPostContract[]> {
+  const rows = await db()
+    .select({
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      description: post.description,
+      createdAt: post.createdAt,
+      categories: post.categories,
+    })
+    .from(post)
+    .where(
+      and(eq(post.type, PostType.AI_HOT), eq(post.status, PostStatus.PUBLISHED))
+    )
+    .orderBy(desc(post.createdAt), desc(post.id))
+    .limit(3);
+
+  return rows.map(toAiHotPost);
+}
+
 /** 公开读取最新一条已发布 AI Hot 资讯；无数据或未发布返回 null。 */
 export async function getLatestAiHotPost(): Promise<AiHotPostContract | null> {
   const [row] = await db()
@@ -125,11 +165,5 @@ export async function getLatestAiHotPost(): Promise<AiHotPostContract | null> {
     .limit(1);
   if (!row) return null;
 
-  return {
-    id: row.id,
-    title: row.title || row.slug,
-    description: row.description || '',
-    publishedAt: new Date(row.createdAt).toISOString(),
-    url: row.categories || '',
-  };
+  return toAiHotPost(row);
 }

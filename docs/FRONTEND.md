@@ -304,6 +304,7 @@ About 页的 Hero、里程碑、能力卡和奖项文案当前仍由前端静态
 - 课程卡由 `/api/public/courses` 提供，当前稳定字段为 `id, title, category, excerpt, coverAssetId, accessPolicy`。
 - 当前代码尚未消费 `coverAssetId`，课程卡和详情仍显示 placeholder；在真实公开图片映射接入前，不得在文档中写成封面已可用。
 - 页面必须保留加载、空课程、请求失败/重试和封面失败状态；封面不得用未验证的静态课程数据冒充已发布课程。
+- “AIGC学院”标题下、学院导语“从一条指令到一支完整短片”之前挂载“今日 AI 资讯”展板，使用 `/api/public/ai-hot-posts` 返回的最新最多三条已发布资讯；每条展示标题、摘要、发布日期和原文外链，无有效资讯时整块隐藏。
 
 ### 7.3 课程数据来源
 

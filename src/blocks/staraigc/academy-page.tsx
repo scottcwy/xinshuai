@@ -108,6 +108,8 @@ export function AcademyPageBlock() {
       title="AIGC学院"
       intro="从单点工具到完整作品，用可跟做、可交付的项目路径建立稳定能力。"
     >
+      <AiNewsBoard />
+
       <div className="staraigc-academy-intro">
         <p>从一条指令到一支完整短片，用项目把工具连接成方法。</p>
         <Link href="/learn" className="staraigc-primary">
@@ -115,8 +117,6 @@ export function AcademyPageBlock() {
           <ArrowUpRight />
         </Link>
       </div>
-
-      <AiNewsBoard />
 
       {coursesQuery.isPending ? (
         <AcademyCatalogState kind="loading" />
