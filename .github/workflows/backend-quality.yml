@@ -74,7 +74,9 @@ jobs:
       - name: Run non-database tests
         run: pnpm test
       - name: Run isolated backend tests
-        run: pnpm test:backend
+        # prodlike compose config rejects ambient compose keys; strip the
+        # workflow toolchain env (PNPM_VERSION) for this step only.
+        run: env -u PNPM_VERSION pnpm test:backend
       - name: Audit dependencies
         run: pnpm audit --audit-level=high
 
