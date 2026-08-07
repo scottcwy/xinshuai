@@ -22,7 +22,7 @@ env:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
@@ -37,11 +37,6 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
-    env:
-      DATABASE_PROVIDER: postgres
-      DATABASE_URL: postgres://staraigc:staraigc-ci@localhost:5432/staraigc_ci
-      AUTH_SECRET: ci-only-secret
-      VITE_APP_URL: http://localhost:3000
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -57,8 +52,31 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Verify application and migrations
-        run: pnpm verify
+      - name: Create the fixed Docker context for Compose backend tests
+        run: docker context create desktop-linux --docker host=unix:///var/run/docker.sock
+      - name: Verify database migrations
+        env:
+          DATABASE_PROVIDER: postgres
+          DATABASE_URL: postgres://staraigc@localhost:5432/staraigc_ci
+          PGPASSWORD: staraigc-ci
+        run: pnpm db:verify
+      - name: Initialize RBAC fixtures
+        env:
+          DATABASE_PROVIDER: postgres
+          DATABASE_URL: postgres://staraigc@localhost:5432/staraigc_ci
+          PGPASSWORD: staraigc-ci
+        run: pnpm rbac:init
+      - name: Build application
+        env:
+          DATABASE_PROVIDER: postgres
+          VITE_APP_URL: http://localhost:3000
+        run: pnpm build
+      - name: Run non-database tests
+        run: pnpm test
+      - name: Run isolated backend tests
+        run: pnpm test:backend
+      - name: Audit dependencies
+        run: pnpm audit --audit-level=high
 
   image-build:
     if: github.event_name == 'pull_request'

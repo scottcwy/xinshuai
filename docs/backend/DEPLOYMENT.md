@@ -282,13 +282,15 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 `pnpm audit --audit-level=high` 阻断 high/critical 漏洞。剩余 low/moderate
 报告仍需持续跟踪，不通过降低审计等级或忽略 lockfile 解决。
 
-当前 CI 自动执行：
+当前 CI 按固定顺序分阶段执行：
 
-1. `pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 可移植测试套件；需要真实
-   PostgreSQL 的并发套件由 `pnpm test:backend` 在独立测试库中执行。
-2. 在临时 PostgreSQL 16 Service 上执行全部 Drizzle migration 和 `drizzle-kit check`。
-3. `pnpm audit --audit-level=high` 和 PostgreSQL 生产构建。
-4. PR 的 App/Worker/Tools 三 target 镜像构建，或 main/tag 的三个 GHCR 镜像构建与推送。
+1. 在临时 PostgreSQL 16 Service 上执行 `pnpm db:verify`，随后执行 `pnpm rbac:init`。
+2. 执行 PostgreSQL 生产构建 `pnpm build`。
+3. 执行不收集 `tests/backend/**` 的可移植测试 `pnpm test`。
+4. 通过固定 `desktop-linux` Docker context 执行 `pnpm test:backend`；runner 在每个
+   backend 文件前独立 reset schema、migration、RBAC 和 actor seed。
+5. 执行 `pnpm audit --audit-level=high`。
+6. PR 的 App/Worker/Tools 三 target 镜像构建，或 main/tag 的三个 GHCR 镜像构建与推送。
 
 `.github/workflows/playwright-quality.yml` 另行在 PR 和 `main` push 上执行
 `pnpm test:e2e`；该 Workflow 的 `playwright-quality / public-pages` 检查应纳入

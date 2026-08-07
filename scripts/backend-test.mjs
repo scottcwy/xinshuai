@@ -388,6 +388,14 @@ function runRbacInit() {
   }
 }
 
+function prepareBackendTestDatabase() {
+  console.log('Preparing a clean backend test database...');
+  resetBackendTestSchema();
+  runDatabaseMigrations();
+  runRbacInit();
+  seedBackendTestFixtures();
+}
+
 function runTests() {
   const testFiles = readdirSync(resolve('tests/backend'))
     .filter((file) => file.endsWith('.test.mjs'))
@@ -397,6 +405,7 @@ function runTests() {
   let exitCode = 0;
   for (const testFile of testFiles) {
     console.log(`\nRunning backend test file: ${testFile}`);
+    prepareBackendTestDatabase();
     const result = runCompose(
       [
         'run',
@@ -431,9 +440,5 @@ runCompose([
 ]);
 assertPostgresIsReady();
 ensureBackendTestDatabase();
-resetBackendTestSchema();
 runCompose(['build', config.BACKEND_TEST_TOOLS_SERVICE]);
-runDatabaseMigrations();
-runRbacInit();
-seedBackendTestFixtures();
 process.exit(runTests());

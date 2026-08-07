@@ -2,10 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
-const DATABASE_TEST_FILES = new Set([
-  'tests/backend/inquiry-concurrency.test.mjs',
-  'tests/backend/site-content-concurrency.test.mjs',
-]);
+const BACKEND_TEST_ROOT = 'tests/backend/';
 
 function collectTestFiles(root, extensions) {
   const files = [];
@@ -27,8 +24,13 @@ function collectTestFiles(root, extensions) {
         continue;
       }
 
-      const relativePath = relative(process.cwd(), absolutePath);
-      if (!DATABASE_TEST_FILES.has(relativePath)) files.push(relativePath);
+      const relativePath = relative(process.cwd(), absolutePath).replaceAll(
+        '\\',
+        '/'
+      );
+      if (!relativePath.startsWith(BACKEND_TEST_ROOT)) {
+        files.push(relativePath);
+      }
     }
   }
 

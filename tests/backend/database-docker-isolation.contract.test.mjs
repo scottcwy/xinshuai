@@ -219,8 +219,11 @@ test('backend tests use a dedicated explicit database environment', () => {
     'backend tests must have an explicit environment template'
   );
   assert.match(packageJson, /"test": "node scripts\/test-suite\.mjs"/);
-  assert.match(portableTestRunner, /inquiry-concurrency\.test\.mjs/);
-  assert.match(portableTestRunner, /site-content-concurrency\.test\.mjs/);
+  assert.match(
+    portableTestRunner,
+    /BACKEND_TEST_ROOT|tests\/backend\//,
+    'ordinary tests must define a backend test boundary'
+  );
 
   const backendTestEnvironment = read('deploy/backend-test.env.example');
   const fixedBackendTestValues = {
@@ -292,6 +295,50 @@ test('backend tests use a dedicated explicit database environment', () => {
     runner,
     /CREATE TABLE|INSERT INTO.*user/s,
     'backend tests must seed the explicit actor fixture'
+  );
+
+  const runTestsStart = runner.indexOf('function runTests()');
+  const runTestsBody = runner.slice(runTestsStart);
+  const perFilePreparation = [
+    'resetBackendTestSchema()',
+    'runDatabaseMigrations()',
+    'runRbacInit()',
+    'seedBackendTestFixtures()',
+  ];
+  assert.ok(runTestsStart >= 0, 'backend runner must define runTests');
+  assert.match(
+    runTestsBody,
+    /for \(const testFile of testFiles\) \{[\s\S]*prepareBackendTestDatabase\(\);[\s\S]*const result = runCompose\(/,
+    'each backend file must prepare its database before spawning the file'
+  );
+  for (const call of perFilePreparation) {
+    assert.match(
+      runner,
+      new RegExp(
+        `function prepareBackendTestDatabase\\(\\) \\{[\\s\\S]*${call}`
+      ),
+      `${call} must be part of the per-file database preparation`
+    );
+  }
+  const executionStart = runner.indexOf(
+    'assertDockerContextIsAvailable();',
+    runTestsStart
+  );
+  assert.doesNotMatch(
+    runner.slice(runTestsStart, executionStart),
+    /resetBackendTestSchema\(\)|runDatabaseMigrations\(\)|runRbacInit\(\)|seedBackendTestFixtures\(\)/,
+    'database preparation must not be invoked as one shared setup before the file loop'
+  );
+
+  assert.doesNotMatch(
+    portableTestRunner,
+    /DATABASE_TEST_FILES/,
+    'ordinary tests must not maintain a partial backend exclusion list'
+  );
+  assert.match(
+    portableTestRunner,
+    /startsWith\(BACKEND_TEST_ROOT\)/,
+    'ordinary tests must skip every backend test file'
   );
 
   for (const file of [

@@ -49,8 +49,25 @@ test('backup, restore rehearsal, and CI quality gate are explicit backend artifa
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /cancel-in-progress:\s*true/);
   assert.match(workflow, /timeout-minutes:/);
-  assert.match(workflow, /pnpm verify/);
+  for (const stage of [
+    'pnpm db:verify',
+    'pnpm rbac:init',
+    'pnpm build',
+    'pnpm test',
+    'pnpm test:backend',
+    'pnpm audit --audit-level=high',
+  ]) {
+    assert.match(
+      workflow,
+      new RegExp(stage.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    );
+  }
   assert.match(workflow, /postgres:16/);
+  assert.match(
+    workflow,
+    /quality:\s*[\s\S]*?timeout-minutes:\s*60/,
+    'isolated per-file database setup needs a quality-job budget above 30 minutes'
+  );
   assert.match(workflow, /packages:\s*write/);
   assert.match(workflow, /github\.event_name != 'pull_request'/);
   assert.doesNotMatch(workflow, /docker compose.*deploy|wrangler deploy/);
