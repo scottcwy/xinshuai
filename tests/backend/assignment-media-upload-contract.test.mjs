@@ -135,6 +135,80 @@ test('COS STS policy is least-privilege and bound to one object', async () => {
   assert.doesNotMatch(statement.resource[0], /\*|\?/);
 });
 
+test('COS STS uses Tencent TC3 calendar date in credential scope', async () => {
+  const environment = {
+    COS_BUCKET: 'shipany-media-1250000000',
+    COS_REGION: 'ap-nanjing',
+    COS_SECRET_ID: 'secret-id-only-for-test',
+    COS_SECRET_KEY: 'secret-key-only-for-test',
+    COS_STS_ENDPOINT: 'sts.tencentcloudapi.com',
+    R2_PRIVATE_BUCKET: 'shipany-media-1250000000',
+    R2_PRIVATE_ENDPOINT: 'https://cos.ap-nanjing.myqcloud.com',
+    R2_PRIVATE_REGION: 'ap-nanjing',
+    R2_PRIVATE_ACCESS_KEY: 'private-access-key-only-for-test',
+    R2_PRIVATE_SECRET_KEY: 'private-secret-key-only-for-test',
+  };
+  const previousEnvironment = new Map(
+    Object.keys(environment).map((key) => [key, process.env[key]])
+  );
+  const originalFetch = globalThis.fetch;
+  let capturedRequest;
+
+  Object.assign(process.env, environment);
+  globalThis.fetch = async (input, init) => {
+    capturedRequest = {
+      url: String(input),
+      headers: init?.headers,
+    };
+    return new Response(
+      JSON.stringify({
+        Response: {
+          Credentials: {
+            TmpSecretId: 'tmp-secret-id',
+            TmpSecretKey: 'tmp-secret-key',
+            Token: 'tmp-token',
+          },
+          ExpiredTime: Math.floor(Date.parse('2026-08-07T01:20:00Z') / 1000),
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+
+  try {
+    const { issueCosUploadCredentials } =
+      await import('../../src/modules/media/cos-sts.ts');
+    const result = await issueCosUploadCredentials({
+      bucket: environment.COS_BUCKET,
+      region: environment.COS_REGION,
+      key: 'assignment-media/actor-1/asset-2/original.mp4',
+      durationSeconds: 600,
+      now: new Date('2026-08-07T01:10:00Z'),
+    });
+
+    assert.equal(result.credentials.tmpSecretId, 'tmp-secret-id');
+    assert.equal(capturedRequest.url, 'https://sts.tencentcloudapi.com');
+    assert.match(
+      capturedRequest.headers.Authorization,
+      /Credential=secret-id-only-for-test\/2026-08-07\/sts\/tc3_request/
+    );
+    assert.match(
+      capturedRequest.headers.Authorization,
+      /SignedHeaders=content-type;host,/
+    );
+    assert.doesNotMatch(
+      capturedRequest.headers.Authorization,
+      /Credential=.*\/20260807\/sts\/tc3_request/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of previousEnvironment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test('COS STS errors do not expose provider messages', async () => {
   const source = await read('src/modules/media/cos-sts.ts');
   assert.doesNotMatch(source, /Error\?\.Message\s*\|\|/);

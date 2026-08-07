@@ -50,6 +50,8 @@ const execFile = promisify(execFileCallback);
 export const MEDIA_WORKER_CONCURRENCY = 1;
 export const MEDIA_WORKER_LEASE_TTL_MS = 2 * 60 * 1000;
 export const MEDIA_WORKER_HEARTBEAT_INTERVAL_MS = 30 * 1000;
+export const MEDIA_WORKER_HEARTBEAT_STALE_MS =
+  3 * MEDIA_WORKER_HEARTBEAT_INTERVAL_MS;
 export const MEDIA_WORKER_MAX_RUNTIME_MS = 2 * 60 * 60 * 1000;
 export const MEDIA_WORKER_POLL_INTERVAL_MS = 3 * 1000;
 export const MEDIA_WORKER_DISK_MARGIN_BYTES = 8 * 1024 * 1024 * 1024;
@@ -716,21 +718,65 @@ type WorkerObjectStore = Pick<
 
 async function cleanupUploadedHlsObjects(
   objectStore: WorkerObjectStore,
-  keys: string[],
-  cause: unknown
+  keys: string[]
 ) {
   const results = await Promise.allSettled(
     keys.map((key) =>
       objectStore.deleteObject({ bucketClass: 'private-business', key })
     )
   );
-  const failed = results.filter((result) => result.status === 'rejected');
-  if (failed.length > 0) {
-    throw workerError(
-      'MEDIA_HLS_CLEANUP_FAILED',
-      `HLS 失败补偿未完成（${failed.length}/${keys.length}）：${errorMessage(cause)}`
+  const failedCount = results.filter(
+    (result) => result.status === 'rejected'
+  ).length;
+  return { failedCount, total: keys.length };
+}
+
+async function recordHlsCleanupFailure(input: {
+  assetId: string;
+  jobId: string;
+  attempt: number;
+  failedCount: number;
+  total: number;
+  cause: unknown;
+  now: Date;
+}) {
+  const summary =
+    `HLS 补偿删除失败：任务 ${input.jobId}（资产 ${input.assetId}，attempt ${input.attempt}）${input.failedCount}/${input.total} 个对象未删除`.slice(
+      0,
+      2000
+    );
+  try {
+    await db().insert(systemAlert).values({
+      id: getUuid(),
+      type: 'media_cleanup_failure',
+      severity: 'warning',
+      status: 'open',
+      message: summary,
+      detectedAt: input.now,
+      resolvedBy: null,
+      resolvedAt: null,
+    });
+  } catch (alertError) {
+    // Alerting must never mask the primary task failure or stop the loop.
+    console.error(
+      JSON.stringify({
+        code: 'MEDIA_HLS_CLEANUP_ALERT_FAILED',
+        message: errorMessage(alertError),
+        jobId: input.jobId,
+        assetId: input.assetId,
+      })
     );
   }
+  console.error(
+    JSON.stringify({
+      code: 'MEDIA_HLS_CLEANUP_FAILED',
+      message: summary,
+      cause: errorMessage(input.cause),
+      jobId: input.jobId,
+      assetId: input.assetId,
+      attempt: input.attempt,
+    })
+  );
 }
 
 async function uploadHlsOutput(
@@ -806,7 +852,20 @@ async function uploadHlsOutput(
     });
     return { manifestKey, uploadedKeys };
   } catch (error) {
-    await cleanupUploadedHlsObjects(objectStore, uploadedKeys, error);
+    // HLS 远端确认失败与补偿删除失败必须分别记录：任务保留确认失败的
+    // 原始错误，补偿删除失败单独写告警和日志，绝不掩盖主错误。
+    const cleanup = await cleanupUploadedHlsObjects(objectStore, uploadedKeys);
+    if (cleanup.failedCount > 0) {
+      await recordHlsCleanupFailure({
+        assetId,
+        jobId,
+        attempt,
+        failedCount: cleanup.failedCount,
+        total: cleanup.total,
+        cause: error,
+        now: new Date(),
+      });
+    }
     throw error;
   }
 }
@@ -950,6 +1009,9 @@ export type ProcessMediaWorkerInput = {
     sourceSizeBytes?: number | null;
   }) => Promise<void>;
   maxRuntimeMs?: number;
+  /** Worker-level signal (e.g. SIGTERM). Aborts the in-flight task so child
+   *  processes stop and the lease is released for takeover. */
+  signal?: AbortSignal;
 };
 
 async function createMediaWorkDir(assetId: string) {
@@ -977,180 +1039,215 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
     await runWithWorkerDeadline({
       timeoutMs: input.maxRuntimeMs ?? MEDIA_WORKER_MAX_RUNTIME_MS,
       action: async (signal, deadlineAt) => {
-        const jobKind = assertWorkerSourceKey(claimed);
-        workDir = await runWorkerStage({
-          code: 'MEDIA_TEMP_STORAGE_UNAVAILABLE',
-          message: '媒体 Worker 临时目录不可用',
-          action: () => createWorkDir(claimed.asset.id),
-        });
-        const sourcePath = join(workDir, 'source.bin');
-        const outputDir = join(workDir, 'hls');
-
-        leaseTimer = setInterval(() => {
-          void Promise.all([
-            upsertMediaWorkerHeartbeat({
-              workerId: input.workerId,
-              metadata: { concurrency: MEDIA_WORKER_CONCURRENCY },
-            }),
-            renewMediaJobLease({
-              jobId: claimed.job.id,
-              workerId: input.workerId,
-            }),
-          ]).catch((error) => {
-            leaseError ||= error;
-          });
-        }, MEDIA_WORKER_HEARTBEAT_INTERVAL_MS);
-        leaseTimer.unref?.();
-
-        const assertLease = () => {
-          if (leaseError) throw leaseError;
-          if (signal.aborted) {
-            throw workerError('MEDIA_WORKER_TIMEOUT', '媒体任务超时');
-          }
-        };
-
-        const sourceHead = await runWorkerStage({
-          code: 'MEDIA_STORAGE_UNAVAILABLE',
-          message: '媒体源对象 HEAD 失败',
-          action: () =>
-            readWorkerSourceHead({
-              objectStore,
-              bucketClass: 'private-business',
-              key: claimed.asset.sourceKey,
-              signal,
-            }),
-        });
-        assertWorkerSourceHead({
-          asset: claimed.asset,
-          head: sourceHead.details,
-          metadataAvailable: sourceHead.metadataAvailable,
-        });
-        assertLease();
-
-        const sourceSizeBytes =
-          sourceHead.details.sizeBytes ?? claimed.asset.sizeBytes;
-        await runWorkerStage({
-          code: 'MEDIA_DISK_SPACE_UNAVAILABLE',
-          message: '媒体 Worker 磁盘空间检查失败',
-          action: () =>
-            checkDiskSpace({
-              directory: workDir as string,
-              sourceSizeBytes,
-            }),
-        });
-        assertLease();
-
-        await runWorkerStage({
-          code: 'MEDIA_STORAGE_UNAVAILABLE',
-          message: '媒体源文件下载失败',
-          action: () =>
-            downloadObject({
-              bucketClass: 'private-business',
-              key: claimed.asset.sourceKey,
-              filePath: sourcePath,
-              expectedSizeBytes: sourceSizeBytes,
-              signal,
-            }),
-        });
-        await assertDownloadedSource({
-          filePath: sourcePath,
-          assetSizeBytes: claimed.asset.sizeBytes,
-          headSizeBytes: sourceHead.details.sizeBytes,
-        });
-        assertLease();
-
-        const scanResult = await runWorkerStage({
-          code: 'MEDIA_SCAN_UNAVAILABLE',
-          message: '媒体文件安全扫描失败',
-          action: () => clamav.scan(sourcePath, signal),
-        });
-        assertWorkerClamAvClean(scanResult);
-        assertLease();
-
-        const probe = await runWorkerStage({
-          code: 'MEDIA_FFPROBE_UNAVAILABLE',
-          message: '视频 FFprobe 检查失败',
-          action: () => probeVideo(sourcePath, signal),
-        });
-        assertFfprobeVideo(probe);
-        if (jobKind === 'transcode') {
-          validateTranscodeInput({
-            kind: claimed.asset.kind,
-            durationSeconds: probe.durationSeconds,
-            sourceWidth: probe.sourceWidth,
-            sourceHeight: probe.sourceHeight,
-            sourceFps: probe.sourceFps,
+        const taskController = new AbortController();
+        const abortTask = () => taskController.abort();
+        if (signal.aborted) {
+          abortTask();
+        } else {
+          signal.addEventListener('abort', abortTask, { once: true });
+        }
+        if (input.signal?.aborted) {
+          abortTask();
+        } else {
+          input.signal?.addEventListener('abort', abortTask, {
+            once: true,
           });
         }
-        assertLease();
+        const taskSignal = taskController.signal;
+        try {
+          const jobKind = assertWorkerSourceKey(claimed);
+          workDir = await runWorkerStage({
+            code: 'MEDIA_TEMP_STORAGE_UNAVAILABLE',
+            message: '媒体 Worker 临时目录不可用',
+            action: () => createWorkDir(claimed.asset.id),
+          });
+          const sourcePath = join(workDir, 'source.bin');
+          const outputDir = join(workDir, 'hls');
 
-        const durationSeconds = Math.floor(probe.durationSeconds);
-        if (jobKind === 'video-scan') {
+          leaseTimer = setInterval(() => {
+            void Promise.all([
+              upsertMediaWorkerHeartbeat({
+                workerId: input.workerId,
+                metadata: {
+                  concurrency: MEDIA_WORKER_CONCURRENCY,
+                  busy: true,
+                  jobId: claimed.job.id,
+                },
+              }),
+              renewMediaJobLease({
+                jobId: claimed.job.id,
+                workerId: input.workerId,
+              }),
+            ]).catch((error) => {
+              leaseError ||= error;
+              // 租约丢失/接管时必须停止本地子进程并释放当前 generation。
+              taskController.abort();
+            });
+          }, MEDIA_WORKER_HEARTBEAT_INTERVAL_MS);
+          leaseTimer.unref?.();
+
+          const assertLease = () => {
+            if (leaseError) throw leaseError;
+            if (taskSignal.aborted) {
+              throw workerError('MEDIA_WORKER_TIMEOUT', '媒体任务超时');
+            }
+          };
+
+          const sourceHead = await runWorkerStage({
+            code: 'MEDIA_STORAGE_UNAVAILABLE',
+            message: '媒体源对象 HEAD 失败',
+            action: () =>
+              readWorkerSourceHead({
+                objectStore,
+                bucketClass: 'private-business',
+                key: claimed.asset.sourceKey,
+                signal: taskSignal,
+              }),
+          });
+          assertWorkerSourceHead({
+            asset: claimed.asset,
+            head: sourceHead.details,
+            metadataAvailable: sourceHead.metadataAvailable,
+          });
+          assertLease();
+
+          const sourceSizeBytes =
+            sourceHead.details.sizeBytes ?? claimed.asset.sizeBytes;
+          await runWorkerStage({
+            code: 'MEDIA_DISK_SPACE_UNAVAILABLE',
+            message: '媒体 Worker 磁盘空间检查失败',
+            action: () =>
+              checkDiskSpace({
+                directory: workDir as string,
+                sourceSizeBytes,
+              }),
+          });
+          assertLease();
+
+          await runWorkerStage({
+            code: 'MEDIA_STORAGE_UNAVAILABLE',
+            message: '媒体源文件下载失败',
+            action: () =>
+              downloadObject({
+                bucketClass: 'private-business',
+                key: claimed.asset.sourceKey,
+                filePath: sourcePath,
+                expectedSizeBytes: sourceSizeBytes,
+                signal: taskSignal,
+              }),
+          });
+          await assertDownloadedSource({
+            filePath: sourcePath,
+            assetSizeBytes: claimed.asset.sizeBytes,
+            headSizeBytes: sourceHead.details.sizeBytes,
+          });
+          assertLease();
+
+          const scanResult = await runWorkerStage({
+            code: 'MEDIA_SCAN_UNAVAILABLE',
+            message: '媒体文件安全扫描失败',
+            action: () => clamav.scan(sourcePath, taskSignal),
+          });
+          assertWorkerClamAvClean(scanResult);
+          assertLease();
+
+          const probe = await runWorkerStage({
+            code: 'MEDIA_FFPROBE_UNAVAILABLE',
+            message: '视频 FFprobe 检查失败',
+            action: () => probeVideo(sourcePath, taskSignal),
+          });
+          assertFfprobeVideo(probe);
+          if (jobKind === 'transcode') {
+            validateTranscodeInput({
+              kind: claimed.asset.kind,
+              durationSeconds: probe.durationSeconds,
+              sourceWidth: probe.sourceWidth,
+              sourceHeight: probe.sourceHeight,
+              sourceFps: probe.sourceFps,
+            });
+          }
+          assertLease();
+
+          const durationSeconds = Math.floor(probe.durationSeconds);
+          if (jobKind === 'video-scan') {
+            await completeMediaJob({
+              jobId: claimed.job.id,
+              assetId: claimed.asset.id,
+              workerId: input.workerId,
+              manifestKey: null,
+              durationSeconds,
+              now: new Date(),
+            });
+            return;
+          }
+
+          await mkdir(outputDir, { recursive: true });
+          const remainingRuntimeMs = Math.max(1, deadlineAt - Date.now());
+          await runWorkerStage({
+            code: 'MEDIA_TRANSCODE_FAILED',
+            message: '媒体 FFmpeg 转码失败',
+            action: () =>
+              ffmpegRunner({
+                ffmpegPath: envConfigs.media_ffmpeg_path,
+                args: buildFfmpegArgs({
+                  inputPath: sourcePath,
+                  outputDir,
+                  assetId: claimed.asset.id,
+                  sourceWidth: probe.sourceWidth,
+                  sourceHeight: probe.sourceHeight,
+                  sourceFps: probe.sourceFps,
+                }),
+                timeoutMs: remainingRuntimeMs,
+                signal: taskSignal,
+              }),
+          });
+          assertLease();
+          await renewMediaJobLease({
+            jobId: claimed.job.id,
+            workerId: input.workerId,
+          });
+
+          const output = await uploadHlsOutput(
+            objectStore,
+            claimed.asset.id,
+            claimed.job.id,
+            Number(claimed.job.attempts),
+            claimed.asset.sourceKey,
+            outputDir,
+            taskSignal
+          );
+          uploadedKeys = output.uploadedKeys;
+          assertLease();
           await completeMediaJob({
             jobId: claimed.job.id,
             assetId: claimed.asset.id,
             workerId: input.workerId,
-            manifestKey: null,
+            manifestKey: output.manifestKey,
             durationSeconds,
             now: new Date(),
           });
-          return;
+        } finally {
+          signal.removeEventListener('abort', abortTask);
+          input.signal?.removeEventListener('abort', abortTask);
         }
-
-        await mkdir(outputDir, { recursive: true });
-        const remainingRuntimeMs = Math.max(1, deadlineAt - Date.now());
-        await runWorkerStage({
-          code: 'MEDIA_TRANSCODE_FAILED',
-          message: '媒体 FFmpeg 转码失败',
-          action: () =>
-            ffmpegRunner({
-              ffmpegPath: envConfigs.media_ffmpeg_path,
-              args: buildFfmpegArgs({
-                inputPath: sourcePath,
-                outputDir,
-                assetId: claimed.asset.id,
-                sourceWidth: probe.sourceWidth,
-                sourceHeight: probe.sourceHeight,
-                sourceFps: probe.sourceFps,
-              }),
-              timeoutMs: remainingRuntimeMs,
-              signal,
-            }),
-        });
-        assertLease();
-        await renewMediaJobLease({
-          jobId: claimed.job.id,
-          workerId: input.workerId,
-        });
-
-        const output = await uploadHlsOutput(
-          objectStore,
-          claimed.asset.id,
-          claimed.job.id,
-          Number(claimed.job.attempts),
-          claimed.asset.sourceKey,
-          outputDir,
-          signal
-        );
-        uploadedKeys = output.uploadedKeys;
-        assertLease();
-        await completeMediaJob({
-          jobId: claimed.job.id,
-          assetId: claimed.asset.id,
-          workerId: input.workerId,
-          manifestKey: output.manifestKey,
-          durationSeconds,
-          now: new Date(),
-        });
       },
     });
   } catch (error) {
-    let failure = error;
     if (uploadedKeys.length > 0) {
-      try {
-        await cleanupUploadedHlsObjects(objectStore, uploadedKeys, error);
-      } catch (cleanupError) {
-        failure = cleanupError;
+      const cleanup = await cleanupUploadedHlsObjects(
+        objectStore,
+        uploadedKeys
+      );
+      if (cleanup.failedCount > 0) {
+        await recordHlsCleanupFailure({
+          assetId: claimed.asset.id,
+          jobId: claimed.job.id,
+          attempt: Number(claimed.job.attempts),
+          failedCount: cleanup.failedCount,
+          total: cleanup.total,
+          cause: error,
+          now: new Date(),
+        });
       }
     }
     try {
@@ -1158,16 +1255,13 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
         job: claimed.job,
         asset: claimed.asset,
         workerId: input.workerId,
-        error: failure,
+        error,
         now: new Date(),
       });
     } catch (failureError) {
       if (!isLeaseCoordinationError(failureError)) {
         throw failureError;
       }
-    }
-    if ((failure as WorkerError)?.code === 'MEDIA_HLS_CLEANUP_FAILED') {
-      throw failure;
     }
   } finally {
     if (leaseTimer) clearInterval(leaseTimer);
@@ -1209,9 +1303,15 @@ export async function runMediaWorker(input?: {
   pollIntervalMs?: number;
   cleanupIntervalMs?: number;
   /** Injectable for tests: replaces the DB-backed job poller. */
-  processNextJob?: (input: { workerId: string }) => Promise<boolean>;
+  processNextJob?: (input: {
+    workerId: string;
+    signal?: AbortSignal;
+  }) => Promise<boolean>;
   /** Injectable for tests: replaces the DB-backed heartbeat write. */
-  upsertHeartbeat?: (input: { workerId: string }) => Promise<unknown>;
+  upsertHeartbeat?: (input: {
+    workerId: string;
+    metadata?: Record<string, unknown>;
+  }) => Promise<unknown>;
   /** Injectable for tests: replaces the assignment-media cleanup task. */
   runCleanup?: (input: { now: Date }) => Promise<unknown>;
   signal?: AbortSignal;
@@ -1221,13 +1321,21 @@ export async function runMediaWorker(input?: {
   const pollIntervalMs = input?.pollIntervalMs ?? MEDIA_WORKER_POLL_INTERVAL_MS;
   const cleanupIntervalMs =
     input?.cleanupIntervalMs ?? MEDIA_WORKER_CLEANUP_INTERVAL_MS;
-  const processNextJob = input?.processNextJob ?? processNextMediaJob;
+  const processNextJob =
+    input?.processNextJob ??
+    (({ workerId: nextWorkerId, signal: nextSignal }) =>
+      processNextMediaJob({ workerId: nextWorkerId, signal: nextSignal }));
   const upsertHeartbeat =
     input?.upsertHeartbeat ??
-    ((heartbeatInput: { workerId: string }) =>
+    ((heartbeatInput: {
+      workerId: string;
+      metadata?: Record<string, unknown>;
+    }) =>
       upsertMediaWorkerHeartbeat({
         workerId: heartbeatInput.workerId,
-        metadata: { concurrency: MEDIA_WORKER_CONCURRENCY },
+        metadata: heartbeatInput.metadata || {
+          concurrency: MEDIA_WORKER_CONCURRENCY,
+        },
       }));
   const signal = input?.signal;
   let lastHeartbeat = 0;
@@ -1236,7 +1344,13 @@ export async function runMediaWorker(input?: {
   while (!signal?.aborted) {
     const now = Date.now();
     if (now - lastHeartbeat >= MEDIA_WORKER_HEARTBEAT_INTERVAL_MS) {
-      await upsertHeartbeat({ workerId });
+      await upsertHeartbeat({
+        workerId,
+        metadata: {
+          concurrency: MEDIA_WORKER_CONCURRENCY,
+          loopAt: now,
+        },
+      });
       lastHeartbeat = now;
     }
     // Frozen spec §14: expire stale upload sessions and remove unreferenced
@@ -1267,9 +1381,97 @@ export async function runMediaWorker(input?: {
       }
       lastCleanup = now;
     }
-    const processed = await processNextJob({ workerId });
-    if (!processed) {
+    try {
+      const processed = await processNextJob({ workerId, signal });
+      if (!processed) {
+        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      }
+    } catch (error) {
+      // 单个媒体任务的异常不得结束 Worker 消费循环（spec §11.1）：
+      // 记录后继续发送 heartbeat 并领取下一个任务。
+      console.error(
+        JSON.stringify({
+          code: 'MEDIA_WORKER_TASK_FAILED',
+          message: error instanceof Error ? error.message : '媒体任务处理失败',
+          workerId,
+        })
+      );
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }
   }
+}
+
+export type MediaWorkerHealth = {
+  ok: boolean;
+  reason?: string;
+};
+
+function defaultProcessAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readMediaWorkerHeartbeat() {
+  const [row] = await db()
+    .select({
+      lastSeenAt: workerHeartbeat.lastSeenAt,
+      metadataJson: workerHeartbeat.metadataJson,
+    })
+    .from(workerHeartbeat)
+    .where(eq(workerHeartbeat.workerName, 'media-worker'))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Media Worker 健康检查：必须同时证明进程存活和 heartbeat 在阈值内更新，
+ * 仅检查 PID 存在不算健康（spec §11.1）。
+ */
+export async function checkMediaWorkerHealth(input?: {
+  now?: Date;
+  heartbeatStaleMs?: number;
+  isProcessAlive?: (pid: number) => boolean;
+  readHeartbeat?: () => Promise<{
+    lastSeenAt: Date;
+    metadataJson: string | null;
+  } | null>;
+}): Promise<MediaWorkerHealth> {
+  const now = nowOrCurrent(input?.now);
+  const staleMs = input?.heartbeatStaleMs ?? MEDIA_WORKER_HEARTBEAT_STALE_MS;
+  const isProcessAlive = input?.isProcessAlive ?? defaultProcessAlive;
+  if (!isProcessAlive(1)) {
+    return { ok: false, reason: 'MEDIA_WORKER_PROCESS_NOT_ALIVE' };
+  }
+  const heartbeat = await (input?.readHeartbeat ?? readMediaWorkerHeartbeat)();
+  if (!heartbeat) {
+    return { ok: false, reason: 'MEDIA_WORKER_HEARTBEAT_MISSING' };
+  }
+  const lastSeenAt =
+    heartbeat.lastSeenAt instanceof Date
+      ? heartbeat.lastSeenAt.getTime()
+      : new Date(heartbeat.lastSeenAt).getTime();
+  if (!Number.isFinite(lastSeenAt) || now.getTime() - lastSeenAt > staleMs) {
+    return { ok: false, reason: 'MEDIA_WORKER_HEARTBEAT_STALE' };
+  }
+  let metadata: Record<string, unknown> | null = null;
+  if (typeof heartbeat.metadataJson === 'string') {
+    try {
+      metadata = JSON.parse(heartbeat.metadataJson) as Record<string, unknown>;
+    } catch {
+      metadata = null;
+    }
+  }
+  // 消费循环失效检测：空闲轮询时 loopAt 必须在阈值内推进；任务在途时
+  // 由任务内 heartbeat（busy=true）证明 Worker 仍存活。
+  if (metadata && metadata.busy !== true) {
+    const loopAt = Number(metadata.loopAt);
+    if (Number.isFinite(loopAt) && now.getTime() - loopAt > staleMs) {
+      return { ok: false, reason: 'MEDIA_WORKER_LOOP_STALE' };
+    }
+  }
+  return { ok: true };
 }

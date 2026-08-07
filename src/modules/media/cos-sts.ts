@@ -39,10 +39,7 @@ async function requestStsToken(input: {
   const service = 'sts';
   const host = input.endpoint;
   const timestamp = Math.floor(now.getTime() / 1000);
-  const date = new Date(timestamp * 1000)
-    .toISOString()
-    .slice(0, 10)
-    .replace(/-/g, '');
+  const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
 
   const payload = JSON.stringify({
     Name: input.sessionName,
@@ -50,12 +47,11 @@ async function requestStsToken(input: {
     DurationSeconds: input.durationSeconds,
   });
 
-  const canonicalHeaders = [
-    `content-type:application/json; charset=utf-8`,
-    `host:${host}`,
-    `x-tc-action:getfederationtoken`,
-  ].join('\n');
-  const signedHeaders = 'content-type;host;x-tc-action';
+  const canonicalHeaders =
+    [`content-type:application/json; charset=utf-8`, `host:${host}`].join(
+      '\n'
+    ) + '\n';
+  const signedHeaders = 'content-type;host';
   const canonicalRequest = [
     'POST',
     '/',

@@ -172,6 +172,8 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:?NODE_IMAGE is required}
         PNPM_VERSION: ${PNPM_VERSION:?PNPM_VERSION is required}
         PNPM_REGISTRY: ${PNPM_REGISTRY:?PNPM_REGISTRY is required}
+    # unless-stopped 会在 Worker 异常退出后自动拉起；配合租约过期接管，
+    # 崩溃的实例不会阻塞其他 Worker 领取任务。
     restart: unless-stopped
     environment: *app-environment
     depends_on:
@@ -185,9 +187,10 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
     healthcheck:
-      test: [CMD, node, -e, 'process.kill(1, 0)']
+      # 仅检查 PID 不算健康：必须同时证明进程存活和 heartbeat 在阈值内更新。
+      test: [CMD, node, --import, tsx, src/workers/media-healthcheck.ts]
       interval: 30s
-      timeout: 5s
+      timeout: 10s
       retries: 3
       start_period: 10s
     mem_limit: 2300m

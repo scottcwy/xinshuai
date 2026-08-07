@@ -487,3 +487,142 @@ test('media documentation describes traceable HLS generations only', async () =>
   );
   assert.doesNotMatch(documentation, /FFmpeg 输出使用资产 ID 的确定性路径/);
 });
+
+test('HLS confirmation propagates transient storage unavailability', async () => {
+  const { assertHlsObjectSet } =
+    await import('../../src/modules/media/manifest.ts');
+  const store = {
+    async headObject() {
+      const error = new Error('R2 对象确认失败：HTTP 503');
+      error.code = 'MEDIA_STORAGE_UNAVAILABLE';
+      throw error;
+    },
+  };
+
+  await assert.rejects(
+    assertHlsObjectSet({
+      assetId,
+      sourceKey,
+      manifestKey,
+      manifest,
+      objectStore: store,
+    }),
+    (error) => error?.code === 'MEDIA_STORAGE_UNAVAILABLE'
+  );
+});
+
+test('HLS confirmation propagates permission/signature failures', async () => {
+  const { assertHlsObjectSet } =
+    await import('../../src/modules/media/manifest.ts');
+  const store = {
+    async headObject() {
+      const error = new Error('COS 对象访问被拒绝');
+      error.code = 'COS_UPLOAD_FORBIDDEN';
+      throw error;
+    },
+  };
+
+  await assert.rejects(
+    assertHlsObjectSet({
+      assetId,
+      sourceKey,
+      manifestKey,
+      manifest,
+      objectStore: store,
+    }),
+    (error) => error?.code === 'COS_UPLOAD_FORBIDDEN'
+  );
+});
+
+test('HLS confirmation forwards cancellation to every headObject call', async () => {
+  const { assertHlsObjectSet } =
+    await import('../../src/modules/media/manifest.ts');
+  const controller = new AbortController();
+  controller.abort(new Error('cancelled'));
+  const seenSignals = [];
+  const store = {
+    async headObject(input) {
+      seenSignals.push(input.signal);
+      throw input.signal?.reason ?? new Error('aborted');
+    },
+  };
+
+  await assert.rejects(
+    assertHlsObjectSet({
+      assetId,
+      sourceKey,
+      manifestKey,
+      manifest,
+      objectStore: store,
+      signal: controller.signal,
+    }),
+    (error) => error?.message === 'cancelled'
+  );
+  assert.ok(seenSignals.length > 0, 'headObject must receive the abort signal');
+  assert.ok(
+    seenSignals.every((signal) => signal === controller.signal),
+    'the caller signal must be forwarded unchanged'
+  );
+});
+
+test('verified manifest read maps missing objects without hiding other failures', async () => {
+  const { readVerifiedHlsManifest } =
+    await import('../../src/modules/media/manifest.ts');
+  const missing = new Error('R2 读取失败：HTTP 404');
+  missing.code = 'MEDIA_OBJECT_NOT_FOUND';
+
+  await assert.rejects(
+    readVerifiedHlsManifest({
+      assetId,
+      sourceKey,
+      manifestKey,
+      objectStore: {
+        async readObjectText() {
+          throw missing;
+        },
+        async headObject() {
+          return true;
+        },
+      },
+    }),
+    (error) => error?.code === 'MEDIA_HLS_OBJECT_MISSING'
+  );
+
+  const unavailable = new Error('R2 读取失败：系统错误 ECONNRESET');
+  unavailable.code = 'MEDIA_STORAGE_UNAVAILABLE';
+  await assert.rejects(
+    readVerifiedHlsManifest({
+      assetId,
+      sourceKey,
+      manifestKey,
+      objectStore: {
+        async readObjectText() {
+          throw unavailable;
+        },
+        async headObject() {
+          return true;
+        },
+      },
+    }),
+    (error) => error?.code === 'MEDIA_STORAGE_UNAVAILABLE'
+  );
+
+  const forbidden = new Error('COS 对象访问被拒绝');
+  forbidden.code = 'COS_UPLOAD_FORBIDDEN';
+  await assert.rejects(
+    readVerifiedHlsManifest({
+      assetId,
+      sourceKey,
+      manifestKey,
+      objectStore: {
+        async readObjectText() {
+          throw forbidden;
+        },
+        async headObject() {
+          return true;
+        },
+      },
+    }),
+    (error) => error?.code === 'COS_UPLOAD_FORBIDDEN'
+  );
+});

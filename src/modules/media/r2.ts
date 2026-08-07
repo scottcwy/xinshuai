@@ -19,6 +19,127 @@ function r2Error(
   return error;
 }
 
+// Single-request budget for every COS/R2 operation. A fresh timeout is applied
+// per attempt; the bounded retry loop may therefore run longer in total.
+// Tests can shrink the budget through R2_REQUEST_TIMEOUT_MS.
+function positiveMs(value: string | undefined, fallback: number) {
+  if (!value) return fallback;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const R2_REQUEST_TIMEOUT_MS = positiveMs(
+  process.env.R2_REQUEST_TIMEOUT_MS,
+  30_000
+);
+const R2_MAX_ATTEMPTS = 3;
+const R2_BACKOFF_BASE_MS = 250;
+const R2_BACKOFF_MAX_MS = 2_000;
+
+// Transient network/system failures worth one bounded retry. HTTP 5xx is
+// handled separately on the response status.
+const RETRYABLE_SYSTEM_CODES = new Set([
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'EPROTO',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_SOCKET_CLOSED',
+  'ERR_STREAM_PREMATURE_CLOSE',
+]);
+
+function systemErrorCode(error: unknown): string {
+  if (error instanceof Error) {
+    const direct = (error as NodeJS.ErrnoException).code;
+    if (direct) return direct;
+    const cause = (error as { cause?: unknown }).cause;
+    if (cause instanceof Error) {
+      const causeCode = (cause as NodeJS.ErrnoException).code;
+      if (causeCode) return causeCode;
+    }
+    if (error.name) return error.name;
+  }
+  return 'UNKNOWN';
+}
+
+function isRetryableNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'TimeoutError') return true;
+  if (RETRYABLE_SYSTEM_CODES.has(systemErrorCode(error))) return true;
+  // undici wraps DNS/TLS/connect failures as TypeError: fetch failed.
+  return error.name === 'TypeError' && /fetch failed/i.test(error.message);
+}
+
+function userAbortReason(
+  signal: AbortSignal | undefined
+): Error | DOMException | null {
+  if (!signal?.aborted) return null;
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException('The operation was aborted', 'AbortError');
+}
+
+function attemptSignal(signal: AbortSignal | undefined) {
+  const timeout = AbortSignal.timeout(R2_REQUEST_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+function sleepBackoff(attempt: number, signal?: AbortSignal) {
+  const base = Math.min(R2_BACKOFF_BASE_MS * 2 ** attempt, R2_BACKOFF_MAX_MS);
+  const delay = base + Math.floor(Math.random() * Math.max(1, base / 4));
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, delay);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(
+          signal.reason instanceof Error
+            ? signal.reason
+            : new DOMException('The operation was aborted', 'AbortError')
+        );
+      },
+      { once: true }
+    );
+  });
+}
+
+type S3Attempt<T> =
+  | { response: T }
+  | { retryable: true; status?: number; error?: unknown };
+
+async function withS3Retry<T>(input: {
+  stage: string;
+  signal?: AbortSignal;
+  run: (signal: AbortSignal) => Promise<S3Attempt<T>>;
+}): Promise<T> {
+  let lastStatus: number | undefined;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < R2_MAX_ATTEMPTS; attempt += 1) {
+    const aborted = userAbortReason(input.signal);
+    if (aborted) throw aborted;
+    const result = await input.run(attemptSignal(input.signal));
+    if ('response' in result) return result.response;
+    lastStatus = result.status;
+    lastError = result.error;
+    if (attempt < R2_MAX_ATTEMPTS - 1) {
+      await sleepBackoff(attempt, input.signal);
+    }
+  }
+  if (lastStatus !== undefined) {
+    throw r2Error(`${input.stage}失败：HTTP ${lastStatus}`);
+  }
+  throw r2Error(`${input.stage}失败：系统错误 ${systemErrorCode(lastError)}`);
+}
+
 export type R2BucketClass = 'public-assets' | 'private-business' | 'backup';
 
 export type R2ObjectInput = {
@@ -124,7 +245,7 @@ function objectUrl(bucketClass: R2BucketClass, key: string) {
   return { config, url };
 }
 
-async function clientFor(bucketClass: R2BucketClass) {
+async function clientFor(bucketClass: R2BucketClass, retries = 2) {
   const config = bucketConfig(bucketClass);
   if (!config.accessKey || !config.secretKey) {
     throw r2Error('R2 凭证配置不完整');
@@ -135,7 +256,40 @@ async function clientFor(bucketClass: R2BucketClass) {
     secretAccessKey: config.secretKey,
     region: config.region || 'auto',
     service: 's3',
-    retries: 2,
+    retries,
+  });
+}
+
+async function fetchS3WithRetry(input: {
+  bucketClass: R2BucketClass;
+  stage: string;
+  signal?: AbortSignal;
+  buildRequest: (signal: AbortSignal) => Request;
+}): Promise<Response> {
+  const client = await clientFor(input.bucketClass, 0);
+  return withS3Retry<Response>({
+    stage: input.stage,
+    signal: input.signal,
+    run: async (signal) => {
+      let response: Response;
+      try {
+        // aws4fetch strips `signal` from the Request while signing, so the
+        // per-attempt timeout must travel through the init argument.
+        response = await client.fetch(input.buildRequest(signal), { signal });
+      } catch (error) {
+        const aborted = userAbortReason(input.signal);
+        if (aborted) throw aborted;
+        if (isRetryableNetworkError(error)) {
+          return { retryable: true, error };
+        }
+        throw r2Error(`${input.stage}失败：系统错误 ${systemErrorCode(error)}`);
+      }
+      if (response.status >= 500) {
+        await response.body?.cancel().catch(() => undefined);
+        return { retryable: true, status: response.status };
+      }
+      return { response };
+    },
   });
 }
 
@@ -173,21 +327,12 @@ export async function headR2Object(
   input: R2ObjectHeadInput
 ): Promise<R2ObjectHeadResult> {
   const { url } = objectUrl(input.bucketClass, input.key);
-  const client = await clientFor(input.bucketClass);
-  let response: Response;
-  try {
-    response = await client.fetch(
-      new Request(url, { method: 'HEAD', signal: input.signal })
-    );
-  } catch (error) {
-    if (
-      input.signal?.aborted ||
-      (error as { name?: string })?.name === 'AbortError'
-    ) {
-      throw error;
-    }
-    throw r2Error('R2 对象确认服务暂不可用');
-  }
+  const response = await fetchS3WithRetry({
+    bucketClass: input.bucketClass,
+    stage: 'R2 对象确认',
+    signal: input.signal,
+    buildRequest: (signal) => new Request(url, { method: 'HEAD', signal }),
+  });
   if (response.status === 404) {
     return { exists: false, sizeBytes: null, contentType: null };
   }
@@ -195,7 +340,7 @@ export async function headR2Object(
     throw r2Error('COS 对象访问被拒绝', 'COS_UPLOAD_FORBIDDEN');
   }
   if (!response.ok) {
-    throw r2Error(`R2 对象确认失败（${response.status}）`);
+    throw r2Error(`R2 对象确认失败：HTTP ${response.status}`);
   }
   const sizeRaw = response.headers.get('content-length');
   const sizeBytes = sizeRaw === null ? null : Number(sizeRaw);
@@ -212,7 +357,6 @@ export async function headR2Object(
 export const r2ObjectStore: R2ObjectStore = {
   async putObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
-    const client = await clientFor(input.bucketClass);
     const fileStat = await stat(input.filePath);
     const headers = new Headers({
       'Content-Type': input.contentType,
@@ -221,56 +365,40 @@ export const r2ObjectStore: R2ObjectStore = {
       // Supplying this header lets aws4fetch sign without cloning the stream.
       'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
     });
-    let response: Response;
-    try {
-      response = await client.fetch(
+    const response = await fetchS3WithRetry({
+      bucketClass: input.bucketClass,
+      stage: 'R2 上传',
+      signal: input.signal,
+      buildRequest: (signal) =>
         new Request(url, {
           method: 'PUT',
           headers,
           body: createReadStream(input.filePath) as unknown as BodyInit,
-          signal: input.signal,
+          signal,
           duplex: 'half',
-        } as RequestInit & { duplex: 'half' })
-      );
-    } catch (error) {
-      if (
-        input.signal?.aborted ||
-        (error as { name?: string })?.name === 'AbortError'
-      ) {
-        throw error;
-      }
-      throw r2Error('R2 上传服务暂不可用');
-    }
+        } as RequestInit & { duplex: 'half' }),
+    });
     if (response.status === 403) {
       throw r2Error('COS 对象访问被拒绝', 'COS_UPLOAD_FORBIDDEN');
     }
     if (!response.ok) {
-      throw r2Error(`R2 上传失败（${response.status}）`);
+      throw r2Error(`R2 上传失败：HTTP ${response.status}`);
     }
   },
 
   async deleteObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
-    const client = await clientFor(input.bucketClass);
-    let response: Response;
-    try {
-      response = await client.fetch(
-        new Request(url, { method: 'DELETE', signal: input.signal })
-      );
-    } catch (error) {
-      if (
-        input.signal?.aborted ||
-        (error as { name?: string })?.name === 'AbortError'
-      ) {
-        throw error;
-      }
-      throw r2Error('R2 删除服务暂不可用');
-    }
+    const response = await fetchS3WithRetry({
+      bucketClass: input.bucketClass,
+      stage: 'R2 删除',
+      signal: input.signal,
+      buildRequest: (signal) => new Request(url, { method: 'DELETE', signal }),
+    });
     if (response.status === 403) {
       throw r2Error('COS 对象访问被拒绝', 'COS_UPLOAD_FORBIDDEN');
     }
     if (!response.ok && response.status !== 404) {
-      throw r2Error(`R2 删除失败（${response.status}）`);
+      throw r2Error(`R2 删除失败：HTTP ${response.status}`);
     }
   },
 
@@ -301,63 +429,107 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
     throw r2Error('媒体源对象大小无效', 'MEDIA_SOURCE_METADATA_INVALID');
   }
   const { url } = objectUrl(input.bucketClass, input.key);
-  const client = await clientFor(input.bucketClass);
-  const response = await client.fetch(
-    new Request(url, { method: 'GET', signal: input.signal })
-  );
-  if (!response.ok || !response.body) {
-    throw r2Error(
-      `R2 下载失败（${response.status}）`,
-      response.status === 404 ? 'MEDIA_OBJECT_NOT_FOUND' : undefined
-    );
-  }
-
-  if (expectedSizeBytes !== undefined && expectedSizeBytes !== null) {
-    const rawContentLength = response.headers.get('content-length');
-    const contentLength =
-      rawContentLength === null ? null : Number(rawContentLength);
-    if (
-      contentLength !== null &&
-      Number.isSafeInteger(contentLength) &&
-      contentLength !== expectedSizeBytes
-    ) {
+  const client = await clientFor(input.bucketClass, 0);
+  for (let attempt = 0; attempt < R2_MAX_ATTEMPTS; attempt += 1) {
+    const aborted = userAbortReason(input.signal);
+    if (aborted) throw aborted;
+    const signal = attemptSignal(input.signal);
+    let response: Response;
+    try {
+      // aws4fetch strips `signal` from the Request while signing, so the
+      // per-attempt timeout must travel through the init argument.
+      response = await client.fetch(new Request(url, { method: 'GET' }), {
+        signal,
+      });
+    } catch (error) {
+      const userAborted = userAbortReason(input.signal);
+      if (userAborted) throw userAborted;
+      if (attempt < R2_MAX_ATTEMPTS - 1 && isRetryableNetworkError(error)) {
+        await sleepBackoff(attempt, input.signal);
+        continue;
+      }
+      throw r2Error(`R2 下载失败：系统错误 ${systemErrorCode(error)}`);
+    }
+    if (response.status >= 500) {
       await response.body?.cancel().catch(() => undefined);
+      if (attempt < R2_MAX_ATTEMPTS - 1) {
+        await sleepBackoff(attempt, input.signal);
+        continue;
+      }
+      throw r2Error(`R2 下载失败：HTTP ${response.status}`);
+    }
+    if (!response.ok || !response.body) {
+      throw r2Error(
+        `R2 下载失败：HTTP ${response.status}`,
+        response.status === 404 ? 'MEDIA_OBJECT_NOT_FOUND' : undefined
+      );
+    }
+
+    if (expectedSizeBytes !== undefined && expectedSizeBytes !== null) {
+      const rawContentLength = response.headers.get('content-length');
+      const contentLength =
+        rawContentLength === null ? null : Number(rawContentLength);
+      if (
+        contentLength !== null &&
+        Number.isSafeInteger(contentLength) &&
+        contentLength !== expectedSizeBytes
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        throw r2Error(
+          'R2 下载大小与 HEAD 不一致',
+          'MEDIA_SOURCE_SIZE_MISMATCH'
+        );
+      }
+    }
+
+    let downloadedBytes = 0;
+    const sizeGuard =
+      expectedSizeBytes === undefined || expectedSizeBytes === null
+        ? null
+        : new Transform({
+            transform(chunk, _encoding, callback) {
+              downloadedBytes += chunk.length;
+              if (downloadedBytes > expectedSizeBytes) {
+                callback(
+                  r2Error(
+                    'R2 下载大小超过 HEAD 声明',
+                    'MEDIA_SOURCE_SIZE_MISMATCH'
+                  )
+                );
+                return;
+              }
+              callback(null, chunk);
+            },
+          });
+
+    const streams = [
+      Readable.fromWeb(response.body as any),
+      ...(sizeGuard ? [sizeGuard] : []),
+      createWriteStream(input.filePath),
+    ];
+    try {
+      await pipeline(streams as any, { signal });
+    } catch (error) {
+      await response.body?.cancel().catch(() => undefined);
+      const userAborted = userAbortReason(input.signal);
+      if (userAborted) throw userAborted;
+      if (isRetryableNetworkError(error)) {
+        if (attempt < R2_MAX_ATTEMPTS - 1) {
+          await sleepBackoff(attempt, input.signal);
+          continue;
+        }
+        throw r2Error(`R2 下载失败：系统错误 ${systemErrorCode(error)}`);
+      }
+      throw error;
+    }
+    if (
+      expectedSizeBytes !== undefined &&
+      expectedSizeBytes !== null &&
+      downloadedBytes !== expectedSizeBytes
+    ) {
       throw r2Error('R2 下载大小与 HEAD 不一致', 'MEDIA_SOURCE_SIZE_MISMATCH');
     }
-  }
-
-  let downloadedBytes = 0;
-  const sizeGuard =
-    expectedSizeBytes === undefined || expectedSizeBytes === null
-      ? null
-      : new Transform({
-          transform(chunk, _encoding, callback) {
-            downloadedBytes += chunk.length;
-            if (downloadedBytes > expectedSizeBytes) {
-              callback(
-                r2Error(
-                  'R2 下载大小超过 HEAD 声明',
-                  'MEDIA_SOURCE_SIZE_MISMATCH'
-                )
-              );
-              return;
-            }
-            callback(null, chunk);
-          },
-        });
-
-  const streams = [
-    Readable.fromWeb(response.body as any),
-    ...(sizeGuard ? [sizeGuard] : []),
-    createWriteStream(input.filePath),
-  ];
-  await pipeline(streams as any, { signal: input.signal });
-  if (
-    expectedSizeBytes !== undefined &&
-    expectedSizeBytes !== null &&
-    downloadedBytes !== expectedSizeBytes
-  ) {
-    throw r2Error('R2 下载大小与 HEAD 不一致', 'MEDIA_SOURCE_SIZE_MISMATCH');
+    return;
   }
 }
 
@@ -367,13 +539,15 @@ export async function readR2ObjectText(input: {
   signal?: AbortSignal;
 }) {
   const { url } = objectUrl(input.bucketClass, input.key);
-  const client = await clientFor(input.bucketClass);
-  const response = await client.fetch(
-    new Request(url, { method: 'GET', signal: input.signal })
-  );
+  const response = await fetchS3WithRetry({
+    bucketClass: input.bucketClass,
+    stage: 'R2 读取',
+    signal: input.signal,
+    buildRequest: (signal) => new Request(url, { method: 'GET', signal }),
+  });
   if (!response.ok) {
     throw r2Error(
-      `R2 读取失败（${response.status}）`,
+      `R2 读取失败：HTTP ${response.status}`,
       response.status === 404 ? 'MEDIA_OBJECT_NOT_FOUND' : undefined
     );
   }
@@ -399,7 +573,6 @@ export async function createR2SignedGetUrl(input: R2SignedGetInput) {
   }
   const client = await clientFor(input.bucketClass);
   const signed = await client.sign(url, {
-    method: 'GET',
     aws: { signQuery: true },
   });
   return signed.url.toString();

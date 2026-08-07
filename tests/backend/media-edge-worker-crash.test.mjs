@@ -919,6 +919,74 @@ if (!isBackendTestRuntime) {
       });
     });
 
+    describe('processNextMediaJob: worker shutdown and safe takeover', () => {
+      test('worker signal aborts in-flight transcode and the job stays reclaimable', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-sigterm-'));
+        const fakeStore = createFakeR2ObjectStore();
+        seedFakeSource(fakeStore, assetId);
+        const controller = new AbortController();
+        let markStarted;
+        const started = new Promise((resolve) => (markStarted = resolve));
+        let runnerSignal = null;
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          const processing = processNextMediaJob({
+            workerId: 'worker-sigterm-test',
+            signal: controller.signal,
+            clamav: createFakeClamAvScanner(),
+            objectStore: fakeStore,
+            downloadObject: createFakeDownload().download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: async (input) => {
+              runnerSignal = input.signal;
+              markStarted();
+              await new Promise((resolve) =>
+                input.signal.addEventListener('abort', resolve, {
+                  once: true,
+                })
+              );
+              throw Object.assign(new Error('worker stopped'), {
+                code: 'MEDIA_WORKER_TIMEOUT',
+              });
+            },
+          });
+          await started;
+          controller.abort();
+          const processed = await processing;
+          assert.equal(
+            processed,
+            true,
+            'SIGTERM abort must resolve without crashing the worker'
+          );
+          assert.equal(
+            runnerSignal.aborted,
+            true,
+            'in-flight FFmpeg child must be aborted on SIGTERM'
+          );
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(job.status, 'pending');
+          assert.equal(job.leaseOwner, null);
+          assert.equal(job.errorCode, 'MEDIA_WORKER_TIMEOUT');
+          const claimed = await claimNextMediaJob({
+            workerId: 'worker-sigterm-takeover',
+            now: new Date(),
+          });
+          assert.equal(claimed?.job.id, jobId, 'another worker can take over');
+        } finally {
+          controller.abort();
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+    });
+
     describe('processNextMediaJob: partial HLS upload then crash', () => {
       test('partial segments are cleaned up on failure', async () => {
         const { assetId, jobId } = await seedVideoJob();
@@ -1249,7 +1317,7 @@ if (!isBackendTestRuntime) {
         }
       });
 
-      test('HLS compensation failure is recorded and propagated to the worker supervisor', async () => {
+      test('HLS confirmation failure and compensation delete failure are recorded separately', async () => {
         const { assetId, jobId } = await seedVideoJob();
         const tempDir = await mkdtemp(
           join(tmpdir(), 'media-edge-cleanup-failure-')
@@ -1267,29 +1335,117 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await assert.rejects(
-            processNextMediaJob({
-              workerId: 'worker-cleanup-failure-test',
-              clamav: createFakeClamAvScanner(),
-              objectStore: fakeStore,
-              downloadObject: createFakeDownload().download,
-              probeVideoSource: fakeProbeVideoSource,
-              ffmpegRunner: createFakeFfmpegRunner().run,
-            }),
-            (error) => error?.code === 'MEDIA_HLS_CLEANUP_FAILED'
+          const processed = await processNextMediaJob({
+            workerId: 'worker-cleanup-failure-test',
+            clamav: createFakeClamAvScanner(),
+            objectStore: fakeStore,
+            downloadObject: createFakeDownload().download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: createFakeFfmpegRunner().run,
+          });
+          assert.equal(
+            processed,
+            true,
+            'compensation delete failure must not stop the worker'
           );
           const [job] = await db()
             .select()
             .from(mediaJob)
             .where(eq(mediaJob.id, jobId))
             .limit(1);
+          const [asset] = await db()
+            .select()
+            .from(mediaAsset)
+            .where(eq(mediaAsset.id, assetId))
+            .limit(1);
+          // HLS 确认失败保留为任务主错误；补偿删除失败单独记录告警。
           assert.equal(job.status, 'pending');
-          assert.equal(job.errorCode, 'MEDIA_HLS_CLEANUP_FAILED');
+          assert.equal(job.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+          assert.equal(asset.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+          const cleanupAlerts = await db()
+            .select()
+            .from(systemAlert)
+            .where(
+              and(
+                eq(systemAlert.type, 'media_cleanup_failure'),
+                eq(systemAlert.severity, 'warning')
+              )
+            );
+          assert.ok(
+            cleanupAlerts.some((alert) => alert.message.includes(jobId)),
+            'compensation delete failure must produce its own alert'
+          );
           assert.ok(
             fakeStore
               .keysForBucket('private-business')
               .some((key) => key.includes(`/job-${jobId}/attempt-1/`)),
             'failed cleanup remains traceable to the job attempt'
+          );
+        } finally {
+          envConfigs.media_temp_dir = origTempDir;
+          await rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test('partial compensation delete failure alerts and keeps the job retryable', async () => {
+        const { assetId, jobId } = await seedVideoJob();
+        const tempDir = await mkdtemp(
+          join(tmpdir(), 'media-edge-partial-cleanup-')
+        );
+        // First delete succeeds, remaining deletes fail: partial cleanup.
+        const fakeStore = createFakeR2ObjectStore({
+          failDeleteAfter: 1,
+          onRead() {
+            throw Object.assign(new Error('manifest missing after upload'), {
+              code: 'MEDIA_OBJECT_NOT_FOUND',
+            });
+          },
+        });
+        seedFakeSource(fakeStore, assetId);
+        const origTempDir = envConfigs.media_temp_dir;
+        envConfigs.media_temp_dir = tempDir;
+
+        try {
+          const processed = await processNextMediaJob({
+            workerId: 'worker-partial-cleanup-test',
+            clamav: createFakeClamAvScanner(),
+            objectStore: fakeStore,
+            downloadObject: createFakeDownload().download,
+            probeVideoSource: fakeProbeVideoSource,
+            ffmpegRunner: createFakeFfmpegRunner().run,
+          });
+          assert.equal(processed, true);
+          const [job] = await db()
+            .select()
+            .from(mediaJob)
+            .where(eq(mediaJob.id, jobId))
+            .limit(1);
+          assert.equal(job.status, 'pending');
+          assert.equal(job.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+          const cleanupAlerts = await db()
+            .select()
+            .from(systemAlert)
+            .where(
+              and(
+                eq(systemAlert.type, 'media_cleanup_failure'),
+                eq(systemAlert.severity, 'warning')
+              )
+            );
+          assert.ok(
+            cleanupAlerts.some((alert) => alert.message.includes(jobId)),
+            'partial cleanup failure must be alerted'
+          );
+          assert.ok(
+            cleanupAlerts.some((alert) => alert.message.includes('2/3')),
+            'alert must report the failed/total delete counts'
+          );
+          const leftoverHlsKeys = fakeStore
+            .keysForBucket('private-business')
+            .filter((key) => key.startsWith(`media/hls/${assetId}/`));
+          assert.equal(
+            leftoverHlsKeys.length,
+            2,
+            'partially cleaned generation stays traceable for retry cleanup'
           );
         } finally {
           envConfigs.media_temp_dir = origTempDir;
