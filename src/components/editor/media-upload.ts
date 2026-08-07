@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { apiPost } from '@/lib/api-client';
+import { apiGet, apiPost } from '@/lib/api-client';
 import { sliceUploadToCos } from '@/lib/cos-client';
 
 export const VIDEO_MAX_COUNT = 5;
@@ -290,6 +290,54 @@ export function validateAssignmentUploads(
   return null;
 }
 
+export const ASSIGNMENT_VIDEO_READY_POLL_INTERVAL_MS = 3_000;
+export const ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 10 * 60 * 1000;
+
+function assignmentVideoStatusUrl(scope: UploadScope, assetId: string) {
+  return `${mediaBaseUrl(scope)}/${assetId}/status`;
+}
+
+/**
+ * Polls the assignment media status endpoint until the video asset becomes
+ * ready (or fails/times out). The uploader owns the asset, so the status
+ * route resolves even before the assignment version is saved.
+ */
+export async function waitForAssignmentVideoReady(
+  scope: UploadScope,
+  assetId: string,
+  options?: { signal?: AbortSignal; intervalMs?: number; timeoutMs?: number }
+): Promise<void> {
+  const intervalMs =
+    options?.intervalMs ?? ASSIGNMENT_VIDEO_READY_POLL_INTERVAL_MS;
+  const timeoutMs = options?.timeoutMs ?? ASSIGNMENT_VIDEO_READY_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (options?.signal?.aborted) {
+      throw new DOMException('upload aborted', 'AbortError');
+    }
+    const result = await apiGet<{
+      asset?: {
+        status?: string;
+        errorCode?: string;
+        errorMessage?: string;
+      };
+    }>(assignmentVideoStatusUrl(scope, assetId));
+    const status = result?.asset?.status;
+    if (status === 'ready') return;
+    if (status === 'failed') {
+      throw new Error(
+        result.asset?.errorMessage ||
+          result.asset?.errorCode ||
+          '视频处理失败，请重试'
+      );
+    }
+    if (Date.now() >= deadline) {
+      throw new Error('视频处理超时，请稍后重试');
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 function mediaBaseUrl(scope: UploadScope) {
   if (
     !scope.assignmentId.trim() ||
@@ -328,7 +376,7 @@ async function uploadVideo(
   file: File,
   onProgress: (percent: number) => void,
   signal: AbortSignal
-): Promise<AssignmentVideoConfirm> {
+): Promise<AssignmentUploadResult> {
   const base = mediaBaseUrl(scope);
   const authorization = assertAssignmentVideoAuthorization(
     await apiPost<unknown>(`${base}/video/authorize`, {
@@ -337,6 +385,7 @@ async function uploadVideo(
       sizeBytes: file.size,
     })
   );
+  let confirmed = false;
   try {
     await sliceUploadToCos({
       bucket: authorization.bucket,
@@ -351,19 +400,24 @@ async function uploadVideo(
       `${base}/video/confirm`,
       { sessionId: authorization.sessionId }
     );
-    return assertAssignmentVideoConfirmResponse(
+    confirmed = true;
+    const confirmResult = assertAssignmentVideoConfirmResponse(
       result,
       file.type || 'video/mp4',
       authorization.assetId
     );
+    await waitForAssignmentVideoReady(scope, confirmResult.assetId, { signal });
+    return { assetId: confirmResult.assetId, status: 'ready' };
   } catch (error) {
-    await apiPost(`${base}/video/cancel`, {
-      sessionId: authorization.sessionId,
-      reason:
-        error instanceof DOMException && error.name === 'AbortError'
-          ? '用户取消'
-          : '上传失败',
-    }).catch(() => undefined);
+    if (!confirmed) {
+      await apiPost(`${base}/video/cancel`, {
+        sessionId: authorization.sessionId,
+        reason:
+          error instanceof DOMException && error.name === 'AbortError'
+            ? '用户取消'
+            : '上传失败',
+      }).catch(() => undefined);
+    }
     throw error;
   }
 }

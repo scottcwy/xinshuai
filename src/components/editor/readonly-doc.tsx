@@ -142,10 +142,13 @@ function AssetBlock({
           <>
             <a
               href={state.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="打开视频"
-              className="block overflow-hidden rounded border bg-black"
+              onClick={(event) => {
+                event.preventDefault();
+                download();
+              }}
+              aria-label="下载视频"
+              title="下载视频"
+              className="block cursor-pointer overflow-hidden rounded border bg-black"
             >
               <video
                 muted
@@ -157,7 +160,7 @@ function AssetBlock({
                 }}
               >
                 <source src={state.url} />
-                当前浏览器无法加载该视频，请下载后查看。
+                当前浏览器无法加载该视频，请点击下载后查看。
               </video>
             </a>
             <div className="text-muted-foreground mt-1 flex items-center justify-between text-xs">

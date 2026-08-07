@@ -261,10 +261,15 @@ function AssetNodeView(props: NodeViewProps) {
   }, [assetId, localPreviewUrl, media]);
 
   const previewUrl = preview.status === 'ready' ? preview.url : undefined;
-  const openVideo = useCallback(() => {
-    if (!previewUrl) return;
-    window.open(previewUrl, '_blank', 'noopener,noreferrer');
-  }, [previewUrl]);
+  const [downloadHint, setDownloadHint] = useState('');
+  const downloadVideo = useCallback(() => {
+    if (!media || !assetId) return;
+    setDownloadHint('');
+    media
+      .getMediaUrl(assetId, 'download')
+      .then((url) => window.open(url, '_blank', 'noopener,noreferrer'))
+      .catch(() => setDownloadHint('视频暂不可下载，请先保存作业'));
+  }, [media, assetId]);
   return (
     <NodeViewWrapper
       as="div"
@@ -284,25 +289,32 @@ function AssetNodeView(props: NodeViewProps) {
           className="max-h-[360px] max-w-full rounded object-contain"
         />
       ) : type === 'assetVideo' && previewUrl ? (
-        <button
-          type="button"
-          aria-label="打开视频"
-          title="打开视频"
-          className="block w-full cursor-pointer overflow-hidden rounded bg-black"
-          onClick={() => openVideo()}
-        >
-          <video
-            src={previewUrl}
-            muted
-            playsInline
-            preload="metadata"
-            data-asset-preview="video"
-            className="max-h-[360px] w-full object-contain"
-            onLoadedMetadata={(event) => {
-              event.currentTarget.currentTime = 0;
-            }}
-          />
-        </button>
+        <>
+          <button
+            type="button"
+            aria-label="下载视频"
+            title="下载视频"
+            className="block w-full cursor-pointer overflow-hidden rounded bg-black"
+            onClick={() => downloadVideo()}
+          >
+            <video
+              src={previewUrl}
+              muted
+              playsInline
+              preload="metadata"
+              data-asset-preview="video"
+              className="max-h-[360px] w-full object-contain"
+              onLoadedMetadata={(event) => {
+                event.currentTarget.currentTime = 0;
+              }}
+            />
+          </button>
+          {downloadHint ? (
+            <span className="text-destructive mt-1 block text-xs">
+              {downloadHint}
+            </span>
+          ) : null}
+        </>
       ) : type === 'assetFile' ? (
         <>
           <Icon className="text-muted-foreground size-4" />
