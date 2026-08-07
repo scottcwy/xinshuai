@@ -107,7 +107,10 @@ DATABASE_PROVIDER=postgres rtk pnpm storage:capacity
 
 真实媒体联调还需要 `.env.local` 中配置 `R2_PUBLIC_*`、`R2_PRIVATE_*`、`R2_BACKUP_*`、`COS_BUCKET`、`COS_REGION`、`COS_SECRET_ID`、`COS_SECRET_KEY`、`MEDIA_PLAYBACK_SECRET`、`MEDIA_CLAMAV_HOST`、`MEDIA_CLAMAV_PORT`、`MEDIA_TEMP_DIR`、`MEDIA_FFMPEG_PATH` 和 `MEDIA_FFPROBE_PATH`。生产默认使用 COS，`COS_BUCKET` 必须与 `R2_PRIVATE_BUCKET` 相同；凭据只存在服务端环境，不写入源码或日志。R2 三个 Bucket 必须相互隔离；ClamAV、FFprobe、COS STS 或 R2 不可用时接口应返回契约规定的 503，而不是创建可用资产。
 
-本地视频联调可以临时设置 `ASSIGNMENT_VIDEO_UPLOAD_PROVIDER=minio`。此模式只替换视频授权阶段：服务端使用 `R2_PRIVATE_BUCKET`、`R2_PRIVATE_ENDPOINT`、`R2_PRIVATE_ACCESS_KEY`、`R2_PRIVATE_SECRET_KEY` 和 `R2_PRIVATE_REGION` 生成短时 S3 预签名 PUT URL，浏览器不接触 MinIO 根密钥；视频确认、取消、HEAD 校验、媒体访问和版本绑定仍复用既有作业媒体链路。MinIO 的 Bucket CORS 必须允许本地应用源的 `PUT`、`HEAD`、`GET`、`DELETE` 以及 `Content-Type`、`Origin`、`X-Amz-*` 请求头。测试结束后删除该变量或恢复为 `cos`，不要把本地 MinIO 地址和凭据带入生产环境。
+视频联调只支持腾讯 COS 直传协议：设置 `ASSIGNMENT_VIDEO_UPLOAD_PROVIDER=cos`，并提供
+`COS_*` 与匹配的 `R2_PRIVATE_*` 配置。作业和管理端浏览器都使用服务端签发的单对象短期
+STS credentials 执行 COS Multipart Upload；应用只处理 authorize、confirm、cancel 和任务
+调度。仓库不再提供第二套视频授权/上传路径，不能用本地 S3 兼容服务替换该契约。
 
 ## 测试数据
 

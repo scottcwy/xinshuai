@@ -154,7 +154,7 @@ test('COS STS endpoint is fail-closed and accepts only global or matching region
   );
 });
 
-test('production preflight requires COS and treats the provider case-insensitively', async () => {
+test('production preflight requires COS and rejects non-COS providers', async () => {
   const { validateProductionEnvironment } =
     await import('../../scripts/prodlike-compose-config.mjs');
 
@@ -168,7 +168,7 @@ test('production preflight requires COS and treats the provider case-insensitive
     () =>
       validateProductionEnvironment({
         ...validEnvironment,
-        ASSIGNMENT_VIDEO_UPLOAD_PROVIDER: 'minio',
+        ASSIGNMENT_VIDEO_UPLOAD_PROVIDER: 'legacy-s3',
       }),
     /COS/
   );

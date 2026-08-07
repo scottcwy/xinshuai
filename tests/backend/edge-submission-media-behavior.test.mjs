@@ -15,7 +15,7 @@ test('assignment media upload binds three media kinds and enforces access bounda
     !process.env.R2_PRIVATE_ACCESS_KEY ||
     !process.env.R2_PRIVATE_SECRET_KEY
   ) {
-    t.skip('Requires PostgreSQL and private MinIO-compatible storage');
+    t.skip('Requires PostgreSQL and private S3-compatible storage');
     return;
   }
 

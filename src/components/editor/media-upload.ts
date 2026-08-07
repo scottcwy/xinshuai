@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { apiPost } from '@/lib/api-client';
 import { sliceUploadToCos } from '@/lib/cos-client';
-import { uploadFileToMinio } from '@/lib/minio-client';
 
 export const VIDEO_MAX_COUNT = 5;
 export const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
@@ -52,7 +51,7 @@ export type UploadItem = {
   localId: string;
   file: File;
   kind: 'video' | 'nonVideo';
-  status: 'uploading' | 'ready' | 'error' | 'cancelled';
+  status: 'uploading' | 'processing' | 'ready' | 'error' | 'cancelled';
   progress: number;
   assetId?: string;
   message?: string;
@@ -71,19 +70,21 @@ type AssignmentUploadResponse = {
 };
 
 type AssignmentVideoAuthorization = {
-  provider: 'cos' | 'minio';
   sessionId: string;
   assetId: string;
   key: string;
   bucket: string;
   region: string;
-  credentials?: {
+  credentials: {
     tmpSecretId: string;
     tmpSecretKey: string;
     token: string;
   };
-  uploadUrl?: string;
-  contentType?: string;
+};
+
+type AssignmentVideoConfirm = {
+  assetId: string;
+  status: 'processing';
 };
 
 export function assertAssignmentVideoAuthorization(
@@ -99,7 +100,6 @@ export function assertAssignmentVideoAuthorization(
     !Array.isArray(value.credentials)
       ? (value.credentials as Record<string, unknown>)
       : {};
-  const provider = value.provider === 'minio' ? 'minio' : 'cos';
   const fields = [
     value.sessionId,
     value.assetId,
@@ -110,16 +110,10 @@ export function assertAssignmentVideoAuthorization(
   if (!fields.every((field) => typeof field === 'string' && field.trim())) {
     throw new Error('视频上传授权响应无效，请重新发起上传');
   }
-  if (provider === 'minio') {
-    if (
-      typeof value.uploadUrl !== 'string' ||
-      !value.uploadUrl.trim() ||
-      typeof value.contentType !== 'string' ||
-      !value.contentType.trim()
-    ) {
-      throw new Error('视频上传授权响应无效，请重新发起上传');
-    }
-  } else if (
+  if (value.provider !== undefined && value.provider !== 'cos') {
+    throw new Error('视频上传授权响应无效，请重新发起上传');
+  }
+  if (
     ![
       credentials.tmpSecretId,
       credentials.tmpSecretKey,
@@ -128,7 +122,39 @@ export function assertAssignmentVideoAuthorization(
   ) {
     throw new Error('视频上传授权响应无效，请重新发起上传');
   }
-  return { ...(input as AssignmentVideoAuthorization), provider };
+  return input as AssignmentVideoAuthorization;
+}
+
+export function assertAssignmentVideoConfirmResponse(
+  input: unknown,
+  expectedMimeType: string,
+  expectedAssetId?: string
+): AssignmentVideoConfirm {
+  const value =
+    input && typeof input === 'object' && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const asset =
+    value.asset &&
+    typeof value.asset === 'object' &&
+    !Array.isArray(value.asset)
+      ? (value.asset as Record<string, unknown>)
+      : {};
+  const expected = normalizeMimeType(expectedMimeType);
+  const responseMimeType =
+    typeof asset.mimeType === 'string' ? normalizeMimeType(asset.mimeType) : '';
+  if (
+    typeof asset.id !== 'string' ||
+    !asset.id.trim() ||
+    (expectedAssetId && asset.id !== expectedAssetId) ||
+    asset.kind !== 'video' ||
+    asset.status !== 'processing' ||
+    !expected ||
+    responseMimeType !== expected
+  ) {
+    throw new Error('视频已上传，但资产尚未进入处理中状态');
+  }
+  return { assetId: asset.id, status: 'processing' };
 }
 
 function normalizeMimeType(value: string) {
@@ -302,7 +328,7 @@ async function uploadVideo(
   file: File,
   onProgress: (percent: number) => void,
   signal: AbortSignal
-) {
+): Promise<AssignmentVideoConfirm> {
   const base = mediaBaseUrl(scope);
   const authorization = assertAssignmentVideoAuthorization(
     await apiPost<unknown>(`${base}/video/authorize`, {
@@ -312,33 +338,24 @@ async function uploadVideo(
     })
   );
   try {
-    if (authorization.provider === 'minio') {
-      await uploadFileToMinio({
-        uploadUrl: authorization.uploadUrl!,
-        file,
-        contentType: authorization.contentType || file.type || 'video/mp4',
-        onProgress,
-        signal,
-      });
-    } else {
-      await sliceUploadToCos({
-        bucket: authorization.bucket,
-        region: authorization.region,
-        key: authorization.key,
-        credentials: authorization.credentials!,
-        file,
-        onProgress,
-        signal,
-      });
-    }
+    await sliceUploadToCos({
+      bucket: authorization.bucket,
+      region: authorization.region,
+      key: authorization.key,
+      credentials: authorization.credentials,
+      file,
+      onProgress,
+      signal,
+    });
     const result = await apiPost<AssignmentUploadResponse>(
       `${base}/video/confirm`,
       { sessionId: authorization.sessionId }
     );
-    assertAssignmentUploadReady(result, {
-      kind: 'video',
-      mimeType: file.type || 'video/mp4',
-    });
+    return assertAssignmentVideoConfirmResponse(
+      result,
+      file.type || 'video/mp4',
+      authorization.assetId
+    );
   } catch (error) {
     await apiPost(`${base}/video/cancel`, {
       sessionId: authorization.sessionId,
@@ -349,7 +366,23 @@ async function uploadVideo(
     }).catch(() => undefined);
     throw error;
   }
-  return authorization.assetId;
+}
+
+type AssignmentUploadResult = {
+  assetId: string;
+  status: 'processing' | 'ready';
+};
+
+async function uploadNonVideoResult(
+  scope: UploadScope,
+  file: File,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal
+): Promise<AssignmentUploadResult> {
+  return {
+    assetId: await uploadNonVideo(scope, file, onProgress, signal),
+    status: 'ready',
+  };
 }
 
 export function useAssignmentMediaUpload(scope: UploadScope | null) {
@@ -376,7 +409,7 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
           { localId, file, kind, status: 'uploading', progress: 0, abort },
         ]);
         try {
-          const assetId =
+          const uploadResult: AssignmentUploadResult =
             kind === 'video'
               ? await uploadVideo(
                   activeScope,
@@ -390,7 +423,7 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
                   },
                   abort.signal
                 )
-              : await uploadNonVideo(
+              : await uploadNonVideoResult(
                   activeScope,
                   file,
                   (progress) => {
@@ -402,11 +435,18 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
                   },
                   abort.signal
                 );
-          readyIds.push(assetId);
+          if (uploadResult.status === 'ready') {
+            readyIds.push(uploadResult.assetId);
+          }
           setUploads((current) =>
             current.map((item) =>
               item.localId === localId
-                ? { ...item, status: 'ready', progress: 100, assetId }
+                ? {
+                    ...item,
+                    status: uploadResult.status,
+                    progress: 100,
+                    assetId: uploadResult.assetId,
+                  }
                 : item
             )
           );
@@ -472,7 +512,10 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
   const hasPendingUploads = useMemo(
     () =>
       uploads.some(
-        (item) => item.status === 'uploading' || item.status === 'error'
+        (item) =>
+          item.status === 'uploading' ||
+          item.status === 'processing' ||
+          item.status === 'error'
       ),
     [uploads]
   );

@@ -88,74 +88,63 @@ test('assignment video authorization response is validated at runtime', async ()
       }),
     /授权响应无效/
   );
+  assert.throws(
+    () =>
+      assertAssignmentVideoAuthorization({
+        provider: 'legacy-s3',
+        sessionId: 'session-1',
+        assetId: 'asset-1',
+        key: 'assignment-media/u/a/original.mp4',
+        bucket: 'bucket-1',
+        region: 'us-east-1',
+        credentials: {
+          tmpSecretId: 'tmp-id',
+          tmpSecretKey: 'tmp-key',
+          token: 'token',
+        },
+        uploadUrl: 'http://127.0.0.1:19000/presigned',
+        contentType: 'video/mp4',
+      }),
+    /授权响应无效/
+  );
 });
 
-test('assignment media client accepts local MinIO presigned authorization', async () => {
-  const { assertAssignmentVideoAuthorization } =
+test('assignment video confirm accepts processing without claiming the asset is ready', async () => {
+  const mediaUpload =
     await import('../../src/components/editor/media-upload.ts');
-  const authorization = assertAssignmentVideoAuthorization({
-    provider: 'minio',
-    sessionId: 'session-1',
-    assetId: 'asset-1',
-    key: 'assignment-media/u/a/original.mp4',
-    bucket: 'codex-assignment-media-1250000000',
-    region: 'us-east-1',
-    uploadUrl:
-      'http://127.0.0.1:19000/codex-assignment-media-1250000000/assignment-media/u/a/original.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256',
-    contentType: 'video/mp4',
-  });
-  assert.equal(authorization.provider, 'minio');
-  assert.equal(authorization.contentType, 'video/mp4');
-});
+  assert.equal(
+    typeof mediaUpload.assertAssignmentVideoConfirmResponse,
+    'function'
+  );
 
-test('local MinIO uploader PUTs the file and reports upload progress', async () => {
-  const { uploadFileToMinio } = await import('../../src/lib/minio-client.ts');
-  const originalXmlHttpRequest = globalThis.XMLHttpRequest;
-  const file = new File(['video bytes'], 'demo.mp4', { type: 'video/mp4' });
-  const calls = [];
-
-  class FakeXmlHttpRequest {
-    upload = {};
-    status = 0;
-
-    open(method, url) {
-      calls.push({ method, url });
-    }
-
-    setRequestHeader(name, value) {
-      calls.push({ header: name, value });
-    }
-
-    send(body) {
-      calls.push({ body });
-      this.status = 200;
-      this.upload.onprogress?.({ loaded: file.size, total: file.size });
-      this.onload?.();
-    }
-
-    abort() {
-      this.onabort?.();
-    }
-  }
-
-  globalThis.XMLHttpRequest = FakeXmlHttpRequest;
-  try {
-    const progress = [];
-    await uploadFileToMinio({
-      uploadUrl: 'http://127.0.0.1:19000/presigned',
-      file,
-      contentType: 'video/mp4',
-      onProgress: (value) => progress.push(value),
-      signal: new AbortController().signal,
-    });
-    assert.deepEqual(calls.slice(0, 2), [
-      { method: 'PUT', url: 'http://127.0.0.1:19000/presigned' },
-      { header: 'Content-Type', value: 'video/mp4' },
-    ]);
-    assert.deepEqual(progress, [100]);
-  } finally {
-    globalThis.XMLHttpRequest = originalXmlHttpRequest;
-  }
+  const response = {
+    asset: {
+      id: 'asset-1',
+      kind: 'video',
+      status: 'processing',
+      mimeType: 'video/mp4',
+    },
+  };
+  assert.deepEqual(
+    mediaUpload.assertAssignmentVideoConfirmResponse(response, 'video/mp4'),
+    { assetId: 'asset-1', status: 'processing' }
+  );
+  assert.throws(
+    () =>
+      mediaUpload.assertAssignmentVideoConfirmResponse(
+        {
+          asset: {
+            ...response.asset,
+            status: 'ready',
+          },
+        },
+        'video/mp4'
+      ),
+    /processing|处理中/
+  );
+  const source = await read('src/components/editor/media-upload.ts');
+  assert.match(source, /status: uploadResult\.status/);
+  assert.match(source, /item\.status === 'processing'/);
 });
 
 test('assignment media client does not accept a failed or mismatched asset envelope', async () => {

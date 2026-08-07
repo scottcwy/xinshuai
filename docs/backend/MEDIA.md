@@ -155,8 +155,6 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
 
-MinIO 只用于本地验证上述 S3 兼容 PUT/HEAD/GET/DELETE 和前缀清理链路；它不代表腾讯 COS STS 授权或真实 COS 分片上传已经验证。
-
 ## 容量策略
 
 三个 Bucket 合计预算 100 GB，其中备份预留 20 GB，公开资源和私有业务资源合计最多 80 GB。

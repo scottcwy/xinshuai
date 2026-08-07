@@ -1259,6 +1259,8 @@ function UploadRow({
     <div className="flex items-center gap-2 text-xs">
       {item.status === 'uploading' ? (
         <LoaderCircle className="size-3 animate-spin" />
+      ) : item.status === 'processing' ? (
+        <LoaderCircle className="text-muted-foreground size-3 animate-spin" />
       ) : item.status === 'ready' ? (
         <FileText className="size-3 text-emerald-500" />
       ) : item.status === 'error' ? (
@@ -1272,7 +1274,9 @@ function UploadRow({
           {item.progress}%
         </span>
       ) : null}
-      {item.status === 'ready' ? (
+      {item.status === 'processing' ? (
+        <span className="text-muted-foreground">处理中</span>
+      ) : item.status === 'ready' ? (
         <span className="text-emerald-600">就绪</span>
       ) : item.status === 'error' ? (
         <>
@@ -1290,6 +1294,7 @@ function UploadRow({
         </>
       ) : null}
       {item.status === 'uploading' ||
+      item.status === 'processing' ||
       item.status === 'error' ||
       item.status === 'ready' ? (
         <button

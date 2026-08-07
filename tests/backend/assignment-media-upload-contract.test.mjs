@@ -253,10 +253,7 @@ test('assignment video authorization uses the shared COS provider', async () => 
     source.indexOf('export type HeadObjectResult')
   );
   assert.match(authorize, /authorizeDirectVideoUpload/);
-  assert.doesNotMatch(
-    authorize,
-    /Minio|MinIO|assignment_video_upload_provider/
-  );
+  assert.doesNotMatch(authorize, /assignment_video_upload_provider/);
   assert.match(authorize, /directVideoObjectKey\('assignment'/);
 });
 
