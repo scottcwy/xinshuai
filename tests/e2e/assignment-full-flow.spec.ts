@@ -249,7 +249,8 @@ test('admin 建课→建作业→发布→列表/编辑', async ({ page }) => {
     .locator('#course-access-user-search')
     .fill(E2E_EMAILS.learner);
   await grantDialog.locator('#course-access-user-select').click();
-  const learnerOption = grantDialog.getByRole('option', {
+  // Radix Select renders options in a body-level portal, not inside the dialog.
+  const learnerOption = page.getByRole('option', {
     name: new RegExp(E2E_EMAILS.learner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
   });
   await expect(learnerOption).toBeVisible({ timeout: 10_000 });
