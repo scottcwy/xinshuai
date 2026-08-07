@@ -58,6 +58,9 @@ WORKDIR /app
 # Contract tests need git metadata; backup jobs need the PostgreSQL client and
 # AWS CLI for S3-compatible storage such as Tencent COS.
 RUN apk add --no-cache git postgresql16-client aws-cli
+# The repo is mounted into /app from the host at runtime; trust that path
+# so git metadata commands inside the container work regardless of host uid.
+RUN git config --global --add safe.directory /app
 
 ARG BUILD_REVISION
 ENV NODE_ENV=production
