@@ -54,6 +54,13 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Create the fixed Docker context for Compose backend tests
         run: docker context create desktop-linux --docker host=unix:///var/run/docker.sock
+      - name: Pull pinned backend test PostgreSQL image
+        run: docker pull postgres:16.10-alpine@sha256:ab8380566c3ea09690a9ecaa85a59d82bfc6eb86744151a2a54335866c83a3e9
+      - name: Build backend test tools image
+        env:
+          NODE_IMAGE: node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
+          PNPM_REGISTRY: https://registry.npmjs.org
+        run: docker --context desktop-linux compose --project-name staraigc-prodlike --env-file deploy/compose.env.example -f compose.prodlike.yml --profile tools build migrate
       - name: Verify database migrations
         env:
           DATABASE_PROVIDER: postgres
