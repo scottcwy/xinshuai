@@ -54,7 +54,7 @@ test('transitive dependencies are pinned to compatible patched security versions
   assert.equal(overrides.hono, '4.12.30');
   assert.equal(overrides.qs, '6.15.2');
   assert.equal(overrides['brace-expansion'], '5.0.9');
-  assert.equal(overrides['js-yaml'], '4.3.0');
+  assert.equal(overrides['js-yaml'], '4.3.1');
   assert.equal(overrides['kysely@^0.28.12'], '0.28.17');
   assert.equal(overrides['linkify-it'], '5.0.2');
   assert.equal(overrides.next, '16.2.6');
