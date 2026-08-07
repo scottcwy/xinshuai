@@ -144,7 +144,7 @@ export function MediaAssetPicker({
         <span className="min-w-0 truncate">
           {selectedAsset?.title ||
             selectedAsset?.originalName ||
-            (value ? `已选择${assetLabel}` : `选择已就绪${assetLabel}`)}
+            (value ? value : `选择已就绪${assetLabel}`)}
         </span>
       </Button>
       {value && (

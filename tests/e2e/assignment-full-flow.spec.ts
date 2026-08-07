@@ -244,7 +244,16 @@ test('admin 建课→建作业→发布→列表/编辑', async ({ page }) => {
   await page.getByRole('option', { name: new RegExp(COURSE_TITLE) }).click();
   await page.getByRole('button', { name: '人工赠送资格' }).click();
   const grantDialog = page.getByRole('dialog');
-  await grantDialog.locator('#course-access-user-manual').fill(learnerId);
+  // The grant dialog now requires searching and selecting an existing user.
+  await grantDialog
+    .locator('#course-access-user-search')
+    .fill(E2E_EMAILS.learner);
+  await grantDialog.locator('#course-access-user-select').click();
+  const learnerOption = grantDialog.getByRole('option', {
+    name: new RegExp(E2E_EMAILS.learner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  });
+  await expect(learnerOption).toBeVisible({ timeout: 10_000 });
+  await learnerOption.click();
   await grantDialog.locator('#days').fill('30');
   await grantDialog.locator('#reason').fill('E2E 全链路测试');
   await grantDialog.getByRole('button', { name: '创建资格' }).click();
