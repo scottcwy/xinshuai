@@ -28,13 +28,40 @@ function positiveMs(value: string | undefined, fallback: number) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const R2_REQUEST_TIMEOUT_MS = positiveMs(
+export const R2_REQUEST_TIMEOUT_MS = positiveMs(
   process.env.R2_REQUEST_TIMEOUT_MS,
   30_000
 );
 const R2_MAX_ATTEMPTS = 3;
 const R2_BACKOFF_BASE_MS = 250;
 const R2_BACKOFF_MAX_MS = 2_000;
+
+// 大文件下载预算：整对象下载不再被固定 30s 掐断。按保守速率估算 + 余量；
+// 未知大小时给宽松的固定预算。上限 30min 防失控。
+export const R2_DOWNLOAD_RATE_BYTES_PER_SEC = 5 * 1024 * 1024;
+export const R2_DOWNLOAD_BUDGET_MARGIN_MS = 60 * 1000;
+export const R2_DOWNLOAD_UNKNOWN_SIZE_BUDGET_MS = 10 * 60 * 1000;
+export const R2_DOWNLOAD_BUDGET_CAP_MS = 30 * 60 * 1000;
+
+export function computeR2DownloadBudgetMs(
+  expectedSizeBytes: number | null | undefined,
+  baseMs = R2_REQUEST_TIMEOUT_MS
+): number {
+  const size =
+    typeof expectedSizeBytes === 'number' &&
+    Number.isFinite(expectedSizeBytes) &&
+    expectedSizeBytes > 0
+      ? expectedSizeBytes
+      : 0;
+  if (size <= 0) return R2_DOWNLOAD_UNKNOWN_SIZE_BUDGET_MS;
+  const estimatedMs = Math.ceil((size / R2_DOWNLOAD_RATE_BYTES_PER_SEC) * 1000);
+  // 小文件：估算耗时不超过基础预算时按未知大小给宽松固定预算。
+  if (estimatedMs <= baseMs) {
+    return Math.max(baseMs, R2_DOWNLOAD_UNKNOWN_SIZE_BUDGET_MS);
+  }
+  const budget = estimatedMs + R2_DOWNLOAD_BUDGET_MARGIN_MS;
+  return Math.min(budget, R2_DOWNLOAD_BUDGET_CAP_MS);
+}
 
 // Transient network/system failures worth one bounded retry. HTTP 5xx is
 // handled separately on the response status.
@@ -87,8 +114,11 @@ function userAbortReason(
     : new DOMException('The operation was aborted', 'AbortError');
 }
 
-function attemptSignal(signal: AbortSignal | undefined) {
-  const timeout = AbortSignal.timeout(R2_REQUEST_TIMEOUT_MS);
+function attemptSignal(
+  signal: AbortSignal | undefined,
+  timeoutMs = R2_REQUEST_TIMEOUT_MS
+) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
@@ -430,16 +460,28 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
   }
   const { url } = objectUrl(input.bucketClass, input.key);
   const client = await clientFor(input.bucketClass, 0);
+  const downloadBudgetMs = computeR2DownloadBudgetMs(expectedSizeBytes);
   for (let attempt = 0; attempt < R2_MAX_ATTEMPTS; attempt += 1) {
     const aborted = userAbortReason(input.signal);
     if (aborted) throw aborted;
-    const signal = attemptSignal(input.signal);
+    // 连接/首字节保留基础 30s 语义；手动计时器在 fetch 返回后清除，
+    // 不残留到主体下载阶段。
+    const firstByteController = new AbortController();
+    const firstByteTimer = setTimeout(
+      () =>
+        firstByteController.abort(
+          new DOMException('The operation timed out.', 'TimeoutError')
+        ),
+      R2_REQUEST_TIMEOUT_MS
+    );
     let response: Response;
     try {
       // aws4fetch strips `signal` from the Request while signing, so the
       // per-attempt timeout must travel through the init argument.
       response = await client.fetch(new Request(url, { method: 'GET' }), {
-        signal,
+        signal: input.signal
+          ? AbortSignal.any([input.signal, firstByteController.signal])
+          : firstByteController.signal,
       });
     } catch (error) {
       const userAborted = userAbortReason(input.signal);
@@ -449,6 +491,8 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
         continue;
       }
       throw r2Error(`R2 下载失败：系统错误 ${systemErrorCode(error)}`);
+    } finally {
+      clearTimeout(firstByteTimer);
     }
     if (response.status >= 500) {
       await response.body?.cancel().catch(() => undefined);
@@ -508,7 +552,9 @@ export async function downloadR2Object(input: R2ObjectDownloadInput) {
       createWriteStream(input.filePath),
     ];
     try {
-      await pipeline(streams as any, { signal });
+      await pipeline(streams as any, {
+        signal: attemptSignal(input.signal, downloadBudgetMs),
+      });
     } catch (error) {
       await response.body?.cancel().catch(() => undefined);
       const userAborted = userAbortReason(input.signal);

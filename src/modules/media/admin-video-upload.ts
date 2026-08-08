@@ -3,7 +3,10 @@ import {
   writeAuditLogInTransaction,
   type AuditContext,
 } from '@/modules/audit/service';
-import { assertMediaTitle } from '@/modules/media/validation';
+import {
+  assertMediaTitle,
+  MEDIA_UPLOAD_LIMITS,
+} from '@/modules/media/validation';
 import { hasPermission } from '@/modules/rbac/service';
 
 import {
@@ -17,7 +20,7 @@ import {
   type DirectVideoAuthorization,
 } from './direct-upload';
 
-export const ADMIN_VIDEO_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+export const ADMIN_VIDEO_MAX_BYTES = MEDIA_UPLOAD_LIMITS.video;
 
 function adminAuditContext(input: {
   tx: any;

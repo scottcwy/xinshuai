@@ -226,7 +226,7 @@ test('media job transitions require a live lease and bounded retry attempts', as
 test('upload validation enforces size, real MIME, ClamAV, and FFprobe boundaries', () => {
   assert.equal(MEDIA_UPLOAD_LIMITS.image, 10 * 1024 * 1024);
   assert.equal(MEDIA_UPLOAD_LIMITS.attachment, 50 * 1024 * 1024);
-  assert.equal(MEDIA_UPLOAD_LIMITS.video, 4 * 1024 * 1024 * 1024);
+  assert.equal(MEDIA_UPLOAD_LIMITS.video, 500 * 1024 * 1024);
   assert.doesNotThrow(() =>
     assertUploadSize('image', MEDIA_UPLOAD_LIMITS.image)
   );

@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 
 import { envConfigs } from '@/config';
@@ -5,6 +6,32 @@ import { envConfigs } from '@/config';
 import type { ClamAvScanner, MalwareScanResult } from './validation';
 
 export const MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS = 30 * 1000;
+
+// 大文件扫描预算：以保守速率估算耗时并加余量，避免整次扫描被固定短超时杀死。
+// 宽松配置：最小预算 30s，估算按 10MB/s，余量 60s，安全上限 30min。
+export const MEDIA_CLAMAV_SCAN_RATE_BYTES_PER_SEC = 10 * 1024 * 1024;
+export const MEDIA_CLAMAV_SCAN_BUDGET_MARGIN_MS = 60 * 1000;
+export const MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS = 30 * 60 * 1000;
+
+export function computeClamAvScanTimeoutMs(
+  fileSizeBytes: number | null | undefined,
+  baseMs = MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS
+): number {
+  const size =
+    typeof fileSizeBytes === 'number' &&
+    Number.isFinite(fileSizeBytes) &&
+    fileSizeBytes > 0
+      ? fileSizeBytes
+      : 0;
+  if (size <= 0) return baseMs;
+  const estimatedMs = Math.ceil(
+    (size / MEDIA_CLAMAV_SCAN_RATE_BYTES_PER_SEC) * 1000
+  );
+  // 小文件：基础预算足够，不加余量（宽松下限）。
+  if (estimatedMs <= baseMs) return baseMs;
+  const budget = estimatedMs + MEDIA_CLAMAV_SCAN_BUDGET_MARGIN_MS;
+  return Math.min(budget, MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS);
+}
 
 type ClamAvFileScannerConfig = {
   host: string;
@@ -166,13 +193,24 @@ export function createClamAvFileScanner(
       const host = config?.host ?? envConfigs.media_clamav_host.trim();
       const port =
         config?.port ?? Number.parseInt(envConfigs.media_clamav_port, 10);
-      const timeoutMs = config?.timeoutMs ?? MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS;
+      const baseTimeoutMs =
+        config?.timeoutMs ?? MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS;
 
       try {
         assertSafeFilePath(filePath);
         if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
           return { status: 'unavailable' };
         }
+        let fileSizeBytes: number | null = null;
+        try {
+          fileSizeBytes = statSync(filePath).size;
+        } catch {
+          // 文件不可 stat 时退回基础预算，不阻断扫描。
+        }
+        const timeoutMs = computeClamAvScanTimeoutMs(
+          fileSizeBytes,
+          baseTimeoutMs
+        );
         if (!Number.isInteger(timeoutMs) || timeoutMs < 1) {
           return { status: 'unavailable' };
         }

@@ -11,7 +11,7 @@ import {
   type R2ObjectStore,
 } from './r2';
 
-export const HLS_SEGMENT_URL_TTL_SECONDS = 15 * 60;
+export const HLS_SEGMENT_URL_TTL_SECONDS = 24 * 60 * 60; // 覆盖最长视频，避免播放中途签名过期
 export const HLS_OBJECT_VERIFY_CONCURRENCY = 8;
 
 type ManifestError = Error & { code: string };
