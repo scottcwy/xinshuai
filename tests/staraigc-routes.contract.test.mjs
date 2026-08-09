@@ -65,7 +65,8 @@ test('sitemap lists /portfolio and active case detail URLs', async () => {
 
   // /portfolio is a static path, so it is listed even with no active case or
   // when the DB is unreachable.
-  const staticPaths = sitemap.match(/STATIC_PATHS = \[([\s\S]*?)\];/)?.[1] ?? '';
+  const staticPaths =
+    sitemap.match(/STATIC_PATHS = \[([\s\S]*?)\];/)?.[1] ?? '';
   assert.match(staticPaths, /'\/portfolio'/);
 
   // Active public cases (isActive=true, not deleted) become /portfolio/:id
