@@ -15,7 +15,7 @@
 
 - B1 通用 DB 限流 helper：新增 `src/lib/rate-limit-db.ts`，导出 `enforceDbRateLimit({ key, windowMs, limit, now? }): Promise<boolean>`（放行返回 true）。实现复用 `upload-requests.ts` 既有范式：PostgreSQL `pg_advisory_xact_lock(hashtext(key))` 串行化 + 窗口内计数 + 超限返回 false + 事件行插入；数据库错误时 **fail-open**（返回 true，不阻断主流程）。
 - B2 数据模型：新增 `rate_limit_event` 表迁移（`id uuid pk`、`key text not null`、`created_at timestamptz not null default now()`，索引 `(key, created_at)`），同步 `schema.postgres.ts`。不重构留言 `inquiryAttempt` 与上传 `mediaUploadRequest` 的既有表。
-- B3 认证限流：`src/routes/api/auth/$.ts` 包装 `handle()`，对 `sign-in/email`、`sign-up/email`、`reset-password/request`、`verify-email` 先执行限流（key = `auth:{action}:{ip}:{emailHash}`），超限返回 `429` 且不进入 better-auth。请求体只能读一次，必须用 `request.clone()` 后再转发。
+- B3 认证限流：`src/routes/api/auth/$.ts` 包装 `handle()`，对 `sign-in/email`、`sign-up/email`、`reset-password/request`、`verify-email` 先执行限流，超限返回 `429` 且不进入 better-auth。请求体只能读一次，必须用 `request.clone()` 后再转发。key 维度按 4.1：登录与密码重置为 `auth:{action}:{ip}:{emailHash}`；注册与验证邮件为 `auth:{action}:{ip}`（仅按 ip，否则同一 IP 可用不同邮箱绕过单 IP 配额）。
 - B4 认证审计：同一包装层在 handler 返回后写审计。事件词表与字段见第 4 节；审计写失败必须 catch，不得阻断认证主流程。需要 `src/modules/audit/service.ts` 增加非事务 `writeAuditLog(input)` helper（薄封装，不改现有事务版）。
 - B5 写接口共享限流：以下端点逐个接入 `enforceDbRateLimit`，超限返回 `429` 与稳定错误码：
   - 作业提交：`/api/me/assignments/$assignmentId/submissions`（key 按 userId）
