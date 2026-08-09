@@ -6,6 +6,7 @@ import {
   issueAdminPlaybackToken,
   playbackErrorResponse,
 } from '@/modules/media/playback-service';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr } from '@/lib/resp';
 
@@ -19,6 +20,15 @@ async function POST({
   try {
     const current = await requirePermission(request, 'media.read');
     requireSafeMutationOrigin(request, envConfigs.app_url);
+    if (
+      !(await enforceDbRateLimit({
+        key: `playback-token:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 60,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
     return respData(
       await issueAdminPlaybackToken(current.user.id, params.assetId)
     );

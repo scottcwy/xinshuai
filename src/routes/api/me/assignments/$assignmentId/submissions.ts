@@ -10,6 +10,7 @@ import {
   createSubmission,
   listSubmissionsForLearner,
 } from '@/modules/submissions/service';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -51,6 +52,15 @@ async function POST({
   try {
     const current = await requireActiveSessionUser(request);
     requireSafeMutationOrigin(request, envConfigs.app_url);
+    if (
+      !(await enforceDbRateLimit({
+        key: `assignment-submission:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 10,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
     const body = await request.json().catch(() => null);
     if (
       !isRecord(body) ||
