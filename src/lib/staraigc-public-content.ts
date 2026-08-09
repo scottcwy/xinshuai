@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { apiGet, fetchAllPages, type PageResult } from '@/lib/api-client';
+import {
+  apiGet,
+  apiPost,
+  fetchAllPages,
+  type PageResult,
+} from '@/lib/api-client';
 
 export interface PublicImage {
   id: string;
@@ -146,6 +151,12 @@ export interface PublicPortfolioCaseDetail extends PublicPortfolioCase {
   sections: { title: string; body?: string; items?: string[] }[];
 }
 
+export interface PublicPortfolioPlayback {
+  playbackToken: string;
+  manifestUrl: string;
+  expiresAt: string;
+}
+
 export interface PublicTeamMember {
   id: string;
   name: string;
@@ -259,6 +270,11 @@ export const usePublicPortfolioDetail = (caseId: string) =>
     queryFn: () =>
       apiGet<PublicPortfolioCaseDetail>(`/api/public/portfolio/${caseId}`),
   });
+
+export const requestPublicPortfolioPlayback = (caseId: string) =>
+  apiPost<PublicPortfolioPlayback>(
+    `/api/public/portfolio/${caseId}/playback-token`
+  );
 
 export const usePublicTeam = () =>
   useQuery({

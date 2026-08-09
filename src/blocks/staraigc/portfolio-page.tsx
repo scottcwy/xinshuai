@@ -10,6 +10,7 @@ import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { PortfolioFilter } from '@/components/staraigc/portfolio-filter';
 import { PortfolioList } from '@/components/staraigc/portfolio-list';
+import { PortfolioVideo } from '@/components/staraigc/portfolio-video';
 import { OrbBackground } from '@/components/visuals/orb-background';
 
 import { StarPublicShell } from './public-shell';
@@ -155,6 +156,12 @@ function PortfolioDetailBlock({
         }}
         className="staraigc-detail-cover"
       />
+      {item.hasVideo ? (
+        <section className="staraigc-subsection">
+          <h2>案例视频</h2>
+          <PortfolioVideo caseId={item.id} />
+        </section>
+      ) : null}
       <dl className="staraigc-meta">
         {[
           ['客户', item.client],

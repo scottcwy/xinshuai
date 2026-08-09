@@ -702,6 +702,21 @@
     max-height: 720px;
     border-radius: 0.75rem;
   }
+  .staraigc-detail-video {
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 0.75rem;
+    background: #06060c;
+  }
+  .staraigc-detail-video .staraigc-video-overlay {
+    background: rgba(6, 6, 12, 0.92);
+    color: var(--staraigc-muted);
+    font-size: 0.95rem;
+  }
+  .staraigc-detail-video .staraigc-video-overlay p {
+    max-width: 34rem;
+    line-height: 1.7;
+  }
   .staraigc-meta {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
