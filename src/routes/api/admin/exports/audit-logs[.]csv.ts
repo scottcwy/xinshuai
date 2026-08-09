@@ -7,10 +7,21 @@ import {
   parseAuditFilters,
   requestAuditContext,
 } from '@/modules/audit/service';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
+import { respErr } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
     const current = await requireAdminPermission(request, 'exports.read');
+    if (
+      !(await enforceDbRateLimit({
+        key: `audit-export:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 10,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
     const { searchParams } = new URL(request.url);
     const rawLimit = searchParams.get('limit');
     const limit = rawLimit === null ? undefined : Number(rawLimit);

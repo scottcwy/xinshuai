@@ -4,7 +4,8 @@ import { requireActiveSessionUser } from '@/core/auth/session';
 import { assignmentErrorResponse } from '@/modules/assignments/http';
 import { issueLearnerAssignmentMediaAccess } from '@/modules/media/assignment-access';
 import { assertLearnerAssignmentMediaScope } from '@/modules/submissions/service';
-import { respData } from '@/lib/resp';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
+import { respData, respErr } from '@/lib/resp';
 
 async function POST({
   request,
@@ -15,6 +16,15 @@ async function POST({
 }) {
   try {
     const current = await requireActiveSessionUser(request);
+    if (
+      !(await enforceDbRateLimit({
+        key: `attachment-access:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 30,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
     await assertLearnerAssignmentMediaScope({
       assignmentId: params.assignmentId,
       userId: current.user.id,

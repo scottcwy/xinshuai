@@ -9,12 +9,22 @@ import { assignmentErrorResponse } from '@/modules/assignments/http';
 import { listGradingQueue } from '@/modules/assignments/service';
 import { getManagedCourseIds } from '@/modules/dashboard/service';
 import { getUserRoles } from '@/modules/rbac/service';
-import { parsePageParams, respPage } from '@/lib/resp';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
+import { parsePageParams, respErr, respPage } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
     const current = await requireManagementRole(request);
     await requireAnyPermission(request, ['submissions.read']);
+    if (
+      !(await enforceDbRateLimit({
+        key: `grading:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 60,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
     const roles = await getUserRoles(current.user.id);
     const isAdmin = roles.some(
       (role: { roleName: string }) => role.roleName === ROLES.ADMIN

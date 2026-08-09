@@ -14,6 +14,7 @@ import {
   getSubmissionCourseId,
   listSubmissionReviews,
 } from '@/modules/submissions/service';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { parsePageParams, respData, respErr, respPage } from '@/lib/resp';
 
@@ -62,6 +63,16 @@ async function POST({
       'submissions.review'
     );
     requireSafeMutationOrigin(request, envConfigs.app_url);
+    if (
+      !(await enforceDbRateLimit({
+        key: `grading:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 60,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
+
     const body = await request.json().catch(() => null);
     if (
       !isRecord(body) ||

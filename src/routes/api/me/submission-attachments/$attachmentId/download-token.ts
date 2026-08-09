@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { requireActiveSessionUser } from '@/core/auth/session';
 import { envConfigs } from '@/config';
 import { issueLearnerAttachmentDownloadToken } from '@/modules/media/download-service';
+import { enforceDbRateLimit } from '@/lib/rate-limit-db';
 import { requireSafeMutationOrigin } from '@/lib/request-security';
 import { respData, respErr } from '@/lib/resp';
 
@@ -24,6 +25,15 @@ async function POST({
   try {
     const current = await requireActiveSessionUser(request);
     requireSafeMutationOrigin(request, envConfigs.app_url);
+    if (
+      !(await enforceDbRateLimit({
+        key: `attachment-access:${current.user.id}`,
+        windowMs: 60 * 60 * 1000,
+        limit: 30,
+      }))
+    ) {
+      return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');
+    }
     return respData(
       await issueLearnerAttachmentDownloadToken(
         current.user.id,

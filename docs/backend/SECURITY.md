@@ -126,7 +126,7 @@
 
 公开留言还必须验证 Cloudflare Turnstile 的 hostname 和 `action=inquiry-submit`。同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局 1 小时最多 100 次；所有尝试计数，Turnstile 不能替代数据库限流和内容去重。当前路由另有 500ms 的进程内最小间隔保护，只用于削减同一实例内的瞬时重复请求，不跨实例共享，也不能作为生产配额或安全边界。
 
-当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计；登录成功时清空该 key 的计数（防爆破针对失败尝试，正常重复登录不累积）。作业提交、批改、播放 token、CSV 导出、学员附件授权路由及其他管理写操作的共享限流见批次 B2（B5）。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
+当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计；登录成功时清空该 key 的计数（防爆破针对失败尝试，正常重复登录不累积）。作业提交（10 次/小时）、批改（grading/reviews，60 次/小时）、播放 token（学员/管理 60 次/小时，公开案例按 IP 60 次/小时）、CSV 导出（10 次/小时）、学员附件授权（30 次/小时）已由批次 B2（B5）逐路由接入共享限流，超限返回 `429 RATE_LIMITED`；其他管理写操作仍按需补齐。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
 
 ## 审计日志
 
@@ -153,10 +153,10 @@
 
 - API、Worker 和 Caddy 输出 JSON 日志到 stdout，Docker 启用大小和文件数轮转。
 - `/health/live` 只判断进程存活；`/health/ready` 检查 PostgreSQL 和必要配置。
-- Worker 每 30 秒写入心跳；超过 2 分钟未更新生成告警是冻结要求，但当前 stale detector 和告警通知尚未接线。
+- Worker 每 30 秒写入心跳；超过 2 分钟未更新生成告警是冻结要求。stale detector 与告警通知已由批次 B2（B6）接线：`src/workers/worker-stale-check.ts` 按 `MEDIA_WORKER_HEARTBEAT_STALE_MS`（90 秒）判定，stale 时写 `worker_heartbeat` critical 告警并复用 `createEmailProvider`（Resend）发邮件（收件人 `OPS_ALERT_EMAIL`）；已存在同类型 open 告警时跳过邮件防风暴；恢复时 resolve 同类型 open 告警；stale 时进程退出码非零。外部调度仍由部署环境负责。
 - 媒体错误使用稳定 `error_code`，管理员可见消息必须脱敏。商务留言通知邮件失败使用 `inquiry_notification_failure` 告警，告警消息只说明通知失败，不复制访客邮箱、姓名或正文。
 - 腾讯云监控负责 CPU、内存、磁盘和实例不可达告警。
-- 目标运维环境通过邮件发送备份失败、Worker 无心跳、媒体连续失败和容量阈值告警；当前仓库会持久化部分系统告警并由 Dashboard 展示，外部 scheduler、stale detector 和邮件通知链路仍待接线。
+- 目标运维环境通过邮件发送备份失败、Worker 无心跳、媒体连续失败和容量阈值告警；Worker 无心跳的 stale detector 与邮件通知已接线（B6），备份失败、媒体连续失败、容量阈值告警的邮件通知链路仍待接线；外部 scheduler 由部署环境负责。
 
 V1 不引入 Prometheus、Grafana、ELK 或分布式链路追踪。
 

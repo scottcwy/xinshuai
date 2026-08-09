@@ -71,6 +71,8 @@ export const envConfigs: Record<string, string> = {
   resend_api_key: procEnv.RESEND_API_KEY ?? '',
   resend_sender_email:
     procEnv.RESEND_SENDER_EMAIL ?? procEnv.RESEND_EMAIL_FROM ?? '',
+  // 运维告警邮件收件人（Worker 心跳等系统告警）
+  ops_alert_email: procEnv.OPS_ALERT_EMAIL ?? '',
 
   // Storage - S3/R2 (three-bucket model)
   storage_endpoint: procEnv.STORAGE_ENDPOINT ?? '',
