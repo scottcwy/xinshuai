@@ -59,3 +59,29 @@ test('contact form submits approved fields through the inquiry API', async () =>
   assert.doesNotMatch(source, /mailto:/);
   assert.doesNotMatch(source, /已为你打开邮件客户端/);
 });
+
+test('sitemap lists /portfolio and active case detail URLs', async () => {
+  const sitemap = await read('src/routes/sitemap[.]xml.ts');
+
+  // /portfolio is a static path, so it is listed even with no active case or
+  // when the DB is unreachable.
+  const staticPaths = sitemap.match(/STATIC_PATHS = \[([\s\S]*?)\];/)?.[1] ?? '';
+  assert.match(staticPaths, /'\/portfolio'/);
+
+  // Active public cases (isActive=true, not deleted) become /portfolio/:id
+  // entries with updatedAt as lastmod.
+  assert.match(sitemap, /eq\(portfolioCase\.isActive, true\)/);
+  assert.match(sitemap, /isNull\(portfolioCase\.deletedAt\)/);
+  assert.match(sitemap, /`\/portfolio\/\$\{row\.id\}`/);
+  assert.match(
+    sitemap,
+    /lastModified: new Date\(row\.updatedAt\)\.toISOString\(\)/
+  );
+
+  // Static paths are emitted before the DB-backed try block, so /portfolio
+  // survives an empty or unreachable database.
+  assert.ok(
+    sitemap.indexOf("'/portfolio'") < sitemap.indexOf('await db()'),
+    '/portfolio must be emitted before DB-backed case entries'
+  );
+});

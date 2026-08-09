@@ -1,10 +1,19 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { and, eq, isNull } from 'drizzle-orm';
 
+import { db } from '@/core/db';
 import { envConfigs } from '@/config';
+import { portfolioCase } from '@/config/db/schema';
 import { baseLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
 import { getLocalPosts, mergePosts } from '@/content/posts';
 
-const STATIC_PATHS = ['', '/blog', '/privacy-policy', '/terms-of-service'];
+const STATIC_PATHS = [
+  '',
+  '/blog',
+  '/portfolio',
+  '/privacy-policy',
+  '/terms-of-service',
+];
 
 type Entry = {
   path: string;
@@ -80,6 +89,33 @@ export const Route = createFileRoute('/sitemap.xml')({
               priority: 0.6,
             });
           }
+        }
+
+        // Portfolio cases: active public cases (isActive=true, not deleted).
+        try {
+          const rows = await db()
+            .select({
+              id: portfolioCase.id,
+              updatedAt: portfolioCase.updatedAt,
+            })
+            .from(portfolioCase)
+            .where(
+              and(
+                eq(portfolioCase.isActive, true),
+                isNull(portfolioCase.deletedAt)
+              )
+            )
+            .catch(() => []);
+          for (const row of rows) {
+            entries.push({
+              path: `/portfolio/${row.id}`,
+              lastModified: new Date(row.updatedAt).toISOString(),
+              changeFrequency: 'monthly',
+              priority: 0.6,
+            });
+          }
+        } catch {
+          // Database unreachable — static paths only (incl. /portfolio).
         }
 
         const xml = [
