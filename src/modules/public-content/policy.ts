@@ -21,6 +21,20 @@ function text(max: number, required = true) {
     .refine(controlOrHtml, '文本不得包含控制字符或 HTML 标签');
 }
 
+const notPlaceholderOverview = (value: string) => {
+  const trimmed = value.trim();
+  return (
+    trimmed === '' ||
+    (!/^[\d\s]+$/.test(trimmed) &&
+      !/^(todo|tbd|test|xxx|lorem ipsum|占位|测试|待补充|待定)$/i.test(trimmed))
+  );
+};
+
+const overview = text(5000, false).refine(
+  notPlaceholderOverview,
+  '概述不得为纯数字或占位符文本'
+);
+
 const assetId = z.string().trim().min(1).max(128).nullable();
 const httpsUrl = z.union([
   z
@@ -59,7 +73,7 @@ const portfolioFields = {
   lead: text(200, false),
   coverImageAssetId: assetId.default(null),
   videoAssetId: assetId.default(null),
-  overview: text(5000, false),
+  overview,
   sections: z.array(section).max(20).default([]),
   sortOrder,
   isActive: z.boolean().default(false),
