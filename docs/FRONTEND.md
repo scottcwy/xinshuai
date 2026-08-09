@@ -350,7 +350,7 @@ About 页的 Hero、里程碑、能力卡和奖项文案当前仍由前端静态
 - 选择服务类型后再提交咨询。
 - 邮箱、姓名字段必须提供前端校验。
 - 提交中禁用按钮并显示进行中状态。
-- 服务选项从 `GET /api/public/site-config` 读取；表单完成 Turnstile 后提交 `POST /api/public/inquiries`，不依赖本地邮件客户端。
+- 服务选项从 `GET /api/public/site-config` 读取；表单通过隐藏蜜罐字段 `website` 与 `submittingRef` 防重复提交后直接提交 `POST /api/public/inquiries`，无需外部人机验证，不依赖本地邮件客户端。
 - 成功后显示已收到咨询的反馈；失败保留已填内容并允许重试。
 - 联系邮箱是可点击的 `mailto:` 链接；地址没有分地点邮箱契约。
 - 页底继续显示统一 CTA 和全局联系邮箱。

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, LoaderCircle, RotateCcw } from 'lucide-react';
 
 import { apiPost } from '@/lib/api-client';
 import { usePublicSiteConfig } from '@/lib/staraigc-public-content';
-import { usePublicConfig } from '@/hooks/use-public-config';
 import type {
   ContactErrors,
   ContactFormValues,
@@ -15,86 +14,20 @@ type Props = {
   validate: (value: ContactFormValues) => ContactErrors;
 };
 
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (
-        element: HTMLElement,
-        options: Record<string, unknown>
-      ) => string;
-      reset: (widgetId?: string) => void;
-      remove: (widgetId: string) => void;
-    };
-  }
-}
-
-const TURNSTILE_SCRIPT =
-  'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-
 export function ContactForm({ initialValues, validate }: Props) {
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState<ContactErrors>({});
   const [status, setStatus] = useState<Status>('idle');
   const [statusMessage, setStatusMessage] = useState('');
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const challengeRef = useRef<HTMLDivElement>(null);
-  const widgetIdRef = useRef<string | undefined>(undefined);
   const submittingRef = useRef(false);
-  const configQuery = usePublicConfig();
   const siteConfigQuery = usePublicSiteConfig();
-  const turnstileSiteKey = configQuery.data?.turnstile_site_key || '';
-  const turnstileConfigMessage = configQuery.isPending
-    ? '安全验证配置加载中…'
-    : configQuery.isError
-      ? '安全验证配置加载失败，暂时无法提交。'
-      : turnstileSiteKey
-        ? '安全验证已配置，请完成安全验证。'
-        : '安全验证未配置，当前无法提交。';
   const inquiryServices = [
     ...(siteConfigQuery.data?.inquiryServices || []),
   ].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 
-  useEffect(() => {
-    if (!turnstileSiteKey || !challengeRef.current) return;
-    let cancelled = false;
-    const render = () => {
-      if (cancelled || !window.turnstile || !challengeRef.current) return;
-      if (widgetIdRef.current) window.turnstile.remove(widgetIdRef.current);
-      widgetIdRef.current = window.turnstile.render(challengeRef.current, {
-        sitekey: turnstileSiteKey,
-        action: 'inquiry-submit',
-        callback: (token: string) => setTurnstileToken(token),
-        'expired-callback': () => setTurnstileToken(''),
-        'error-callback': () => setTurnstileToken(''),
-      });
-    };
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-staraigc-turnstile]'
-    );
-    if (window.turnstile) render();
-    else if (existing)
-      existing.addEventListener('load', render, { once: true });
-    else {
-      const script = document.createElement('script');
-      script.src = TURNSTILE_SCRIPT;
-      script.async = true;
-      script.defer = true;
-      script.dataset.staraigcTurnstile = 'true';
-      script.addEventListener('load', render, { once: true });
-      document.head.appendChild(script);
-    }
-    return () => {
-      cancelled = true;
-      if (widgetIdRef.current && window.turnstile) {
-        window.turnstile.remove(widgetIdRef.current);
-        widgetIdRef.current = undefined;
-      }
-    };
-  }, [turnstileSiteKey]);
-
   const update = (key: keyof ContactFormValues, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submittingRef.current) return;
     submittingRef.current = true;
@@ -106,40 +39,22 @@ export function ContactForm({ initialValues, validate }: Props) {
       submittingRef.current = false;
       return;
     }
-    if (!turnstileSiteKey) {
-      setStatus('error');
-      setStatusMessage(
-        configQuery.isPending
-          ? '安全验证配置正在加载，请稍后重试'
-          : configQuery.isError
-            ? '安全验证配置加载失败，请稍后重试'
-            : '安全验证尚未配置，请联系管理员'
-      );
-      submittingRef.current = false;
-      return;
-    }
-    if (!turnstileToken) {
-      setStatus('error');
-      setStatusMessage('请先完成安全验证');
-      submittingRef.current = false;
-      return;
-    }
+    // Honeypot: website is invisible to humans; bots that fill it get
+    // rejected server-side with 400 INQUIRY_INVALID before anything is stored.
+    const formData = new FormData(event.currentTarget);
+    const website = String(formData.get('website') ?? '');
     setStatus('submitting');
     setStatusMessage('');
     try {
-      await apiPost('/api/public/inquiries', { ...values, turnstileToken });
+      await apiPost('/api/public/inquiries', { ...values, website });
       setStatus('success');
       setStatusMessage('咨询已提交，我们会尽快与你联系。');
       setValues(initialValues);
-      setTurnstileToken('');
-      window.turnstile?.reset(widgetIdRef.current);
     } catch (error) {
       setStatus('error');
       setStatusMessage(
         error instanceof Error ? error.message : '提交失败，请稍后重试'
       );
-      setTurnstileToken('');
-      window.turnstile?.reset(widgetIdRef.current);
     } finally {
       submittingRef.current = false;
     }
@@ -213,6 +128,14 @@ export function ContactForm({ initialValues, validate }: Props) {
             onChange={(event) => update('message', event.target.value)}
           />
         </label>
+        <input
+          type="text"
+          name="website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          style={{ display: 'none' }}
+        />
       </div>
       <button
         className="staraigc-contact-form__submit"
@@ -232,10 +155,6 @@ export function ContactForm({ initialValues, validate }: Props) {
           )}
         </span>
       </button>
-      <div ref={challengeRef} className="is-full" />
-      <p className="staraigc-form-status" role="status">
-        {turnstileConfigMessage}
-      </p>
       <div className="staraigc-form-status" aria-live="polite">
         {status === 'success' ? <p>{statusMessage}</p> : null}
         {status === 'error' ? (

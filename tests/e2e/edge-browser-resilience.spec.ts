@@ -111,31 +111,6 @@ test.describe('Slow network double-click resilience', () => {
   }) => {
     let inquiryRequests = 0;
 
-    await page.addInitScript(() => {
-      window.turnstile = {
-        render: (_element, options) => {
-          queueMicrotask(() => {
-            (options.callback as ((token: string) => void) | undefined)?.(
-              'browser-test-token'
-            );
-          });
-          return 'browser-test-widget';
-        },
-        reset: () => {},
-        remove: () => {},
-      };
-    });
-    await page.route('**/api/public/runtime-config', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          code: 0,
-          message: 'ok',
-          data: { turnstile_site_key: 'browser-test-site-key' },
-        }),
-      })
-    );
     await page.route('**/api/public/site-config', (route) =>
       route.fulfill({
         status: 200,
@@ -158,11 +133,11 @@ test.describe('Slow network double-click resilience', () => {
     await page.route('**/api/public/inquiries', (route) => {
       inquiryRequests += 1;
       return route.fulfill({
-        status: 503,
+        status: 500,
         contentType: 'application/json',
         body: JSON.stringify({
-          code: 'INQUIRY_CHALLENGE_UNAVAILABLE',
-          message: '安全验证服务暂不可用',
+          code: 'INTERNAL_ERROR',
+          message: '服务器内部错误',
           data: null,
         }),
       });

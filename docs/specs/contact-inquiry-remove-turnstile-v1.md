@@ -1,6 +1,6 @@
 # 商务留言移除 Turnstile 并加入蜜罐防护 v1
 
-> 状态：`FROZEN`（本规格是本任务唯一实施依据；实现状态：`PLANNED`）
+> 状态：`FROZEN`（本规格是本任务唯一实施依据；实现状态：`IMPLEMENTED`；生产部署与端到端实测 pending，待腾讯云 CVM 访问权限后执行并更新为 `VERIFIED`）
 >
 > 核对基准：分支 `codex/contact-remove-turnstile`（基于 `origin/main` @ `3c99ba2`，仅含本 spec 提交）。
 > 实施完成后，本文件必须与代码、测试、`docs/backend/API.md`、`docs/backend/SECURITY.md`、`docs/backend/DEPLOYMENT.md`、`docs/FRONTEND.md` 保持同构；实现状态更新为 `VERIFIED`。
@@ -74,13 +74,13 @@
 
 ## 5. 验收
 
-- [ ] `grep -rn "turnstile\|Turnstile\|TURNSTILE\|安全验证\|INQUIRY_CHALLENGE" src/ tests/ docs/ .env.example` 为空（除本 spec 中“删除/移除”的说明性文字外）。
-- [ ] `pnpm check` 全绿（format + typecheck + test）。
-- [ ] `pnpm verify` 全绿（db 迁移校验 + build + check + audit）。
-- [ ] 联系表单无需任何验证码即可提交；快速重复点击仍被 `submittingRef` 拦截。
-- [ ] 携带非空 `website` 的请求返回 `400 INQUIRY_INVALID` 且不写留言。
-- [ ] 限流、去重、通知、保留策略行为不回退（既有恶意输入/并发/契约测试通过）。
-- [ ] 部署后生产实测：`/api/public/runtime-config` 无 `turnstile_site_key`；真实提交一条测试留言成功并在管理端可见。
+- [x] `grep -rn "turnstile\|Turnstile\|TURNSTILE\|安全验证\|INQUIRY_CHALLENGE" src/ tests/ docs/ .env.example` 为空（除本 spec 中“删除/移除”的说明性文字外；本 spec 文件自身除外）。
+- [x] `pnpm check` 全绿（format + typecheck + test）。
+- [x] `pnpm verify` 全绿（db 迁移校验 + build + check + audit）。
+- [x] 联系表单无需任何验证码即可提交；快速重复点击仍被 `submittingRef` 拦截（代码 + `tests/staraigc-contact.test.ts` 断言；e2e 未在本分支运行）。
+- [x] 携带非空 `website` 的请求返回 `400 INQUIRY_INVALID` 且不写留言（`parseInquiryInput` 在持久化前拒绝，`tests/backend/api-malicious-input.test.mjs` 断言）。
+- [x] 限流、去重、通知、保留策略行为不回退（既有恶意输入/并发/契约测试通过）。
+- [ ] 部署后生产实测：`/api/public/runtime-config` 无 `turnstile_site_key`；真实提交一条测试留言成功并在管理端可见（待腾讯云 CVM 访问权限，部署 pending）。
 
 ## 6. 权威实现位置
 
@@ -99,7 +99,7 @@
 
 ## 8. 部署顺序与依赖
 
-1. 本分支实现完成，`pnpm check` 与 `pnpm verify` 全绿，本 spec 实现状态更新为 `IMPLEMENTED`。
+1. 本分支实现完成，`pnpm check` 与 `pnpm verify` 全绿，本 spec 实现状态更新为 `IMPLEMENTED`（已完成，2026-08-09；部署 3-5 待腾讯云 CVM 访问权限后执行，届时更新为 `VERIFIED`）。
 2. 合并/推送后 CI 构建镜像（按 `docs/backend/DEPLOYMENT.md`：ghcr.io → 腾讯云 CCR）。
 3. 服务器：从环境文件中删除 `TURNSTILE_*`（推荐，非必需），`docker compose pull` + 重启 app。
 4. 就绪检查 `/health/ready`；生产表单端到端提交一条测试留言，管理端确认可见。

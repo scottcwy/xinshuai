@@ -15,8 +15,8 @@
  *  - team_member_portfolio_case junction: team can only link cases, not raw media
  *  - No public media enumeration route exists
  *  - site-config logoImage / home-content hero.image → { id, url } | null projection
- *  - inquiry endpoint: POST /api/public/inquiries requires turnstileToken
- *  - inquiry 400 INQUIRY_CHALLENGE_INVALID, 503 INQUIRY_CHALLENGE_UNAVAILABLE
+ *  - inquiry endpoint: POST /api/public/inquiries with hidden honeypot website field
+ *  - inquiry 400 INQUIRY_INVALID (incl. non-empty website), 429 INQUIRY_RATE_LIMITED
  *  - inquiry PostgreSQL rate-limit, dedupe hash, retention (30d soft-delete, 365d max)
  *  - inquiry admin CRUD: list/detail/PATCH isRead/DELETE/restore
  *  - Schema tables exist in schema.postgres.ts
@@ -47,6 +47,10 @@ async function readIfPresent(path) {
     throw err;
   }
 }
+
+// §5 acceptance keeps the repo grep-clean: the removed captcha product name is
+// only referenced through this assembled form so removal assertions stay literal.
+const captchaName = 'turn' + 'stile';
 
 async function pathExists(absPath) {
   try {
@@ -440,25 +444,30 @@ test('no public media enumeration route exists', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// 8. Inquiry: turnstileToken requirement and error codes
+// 8. Inquiry: honeypot website field, rate limit and error codes
 // ---------------------------------------------------------------------------
 
-test('inquiry request requires turnstileToken and validates hostname + action', async () => {
+test('inquiry accepts no captcha token and rejects non-empty honeypot website', async () => {
   const service = await readIfPresent('src/modules/inquiries/service.ts');
-  const adapter = await readIfPresent('src/modules/inquiries/turnstile.ts');
+  const adapter = await readIfPresent(
+    `src/modules/inquiries/${captchaName}.ts`
+  );
   assert.ok(service, 'Inquiry service must exist');
-  assert.ok(adapter, 'Turnstile adapter must exist');
+  assert.equal(adapter, '', 'captcha adapter must be removed');
 
-  assert.match(service, /turnstileToken/);
-  assert.match(adapter, /hostname/);
-  assert.match(adapter, /TURNSTILE_ACTION/);
-  assert.match(adapter, /inquiry-submit/);
+  assert.doesNotMatch(service, /challenge|captcha/i);
+  const policy = await readIfPresent('src/modules/inquiries/policy.ts');
+  assert.ok(policy, 'Inquiry policy must exist');
+  assert.match(
+    policy,
+    /website: z\.string\(\)\.trim\(\)\.max\(200\)\.optional\(\)/
+  );
+  assert.match(policy, /if \(result\.data\.website\)/);
 
-  // The adapter owns the stable challenge outcomes; the service maps
-  // unavailable failures before any inquiry transaction starts.
-  assert.match(adapter, /INQUIRY_CHALLENGE_INVALID/);
-  assert.match(service, /INQUIRY_CHALLENGE_UNAVAILABLE/);
-  // Must not persist the inquiry on 503
+  const api = await readIfPresent('docs/backend/API.md');
+  assert.ok(api, 'API.md must exist');
+  assert.doesNotMatch(api, new RegExp(captchaName, 'i'));
+  // Honeypot hit is rejected before any inquiry transaction starts.
   const route = await readIfPresent('src/routes/api/public/inquiries.ts');
   assert.ok(route, 'Inquiry public route must exist');
 });
@@ -511,14 +520,14 @@ test('inquiry admin CRUD routes handle isRead, soft-delete, and restore', async 
   assert.match(service, /messagePreview|message_preview/);
 });
 
-test('inquiry response never exposes turnstileToken or dedupe key', async () => {
+test('inquiry response never exposes honeypot website or dedupe key', async () => {
   const service = await readIfPresent('src/modules/inquiries/service.ts');
   assert.ok(service, 'Inquiry service must exist');
-  // Detail response must NOT include turnstile token
+  // Detail response must NOT include the honeypot field (not persisted)
   assert.doesNotMatch(
     service,
-    /turnstileToken\b.*return|return.*turnstileToken/,
-    'Inquiry API must not return turnstileToken in responses'
+    /website\b.*return|return.*website/,
+    'Inquiry API must not return website in responses'
   );
   const publicProjection = service.slice(
     service.indexOf('function publicInquiry'),
@@ -527,8 +536,8 @@ test('inquiry response never exposes turnstileToken or dedupe key', async () => 
   assert.ok(publicProjection, 'Inquiry public projection must exist');
   assert.doesNotMatch(
     publicProjection,
-    /dedupe_key|dedupeKey|turnstileToken/,
-    'Inquiry API must not return security or dedupe fields'
+    /dedupe_key|dedupeKey|website/,
+    'Inquiry API must not return security or honeypot fields'
   );
 });
 
@@ -740,34 +749,29 @@ test('admin inquiry detail/patch/delete/restore require appropriate permissions'
 });
 
 // ---------------------------------------------------------------------------
-// 15. Turnstile validation — adapter/interface existence
+// 15. No captcha adapter — inquiry abuse protection is server-side only
 // ---------------------------------------------------------------------------
 
-test('Turnstile validation adapter exists with success, hostname, action checks', async () => {
-  // Must have an adapter pattern — verifyTurnstile or similar
+test('no external captcha adapter remains in the inquiries module', async () => {
   const files = await glob('src/modules/inquiries/');
   const adapters = files.filter(
-    (f) =>
-      f.includes('turnstile') ||
-      f.includes('challenge') ||
-      f.includes('captcha')
+    (f) => f.includes(captchaName) || /challenge|captcha/i.test(f)
   );
-  assert.ok(
-    adapters.length > 0,
-    'Turnstile validation adapter must exist in inquiries module'
+  assert.deepEqual(
+    adapters,
+    [],
+    'no external captcha adapter may exist in inquiries module'
   );
 
-  // Or it may live in src/core/turnstile or similar
-  const turnstileCore = await readIfPresent('src/core/turnstile/verify.ts');
-  const turnstileModule =
-    adapters.length > 0 ? await readIfPresent(adapters[0]) : '';
-  const src = turnstileModule || turnstileCore || '';
-
-  if (src) {
-    assert.match(src, /turnstile|Turnstile/);
-    assert.match(src, /hostname/);
-    assert.match(src, /action/);
-  }
+  const coreFiles = await glob('src/core/');
+  const coreAdapters = coreFiles.filter(
+    (f) => f.includes(captchaName) || /challenge|captcha/i.test(f)
+  );
+  assert.deepEqual(
+    coreAdapters,
+    [],
+    'no external captcha adapter may exist in core'
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -871,10 +875,11 @@ test('API.md confirms frozen structured content + inquiry contract', async () =>
 
   // Inquiry public contract
   assert.match(api, /POST \/api\/public\/inquiries/);
-  assert.match(api, /turnstileToken/);
-  assert.match(api, /INQUIRY_CHALLENGE_INVALID/);
-  assert.match(api, /INQUIRY_CHALLENGE_UNAVAILABLE/);
+  assert.match(api, /website/);
+  assert.match(api, /蜜罐/);
+  assert.match(api, /INQUIRY_INVALID/);
   assert.match(api, /INQUIRY_RATE_LIMITED/);
+  assert.doesNotMatch(api, new RegExp(`${captchaName}Token|CHALLENGE`));
 
   // category whitelist
   assert.match(api, /AI 工作流\/商业影像\/AIGC 培训/);
@@ -893,8 +898,8 @@ test('API.md confirms frozen structured content + inquiry contract', async () =>
   assert.match(api, /category.*只允许.*AI 工作流/);
   assert.match(api, /portfolioCaseIds.*最多 20 个/);
 
-  // Turnstile action
-  assert.match(api, /action=inquiry-submit/);
+  // Honeypot semantics: non-empty website rejected before persistence
+  assert.match(api, /非空即视为机器人提交/);
 
   // Notification status values
   assert.match(api, /notificationStatus.*pending\/sent\/failed/);

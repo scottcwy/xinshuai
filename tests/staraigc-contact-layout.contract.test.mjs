@@ -27,7 +27,8 @@ test('contact form persists inquiries instead of opening a mail client', async (
   assert.match(form, /staraigc-contact-form__submit/);
   assert.match(form, /apiPost/);
   assert.match(form, /\/api\/public\/inquiries/);
-  assert.match(form, /turnstileToken/);
+  assert.match(form, /name="website"/);
+  assert.match(form, /FormData\(event\.currentTarget\)/);
   assert.match(form, /inquiryServices/);
   assert.doesNotMatch(form, /buildMailto|window\.location\.href/);
   assert.doesNotMatch(page, /buildContactMailto|siteContent\.services/);

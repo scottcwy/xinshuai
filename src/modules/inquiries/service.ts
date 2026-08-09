@@ -42,11 +42,6 @@ import {
   parseInquiryInput,
   type InquiryInput,
 } from './policy';
-import {
-  assertTurnstileAccepted,
-  TurnstileUnavailableError,
-  verifyTurnstile,
-} from './turnstile';
 
 const INQUIRY_RATE_WINDOW_MS = 10 * 60 * 1000;
 const INQUIRY_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -238,19 +233,6 @@ export async function createInquiry(input: {
   const ip = getRequestIp(input.request);
   const ipHash = await sha256Hex(ip);
   const value = parseInquiryInput(input.value);
-  let challenge;
-  try {
-    challenge = await verifyTurnstile(value.turnstileToken, ip);
-  } catch (error) {
-    if (error instanceof TurnstileUnavailableError) {
-      throw inquiryError(
-        'INQUIRY_CHALLENGE_UNAVAILABLE',
-        '安全验证服务暂不可用'
-      );
-    }
-    throw error;
-  }
-  assertTurnstileAccepted(challenge);
 
   const attempt = await reserveAttempt(ipHash, new Date());
   if (attempt.limited) {

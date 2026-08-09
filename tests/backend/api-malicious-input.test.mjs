@@ -260,21 +260,23 @@ describe('Phase 3: API malicious input matrix', () => {
         42,
         true,
         { email: 'not-an-email' },
-        { email: 'a@b.com', name: '', service: 'x', turnstileToken: 't' },
+        { email: 'a@b.com', name: '', service: 'x' },
         {
           email: 'a@b.com',
           name: 'N',
           service: 'x',
-          turnstileToken: 't',
           extra: 'field',
         },
-        { email: 'a@b.com', name: 'N', service: 'x', turnstileToken: '' },
         {
           email: 'a@b.com',
-          name: '<b>html</b>',
+          name: 'N',
+          company: '',
           service: 'x',
-          turnstileToken: 't',
+          budget: '',
+          message: '',
+          website: 'bot.example',
         },
+        { email: 'a@b.com', name: '<b>html</b>', service: 'x' },
       ];
       for (const body of badBodies) {
         assert.throws(
@@ -283,6 +285,21 @@ describe('Phase 3: API malicious input matrix', () => {
           `body=${JSON.stringify(body)?.slice(0, 50)} must throw INQUIRY_INVALID`
         );
       }
+    });
+
+    it('accepts an empty honeypot website field', async () => {
+      const { parseInquiryInput } =
+        await import('../../src/modules/inquiries/policy.ts');
+      const result = parseInquiryInput({
+        email: 'a@b.com',
+        name: 'N',
+        company: '',
+        service: 'ai',
+        budget: '',
+        message: '',
+        website: '',
+      });
+      assert.equal(result.website, '');
     });
 
     it('rejects oversized fields', async () => {
@@ -294,7 +311,6 @@ describe('Phase 3: API malicious input matrix', () => {
             email: 'a@b.com',
             name: 'x'.repeat(101),
             service: 'ai',
-            turnstileToken: 't',
           }),
         (err) => err.code === 'INQUIRY_INVALID'
       );
@@ -304,7 +320,19 @@ describe('Phase 3: API malicious input matrix', () => {
             email: 'a@b.com',
             name: 'N',
             service: 'x'.repeat(51),
-            turnstileToken: 't',
+          }),
+        (err) => err.code === 'INQUIRY_INVALID'
+      );
+      assert.throws(
+        () =>
+          parseInquiryInput({
+            email: 'a@b.com',
+            name: 'N',
+            company: '',
+            service: 'ai',
+            budget: '',
+            message: '',
+            website: 'x'.repeat(201),
           }),
         (err) => err.code === 'INQUIRY_INVALID'
       );
@@ -368,7 +396,6 @@ describe('Phase 3: API malicious input matrix', () => {
   describe('error responses never leak secrets', () => {
     it('error envelope excludes sensitive fields', async () => {
       const sensitivePatterns = [
-        'TURNSTILE_SECRET',
         'AUTH_SECRET',
         'DATABASE_URL',
         'R2_PUBLIC_SECRET',
@@ -380,7 +407,7 @@ describe('Phase 3: API malicious input matrix', () => {
       // Simulate various error responses
       const responses = [
         respErr('INTERNAL_ERROR'),
-        respErr('INQUIRY_CHALLENGE_UNAVAILABLE'),
+        respErr('INQUIRY_RATE_LIMITED'),
         respErr('VERSION_CONFLICT'),
         respErrorFromUnknown(
           new Error('connection refused to postgres://user:pass@host')

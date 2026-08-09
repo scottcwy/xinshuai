@@ -157,7 +157,7 @@ Web/Worker。作业视频直传要求 `COS_BUCKET` 与 `R2_PRIVATE_BUCKET` 相�
 - 容量采集使用独立只读凭证分页列举三个 Bucket，不能写入或删除对象；该凭证只注入一次性 `storage:capacity` 命令，不注入 Web 或 Worker。
 - 应用运行时凭证不得删除备份。
 
-媒体与留言新增配置必须通过 Compose Secret 或权限 `600` 的环境文件提供，至少包括公开 Bucket 域名、公开/私有 R2 Bucket 与凭证、播放 token 独立签名 Secret、ClamAV 地址、媒体临时目录、Turnstile secret/expected hostname，以及容量采集只读凭证。播放 token Secret 不复用 `AUTH_SECRET`，Turnstile secret 不下发浏览器。
+媒体与留言新增配置必须通过 Compose Secret 或权限 `600` 的环境文件提供，至少包括公开 Bucket 域名、公开/私有 R2 Bucket 与凭证、播放 token 独立签名 Secret、ClamAV 地址、媒体临时目录，以及容量采集只读凭证。播放 token Secret 不复用 `AUTH_SECRET`。留言防刷为服务端内置（限流 + 去重 + 蜜罐），无外部服务依赖，无需 Secret。
 
 ### COS CAM 权限
 
