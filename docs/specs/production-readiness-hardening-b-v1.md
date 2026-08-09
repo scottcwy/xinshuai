@@ -1,6 +1,6 @@
 # 生产加固批次 B：认证限流与审计、写接口共享限流、Worker 心跳告警 v1
 
-> 状态：`FROZEN`（本规格是批次 B 的唯一实施依据；实现状态：`PLANNED`）
+> 状态：`FROZEN`（本规格是批次 B 的唯一实施依据；实现状态：`IMPLEMENTED`，B1-B6 已随 PR-B1/PR-B2 落地）
 >
 > 核对基准：最新 main = `551b059`（2026-08-09 拉取确认），SECURITY.md 相关缺口表述在该版本仍成立。
 > 依赖批次 A 的 A3（Caddy X-Forwarded-For 覆盖）提供可信客户端 IP。实施完成后，本文件与代码、迁移、测试和 `docs/backend/SECURITY.md` 必须保持同构。
