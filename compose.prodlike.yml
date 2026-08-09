@@ -46,6 +46,11 @@ services:
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
@@ -84,6 +89,11 @@ services:
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
     volumes:
       - clamav_data:/var/lib/clamav
       # Worker scans by path so clamd must see the same temporary file tree.
@@ -113,6 +123,11 @@ services:
       postgres:
         condition: service_healthy
     restart: 'no'
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
     profiles: [tools]
     networks: [backend, egress]
 
@@ -132,6 +147,11 @@ services:
         PNPM_REGISTRY: ${PNPM_REGISTRY:?PNPM_REGISTRY is required}
         VITE_APP_URL: ${VITE_APP_URL:?VITE_APP_URL is required}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
     environment: *app-environment
     depends_on:
       postgres:
@@ -175,6 +195,11 @@ services:
     # unless-stopped 会在 Worker 异常退出后自动拉起；配合租约过期接管，
     # 崩溃的实例不会阻塞其他 Worker 领取任务。
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
     environment: *app-environment
     depends_on:
       postgres:
@@ -204,6 +229,11 @@ services:
     pull_policy: ${COMPOSE_PULL_POLICY:?COMPOSE_PULL_POLICY is required}
     platform: ${TARGET_PLATFORM:?TARGET_PLATFORM is required}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
     environment:
       CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:?CADDY_SITE_ADDRESS is required}
     ports:

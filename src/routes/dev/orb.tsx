@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -236,6 +236,11 @@ function OrbPlayground() {
 }
 
 export const Route = createFileRoute('/dev/orb')({
+  beforeLoad: () => {
+    if (import.meta.env.PROD) {
+      throw redirect({ to: '/' });
+    }
+  },
   head: () => ({
     meta: [{ title: 'WebGL Orb Playground' }],
   }),
