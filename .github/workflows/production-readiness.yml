@@ -48,6 +48,9 @@ jobs:
 
   deployment-blackbox:
     name: Deployment black-box gate
+    permissions:
+      contents: read
+      deployments: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.environment }}
@@ -91,6 +94,9 @@ jobs:
 
   real-media-smoke:
     name: Auth and real R2 playback gate
+    permissions:
+      contents: read
+      deployments: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: ${{ inputs.environment }}
