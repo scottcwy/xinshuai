@@ -218,16 +218,17 @@ test('service layer passes document.schemaVersion into every stored-content pars
     );
   }
   // Every document read path resolves from the document row, never a hardcoded 1.
+  // Prettier wraps these calls across lines, so match with \\s* between args.
   assert.match(
     service,
-    /parseStoredSiteContentForKey\(document\.key, document\.draftJson, document\.schemaVersion\)/
+    /parseStoredSiteContentForKey\(\s*document\.key,\s*document\.draftJson,\s*document\.schemaVersion\s*\)/
   );
   assert.match(
     service,
-    /parseStoredSiteContentForKey\(document\.key, version\.contentJson, document\.schemaVersion\)/
+    /parseStoredSiteContentForKey\(\s*document\.key,\s*version\.contentJson,\s*document\.schemaVersion\s*\)/
   );
   assert.match(
     service,
-    /parseStoredSiteContentForKey\(key, version\.contentJson, document\.schemaVersion\)/
+    /parseStoredSiteContentForKey\(\s*key,\s*version\.contentJson,\s*document\.schemaVersion\s*\)/
   );
 });
