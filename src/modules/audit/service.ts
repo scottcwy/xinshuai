@@ -102,20 +102,19 @@ export async function listAuditLogs(input: {
   });
 }
 
-export async function writeAuditLogInTransaction(
-  tx: any,
-  input: {
-    actorId?: string | null;
-    action: string;
-    resourceType: string;
-    resourceId: string;
-    before?: unknown;
-    after?: unknown;
-    auditContext?: AuditContext;
-    createdAt?: Date;
-  }
-) {
-  await tx.insert(auditLog).values({
+export type AuditLogInput = {
+  actorId?: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  before?: unknown;
+  after?: unknown;
+  auditContext?: AuditContext;
+  createdAt?: Date;
+};
+
+function auditLogValues(input: AuditLogInput) {
+  return {
     id: getUuid(),
     actorId: input.actorId || null,
     action: input.action,
@@ -132,7 +131,24 @@ export async function writeAuditLogInTransaction(
     ip: input.auditContext?.ip || null,
     userAgent: input.auditContext?.userAgent || null,
     ...(input.createdAt ? { createdAt: input.createdAt } : {}),
-  });
+  };
+}
+
+export async function writeAuditLogInTransaction(
+  tx: any,
+  input: AuditLogInput
+) {
+  await tx.insert(auditLog).values(auditLogValues(input));
+}
+
+/**
+ * 非事务审计写入（生产加固批次 B，B4）。
+ * 薄封装：不改变现有事务版 `writeAuditLogInTransaction` 的语义。
+ * 供认证包装层等需要"审计失败不阻断主流程"的场景使用；
+ * 是否 catch 由调用方决定。
+ */
+export async function writeAuditLog(input: AuditLogInput) {
+  await db().insert(auditLog).values(auditLogValues(input));
 }
 
 export function requestAuditContext(request: Request): AuditContext {
