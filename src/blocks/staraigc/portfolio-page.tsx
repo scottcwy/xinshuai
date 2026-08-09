@@ -171,7 +171,7 @@ function PortfolioDetailBlock({
         ].map(([key, value]) => (
           <div key={key}>
             <dt>{key}</dt>
-            <dd>{value}</dd>
+            <dd>{value || '—'}</dd>
           </div>
         ))}
       </dl>
