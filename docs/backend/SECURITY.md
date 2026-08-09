@@ -126,7 +126,7 @@
 
 公开留言还必须验证 Cloudflare Turnstile 的 hostname 和 `action=inquiry-submit`。同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局 1 小时最多 100 次；所有尝试计数，Turnstile 不能替代数据库限流和内容去重。当前路由另有 500ms 的进程内最小间隔保护，只用于削减同一实例内的瞬时重复请求，不跨实例共享，也不能作为生产配额或安全边界。
 
-当前实现状态：上传、商务留言和邮箱变更已有数据库限流；认证通用限流、作业提交、批改、播放 token、CSV 导出、两个学员附件授权路由及其他管理写操作仍需补齐 PostgreSQL 共享限流覆盖。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结。
+当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计；登录成功时清空该 key 的计数（防爆破针对失败尝试，正常重复登录不累积）。作业提交、批改、播放 token、CSV 导出、学员附件授权路由及其他管理写操作的共享限流见批次 B2（B5）。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
 
 ## 审计日志
 
@@ -145,7 +145,7 @@
 
 审计至少保留两年。任何 Dashboard 用户都不能修改或删除审计；只允许系统保留策略归档或清理。密码、currentPassword、Session、Cookie、验证 token、完整邮箱、R2 Secret、敏感配置和完整敏感请求体不得进入日志；邮箱只记录掩码或哈希。
 
-当前实现状态：业务写入审计、邮箱变更、RBAC、课程、媒体、留言、告警和导出事件已接入；注册、登录成功/失败、退出、OAuth、验证邮件、密码重置、Session 撤销和限流拒绝的认证审计仍未完整接入。
+当前实现状态：业务写入审计、邮箱变更、RBAC、课程、媒体、留言、告警和导出事件已接入；认证审计已由 `src/routes/api/auth/$.ts` 包装层接入：`auth.login`/`auth.register`/`auth.logout`/`auth.password_reset_request`/`auth.email_verified`/`auth.rate_limited`，字段含 `outcome`（success/failed/limited）、SHA-256 `emailHash`、`ip`、`userAgent`、`actorId`（已登录操作尽力解析），禁止入库密码/token/Session/Cookie/完整邮箱；审计写入失败 catch 且不阻断认证。OAuth 与 Session 撤销事件无法从包装层稳定识别，仍为剩余项。
 
 禁用用户和移除管理员资格时，最后一名有效管理员检查必须在数据库事务中按稳定顺序锁定有效 admin 角色映射及对应用户，再重新计算。不得依赖进程内锁或 Redis。
 

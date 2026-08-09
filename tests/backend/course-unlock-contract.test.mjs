@@ -30,16 +30,30 @@ test('drizzle migration adds unlock_day and ships a rollback', async () => {
   const entries = (await read('drizzle/meta/_journal.json'))
     .match(/"tag": "([^"]+)"/g)
     .map((entry) => entry.match(/"tag": "([^"]+)"/)[1]);
-  const latest = entries[entries.length - 1];
-  assert.ok(latest, 'migration journal must not be empty');
+  assert.ok(entries.length > 0, 'migration journal must not be empty');
 
-  const migration = await read(`drizzle/${latest}.sql`);
+  // 迁移日志是追加历史：unlock_day 迁移不一定是最后一条（批次 B 在其后新增
+  // rate_limit_event 迁移）。按内容定位包含 unlock_day 变更的迁移。
+  let target = null;
+  for (const tag of [...entries].reverse()) {
+    if (
+      (await read(`drizzle/${tag}.sql`)).includes(
+        'ALTER TABLE "chapter" ADD COLUMN "unlock_day"'
+      )
+    ) {
+      target = tag;
+      break;
+    }
+  }
+  assert.ok(target, 'must find the unlock_day migration in the journal');
+
+  const migration = await read(`drizzle/${target}.sql`);
   assert.match(
     migration,
     /ALTER TABLE "chapter" ADD COLUMN "unlock_day" integer DEFAULT 1 NOT NULL/
   );
-  assert.equal(await exists(`drizzle/rollback/${latest}.sql`), true);
-  const rollback = await read(`drizzle/rollback/${latest}.sql`);
+  assert.equal(await exists(`drizzle/rollback/${target}.sql`), true);
+  const rollback = await read(`drizzle/rollback/${target}.sql`);
   assert.match(rollback, /ALTER TABLE "chapter" DROP COLUMN "unlock_day"/);
 });
 

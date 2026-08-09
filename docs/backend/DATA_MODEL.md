@@ -196,6 +196,7 @@ pending --cancel---> cancelled
 | `storage_capacity_snapshot` | `public_assets_bytes, course_media_bytes, attachments_bytes, backups_bytes, total_bytes, collected_at`                                                                                                              |
 | `audit_log`                 | `actor_id, action, resource_type, resource_id, before_json, after_json, ip, user_agent, created_at`                                                                                                                 |
 | `system_alert`              | `type, severity, status, message, detected_at, resolved_by, resolved_at`                                                                                                                                            |
+| `rate_limit_event`          | `key, created_at`（`id` 为 uuid 主键；批次 B 通用共享限流事件表）                                                                                                                                                   |
 
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
@@ -208,6 +209,7 @@ pending --cancel---> cancelled
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
 - confirm 在同一事务锁定上传会话和资产，先复用该资产已有的 pending/running job，再创建唯一初始 job；重复 confirm 不重复创建任务。`media_job` 仍保留追加历史语义以支持人工重试，因此不增加破坏重试历史的全局唯一约束。
 - `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert。目标监控根据 `last_seen_at` 判定超过 2 分钟无心跳，但仓库当前只写入心跳，stale 检测、告警和通知尚未接线。
+- `rate_limit_event(key, created_at)` 支持通用 PostgreSQL 共享限流（批次 B，B1/B2）：同 key 用 `pg_advisory_xact_lock(hashtext(key))` 串行化后统计窗口内事件数，超限不插入；滑动窗口，数据库错误 fail-open。认证限流与各写接口限流共用该表。
 - 容量采集每次成功只追加一条 snapshot；失败不写零值。`collected_at DESC, id DESC` 支持内部运维分析；30 分钟周期调用由外部 scheduler 负责。
 - `audit_log(resource_type, resource_id, created_at)` 和 `audit_log(actor_id, created_at)` 支持追溯。
 - 审计日志至少保留两年，应用 API 不提供修改或删除。

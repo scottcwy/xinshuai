@@ -1606,6 +1606,20 @@ export const inquiryAttempt = table(
   ]
 );
 
+export const rateLimitEvent = table(
+  'rate_limit_event',
+  {
+    id: text('id').primaryKey(),
+    key: text('key').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .default(sqliteNowMs)
+      .notNull(),
+  },
+  (table) => [
+    index('idx_rate_limit_event_key_created').on(table.key, table.createdAt),
+  ]
+);
+
 export const auditLog = table(
   'audit_log',
   {
