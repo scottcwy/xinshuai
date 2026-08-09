@@ -571,18 +571,50 @@ export function parseSiteContentForKey(key: string, value: unknown) {
   return result.data;
 }
 
+// 站点内容 schema 版本迁移链：读取 schemaVersion=V 的内容时，依次执行
+// MIGRATIONS[1..V] 把内容规整到当前 SCHEMAS 可解析形态；v1 为当前版本，恒等。
+// 缺任一环或版本超出支持范围一律抛稳定错误码，不把内部细节暴露给调用方。
+export const MIGRATIONS: Record<number, (content: unknown) => unknown> = {
+  1: (content) => content,
+};
+
+const SITE_CONTENT_SCHEMA_TOO_NEW_MESSAGE = '站点内容数据版本暂不支持';
+
+function migrateStoredContent(content: unknown, schemaVersion: number) {
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1) {
+    throw siteContentError(
+      'SITE_CONTENT_SCHEMA_TOO_NEW',
+      SITE_CONTENT_SCHEMA_TOO_NEW_MESSAGE
+    );
+  }
+  let current = content;
+  for (let version = 1; version <= schemaVersion; version += 1) {
+    const migrate = MIGRATIONS[version];
+    if (typeof migrate !== 'function') {
+      throw siteContentError(
+        'SITE_CONTENT_SCHEMA_TOO_NEW',
+        SITE_CONTENT_SCHEMA_TOO_NEW_MESSAGE
+      );
+    }
+    current = migrate(current);
+  }
+  return current;
+}
+
 export function parseStoredSiteContentForKey(
   key: string,
-  value: string
+  value: string,
+  schemaVersion = 1
 ): Record<string, unknown> {
   assertSiteContentKey(key);
   try {
-    return parseSiteContentForKey(key, JSON.parse(value)) as Record<
-      string,
-      unknown
-    >;
+    const content = migrateStoredContent(JSON.parse(value), schemaVersion);
+    return parseSiteContentForKey(key, content) as Record<string, unknown>;
   } catch (error) {
     if ((error as { code?: string })?.code === 'INVALID_CONTENT_KEY') {
+      throw error;
+    }
+    if ((error as { code?: string })?.code === 'SITE_CONTENT_SCHEMA_TOO_NEW') {
       throw error;
     }
     throw siteContentError('INTERNAL_ERROR', '站点内容数据损坏');
