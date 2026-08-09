@@ -22,16 +22,15 @@ function text(max: number, required = true) {
 }
 
 const assetId = z.string().trim().min(1).max(128).nullable();
-const optionalHttpsUrl = z
-  .union([
-    z
-      .string()
-      .trim()
-      .max(2048)
-      .refine((value) => value === '' || isHttpsUrl(value), '链接必须为 HTTPS'),
-    z.null(),
-  ])
-  .default(null);
+const httpsUrl = z.union([
+  z
+    .string()
+    .trim()
+    .max(2048)
+    .refine((value) => value === '' || isHttpsUrl(value), '链接必须为 HTTPS'),
+  z.null(),
+]);
+const optionalHttpsUrl = httpsUrl.default(null);
 
 function isHttpsUrl(value: string) {
   try {
@@ -113,16 +112,75 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, code: string): T {
   return result.data;
 }
 
+const portfolioPatchSchema = portfolioCreateSchema
+  .omit({
+    coverImageAssetId: true,
+    videoAssetId: true,
+    sections: true,
+    isActive: true,
+  })
+  .partial()
+  .extend({
+    coverImageAssetId: assetId.optional(),
+    videoAssetId: assetId.optional(),
+    sections: z.array(section).max(20).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+const teamPatchSchema = teamCreateSchema
+  .omit({
+    portraitImageAssetId: true,
+    experienceItems: true,
+    portfolioCaseIds: true,
+    isActive: true,
+  })
+  .partial()
+  .extend({
+    portraitImageAssetId: assetId.optional(),
+    experienceItems: z.array(text(1000)).max(20).optional(),
+    portfolioCaseIds: z
+      .array(z.string().trim().min(1).max(128))
+      .max(20)
+      .optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+const brandPatchSchema = brandCreateSchema
+  .omit({
+    logoImageAssetId: true,
+    websiteUrl: true,
+    isActive: true,
+  })
+  .partial()
+  .extend({
+    logoImageAssetId: assetId.optional(),
+    websiteUrl: httpsUrl.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+const socialAccountPatchSchema = socialAccountCreateSchema
+  .omit({
+    logoImageAssetId: true,
+    url: true,
+    isActive: true,
+  })
+  .partial()
+  .extend({
+    logoImageAssetId: assetId.optional(),
+    url: httpsUrl.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
 export function parsePortfolioCreate(value: unknown) {
   return parse(portfolioCreateSchema, value, 'PORTFOLIO_INVALID');
 }
 
 export function parsePortfolioPatch(value: unknown) {
-  return parse(
-    portfolioCreateSchema.partial().strict(),
-    value,
-    'PORTFOLIO_INVALID'
-  );
+  return parse(portfolioPatchSchema, value, 'PORTFOLIO_INVALID');
 }
 
 export function parseTeamCreate(value: unknown) {
@@ -130,11 +188,7 @@ export function parseTeamCreate(value: unknown) {
 }
 
 export function parseTeamPatch(value: unknown) {
-  return parse(
-    teamCreateSchema.partial().strict(),
-    value,
-    'TEAM_MEMBER_INVALID'
-  );
+  return parse(teamPatchSchema, value, 'TEAM_MEMBER_INVALID');
 }
 
 export function parseBrandCreate(value: unknown) {
@@ -142,7 +196,7 @@ export function parseBrandCreate(value: unknown) {
 }
 
 export function parseBrandPatch(value: unknown) {
-  return parse(brandCreateSchema.partial().strict(), value, 'BRAND_INVALID');
+  return parse(brandPatchSchema, value, 'BRAND_INVALID');
 }
 
 export function parseSocialAccountCreate(value: unknown) {
@@ -150,11 +204,7 @@ export function parseSocialAccountCreate(value: unknown) {
 }
 
 export function parseSocialAccountPatch(value: unknown) {
-  return parse(
-    socialAccountCreateSchema.partial().strict(),
-    value,
-    'SOCIAL_ACCOUNT_INVALID'
-  );
+  return parse(socialAccountPatchSchema, value, 'SOCIAL_ACCOUNT_INVALID');
 }
 
 export function parseBooleanFilter(value: string | null, code: string) {

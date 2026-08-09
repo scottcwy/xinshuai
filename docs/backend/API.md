@@ -352,7 +352,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 品牌写入字段固定为 `name, logoImageAssetId, websiteUrl, sortOrder, isActive`；社交账号写入字段固定为 `name, logoImageAssetId, url, sortOrder, isActive`。`websiteUrl/url` 可为空或为 `https` URL，Logo 必须是 ready 的公开图片。
 
-写接口返回完整资源。DELETE 先执行引用检查，再软删除并写审计；重复删除返回当前已删除状态，不重复审计。不存在或已删除的公开资源统一返回 `404 NOT_FOUND`，不得暴露 inactive 记录存在性。
+写接口返回完整资源。PATCH 为部分更新：未提供的字段保持原值，不应用创建默认值（例如不提供 `isActive` 不会把资源置为停用）。DELETE 先执行引用检查，再软删除并写审计；重复删除返回当前已删除状态，不重复审计。不存在或已删除的公开资源统一返回 `404 NOT_FOUND`，不得暴露 inactive 记录存在性。
 
 `GET /api/public/portfolio` 支持通用分页和 `category` 白名单筛选；列表元素返回 `id, category, classification, title, client, completedMonth, lead, coverImage, overview, sortOrder`。详情额外返回 `hasVideo, sections`，不返回 `videoAssetId`、播放 URL、R2 Key 或内部状态。
 
