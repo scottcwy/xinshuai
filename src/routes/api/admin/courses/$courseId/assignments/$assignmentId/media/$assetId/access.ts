@@ -13,7 +13,11 @@ async function POST({
   params: { courseId: string; assignmentId: string; assetId: string };
 }) {
   try {
-    await requireCoursePermission(request, params.courseId, 'assignments.read');
+    const current = await requireCoursePermission(
+      request,
+      params.courseId,
+      'assignments.read'
+    );
     const body = await request.json().catch(() => null);
     const disposition =
       body && typeof body === 'object' && body.disposition === 'download'
@@ -23,6 +27,7 @@ async function POST({
       await issueAdminAssignmentMediaAccess({
         courseId: params.courseId,
         assignmentId: params.assignmentId,
+        userId: current.user.id,
         assetId: params.assetId,
         disposition,
       })

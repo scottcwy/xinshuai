@@ -63,7 +63,8 @@ test('manifest routes recheck session or published object state and rewrite priv
   assert.match(admin, /requirePermission\(request, ['"]media\.read['"]\)/);
   assert.match(portfolio, /getPublicPortfolioPlaybackManifest/);
   assert.match(playback, /manifest|sign|getR2/);
-  assert.match(playback, /15/);
+  // HLS 分片签名有效期覆盖最长视频（24h，spec: media-processing-timeout-ttl-v1）。
+  assert.match(playback, /24 \* 60 \* 60/);
   assert.match(service, /isActive/);
   assert.match(service, /lessonId/);
   assert.doesNotMatch(playback, /sourceKey.*resp|manifestKey.*resp/is);

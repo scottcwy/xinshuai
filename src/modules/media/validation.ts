@@ -3,7 +3,7 @@ import { open, rm } from 'node:fs/promises';
 export const MEDIA_UPLOAD_LIMITS = {
   image: 10 * 1024 * 1024,
   attachment: 50 * 1024 * 1024,
-  video: 4 * 1024 * 1024 * 1024,
+  video: 500 * 1024 * 1024,
 } as const;
 
 export const ALLOWED_IMAGE_MIMES = [

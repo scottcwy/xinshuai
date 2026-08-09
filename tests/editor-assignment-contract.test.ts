@@ -152,14 +152,18 @@ test('assignment media uploads keep the scoped image, video, and attachment endp
   assert.match(editorSource, /\/media\/\$\{assetId\}\/access/);
 });
 
-test('video previews open the loaded inline URL without an editor poster', () => {
-  assert.match(
-    editorSource,
-    /window\.open\(previewUrl, '_blank', 'noopener,noreferrer'\)/
-  );
+test('video poster is static and click downloads instead of playing', () => {
+  // Editor: clicking the video downloads via the access route; the poster is
+  // the loaded inline preview (no playback controls, no poster attribute).
+  assert.match(editorSource, /getMediaUrl\(assetId, 'download'\)/);
+  assert.match(editorSource, /aria-label="下载视频"/);
+  assert.match(editorSource, /preload="metadata"/);
+  assert.doesNotMatch(editorSource, /window\.open\(previewUrl/);
+  // Read-only: clicking the poster downloads the original file.
   assert.match(
     readOnlySource,
-    /href=\{state\.url\}[\s\S]*aria-label="打开视频"/
+    /href=\{state\.url\}[\s\S]*event\.preventDefault\(\);\s*download\(\)/
   );
+  assert.match(readOnlySource, /aria-label="下载视频"/);
   assert.doesNotMatch(readOnlySource, /poster=/);
 });

@@ -1,0 +1,155 @@
+/**
+ * Assignment video ready-polling contract (spec:
+ * docs/specs/assignment-video-cell-attachment-v1.md).
+ *
+ * The editor must keep a confirmed video upload in `processing`, poll the
+ * status route until `ready`, then insert the assetVideo node. This file
+ * verifies the polling helper behavior and the static route/access contracts.
+ */
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+const read = (path) => readFile(new URL(path, root), 'utf8');
+
+const SCOPE = { scope: 'learner', assignmentId: 'assignment-1' };
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify({ code: 0, message: 'ok', data }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+async function withFetchMock(handler, fn) {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const result = await handler(String(url), init);
+    return result instanceof Response ? result : jsonResponse(result);
+  };
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+test('waitForAssignmentVideoReady resolves when the asset becomes ready', async () => {
+  const { waitForAssignmentVideoReady } =
+    await import('../../src/components/editor/media-upload.ts');
+  let calls = 0;
+  await withFetchMock(
+    async () => {
+      calls += 1;
+      return {
+        asset: { id: 'a1', status: calls < 3 ? 'processing' : 'ready' },
+      };
+    },
+    () =>
+      waitForAssignmentVideoReady(SCOPE, 'a1', {
+        intervalMs: 1,
+        timeoutMs: 5000,
+      })
+  );
+  assert.equal(calls, 3, 'must poll until ready');
+});
+
+test('waitForAssignmentVideoReady rejects with the asset error on failure', async () => {
+  const { waitForAssignmentVideoReady } =
+    await import('../../src/components/editor/media-upload.ts');
+  await assert.rejects(
+    withFetchMock(
+      async () => ({
+        asset: {
+          id: 'a1',
+          status: 'failed',
+          errorCode: 'MEDIA_FFPROBE_UNAVAILABLE',
+          errorMessage: '媒体文件安全扫描失败',
+        },
+      }),
+      () =>
+        waitForAssignmentVideoReady(SCOPE, 'a1', {
+          intervalMs: 1,
+          timeoutMs: 5000,
+        })
+    ),
+    /媒体文件安全扫描失败/
+  );
+});
+
+test('waitForAssignmentVideoReady aborts on user cancellation', async () => {
+  const { waitForAssignmentVideoReady } =
+    await import('../../src/components/editor/media-upload.ts');
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    withFetchMock(
+      async () => ({ asset: { id: 'a1', status: 'processing' } }),
+      () =>
+        waitForAssignmentVideoReady(SCOPE, 'a1', {
+          signal: controller.signal,
+          intervalMs: 1,
+          timeoutMs: 5000,
+        })
+    ),
+    (error) => error instanceof DOMException && error.name === 'AbortError'
+  );
+});
+
+test('waitForAssignmentVideoReady times out when processing never finishes', async () => {
+  const { waitForAssignmentVideoReady } =
+    await import('../../src/components/editor/media-upload.ts');
+  await assert.rejects(
+    withFetchMock(
+      async () => ({ asset: { id: 'a1', status: 'processing' } }),
+      () =>
+        waitForAssignmentVideoReady(SCOPE, 'a1', {
+          intervalMs: 1,
+          timeoutMs: 30,
+        })
+    ),
+    /视频处理超时/
+  );
+});
+
+test('status routes exist for learner and admin scopes with GET', async () => {
+  const [learner, admin, service] = await Promise.all([
+    read(
+      'src/routes/api/me/assignments/$assignmentId/media/$assetId/status.ts'
+    ),
+    read(
+      'src/routes/api/admin/courses/$courseId/assignments/$assignmentId/media/$assetId/status.ts'
+    ),
+    read('src/modules/media/assignment-access.ts'),
+  ]);
+  assert.match(learner, /handlers: \{ GET \}/);
+  assert.match(learner, /getAssignmentMediaStatus/);
+  assert.match(learner, /assertLearnerAssignmentMediaScope/);
+  assert.match(admin, /handlers: \{ GET \}/);
+  assert.match(admin, /getAssignmentMediaStatus/);
+  assert.match(admin, /requireCoursePermission/);
+  assert.match(service, /getAssignmentMediaStatus/);
+  assert.match(service, /ownerUserId === input\.userId/);
+  assert.match(service, /createdBy === input\.userId/);
+});
+
+test('editor waits for ready after confirm and renders click-to-download', async () => {
+  const [upload, editor, readonly] = await Promise.all([
+    read('src/components/editor/media-upload.ts'),
+    read('src/components/editor/assignment-editor.tsx'),
+    read('src/components/editor/readonly-doc.tsx'),
+  ]);
+  assert.match(upload, /waitForAssignmentVideoReady/);
+  assert.match(
+    upload,
+    /await waitForAssignmentVideoReady\(scope, confirmResult\.assetId/
+  );
+  assert.match(upload, /status: 'ready'/);
+  assert.match(editor, /getMediaUrl\(assetId, 'download'\)/);
+  assert.match(editor, /aria-label="下载视频"/);
+  assert.match(
+    readonly,
+    /onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*download\(\);/
+  );
+});
