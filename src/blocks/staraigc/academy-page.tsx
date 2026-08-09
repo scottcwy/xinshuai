@@ -9,6 +9,7 @@ import {
 import { Link } from '@/core/i18n/navigation';
 import { apiGet, fetchAllPages, type PageResult } from '@/lib/api-client';
 import { PUBLIC_CONTENT_QUERY_OPTIONS } from '@/lib/staraigc-public-content';
+import { useStableHeight } from '@/hooks/use-stable-height';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { OrbBackground } from '@/components/visuals/orb-background';
@@ -67,6 +68,7 @@ function AcademyCatalogState({
 }
 
 export function AcademyPageBlock() {
+  const stable = useStableHeight();
   const coursesQuery = useQuery({
     ...PUBLIC_CONTENT_QUERY_OPTIONS,
     queryKey: ['public-academy-courses'],
@@ -118,48 +120,66 @@ export function AcademyPageBlock() {
         </Link>
       </div>
 
-      {coursesQuery.isPending ? (
-        <AcademyCatalogState kind="loading" />
-      ) : coursesQuery.isError ? (
-        <AcademyCatalogState
-          kind="error"
-          onRetry={() => coursesQuery.refetch()}
-        />
-      ) : coursesQuery.data.items.length === 0 ? (
-        <AcademyCatalogState kind="empty" />
-      ) : (
-        <div className="staraigc-course-list">
-          {coursesQuery.data.items.map((course, index) => (
-            <article key={course.id}>
-              <div className="staraigc-course-index">
-                {String(index + 1).padStart(2, '0')}
-              </div>
-              <MediaFrame
-                media={{
-                  alt: `${course.title}课程封面`,
-                  kind: 'placeholder',
-                  width: 1280,
-                  height: 800,
-                }}
-              />
-              <div>
-                <span>{course.category}</span>
-                <Link href={`/learn/courses/${course.id}`}>
-                  <h2>{course.title}</h2>
-                </Link>
-                <p>{course.excerpt || '课程介绍待补充'}</p>
-                <Link
-                  href={`/learn/courses/${course.id}`}
-                  className="staraigc-text-link"
-                >
-                  查看课程
-                  <ArrowUpRight />
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      <div ref={stable.ref} style={stable.style}>
+        {coursesQuery.isPending ? (
+          <div
+            className="staraigc-course-list"
+            role="status"
+            aria-label="正在加载课程"
+          >
+            {[0, 1, 2].map((index) => (
+              <article key={index}>
+                <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-xs" />
+                <div className="staraigc-skeleton staraigc-skeleton-media" />
+                <div>
+                  <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-md" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : coursesQuery.isError ? (
+          <AcademyCatalogState
+            kind="error"
+            onRetry={() => coursesQuery.refetch()}
+          />
+        ) : coursesQuery.data.items.length === 0 ? (
+          <AcademyCatalogState kind="empty" />
+        ) : (
+          <div className="staraigc-course-list">
+            {coursesQuery.data.items.map((course, index) => (
+              <article key={course.id}>
+                <div className="staraigc-course-index">
+                  {String(index + 1).padStart(2, '0')}
+                </div>
+                <MediaFrame
+                  media={{
+                    alt: `${course.title}课程封面`,
+                    kind: 'placeholder',
+                    width: 1280,
+                    height: 800,
+                  }}
+                />
+                <div>
+                  <span>{course.category}</span>
+                  <Link href={`/learn/courses/${course.id}`}>
+                    <h2>{course.title}</h2>
+                  </Link>
+                  <p>{course.excerpt || '课程介绍待补充'}</p>
+                  <Link
+                    href={`/learn/courses/${course.id}`}
+                    className="staraigc-text-link"
+                  >
+                    查看课程
+                    <ArrowUpRight />
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
     </StarPublicShell>
   );
 }

@@ -6,6 +6,7 @@ import {
   usePublicPortfolio,
   usePublicPortfolioDetail,
 } from '@/lib/staraigc-public-content';
+import { useStableHeight } from '@/hooks/use-stable-height';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
 import { PortfolioFilter } from '@/components/staraigc/portfolio-filter';
@@ -16,6 +17,7 @@ import { OrbBackground } from '@/components/visuals/orb-background';
 import { StarPublicShell } from './public-shell';
 
 export function PortfolioPageBlock() {
+  const stable = useStableHeight();
   const portfolio = usePublicPortfolio();
   const [category, setCategory] = useState('全部');
   const [requestedPage, setRequestedPage] = useState(1);
@@ -68,30 +70,42 @@ export function PortfolioPageBlock() {
         value={category}
         onChange={changeCategory}
       />
-      {portfolio.isPending ? (
-        <div className="staraigc-empty" role="status">
-          <h2>正在加载公开案例</h2>
-        </div>
-      ) : portfolio.isError ? (
-        <div className="staraigc-empty" role="alert">
-          <h2>案例暂时无法加载</h2>
-          <p>请稍后刷新页面重试。</p>
-        </div>
-      ) : items.length ? (
-        <PortfolioList
-          items={items}
-          page={page}
-          pageCount={pageCount}
-          transitionKey={`${category}-${page}`}
-          onPageChange={setRequestedPage}
-        />
-      ) : (
-        <div className="staraigc-empty">
-          <h2>这个分类还没有公开案例</h2>
-          <p>AIGC 培训案例正在整理中，你可以先查看课程或联系我们。</p>
-          <Link href="/contact">咨询培训方案</Link>
-        </div>
-      )}
+      <div ref={stable.ref} style={stable.style}>
+        {portfolio.isPending ? (
+          <ul
+            className="staraigc-portfolio-grid"
+            role="status"
+            aria-label="正在加载公开案例"
+          >
+            {[0, 1, 2, 3, 4, 5].map((index) => (
+              <li key={index} className={index === 0 ? 'is-wide' : undefined}>
+                <div className="staraigc-skeleton staraigc-skeleton-media" />
+                <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
+                <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-lg" />
+              </li>
+            ))}
+          </ul>
+        ) : portfolio.isError ? (
+          <div className="staraigc-empty" role="alert">
+            <h2>案例暂时无法加载</h2>
+            <p>请稍后刷新页面重试。</p>
+          </div>
+        ) : items.length ? (
+          <PortfolioList
+            items={items}
+            page={page}
+            pageCount={pageCount}
+            transitionKey={`${category}-${page}`}
+            onPageChange={setRequestedPage}
+          />
+        ) : (
+          <div className="staraigc-empty">
+            <h2>这个分类还没有公开案例</h2>
+            <p>AIGC 培训案例正在整理中，你可以先查看课程或联系我们。</p>
+            <Link href="/contact">咨询培训方案</Link>
+          </div>
+        )}
+      </div>
     </StarPublicShell>
   );
 }

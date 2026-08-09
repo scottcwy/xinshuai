@@ -4,6 +4,7 @@ import {
   usePublicSiteConfig,
   usePublicSocialAccounts,
 } from '@/lib/staraigc-public-content';
+import { useStableHeight } from '@/hooks/use-stable-height';
 import { ContactForm } from '@/components/staraigc/contact-form';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import {
@@ -14,6 +15,7 @@ import {
 import { StarPublicShell } from './public-shell';
 
 export function ContactPageBlock() {
+  const stable = useStableHeight();
   const siteConfig = usePublicSiteConfig();
   const socialAccounts = usePublicSocialAccounts();
   const xiaohongshu = socialAccounts.data?.find(
@@ -65,21 +67,33 @@ export function ContactPageBlock() {
               </article>
             </div>
 
-            {siteConfig.isPending ? (
-              <div className="staraigc-empty" role="status">
-                <h2>正在加载咨询服务</h2>
-              </div>
-            ) : siteConfig.isError ? (
-              <div className="staraigc-empty" role="alert">
-                <h2>咨询服务暂时不可用</h2>
-                <p>站点联系配置尚未发布，请稍后刷新页面。</p>
-              </div>
-            ) : (
-              <ContactForm
-                initialValues={emptyContactValues}
-                validate={validateContact}
-              />
-            )}
+            <div ref={stable.ref} style={{ ...stable.style, minWidth: 0 }}>
+              {siteConfig.isPending ? (
+                <div
+                  className="staraigc-contact-form-skeleton"
+                  role="status"
+                  aria-label="正在加载咨询服务"
+                >
+                  <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-lg" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line-md" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line-sm" />
+                </div>
+              ) : siteConfig.isError ? (
+                <div className="staraigc-empty" role="alert">
+                  <h2>咨询服务暂时不可用</h2>
+                  <p>站点联系配置尚未发布，请稍后刷新页面。</p>
+                </div>
+              ) : (
+                <ContactForm
+                  initialValues={emptyContactValues}
+                  validate={validateContact}
+                />
+              )}
+            </div>
           </div>
 
           {siteConfig.data ? (
