@@ -1395,6 +1395,18 @@ export const inquiryAttempt = table(
   ]
 );
 
+export const rateLimitEvent = table(
+  'rate_limit_event',
+  {
+    id: varchar191('id').primaryKey(),
+    key: varchar191('key').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_rate_limit_event_key_created').on(table.key, table.createdAt),
+  ]
+);
+
 export const auditLog = table(
   'audit_log',
   {

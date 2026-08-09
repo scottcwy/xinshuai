@@ -19,6 +19,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
@@ -1481,6 +1482,20 @@ export const inquiryAttempt = table(
   (table) => [
     index('idx_inquiry_attempt_ip_created').on(table.ipHash, table.createdAt),
     index('idx_inquiry_attempt_created').on(table.createdAt),
+  ]
+);
+
+export const rateLimitEvent = table(
+  'rate_limit_event',
+  {
+    id: uuid('id').primaryKey(),
+    key: text('key').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('idx_rate_limit_event_key_created').on(table.key, table.createdAt),
   ]
 );
 
