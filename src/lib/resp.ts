@@ -80,6 +80,9 @@ const ERROR_STATUS: Record<string, number> = {
   SUBMISSION_REVIEW_CREATE_FAILED: 500,
   INTERNAL_ERROR: 500,
   SITE_CONTENT_SCHEMA_INVALID: 400,
+  // 站点内容 schema 版本高于当前部署支持范围：数据存在但本部署无法解析，
+  // 属服务端能力缺口（升级部署后恢复），客户端无法自行解决 → 503。
+  SITE_CONTENT_SCHEMA_TOO_NEW: 503,
   PUBLIC_ASSET_INVALID: 400,
   PORTFOLIO_INVALID: 400,
   TEAM_MEMBER_INVALID: 400,
@@ -211,6 +214,7 @@ const ERROR_MESSAGE: Record<string, string> = {
   SUBMISSION_REVIEW_CREATE_FAILED: '批改创建失败',
   INTERNAL_ERROR: '服务器内部错误',
   SITE_CONTENT_SCHEMA_INVALID: '站点内容字段无效',
+  SITE_CONTENT_SCHEMA_TOO_NEW: '站点内容数据版本暂不支持，请稍后重试',
   PUBLIC_ASSET_INVALID: '公开资源无效',
   PORTFOLIO_INVALID: '案例字段无效',
   TEAM_MEMBER_INVALID: '团队成员字段无效',
