@@ -23,7 +23,6 @@ const authorization = {
     tmpSecretKey: 'tmp-key',
     token: 'session-token',
   },
-  // 相对当前时间生成，避免测试夹具过期导致授权校验提前失败。
   expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
 };
 

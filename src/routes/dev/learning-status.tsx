@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 
 import {
@@ -121,6 +121,11 @@ function LearningStatusPlayground() {
 }
 
 export const Route = createFileRoute('/dev/learning-status')({
+  beforeLoad: () => {
+    if (import.meta.env.PROD) {
+      throw redirect({ to: '/' });
+    }
+  },
   head: () => ({
     meta: [{ title: 'Learning Status Playground' }],
   }),
