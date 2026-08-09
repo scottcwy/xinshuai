@@ -35,3 +35,8 @@ test('portfolio video player has dedicated styling', async () => {
   assert.match(styles, /\.staraigc-detail-video\s*\{/);
   assert.match(styles, /\.staraigc-video-overlay/);
 });
+
+test('portfolio detail meta falls back to an em dash for empty client/lead', async () => {
+  const page = await read('src/blocks/staraigc/portfolio-page.tsx');
+  assert.match(page, /<dd>\{value \|\| '—'\}<\/dd>/);
+});
