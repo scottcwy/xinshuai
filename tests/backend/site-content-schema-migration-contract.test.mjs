@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 
 import { respErr } from '../../src/lib/resp.ts';
@@ -7,6 +9,12 @@ import {
   parseSiteContentForKey,
   parseStoredSiteContentForKey,
 } from '../../src/modules/site-content/policy.ts';
+
+const root = path.resolve(import.meta.dirname, '../..');
+
+async function readSource(relativePath) {
+  return fs.readFile(path.join(root, relativePath), 'utf8');
+}
 
 // ── v1 现状解析保持向后兼容 ────────────────────────────────────────
 
@@ -189,3 +197,37 @@ function validHomeContent() {
     },
   };
 }
+
+// ── service 层接线：读取路径必须把 document.schemaVersion 传入解析器 ──
+
+test('service layer passes document.schemaVersion into every stored-content parse call', async () => {
+  const service = await readSource('src/modules/site-content/service.ts');
+  const calls = [
+    ...service.matchAll(/parseStoredSiteContentForKey\(([^)]*)\)/g),
+  ];
+  assert.ok(
+    calls.length >= 7,
+    `expected at least 7 parseStoredSiteContentForKey calls, got ${calls.length}`
+  );
+  for (const match of calls) {
+    const args = match[1];
+    assert.match(
+      args,
+      /schemaVersion/,
+      `parseStoredSiteContentForKey call is missing the schemaVersion argument: ${args}`
+    );
+  }
+  // Every document read path resolves from the document row, never a hardcoded 1.
+  assert.match(
+    service,
+    /parseStoredSiteContentForKey\(document\.key, document\.draftJson, document\.schemaVersion\)/
+  );
+  assert.match(
+    service,
+    /parseStoredSiteContentForKey\(document\.key, version\.contentJson, document\.schemaVersion\)/
+  );
+  assert.match(
+    service,
+    /parseStoredSiteContentForKey\(key, version\.contentJson, document\.schemaVersion\)/
+  );
+});
