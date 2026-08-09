@@ -1,6 +1,6 @@
 # 生产只读测试问题修复批次 v1
 
-> 状态：`FROZEN`（本规格是本批次唯一实施依据；实现状态：P1/P3 为 `VERIFIED`（本地验证通过）、P2/P5/P7 为 `IMPLEMENTED`、P4 数据修复与 P6 业务核对为 `待发布窗口 / 待业务确认`）
+> 状态：`FROZEN`（本规格是本批次唯一实施依据；实现状态：P1/P3/P5 为 `VERIFIED`（本地契约 + e2e 验证通过）、P2 为 `IMPLEMENTED`（CI 门禁已接线，真实部署待验证）、P7 为 `VERIFIED`（接线已修复：service 层 7 处解析调用均传入 `document.schemaVersion`，契约测试 9/9 + e2e 通过）、P4 数据修复与 P6 业务核对为 `待发布窗口 / 待业务确认`）
 >
 > 核对基准：整合后 `dev`（基线 `d518484` + 本批次 PR-1/PR-2/PR-3 合并，见 §7）；生产只读实测（2026-08-09）：`/health/version` 报告 `f869d89`，但实际部署行为与 `b74606a`（2026-08-07 移除 SaaS 路由）之后的代码一致，即 revision 与部署代码解绑。实施完成后，本文件与代码、CI、`docs/backend/API.md`、`docs/backend/DEPLOYMENT.md`、`docs/backend/OPERATIONS_ACCEPTANCE.md` 必须保持同构。
 
@@ -100,7 +100,14 @@
 - P4：生产无占位文案；空 `client/lead` 在公开详情有明确兜底；质量门禁测试覆盖。
 - P5：生产 sitemap 含 `/portfolio` 与全部 active 案例详情；`curl /sitemap.xml` 与代码一致。
 - P6：核对结论记录在案；空值兜底文案上线（如需要）。
-- P7：契约测试覆盖 v1 解析、更高 `schemaVersion` 稳定错误码、迁移链；`pnpm verify` 全绿。
+- P7：`src/modules/site-content/service.ts` 的 7 处 `parseStoredSiteContentForKey` 调用均传入 `document.schemaVersion`（`documentData`/`getPublishedContent`/`updateSiteContentDraft` 审计/`publishSiteContent`/`listSiteContentVersions`/`rollbackSiteContent`/`getPublicSiteContent`）；新增 service 层接线契约测试（`tests/backend/site-content-schema-migration-contract.test.mjs`，断言每个解析调用显式携带 `schemaVersion`）；契约测试 9/9、e2e 通过；`pnpm verify` 全绿。
+- 本地 e2e 验证（2026-08-09，隔离 Playwright sqlite 环境 + e2e admin fixture，新增 `tests/e2e/prod-readiness-issue-fixes.spec.ts`，`BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/prod-readiness-issue-fixes.spec.ts`）：
+  - P1：编辑保存（PATCH 不带 `isActive`）保持 `isActive=true`；激活切换（PATCH 只带 `isActive`）保持资产/sections/overview —— 通过；
+  - P4：`overview='11111111'` 返回 `400 PORTFOLIO_INVALID`；公开详情空 `client/lead` 显示 `—` —— 通过；
+  - P3：`hasVideo=false` 详情页不渲染「案例视频」区块 —— 通过；
+  - P5：sitemap 含 `/portfolio` 与 active 案例详情 URL —— 通过；
+  - P7：site-config/home-content 发布 + 公开读取 `schemaVersion=1` —— 通过（正向路径）；接线契约测试断言 service 层每个解析调用携带 `document.schemaVersion` —— 通过；
+  - 回归：`public-pages-quality.spec.ts` + `route-navigation.spec.ts` 共 13/13 通过。
 - 总体验收：`pnpm check` 与 `pnpm verify` 全绿；本批次改动与 `docs/backend/API.md` / `OPERATIONS_ACCEPTANCE.md` 同步。
 
 ## 6. 风险与回撤
