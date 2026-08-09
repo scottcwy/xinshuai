@@ -196,25 +196,7 @@ export function StarAIGCFooter() {
           </div>
 
           <div className="mt-14 flex flex-col items-center justify-between gap-5 pt-7 text-center md:flex-row md:text-left">
-            <div className="flex flex-col gap-1">
-              <p className="text-sm text-[#b9b9cc]">{site.footerText}</p>
-              {site.icpNumber ? (
-                <p className="text-sm text-[#b9b9cc]">
-                  {site.icpUrl ? (
-                    <a
-                      href={site.icpUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="transition hover:text-white hover:underline"
-                    >
-                      {site.icpNumber}
-                    </a>
-                  ) : (
-                    site.icpNumber
-                  )}
-                </p>
-              ) : null}
-            </div>
+            <p className="text-sm text-[#b9b9cc]">{site.footerText}</p>
             <nav aria-label="社交媒体" className="flex items-center gap-2">
               {(socialAccounts.data || []).map((social) => {
                 const Icon =
@@ -238,6 +220,23 @@ export function StarAIGCFooter() {
             </nav>
             <p className="text-sm text-[#b9b9cc]">{site.footerSlogan}</p>
           </div>
+
+          {site.icpNumber ? (
+            <p className="mt-6 text-center text-sm text-[#b9b9cc]">
+              {site.icpUrl ? (
+                <a
+                  href={site.icpUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition hover:text-white hover:underline"
+                >
+                  {site.icpNumber}
+                </a>
+              ) : (
+                site.icpNumber
+              )}
+            </p>
+          ) : null}
         </div>
       </footer>
     </>
