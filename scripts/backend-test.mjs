@@ -396,15 +396,107 @@ function prepareBackendTestDatabase() {
   seedBackendTestFixtures();
 }
 
-function runTests() {
-  const testFiles = readdirSync(resolve('tests/backend'))
-    .filter((file) => file.endsWith('.test.mjs'))
-    .sort()
-    .map((file) => `/app/tests/backend/${file}`);
+/**
+ * Backend test files that require the dedicated PostgreSQL test database and/or
+ * a real running service. Each runs in its own fresh prod-like container with a
+ * clean database (DROP SCHEMA + migrate + rbac:init + seed), keeping per-file
+ * isolation. Add the basename of any new DB/real-service test here; every file
+ * NOT listed here is treated as a static contract test and runs locally with
+ * `tsx --test` (no Docker, no DB reset).
+ *
+ * Verified 2026-08-09: 89 static (local) / 21 DB (docker).
+ * `rate-limit-db-contract` imports src/core/db and asserts a dedicated runtime,
+ * so it is DB despite not matching the `edge-shared|getDb(|BASE_URL` heuristic;
+ * `database-docker-isolation.contract`, `deployment-contract`,
+ * `harness-hardening-contract`, and `api-malicious-input` are static file/unit
+ * contracts and run locally.
+ */
+const DB_REQUIRED_TEST_FILES = new Set([
+  'course-media-playback-behavior.test.mjs',
+  'edge-account-identity-behavior.test.mjs',
+  'edge-ai-hot-sync-behavior.test.mjs',
+  'edge-assignment-quota-behavior.test.mjs',
+  'edge-assignment-versioning-behavior.test.mjs',
+  'edge-assignment-workflow-behavior.test.mjs',
+  'edge-operations-monitoring-behavior.test.mjs',
+  'edge-order-concurrency.test.mjs',
+  'edge-rbac-last-admin.test.mjs',
+  'edge-submission-media-behavior.test.mjs',
+  'edge-submission-race.test.mjs',
+  'edge-taxonomy-behavior.test.mjs',
+  'edge-teacher-isolation.test.mjs',
+  'edge-token-lifecycle.test.mjs',
+  'inquiry-concurrency.test.mjs',
+  'media-dev-pipeline-smoke.test.mjs',
+  'media-edge-real-deps.test.mjs',
+  'media-edge-upload-idempotency.test.mjs',
+  'media-edge-worker-crash.test.mjs',
+  'rate-limit-db-contract.test.mjs',
+  'site-content-concurrency.test.mjs',
+]);
 
+function runStaticTestsLocally(testFiles) {
+  console.log(
+    `\nRunning ${testFiles.length} static backend test files locally (tsx --test, no Docker, no DB reset)...`
+  );
+  const result = spawnSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      '--test',
+      ...testFiles.map((file) => `tests/backend/${file}`),
+    ],
+    {
+      cwd: process.cwd(),
+      env: process.env,
+      stdio: 'inherit',
+    }
+  );
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+}
+
+function runTests() {
+  const allTestFiles = readdirSync(resolve('tests/backend'))
+    .filter((file) => file.endsWith('.test.mjs'))
+    .sort();
+
+  const missingDbFiles = [...DB_REQUIRED_TEST_FILES].filter(
+    (file) => !allTestFiles.includes(file)
+  );
+  if (missingDbFiles.length > 0) {
+    throw new Error(
+      `DB_REQUIRED_TEST_FILES references missing test files: ${missingDbFiles.join(', ')}`
+    );
+  }
+
+  const staticTestFiles = allTestFiles.filter(
+    (file) => !DB_REQUIRED_TEST_FILES.has(file)
+  );
+  const testFiles = allTestFiles.filter((file) =>
+    DB_REQUIRED_TEST_FILES.has(file)
+  );
+
+  console.log(
+    `\nBackend test split: ${staticTestFiles.length} static (local tsx) / ${testFiles.length} DB (docker)`
+  );
+
+  const startedAt = Date.now();
   let exitCode = 0;
+
+  if (staticTestFiles.length > 0) {
+    const status = runStaticTestsLocally(staticTestFiles);
+    if (status !== 0) {
+      console.error(
+        `Static backend tests failed with status ${status}; failing files are reported above as "not ok ... <file>.test.mjs"`
+      );
+      exitCode = status;
+    }
+  }
+
   for (const testFile of testFiles) {
-    console.log(`\nRunning backend test file: ${testFile}`);
+    console.log(`\nRunning backend test file: /app/tests/backend/${testFile}`);
     prepareBackendTestDatabase();
     const result = runCompose(
       [
@@ -418,13 +510,16 @@ function runTests() {
         'exec',
         'tsx',
         '--test',
-        testFile,
+        `/app/tests/backend/${testFile}`,
       ],
       { allowFailure: true, env: testCommandEnvironment }
     );
     if ((result.status ?? 1) !== 0) exitCode = result.status ?? 1;
   }
 
+  console.log(
+    `\nBackend tests finished: ${staticTestFiles.length} static local + ${testFiles.length} DB docker in ${((Date.now() - startedAt) / 1000).toFixed(1)}s, exit ${exitCode}`
+  );
   return exitCode;
 }
 
