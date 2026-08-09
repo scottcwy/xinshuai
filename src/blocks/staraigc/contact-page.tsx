@@ -16,6 +16,7 @@ import { StarPublicShell } from './public-shell';
 
 export function ContactPageBlock() {
   const stable = useStableHeight();
+  const channelsStable = useStableHeight();
   const siteConfig = usePublicSiteConfig();
   const socialAccounts = usePublicSocialAccounts();
   const xiaohongshu = socialAccounts.data?.find(
@@ -96,52 +97,71 @@ export function ContactPageBlock() {
             </div>
           </div>
 
-          {siteConfig.data ? (
-            <div className="staraigc-contact-channels">
-              <a
-                className="staraigc-contact-channel staraigc-contact-channel--amber"
-                href={`mailto:${siteConfig.data.contactEmail}`}
+          <div ref={channelsStable.ref} style={channelsStable.style}>
+            {siteConfig.isPending ? (
+              <div
+                className="staraigc-contact-channels"
+                role="status"
+                aria-label="正在加载联系方式"
               >
-                <span className="staraigc-contact-card__glow" />
-                <span className="staraigc-contact-channel__icon">
-                  <Mail />
-                </span>
-                <span>
-                  <strong>邮件咨询</strong>
-                  <small>{siteConfig.data.contactEmail}</small>
-                </span>
-                <ArrowUpRight className="staraigc-contact-channel__arrow" />
-              </a>
-              <article className="staraigc-contact-channel staraigc-contact-channel--indigo">
-                <span className="staraigc-contact-card__glow" />
-                <span className="staraigc-contact-channel__icon">
-                  <MapPin />
-                </span>
-                <span>
-                  <strong>南京总部</strong>
-                  <small>{siteConfig.data?.address}</small>
-                </span>
-              </article>
-              {xiaohongshu?.url ? (
+                {[0, 1, 2].map((index) => (
+                  <div
+                    key={index}
+                    className="staraigc-contact-channel staraigc-contact-channel--skeleton"
+                  >
+                    <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-md" />
+                    <span className="staraigc-skeleton staraigc-skeleton-line" />
+                    <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
+                  </div>
+                ))}
+              </div>
+            ) : siteConfig.data ? (
+              <div className="staraigc-contact-channels">
                 <a
-                  className="staraigc-contact-channel staraigc-contact-channel--green"
-                  href={xiaohongshu.url}
-                  target="_blank"
-                  rel="noreferrer"
+                  className="staraigc-contact-channel staraigc-contact-channel--amber"
+                  href={`mailto:${siteConfig.data.contactEmail}`}
                 >
                   <span className="staraigc-contact-card__glow" />
                   <span className="staraigc-contact-channel__icon">
-                    <Radio />
+                    <Mail />
                   </span>
                   <span>
-                    <strong>即时联系</strong>
-                    <small>关注我们 · 小红书</small>
+                    <strong>邮件咨询</strong>
+                    <small>{siteConfig.data.contactEmail}</small>
                   </span>
                   <ArrowUpRight className="staraigc-contact-channel__arrow" />
                 </a>
-              ) : null}
-            </div>
-          ) : null}
+                <article className="staraigc-contact-channel staraigc-contact-channel--indigo">
+                  <span className="staraigc-contact-card__glow" />
+                  <span className="staraigc-contact-channel__icon">
+                    <MapPin />
+                  </span>
+                  <span>
+                    <strong>南京总部</strong>
+                    <small>{siteConfig.data?.address}</small>
+                  </span>
+                </article>
+                {xiaohongshu?.url ? (
+                  <a
+                    className="staraigc-contact-channel staraigc-contact-channel--green"
+                    href={xiaohongshu.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <span className="staraigc-contact-card__glow" />
+                    <span className="staraigc-contact-channel__icon">
+                      <Radio />
+                    </span>
+                    <span>
+                      <strong>即时联系</strong>
+                      <small>关注我们 · 小红书</small>
+                    </span>
+                    <ArrowUpRight className="staraigc-contact-channel__arrow" />
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       </section>
     </StarPublicShell>

@@ -766,12 +766,18 @@
   .staraigc-course-list .staraigc-skeleton-line-xs {
     margin-bottom: 0.4rem;
   }
+  .staraigc-contact-channel--skeleton {
+    display: grid;
+    align-content: center;
+    gap: 1.1rem;
+    padding: 3.5rem 2rem;
+  }
   .staraigc-contact-form-skeleton {
     display: grid;
     align-content: start;
-    gap: 1.1rem;
-    min-height: 34rem;
-    padding: 1.5rem;
+    gap: 1.2rem;
+    min-height: 68rem;
+    padding: 1.75rem;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 1rem;
     background: rgba(255, 255, 255, 0.025);
