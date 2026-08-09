@@ -65,3 +65,17 @@ export async function enforceDbRateLimit(input: {
     return true;
   }
 }
+
+/**
+ * 清除指定 key 的全部限流事件（B3：登录成功时调用，防爆破只针对失败尝试，
+ * 正常重复登录不累积计数）。fail-open：数据库错误不阻断主流程。
+ */
+export async function resetDbRateLimit(key: string): Promise<void> {
+  const trimmed = key.trim();
+  if (!trimmed) return;
+  try {
+    await db().delete(rateLimitEvent).where(eq(rateLimitEvent.key, trimmed));
+  } catch {
+    // fail-open
+  }
+}

@@ -81,4 +81,14 @@ test('rate-limit-db helper 存在且为数据库 fail-open 语义', async () => 
   assert.match(helper, /pg_advisory_xact_lock\(hashtext/);
   assert.match(helper, /return true/);
   assert.match(helper, /catch \{/);
+  assert.match(helper, /export async function resetDbRateLimit/);
+});
+
+test('登录成功清空该 key 计数（防爆破针对失败尝试，正常重复登录不累积）', async () => {
+  const route = await read(ROUTE);
+  assert.match(route, /resetDbRateLimit/);
+  assert.match(
+    route,
+    /action === 'sign-in\/email' && rateLimitKey && response\.status < 400/
+  );
 });

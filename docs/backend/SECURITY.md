@@ -126,7 +126,7 @@
 
 公开留言还必须验证 Cloudflare Turnstile 的 hostname 和 `action=inquiry-submit`。同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局 1 小时最多 100 次；所有尝试计数，Turnstile 不能替代数据库限流和内容去重。当前路由另有 500ms 的进程内最小间隔保护，只用于削减同一实例内的瞬时重复请求，不跨实例共享，也不能作为生产配额或安全边界。
 
-当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计。作业提交、批改、播放 token、CSV 导出、学员附件授权路由及其他管理写操作的共享限流见批次 B2（B5）。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
+当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计；登录成功时清空该 key 的计数（防爆破针对失败尝试，正常重复登录不累积）。作业提交、批改、播放 token、CSV 导出、学员附件授权路由及其他管理写操作的共享限流见批次 B2（B5）。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
 
 ## 审计日志
 

@@ -161,6 +161,41 @@ describe('rate-limit-db contract', () => {
     assert.equal(total, limit, `事件行数应等于 ${limit}，实际 ${total}`);
   });
 
+  it('resetDbRateLimit 清除计数后重新放行', async () => {
+    const key = `test:reset:${Date.now()}`;
+    const { resetDbRateLimit } = await import('../../src/lib/rate-limit-db.ts');
+    assert.equal(
+      await enforceDbRateLimit({
+        key,
+        windowMs: WINDOW_MS,
+        limit: 1,
+        now: BASE,
+      }),
+      true
+    );
+    assert.equal(
+      await enforceDbRateLimit({
+        key,
+        windowMs: WINDOW_MS,
+        limit: 1,
+        now: BASE,
+      }),
+      false,
+      '重置前应超限'
+    );
+    await resetDbRateLimit(key);
+    assert.equal(
+      await enforceDbRateLimit({
+        key,
+        windowMs: WINDOW_MS,
+        limit: 1,
+        now: BASE,
+      }),
+      true,
+      '重置后应重新放行'
+    );
+  });
+
   it('DB 错误 fail-open（返回 true 不阻断主流程）', async () => {
     await client.unsafe(`DROP TABLE IF EXISTS "rate_limit_event"`);
     assert.equal(

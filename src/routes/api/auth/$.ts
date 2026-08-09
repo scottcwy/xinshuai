@@ -4,7 +4,7 @@ import { getAuth } from '@/core/auth';
 import { requestAuditContext, writeAuditLog } from '@/modules/audit/service';
 import { getAuthConfigs } from '@/modules/config/service';
 import { sha256Hex } from '@/lib/hash';
-import { enforceDbRateLimit } from '@/lib/rate-limit-db';
+import { enforceDbRateLimit, resetDbRateLimit } from '@/lib/rate-limit-db';
 
 // 生产加固批次 B（B3/B4）：认证限流与审计包装层。
 // - 敏感端点先走 PostgreSQL 共享限流，超限返回 429 且不进入 better-auth。
@@ -91,15 +91,16 @@ async function handle(request: Request) {
   const rateLimitConfig = AUTH_RATE_LIMITS[action];
   let emailHash: string | null = null;
   let ip: string | null = null;
+  let rateLimitKey: string | null = null;
 
   if (rateLimitConfig) {
     emailHash = await emailHashForRequest(request);
     ip = requestAuditContext(request).ip || null;
-    const key = rateLimitConfig.includeEmailHash
+    rateLimitKey = rateLimitConfig.includeEmailHash
       ? `auth:${action}:${ip || 'unknown'}:${emailHash || ''}`
       : `auth:${action}:${ip || 'unknown'}`;
     const allowed = await enforceDbRateLimit({
-      key,
+      key: rateLimitKey,
       windowMs: AUTH_RATE_LIMIT_WINDOW_MS,
       limit: rateLimitConfig.limit,
     });
@@ -151,6 +152,11 @@ async function handle(request: Request) {
       request,
       actorId,
     });
+  }
+
+  // 登录成功清空该 key 计数：防爆破针对失败尝试，正常重复登录不累积。
+  if (action === 'sign-in/email' && rateLimitKey && response.status < 400) {
+    await resetDbRateLimit(rateLimitKey);
   }
 
   return response;
