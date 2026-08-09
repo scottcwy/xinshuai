@@ -112,3 +112,52 @@ test('tools image contains the PostgreSQL and S3 backup clients', async () => {
   assert.match(toolsStage, /apk add --no-cache[^\n]*postgresql16-client/);
   assert.match(toolsStage, /apk add --no-cache[^\n]*aws-cli/);
 });
+
+test('deployment chain binds /health/version revision to build-time git HEAD', async () => {
+  const version = await read('src/routes/health/version.ts');
+  const dockerfile = await read('Dockerfile');
+  const ciWorkflow = await read('.github/workflows/backend-quality.yml');
+  const readinessWorkflow = await read(
+    '.github/workflows/production-readiness.yml'
+  );
+  const opsSpec = await read('tests/ops/deployment-readiness.spec.ts');
+
+  // /health/version reports exactly the build-time BUILD_REVISION and fails
+  // closed (503) when the value is absent.
+  assert.match(version, /process\.env\.BUILD_REVISION/);
+  assert.match(version, /\{ revision \}/);
+  assert.match(version, /503/);
+
+  // The final images bake BUILD_REVISION from a required ARG (no default) and
+  // refuse to build when it is missing.
+  assert.match(dockerfile, /^ARG BUILD_REVISION$/m);
+  assert.match(dockerfile, /ENV BUILD_REVISION=\$\{BUILD_REVISION\}/);
+  assert.match(dockerfile, /RUN test -n "\$BUILD_REVISION"/);
+
+  // CI injects the exact commit it checked out: BUILD_REVISION is the workflow
+  // expression ${{ github.sha }}, which the guard step proves equals
+  // `git rev-parse HEAD`. The expression cannot be overridden by an ambient
+  // BUILD_REVISION environment variable, and both image jobs must use it.
+  const shaInjections =
+    ciWorkflow.match(/BUILD_REVISION=\$\{\{ github\.sha \}\}/g) ?? [];
+  assert.equal(
+    shaInjections.length,
+    2,
+    'both image jobs must inject BUILD_REVISION=${{ github.sha }}'
+  );
+  assert.match(ciWorkflow, /git rev-parse HEAD/);
+  assert.match(ciWorkflow, /test "\$build_revision" = "\$GITHUB_SHA"/);
+  assert.match(ciWorkflow, /type=sha,format=long,prefix=sha-/);
+
+  // The publish tag (sha-<40 hex>) is derived from the same commit, and the
+  // post-deploy black-box gate forces the deployed revision to equal the
+  // requested target (OPS_EXPECTED_REVISION == inputs.target_revision).
+  assert.match(readinessWorkflow, /deployment-blackbox/);
+  assert.match(
+    readinessWorkflow,
+    /OPS_EXPECTED_REVISION:\s*\$\{\{ inputs\.target_revision \}\}/
+  );
+  assert.match(readinessWorkflow, /pnpm test:ops/);
+  assert.match(opsSpec, /\/health\/version/);
+  assert.match(opsSpec, /revision:\s*expectedRevision/);
+});

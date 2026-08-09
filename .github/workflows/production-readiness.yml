@@ -11,7 +11,7 @@ on:
           - staging
           - production
       target_revision:
-        description: Exact Git SHA, image tag, or OCI digest exposed by the target deployment
+        description: Exact 40-character Git SHA injected as BUILD_REVISION at image build time (== git rev-parse HEAD); must equal the deployment's GET /health/version revision
         required: true
         type: string
 

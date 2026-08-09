@@ -6,12 +6,12 @@
 
 ## 验收分层
 
-| 层级           | 执行时机                  | 自动验收                                                                   | 不能替代的证据                    |
-| -------------- | ------------------------- | -------------------------------------------------------------------------- | --------------------------------- |
-| PR 质量门禁    | 每个 PR                   | 单测、类型、构建、依赖审计、响应式/CLS                                     | 部署环境的 TLS、R2、ClamAV 和日志 |
-| 部署黑盒门禁   | 预发/生产发布前           | TLS 证书、HSTS、安全头、`live/ready`、build revision、错误页脱敏、公开入口 | 数据库可恢复性和外部日志内容      |
-| 真实依赖 smoke | GitHub Environment 审批后 | Cookie 身份、admin/teacher 对象权限、真实 R2 签名播放、附件授权            | ClamAV 恶意样本拒绝及清理         |
-| 发布演练       | 每月及重大迁移前          | 迁移副本、备份恢复、回滚决策                                               | 实际 RPO/RTO 和负责人签字         |
+| 层级           | 执行时机                  | 自动验收                                                                        | 不能替代的证据                    |
+| -------------- | ------------------------- | ------------------------------------------------------------------------------- | --------------------------------- |
+| PR 质量门禁    | 每个 PR                   | 单测、类型、构建、依赖审计、响应式/CLS                                          | 部署环境的 TLS、R2、ClamAV 和日志 |
+| 部署黑盒门禁   | 预发/生产发布前           | TLS 证书、HSTS、安全头、`live/ready`、revision + 行为指纹、错误页脱敏、公开入口 | 数据库可恢复性和外部日志内容      |
+| 真实依赖 smoke | GitHub Environment 审批后 | Cookie 身份、admin/teacher 对象权限、真实 R2 签名播放、附件授权                 | ClamAV 恶意样本拒绝及清理         |
+| 发布演练       | 每月及重大迁移前          | 迁移副本、备份恢复、回滚决策                                                    | 实际 RPO/RTO 和负责人签字         |
 
 ## COS 生产验收清单
 
@@ -64,9 +64,11 @@ HTTP 开关不得配置到 `staging` 或 `production` GitHub Environment。
 Environment 的审批规则。每个环境必须配置：
 
 - Variable `OPS_BASE_URL`。
-- Workflow input `target_revision`，必须与被测部署只读 `GET /health/version` 返回的
-  `revision` 完全一致；缺失或不一致时 `pnpm test:ops` 失败。部署运行环境必须将同一
-  值作为 `BUILD_REVISION` 暴露给应用。
+- Workflow input `target_revision`，必须等于本次部署镜像构建时的 `git rev-parse HEAD`
+  （CI 注入值 `${{ github.sha }}`，二者同源），且与被测部署只读 `GET /health/version`
+  返回的 `revision` 完全一致；缺失或不一致时 `pnpm test:ops` 失败。部署运行环境暴露
+  给应用的 `BUILD_REVISION` 必须与镜像构建时注入的同一 git HEAD 值一致，禁止手工或
+  过期传参——陈旧值会把 revision 与部署代码解绑，`deployment-blackbox` 会直接拦截。
 - Secrets `INTEGRATION_ADMIN_EMAIL`、`INTEGRATION_ADMIN_PASSWORD`、
   `INTEGRATION_LEARNER_EMAIL`、`INTEGRATION_LEARNER_PASSWORD`、
   `INTEGRATION_TEACHER_A_EMAIL`、`INTEGRATION_TEACHER_A_PASSWORD`、
@@ -79,6 +81,29 @@ Environment 的审批规则。每个环境必须配置：
   `INTEGRATION_TEACHER_A_MEDIA_ASSET_ID`、`INTEGRATION_TEACHER_B_MEDIA_ASSET_ID`；
   两名教师各自只绑定对应课程，提交和私有媒体必须分别属于对应课程。
 - 如要验收公开案例播放，再配置 `INTEGRATION_PORTFOLIO_CASE_ID`。
+
+## 生产 = 哪个 commit 的证据（revision + 行为指纹双确认）
+
+`/health/version` 的 `revision` 只是第一个证据，不能单独证明部署的就是声称的 commit
+（2026-08-09 生产实测：revision 报告 `f869d89`，实际代码行为已是 `b74606a` 之后）。
+每次预发/生产发布必须同时留存以下两类证据，二者必须指向同一 commit：
+
+1. **revision 证据**：`GET /health/version` 返回的 `revision` 必须等于本次部署镜像
+   构建时 `git rev-parse HEAD`（CI 注入 `${{ github.sha }}`，镜像 tag
+   `sha-<40 位 hex>` 来自同一 commit），并等于 `production-readiness.yml`
+   `deployment-blackbox` 的 `OPS_EXPECTED_REVISION`（输入 `target_revision`）；
+   不一致即 pipeline 失败。
+2. **行为指纹证据**：至少复核一个该 commit 独有的、可机器验证的可观测行为；声称的
+   commit 早于当前基线时，应改用该 commit 独有的指纹（如某路由存在、sitemap 含某条目）。
+   当前代码基线（`b74606a` 移除 SaaS 路由之后）的指纹示例：
+   - `/pricing` 返回 `404`；
+   - `/sitemap.xml` 内容不含 `/pricing`，且静态路径与声称 commit 的 `STATIC_PATHS`
+     一致。
+
+生产部署后必须立即执行 `production-readiness.yml` 的 `deployment-blackbox`
+（`OPS_EXPECTED_REVISION` 必须等于实际 `GET /health/version` 返回值）。生产当前仍走
+手动部署，本门禁是发布 checklist 强制项，不得以人工核对替代；两类证据冲突时发布状态
+为不通过，必须回滚到上一组不可变镜像 digest 后重新验收。
 
 ## 仍然阻断发布的项目
 
