@@ -265,7 +265,7 @@ rtk pnpm integration:smoke
 | Media        | image/video 上传、Worker、媒体管理、HLS、播放、附件下载                         | 真实对象存储/ClamAV/FFmpeg 需在联调环境执行                                                                      |
 | Learning     | me courses、lesson、progress、历史进度、播放 token                              | 真实课程媒体 fixture 和 Cookie Session 需在联调环境执行                                                          |
 | Submissions  | 本人提交、历史读取、管理员查看和批改、附件上传/下载                             | 真实附件 fixture 和 R2 需在联调环境执行                                                                          |
-| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言、公开播放 | 真实账号、Turnstile 和公开媒体 fixture 需在联调环境执行                                                          |
+| Site content | draft、preview、publish、versions、rollback、结构化公开内容、商务留言、公开播放 | 真实账号和公开媒体 fixture 需在联调环境执行（留言蜜罐与限流为服务端内置，无需外部 fixture）                      |
 | Operations   | audit、alerts、CSV、内部对象存储容量采集                                        | 生产定时调度和恢复演练仍属于部署环境                                                                             |
 
 ## 前端请求约定

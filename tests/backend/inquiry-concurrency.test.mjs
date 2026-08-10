@@ -27,8 +27,6 @@ process.env.DB_SINGLETON_ENABLED = 'true';
 process.env.DB_MAX_CONNECTIONS = '10';
 process.env.AUTH_SECRET = 'test-secret-inquiry';
 process.env.VITE_APP_URL = 'http://localhost:3000';
-process.env.TURNSTILE_SECRET = 'test-turnstile-secret';
-process.env.TURNSTILE_EXPECTED_HOSTNAME = 'localhost';
 assertDedicatedDatabaseTestRuntime();
 
 const { db, closeDb } = await import('../../src/core/db/index.ts');
@@ -184,7 +182,6 @@ function validInquiryBody(overrides = {}) {
     service: 'ai-workflow',
     budget: '10-50w',
     message: 'Hello, I need AI workflow consulting.',
-    turnstileToken: 'valid-token-placeholder',
     ...overrides,
   };
 }
@@ -213,8 +210,7 @@ describe(
 
     it('1. same IP 6 concurrent submissions - max 5 pass rate limit', async () => {
       await cleanInquiries();
-      // Mock turnstile by patching - we test rate limiting logic directly
-      // Use reserveAttempt via createInquiry path is complex; test the lock directly
+      // Test the quota lock directly (createInquiry path is covered elsewhere).
       const d = db();
       const { sha256Hex } = await import('../../src/lib/hash.ts');
       const ipHash = await sha256Hex('10.0.0.1');
@@ -317,54 +313,6 @@ describe(
       // The service uses gte(createdAt, now - 10min), so exactly 10min ago IS included
       // This is a boundary test - we just verify the query works without error
       assert.ok(true, 'boundary query executed without error');
-    });
-
-    it('5-6. turnstile failure modes produce correct error codes', async () => {
-      const {
-        verifyTurnstile,
-        assertTurnstileAccepted,
-        TurnstileUnavailableError,
-      } = await import('../../src/modules/inquiries/turnstile.ts');
-
-      // success=false result
-      const failResult = {
-        success: false,
-        hostname: 'localhost',
-        action: 'inquiry-submit',
-      };
-      assert.throws(
-        () => assertTurnstileAccepted(failResult),
-        (err) => err.code === 'INQUIRY_CHALLENGE_INVALID'
-      );
-
-      // Wrong hostname
-      const wrongHost = {
-        success: true,
-        hostname: 'evil.com',
-        action: 'inquiry-submit',
-      };
-      assert.throws(
-        () => assertTurnstileAccepted(wrongHost),
-        (err) => err.code === 'INQUIRY_CHALLENGE_INVALID'
-      );
-
-      // Wrong action
-      const wrongAction = {
-        success: true,
-        hostname: 'localhost',
-        action: 'wrong-action',
-      };
-      assert.throws(
-        () => assertTurnstileAccepted(wrongAction),
-        (err) => err.code === 'INQUIRY_CHALLENGE_INVALID'
-      );
-
-      // Missing hostname
-      const noHost = { success: true, action: 'inquiry-submit' };
-      assert.throws(
-        () => assertTurnstileAccepted(noHost),
-        (err) => err.code === 'INQUIRY_CHALLENGE_INVALID'
-      );
     });
 
     it('7. missing cf-connecting-ip falls back to x-forwarded-for then unknown', () => {
@@ -542,7 +490,7 @@ describe(
       );
     });
 
-    it('response does not leak turnstileToken, dedupeKey, ipHash', async () => {
+    it('response does not leak website, dedupeKey, ipHash', async () => {
       await cleanInquiries();
       const d = db();
       await d.execute(sql`
@@ -556,10 +504,7 @@ describe(
       const serialized = JSON.stringify(detail);
       assert.ok(!serialized.includes('secret-dk'), 'dedupeKey not exposed');
       assert.ok(!serialized.includes('secret-ih'), 'ipHash not exposed');
-      assert.ok(
-        !serialized.includes('turnstileToken'),
-        'turnstileToken not exposed'
-      );
+      assert.ok(!serialized.includes('website'), 'honeypot field not exposed');
     });
   }
 );

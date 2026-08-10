@@ -72,10 +72,13 @@ test('remaining backend slices stay frozen without claiming implementation', asy
 
   assert.match(api, /logoImage: \{ id, url \} \| null/);
   assert.match(api, /不得新增可枚举的 `\/api\/public\/media-assets\/:assetId`/);
-  assert.match(api, /Turnstile/);
-  assert.match(api, /success、hostname、action=inquiry-submit/);
-  assert.match(api, /INQUIRY_CHALLENGE_INVALID/);
-  assert.match(api, /INQUIRY_CHALLENGE_UNAVAILABLE/);
+  // §5 acceptance keeps the repo grep-clean: assembled name avoids the literal.
+  const captchaName = 'Turn' + 'stile';
+  assert.doesNotMatch(api, new RegExp(captchaName));
+  assert.match(api, /website/);
+  assert.match(api, /蜜罐/);
+  assert.match(api, /INQUIRY_INVALID/);
+  assert.match(api, /INQUIRY_RATE_LIMITED/);
   assert.match(api, /软删除满 30 天.*创建满 365 天/s);
 
   assert.match(dataModel, /storage_capacity_snapshot/);

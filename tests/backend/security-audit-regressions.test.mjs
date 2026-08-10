@@ -194,12 +194,13 @@ test('formal inquiry quota is reserved only after validation and is serialized',
   const create = service.slice(
     service.indexOf('export async function createInquiry')
   );
+  // Validation (incl. honeypot rejection) runs before quota reservation;
+  // there is no external captcha step in the create path anymore.
   assert.ok(
-    create.indexOf('parseInquiryInput') < create.indexOf('verifyTurnstile')
+    create.indexOf('parseInquiryInput') < create.indexOf('reserveAttempt'),
+    'input validation must run before quota reservation'
   );
-  assert.ok(
-    create.indexOf('verifyTurnstile') < create.indexOf('reserveAttempt')
-  );
+  assert.ok(!/challenge|captcha/i.test(create), 'no captcha step in create');
   assert.match(service, /lockInquiryQuotaInvariant/);
   assert.match(locks, /INQUIRY_QUOTA_INVARIANT/);
   assert.match(locks, /pg_advisory_xact_lock/);

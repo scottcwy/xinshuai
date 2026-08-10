@@ -38,7 +38,7 @@
 - 课程、章节、小节、作业、`free/restricted` 策略和课程发布结构校验子切片已为 `IMPLEMENTED`；课程发布已接入关联 `media_asset` 的 `ready` 查询。
 - 学员课程详情已使用 `assignmentIds[]` 和有序 `assignments[]`；管理端课程详情仍有 legacy `lesson.assignmentId` 写入路径，M:N 绑定接口虽已存在，前端接入、排序控件和旧字段收口仍是当前产品正确性阻塞。作业发布不会推进课程快照，跨课程发布校验和课程级作业列表重复语义也待补齐。
 
-- 官网案例、团队、品牌、社交账号和商务留言的字段、公开语义、Turnstile、保留策略及管理 API 已冻结并实现，状态为 `VERIFIED`；公开案例播放授权已实现，状态为 `FROZEN / IMPLEMENTED`。
+- 官网案例、团队、品牌、社交账号和商务留言的字段、公开语义、蜜罐防刷、保留策略及管理 API 已冻结并实现，状态为 `VERIFIED`；公开案例播放授权已实现，状态为 `FROZEN / IMPLEMENTED`。
 - 公开课程目录与课程详情只返回已发布课程和公开目录摘要，已 `VERIFIED`；不暴露作业内容、私有媒体标识或地址。
 - `site-config/home-content` 中文固定 Schema、草稿、内部预览、发布历史和回滚。
 - 课程、章节、小节、作业和 `free/restricted` 访问策略。

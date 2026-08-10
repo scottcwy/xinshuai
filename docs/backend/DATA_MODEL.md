@@ -183,7 +183,7 @@ pending --cancel---> cancelled
 - 案例、团队、品牌和社交账号统一创建为 `is_active=false`；`is_active=true` 表示立即公开，不进入站点内容版本体系。
 - `team_member_portfolio_case(member_id, case_id)` 唯一；团队作品只能引用案例，不能直接公开裸媒体资产。
 - 所有公开图片外键必须引用 `kind=image, bucket_class=public-assets, status=ready` 且未删除的资产；案例和课程小节视频必须引用 source 与 manifest Key 均归属同一资产的 ready 私有课程 HLS 资产，不能引用 `assignment-media/` 直传视频。
-- `inquiry.dedupe_key` 保存规范化内容 hash，不保存 Turnstile token 或验证响应。软删除时设置 `purge_after=deleted_at+30 days`；未删除记录的最晚清理时间为 `created_at+365 days`。
+- `inquiry.dedupe_key` 保存规范化内容 hash；蜜罐字段 `website` 不落库。软删除时设置 `purge_after=deleted_at+30 days`；未删除记录的最晚清理时间为 `created_at+365 days`。
 
 ## 媒体、附件与审计
 

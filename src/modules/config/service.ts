@@ -104,9 +104,6 @@ export async function getPublicRuntimeConfigs(): Promise<ConfigMap> {
   for (const key of PUBLIC_RUNTIME_CONFIG_KEYS) {
     if (configs[key] !== undefined) result[key] = configs[key];
   }
-  if (envConfigs.turnstile_site_key) {
-    result.turnstile_site_key = envConfigs.turnstile_site_key;
-  }
   return result;
 }
 

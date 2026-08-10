@@ -10,7 +10,7 @@
 | 小节作业 M:N 管理        | `GET/PUT /api/admin/lessons/:lessonId/assignments` 已存在，但课程详情仍保留 legacy `lesson.assignmentId` 的读写路径；管理端尚未把 `assignmentIds[]` 作为唯一编辑来源。                 | 课程详情改为读取和整体替换 `assignmentIds[]`；legacy 字段只用于迁移兼容；发布快照、管理页面和学员小节详情通过多作业回归测试。 |
 | 小节作业排序             | M:N `PUT` 接口接受有序 `assignmentIds[]`，但课程详情/小节编辑 UI 没有基于该集合的上移、下移或整体排序控件，教师无法稳定维护绑定顺序。                                                  | 管理端使用同一 `assignmentIds[]` 真源提供排序操作，并验证发布快照与学员端顺序。                                               |
 | 作业发布与课程快照       | `publishAssignment` 只更新作业的 `publishedVersionId` 和 legacy 镜像字段，不推进所属课程 `draftVersion`，也不生成新的 `course_version`；已发布课程的学员仍可能读取旧快照中的作业版本。 | 明确“作业发布是否必须触发课程再发布”的产品语义，并让 draft version、快照和学员读取保持一致；补发布后回归测试。                |
-| 真实 Cookie/外部依赖联调 | 静态契约、类型和构建检查不能证明真实 admin/teacher 对象权限、Cookie Session、R2、ClamAV、FFmpeg、Turnstile 和邮件投递。                                                                | 在隔离联调环境运行 seed、默认 Smoke、媒体 Smoke，并补两个教师/两门隔离课程的负向对象权限证据。                                |
+| 真实 Cookie/外部依赖联调 | 静态契约、类型和构建检查不能证明真实 admin/teacher 对象权限、Cookie Session、R2、ClamAV、FFmpeg 和邮件投递（留言防刷为服务端内置，无外部依赖）。                                       | 在隔离联调环境运行 seed、默认 Smoke、媒体 Smoke，并补两个教师/两门隔离课程的负向对象权限证据。                                |
 
 ## 明确不提供的入口
 

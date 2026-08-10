@@ -195,7 +195,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 - `GET /api/public/home-content`
 - `GET /api/public/runtime-config`
 
-`runtime-config` 使用显式白名单，只返回登录和支付前端所需的非敏感开关、公开 OAuth client ID，以及 `turnstile_site_key`；响应设置 `Cache-Control: no-store`。不得通过该接口暴露 OAuth secret、支付密钥、Turnstile secret 或完整配置表。
+`runtime-config` 使用显式白名单，只返回登录和支付前端所需的非敏感开关和公开 OAuth client ID；响应设置 `Cache-Control: no-store`。不得通过该接口暴露 OAuth secret、支付密钥或完整配置表。
 
 公开课程接口状态：`VERIFIED`。
 
@@ -364,7 +364,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 ### 商务留言
 
-商务留言管理与公开创建已实现；Turnstile、限流、持久化后通知和保留策略按以下契约执行。
+商务留言管理与公开创建已实现；蜜罐、限流、去重、持久化后通知和保留策略按以下契约执行。
 
 商务留言管理接口状态：`FROZEN / IMPLEMENTED`。
 
@@ -378,12 +378,12 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   "service": "ai-workflow",
   "budget": "预算范围",
   "message": "需求描述",
-  "turnstileToken": "cloudflare-token"
+  "website": ""
 }
 ```
 
-- `email, name, service, turnstileToken` 必填；`company, budget, message` 可为空。trim 后上限依次为 `254/100/200/50/100/10000` 字符，拒绝控制字符和 HTML 标签；`service` 必须匹配当前已发布 `site-config.inquiryServices[].id`。
-- 后端验证 Turnstile 的 `success、hostname、action=inquiry-submit`。失败返回 `400 INQUIRY_CHALLENGE_INVALID`；验证服务不可用返回 `503 INQUIRY_CHALLENGE_UNAVAILABLE`，不写留言。
+- `email, name, service` 必填；`company, budget, message, website` 可为空。trim 后上限依次为 `254/100/200/50/100/10000/200` 字符，拒绝控制字符和 HTML 标签；`service` 必须匹配当前已发布 `site-config.inquiryServices[].id`。
+- `website` 为隐藏蜜罐字段，对真人不可见；非空即视为机器人提交，返回 `400 INQUIRY_INVALID` 且不写留言。留言防刷由服务端限流、去重与蜜罐承担，无外部人机验证依赖。
 - 业务配额最终按 PostgreSQL 记录和事务锁判定：同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局滚动 1 小时最多 100 次；超限返回 `429 INQUIRY_RATE_LIMITED`。路由还保留 500ms 的进程内最小间隔保护，用于削减同一实例内的瞬时重复请求；它不跨实例共享，也不能替代上述 PostgreSQL 配额。不引入 Redis。
 - 对规范化后的 `email + service + message` 计算 dedupe hash；10 分钟内重复请求不创建第二条记录或通知邮件，但仍返回与首次相同的 HTTP `201` 和 `{ status: "received" }`。
 - 数据库成功持久化决定 HTTP 成功。提交后尝试发送管理员通知邮件；邮件失败不回滚、不向访客暴露，只生成脱敏 `system_alert`。
@@ -391,14 +391,14 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 管理接口固定为：
 
 - `GET /api/admin/inquiries`：需要 `inquiries.read`，支持 `page, pageSize, search, service, isRead, deleted, from, to`；`search` 只匹配 name/email/company，按 `createdAt DESC, id DESC` 排序。未传 `deleted` 时默认只返回未删除记录；传 `deleted=true` 时只返回已删除记录。列表元素固定为 `id, email, name, company, service, budget, messagePreview, isRead, readAt, notificationStatus, createdAt, deletedAt, purgeAfter`，`messagePreview` 最多 200 字符。
-- `GET /api/admin/inquiries/:inquiryId`：需要 `inquiries.read`，返回 `id, email, name, company, service, budget, message, isRead, readAt, notificationStatus, notificationErrorCode, createdAt, updatedAt, deletedAt, purgeAfter`；不返回 Turnstile token、dedupe key 或原始安全验证响应。`notificationStatus` 只允许 `pending/sent/failed`。
+- `GET /api/admin/inquiries/:inquiryId`：需要 `inquiries.read`，返回 `id, email, name, company, service, budget, message, isRead, readAt, notificationStatus, notificationErrorCode, createdAt, updatedAt, deletedAt, purgeAfter`；不返回蜜罐 `website`、dedupe key 或任何未持久化字段。`notificationStatus` 只允许 `pending/sent/failed`。
 - `PATCH /api/admin/inquiries/:inquiryId`：需要 `inquiries.write`，请求体只接受 `{ isRead }`；真实变化时写 `inquiry.read_state_changed` 审计。
 - `DELETE /api/admin/inquiries/:inquiryId`：需要 `inquiries.write`，软删除并写 `inquiry.deleted` 审计。
 - `POST /api/admin/inquiries/:inquiryId/restore`：需要 `inquiries.write`，只恢复软删除未满 30 天的记录并写 `inquiry.restored` 审计。
 
 状态未变化的 PATCH/DELETE/restore 返回 HTTP `200` 当前记录，不重复业务审计。软删除满 30 天或创建满 365 天的留言由系统物理清除；审计不复制姓名、邮箱、公司或正文。普通 GET 不审计。
 
-本节稳定错误码包括 `SITE_CONTENT_SCHEMA_INVALID, SITE_CONTENT_SCHEMA_TOO_NEW, PUBLIC_ASSET_INVALID, PORTFOLIO_INVALID, TEAM_MEMBER_INVALID, BRAND_INVALID, SOCIAL_ACCOUNT_INVALID, INQUIRY_INVALID, INQUIRY_CHALLENGE_INVALID, INQUIRY_CHALLENGE_UNAVAILABLE, INQUIRY_RATE_LIMITED`。站点内容数据 schemaVersion 高于当前部署支持范围时返回 `503 SITE_CONTENT_SCHEMA_TOO_NEW`（升级部署后恢复，客户端无法自行解决）。service 层已把 `document.schemaVersion` 传入解析器（见 `production-readiness-issue-fixes-v1.md` P7）；当前所有文档均为 `schemaVersion=1`，该错误码尚未被读取路径触发。资源引用不合法返回 `400`，被引用资源删除冲突返回 `409 RESOURCE_IN_USE`。
+本节稳定错误码包括 `SITE_CONTENT_SCHEMA_INVALID, SITE_CONTENT_SCHEMA_TOO_NEW, PUBLIC_ASSET_INVALID, PORTFOLIO_INVALID, TEAM_MEMBER_INVALID, BRAND_INVALID, SOCIAL_ACCOUNT_INVALID, INQUIRY_INVALID, INQUIRY_RATE_LIMITED`。站点内容数据 schemaVersion 高于当前部署支持范围时返回 `503 SITE_CONTENT_SCHEMA_TOO_NEW`（升级部署后恢复，客户端无法自行解决）。service 层已把 `document.schemaVersion` 传入解析器（见 `production-readiness-issue-fixes-v1.md` P7）；当前所有文档均为 `schemaVersion=1`，该错误码尚未被读取路径触发。资源引用不合法返回 `400`，被引用资源删除冲突返回 `409 RESOURCE_IN_USE`。
 
 ### 公开课程目录
 

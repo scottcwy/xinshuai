@@ -29,7 +29,7 @@ const inquirySchema = z
     service: safeText(50, true),
     budget: safeText(100),
     message: safeText(10_000),
-    turnstileToken: z.string().trim().min(1).max(4096),
+    website: z.string().trim().max(200).optional(),
   })
   .strict();
 
@@ -38,6 +38,11 @@ export type InquiryInput = z.infer<typeof inquirySchema>;
 export function parseInquiryInput(value: unknown): InquiryInput {
   const result = inquirySchema.safeParse(value);
   if (!result.success) {
+    throw inquiryError('INQUIRY_INVALID', '留言字段无效');
+  }
+  // Honeypot: a non-empty website means an automated submission.
+  // Reject before any persistence so bots never write an inquiry.
+  if (result.data.website) {
     throw inquiryError('INQUIRY_INVALID', '留言字段无效');
   }
   return result.data;

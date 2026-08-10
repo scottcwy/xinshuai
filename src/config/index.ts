@@ -36,11 +36,6 @@ export const envConfigs: Record<string, string> = {
   // Auth policy: database Settings override this environment fallback.
   email_verification_enabled: procEnv.EMAIL_VERIFICATION_ENABLED ?? '',
 
-  // Cloudflare Turnstile
-  turnstile_site_key: procEnv.TURNSTILE_SITE_KEY ?? '',
-  turnstile_secret: procEnv.TURNSTILE_SECRET ?? '',
-  turnstile_expected_hostname: procEnv.TURNSTILE_EXPECTED_HOSTNAME ?? '',
-
   // Payment - Stripe
   stripe_secret_key: procEnv.STRIPE_SECRET_KEY ?? '',
   stripe_publishable_key: procEnv.STRIPE_PUBLISHABLE_KEY ?? '',
