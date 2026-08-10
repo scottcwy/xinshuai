@@ -7,6 +7,7 @@ import {
   buildLearnerCallbackUrl,
   buildSignInHref,
 } from '@/lib/learner-academy';
+import { usePublicSiteConfig } from '@/lib/staraigc-public-content';
 import { m } from '@/paraglide/messages.js';
 import { useLearnerPreviewPermission } from '@/hooks/use-learner-preview';
 
@@ -16,6 +17,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const redirecting = useRef(false);
   const { preview, isAdminPreview } = useLearnerPreviewPermission();
+  const siteConfig = usePublicSiteConfig();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const firstMobileLinkRef = useRef<HTMLAnchorElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -119,9 +121,11 @@ export function LearnerShell({ children }: { children: ReactNode }) {
             className="learner-page__brand flex min-w-0 items-center gap-3"
           >
             <img
-              src="/logo.png"
+              src={siteConfig.data?.logoImage?.url ?? '/logo.png'}
               alt="浮光AIGC"
               className="h-10 w-28 object-contain object-left"
+              loading="lazy"
+              decoding="async"
             />
             <span className="hidden border-l border-[var(--learner-border)] pl-3 text-sm font-semibold text-[var(--learner-body)] sm:inline">
               {m['learner.nav.learning_center']()}

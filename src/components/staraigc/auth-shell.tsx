@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
+import { usePublicSiteConfig } from '@/lib/staraigc-public-content';
 import { cn } from '@/lib/utils';
 
 // Cosmic glass auth shell — the shared visual layer behind every auth page.
@@ -78,10 +79,18 @@ export function AuthCard({
 }
 
 export function AuthBrand({ appName }: { appName: string }) {
+  const siteConfig = usePublicSiteConfig();
   return (
     <div className="mee-auth-brand">
       <Link href="/" className="mee-auth-brand__logo" aria-label={appName}>
-        <img src="/logo.png" alt="" height={44} width={44} />
+        <img
+          src={siteConfig.data?.logoImage?.url ?? '/logo.png'}
+          alt=""
+          height={44}
+          width={44}
+          loading="lazy"
+          decoding="async"
+        />
       </Link>
       <p className="mee-auth-brand__name">{appName}</p>
     </div>

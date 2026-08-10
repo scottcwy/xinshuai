@@ -24,16 +24,28 @@ export function LearnerCourseCard({
   return (
     <article className="learner-page__surface group grid min-w-0 overflow-hidden transition duration-200 hover:-translate-y-0.5 hover:border-[var(--learner-accent)]/55 hover:shadow-[0_18px_42px_rgba(41,52,73,0.12)] md:grid-cols-[13rem_minmax(0,1fr)]">
       <div className="relative flex aspect-[16/9] items-center justify-center overflow-hidden bg-[var(--learner-surface-raised)] md:aspect-auto">
-        <span className="absolute top-5 left-5 text-[10px] font-semibold tracking-[0.16em] text-[var(--learner-muted)]">
-          COURSE
-        </span>
-        <div className="relative grid size-16 place-items-center border border-[var(--learner-border)] bg-[var(--learner-surface)]">
-          <BookOpen
-            aria-hidden="true"
-            className="size-8 text-[var(--learner-accent)]"
+        {course.coverImage ? (
+          <img
+            src={course.coverImage.url}
+            alt={`${course.title}课程封面`}
+            className="size-full object-cover"
+            loading="lazy"
+            decoding="async"
           />
-        </div>
-        <span className="absolute right-5 bottom-5 size-2 rounded-full bg-[var(--learner-accent)]" />
+        ) : (
+          <>
+            <span className="absolute top-5 left-5 text-[10px] font-semibold tracking-[0.16em] text-[var(--learner-muted)]">
+              COURSE
+            </span>
+            <div className="relative grid size-16 place-items-center border border-[var(--learner-border)] bg-[var(--learner-surface)]">
+              <BookOpen
+                aria-hidden="true"
+                className="size-8 text-[var(--learner-accent)]"
+              />
+            </div>
+            <span className="absolute right-5 bottom-5 size-2 rounded-full bg-[var(--learner-accent)]" />
+          </>
+        )}
       </div>
       <div className="flex min-w-0 flex-col p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-2 text-xs">

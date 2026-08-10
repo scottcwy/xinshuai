@@ -22,7 +22,7 @@ export interface PublicAcademyCourse {
   title: string;
   category: string;
   excerpt: string;
-  coverAssetId: string | null;
+  coverImage: { id: string; url: string } | null;
   accessPolicy: 'free' | 'restricted';
 }
 
@@ -156,7 +156,8 @@ export function AcademyPageBlock() {
                 <MediaFrame
                   media={{
                     alt: `${course.title}课程封面`,
-                    kind: 'placeholder',
+                    src: course.coverImage?.url,
+                    kind: course.coverImage ? 'image' : 'placeholder',
                     width: 1280,
                     height: 800,
                   }}

@@ -1,9 +1,11 @@
+import type { PublicImage } from '@/modules/public-content/media';
+
 export type PublicCourseSummary = {
   id: string;
   title: string;
   category: string;
   excerpt: string;
-  coverAssetId: string | null;
+  coverImage: PublicImage | null;
   accessPolicy: string;
 };
 
@@ -27,7 +29,7 @@ export function toPublicCourseSummary(input: PublicCourseSummary) {
     title: input.title,
     category: input.category,
     excerpt: input.excerpt,
-    coverAssetId: input.coverAssetId,
+    coverImage: input.coverImage,
     accessPolicy: input.accessPolicy,
   };
 }

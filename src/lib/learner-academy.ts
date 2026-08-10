@@ -8,7 +8,7 @@ export interface LearnerCourseSummary {
   title: string;
   category: string;
   excerpt: string;
-  coverAssetId: string | null;
+  coverImage: { id: string; url: string } | null;
   accessPolicy: CourseAccessPolicy;
   accessState: CourseAccessState;
 }
@@ -42,7 +42,7 @@ export interface LearnerCourseDetail {
   title: string;
   category: string;
   excerpt: string;
-  coverAssetId: string | null;
+  coverImage: { id: string; url: string } | null;
   accessPolicy: CourseAccessPolicy;
   chapters: CourseChapter[];
 }

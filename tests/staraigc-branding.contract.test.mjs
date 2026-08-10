@@ -46,20 +46,46 @@ test('public runtime copy does not embed the legacy brand', async () => {
   assert.deepEqual(spacedFiles, []);
 });
 
-test('navigation uses the standard static logo while the footer may consume the published logo', async () => {
-  const [navigation, footer, rootRoute, logo] = await Promise.all([
+test('runtime logos and hero image consume published public content with static fallback', async () => {
+  const [
+    navigation,
+    learnerShell,
+    authShell,
+    footer,
+    contact,
+    rootRoute,
+    logo,
+  ] = await Promise.all([
     readFile(new URL('src/blocks/staraigc/navigation-hero.tsx', root), 'utf8'),
+    readFile(new URL('src/components/learner/learner-shell.tsx', root), 'utf8'),
+    readFile(new URL('src/components/staraigc/auth-shell.tsx', root), 'utf8'),
     readFile(new URL('src/blocks/staraigc/conversion.tsx', root), 'utf8'),
+    readFile(new URL('src/blocks/staraigc/contact-page.tsx', root), 'utf8'),
     readFile(new URL('src/routes/__root.tsx', root), 'utf8'),
     readFile(new URL('public/logo.png', root)),
   ]);
 
-  assert.match(navigation, /src="\/logo\.png"/);
+  const configured = /siteConfig\.data\?\.logoImage\?\.url \?\? '\/logo\.png'/;
+
+  assert.match(navigation, configured);
+  assert.match(
+    navigation,
+    /src=\{siteConfig\.data\?\.logoImage\?\.url \?\? '\/logo\.png'\}/
+  );
   assert.match(navigation, /width=\{1886\}/);
   assert.match(navigation, /height=\{834\}/);
-  assert.doesNotMatch(navigation, /siteConfig\.data\.logoImage/);
+  assert.match(navigation, /content\.image \? \(/);
+  assert.match(navigation, /src=\{content\.image\.url\}/);
+  assert.match(learnerShell, /usePublicSiteConfig/);
+  assert.match(learnerShell, configured);
+  assert.match(authShell, /usePublicSiteConfig/);
+  assert.match(authShell, configured);
   assert.match(footer, /usePublicSiteConfig/);
   assert.match(footer, /src=\{site\.logoImage\.url\}/);
+  assert.match(footer, /social\.logoImage \? \(/);
+  assert.match(footer, /src=\{social\.logoImage\.url\}/);
+  assert.match(contact, /xiaohongshu\.logoImage \? \(/);
+  assert.match(contact, /src=\{xiaohongshu\.logoImage\.url\}/);
   assert.match(rootRoute, /rel: 'icon', href: '\/favicon\.ico'/);
   assert.match(rootRoute, /href: '\/favicon-32x32\.png'/);
   assert.match(rootRoute, /href: '\/apple-touch-icon\.png'/);

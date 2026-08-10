@@ -28,6 +28,11 @@ import {
   loadPublishedLessonContext,
   type PublishedChapter,
 } from '@/modules/courses/lifecycle-service';
+import {
+  publicImageMap,
+  requirePublicImage,
+  type PublicImage,
+} from '@/modules/public-content/media';
 import { computeChapterUnlock, parseUnlockDay } from '@/lib/course-unlock';
 
 import { assertPositionWithinDuration, assertProgressPayload } from './policy';
@@ -151,14 +156,15 @@ async function assertCourseProgressAccess(
 
 function courseListItem(
   targetCourse: CourseRecord,
-  accessState: 'available' | 'historical'
+  accessState: 'available' | 'historical',
+  coverImage: PublicImage | null
 ) {
   return {
     id: targetCourse.id,
     title: targetCourse.title,
     category: targetCourse.category,
     excerpt: targetCourse.excerpt,
-    coverAssetId: targetCourse.coverAssetId,
+    coverImage,
     accessPolicy: targetCourse.accessPolicy,
     courseVersionId: targetCourse.courseVersionId,
     isCurrentCourseVersion: true,
@@ -189,27 +195,44 @@ export async function listLearnerCourses(
       .where(and(eq(course.isPublished, true), isNull(course.deletedAt)))
       .orderBy(asc(courseVersion.sortOrder), asc(courseVersion.courseId));
 
-    const visible = [] as Array<ReturnType<typeof courseListItem>>;
+    const visible = [] as Array<
+      CourseRecord & { accessState: 'available' | 'historical' }
+    >;
     for (const targetCourse of courses as CourseRecord[]) {
       assertKnownAccessPolicy(targetCourse.accessPolicy);
       if (targetCourse.accessPolicy === 'free') {
-        visible.push(courseListItem(targetCourse, 'available'));
+        visible.push({ ...targetCourse, accessState: 'available' });
         continue;
       }
       if (await hasActiveCourseAccess(userId, targetCourse.id, now, tx)) {
-        visible.push(courseListItem(targetCourse, 'available'));
+        visible.push({ ...targetCourse, accessState: 'available' });
         continue;
       }
       if (await hasCourseProgressHistory(tx, userId, targetCourse.id)) {
-        visible.push(courseListItem(targetCourse, 'historical'));
+        visible.push({ ...targetCourse, accessState: 'historical' });
       }
     }
 
+    const images = await publicImageMap(
+      tx,
+      visible
+        .map((course) => course.coverAssetId)
+        .filter((id): id is string => Boolean(id))
+    );
+
     return {
-      items: visible.slice(
-        (options.page - 1) * options.pageSize,
-        options.page * options.pageSize
-      ),
+      items: visible
+        .slice(
+          (options.page - 1) * options.pageSize,
+          options.page * options.pageSize
+        )
+        .map((course) =>
+          courseListItem(
+            course,
+            course.accessState,
+            requirePublicImage(images, course.coverAssetId)
+          )
+        ),
       total: visible.length,
     };
   });
@@ -242,13 +265,17 @@ export async function getLearnerCourse(
       targetCourse.accessPolicy === 'restricted'
         ? await listAllCourseAccessGrants(tx, userId, courseId)
         : [];
+    const images = await publicImageMap(
+      tx,
+      targetCourse.coverAssetId ? [targetCourse.coverAssetId] : []
+    );
 
     return {
       id: targetCourse.id,
       title: targetCourse.title,
       category: targetCourse.category,
       excerpt: targetCourse.excerpt,
-      coverAssetId: targetCourse.coverAssetId,
+      coverImage: requirePublicImage(images, targetCourse.coverAssetId),
       accessPolicy: targetCourse.accessPolicy,
       courseVersionId: targetCourse.courseVersionId,
       isCurrentCourseVersion: targetCourse.isCurrentCourseVersion,

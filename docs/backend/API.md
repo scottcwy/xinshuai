@@ -219,7 +219,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 - `POST /api/public/inquiries`
 
-公开接口只返回已发布或 `isActive=true` 且未删除的中文内容。管理写接口只保存公开图片资产 ID；本节新增内容资源的公开响应将图片字段解析为 `{ id, url }`，且只接受 `bucketClass=public-assets`、`status=ready`、未删除的图片资产。已冻结的公开课程 `coverAssetId` 契约保持不变。不得新增可枚举的 `/api/public/media-assets/:assetId`，也不得返回 R2 Key 或私有媒体地址。
+公开接口只返回已发布或 `isActive=true` 且未删除的中文内容。管理写接口只保存公开图片资产 ID；本节所有内容资源的公开响应将图片字段解析为 `{ id, url }`，且只接受 `bucketClass=public-assets`、`status=ready`、未删除的图片资产。公开课程封面的 `coverImage` 契约见「公开课程目录」，取代此前 `coverAssetId` 原始 ID 契约。不得新增可枚举的 `/api/public/media-assets/:assetId`，也不得返回 R2 Key 或私有媒体地址。
 
 上述公开只读内容接口的成功响应统一设置
 `Cache-Control: public, max-age=30, stale-while-revalidate=120`，用于降低首页、学院和案例页的重复读取延迟；错误响应、运行时配置、播放授权和所有登录/管理接口不得使用该缓存策略。
@@ -406,8 +406,9 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 `GET /api/public/courses?page=1&pageSize=20` 使用通用分页 envelope，只返回
 `isPublished=true` 且未软删除的课程，按 `sortOrder ASC, id ASC` 稳定排序。列表元素字段固定为
-`id, title, category, excerpt, coverAssetId, accessPolicy`；`accessPolicy` 只能为
-`free/restricted`。`coverAssetId` 仅为公开资源实体 ID，接口不返回 URL。
+`id, title, category, excerpt, coverImage, accessPolicy`；`accessPolicy` 只能为
+`free/restricted`。`coverImage` 为 `{ id, url } | null`，`url` 是公开图片地址；未配置封面、
+资产非公开图片、非 ready 或已删除时返回 `null`。
 
 `GET /api/public/courses/:courseId[?courseVersionId=:courseVersionId]` 只返回已发布课程的公开介绍和目录摘要。传入 `courseVersionId` 时，接口固定读取该课程的历史发布快照；版本不存在、归属其他课程或快照损坏时拒绝投影内容：
 
@@ -417,7 +418,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   "title": "课程标题",
   "category": "分类",
   "excerpt": "公开简介",
-  "coverAssetId": null,
+  "coverImage": null,
   "accessPolicy": "restricted",
   "courseVersionId": "course-version-id",
   "chapters": [
@@ -441,7 +442,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 `courseVersionId` 是课程目录、课程小节和独立作业入口复用的发布版本锚点。
 
 目录摘要不包含小节描述、`contentHtml`、`assignmentId`、作业答案、`videoAssetId`、
-`accessDays`、永久媒体 URL、HLS 地址或播放 token。不存在、未发布或已软删除的课程统一返回
+`accessDays`、HLS 地址或播放 token；封面只返回公开图片 URL，不返回 R2 Key 或私有媒体地址。不存在、未发布或已软删除的课程统一返回
 `404 NOT_FOUND`，不向公开调用方暴露草稿存在性。
 
 ## 站点内容管理
@@ -509,7 +510,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
       "title": "课程标题",
       "category": "分类",
       "excerpt": "公开简介",
-      "coverAssetId": null,
+      "coverImage": null,
       "accessPolicy": "free",
       "accessState": "available"
     }
@@ -532,7 +533,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
   "title": "课程标题",
   "category": "分类",
   "excerpt": "公开简介",
-  "coverAssetId": null,
+  "coverImage": null,
   "accessPolicy": "restricted",
   "chapters": [
     {

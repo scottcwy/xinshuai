@@ -2,6 +2,10 @@ import { and, asc, count, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { course, courseVersion } from '@/config/db/schema';
+import {
+  publicImageMap,
+  requirePublicImage,
+} from '@/modules/public-content/media';
 
 import { assertCourseAccessPolicy } from './content-policy';
 import { loadPublishedCourseSnapshot } from './lifecycle-service';
@@ -57,8 +61,22 @@ export async function listPublicCourses(options: {
       .limit(options.pageSize)
       .offset((options.page - 1) * options.pageSize);
 
+    const images = await publicImageMap(
+      tx,
+      rows.map((row: any) => row.coverAssetId)
+    );
+
     return {
-      items: rows.map(toSummary),
+      items: rows.map((row: any) =>
+        toSummary({
+          id: row.id,
+          title: row.title,
+          category: row.category,
+          excerpt: row.excerpt,
+          coverImage: requirePublicImage(images, row.coverAssetId),
+          accessPolicy: row.accessPolicy,
+        })
+      ),
       total: Number(totalResult?.count || 0),
     };
   });
@@ -93,9 +111,21 @@ export async function getPublicCourse(
         })),
       })
     );
+    const images = await publicImageMap(
+      tx,
+      targetCourse.coverAssetId ? [targetCourse.coverAssetId] : []
+    );
+    const summary = toSummary({
+      id: targetCourse.id,
+      title: targetCourse.title,
+      category: targetCourse.category,
+      excerpt: targetCourse.excerpt,
+      coverImage: requirePublicImage(images, targetCourse.coverAssetId),
+      accessPolicy: targetCourse.accessPolicy,
+    });
 
     return {
-      ...toPublicCourseDetail(toSummary(targetCourse), chapterSummaries),
+      ...toPublicCourseDetail(summary, chapterSummaries),
       courseVersionId: published.versionId,
       isCurrentCourseVersion: published.isCurrentVersion,
     };

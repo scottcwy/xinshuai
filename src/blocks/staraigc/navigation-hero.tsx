@@ -96,7 +96,7 @@ export function StarNavigation() {
           onClick={closeMenus}
         >
           <img
-            src="/logo.png"
+            src={siteConfig.data?.logoImage?.url ?? '/logo.png'}
             alt=""
             width={1886}
             height={834}
@@ -271,6 +271,23 @@ export function StarHero({ content }: { content: PublicHomeContent['hero'] }) {
           <p className="mt-4 text-xs leading-6 text-white/40 sm:text-sm">
             {content.note}
           </p>
+
+          {content.image ? (
+            <div
+              className="staraigc-hero-visual mt-10 w-full max-w-3xl overflow-hidden rounded-2xl border border-white/10 bg-white/5"
+              style={{ aspectRatio: '16 / 9' }}
+            >
+              <img
+                src={content.image.url}
+                alt=""
+                width={1280}
+                height={800}
+                loading="lazy"
+                decoding="async"
+                className="size-full object-cover"
+              />
+            </div>
+          ) : null}
         </div>
       </div>
     </section>

@@ -231,7 +231,17 @@ export function StarAIGCFooter() {
                     rel="noopener noreferrer"
                     className="grid size-11 place-items-center rounded-full border border-white/10 text-[#b9b9cc] transition hover:border-[#a7a9ff]/45 hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a7a9ff]"
                   >
-                    <Icon className="size-[18px]" />
+                    {social.logoImage ? (
+                      <img
+                        src={social.logoImage.url}
+                        alt={social.name}
+                        className="size-[18px] object-contain"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <Icon className="size-[18px]" />
+                    )}
                   </a>
                 );
               })}

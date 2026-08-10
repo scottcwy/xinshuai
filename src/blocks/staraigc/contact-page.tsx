@@ -150,7 +150,17 @@ export function ContactPageBlock() {
                   >
                     <span className="staraigc-contact-card__glow" />
                     <span className="staraigc-contact-channel__icon">
-                      <Radio />
+                      {xiaohongshu.logoImage ? (
+                        <img
+                          src={xiaohongshu.logoImage.url}
+                          alt="小红书"
+                          className="size-6 object-contain"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <Radio />
+                      )}
                     </span>
                     <span>
                       <strong>即时联系</strong>
