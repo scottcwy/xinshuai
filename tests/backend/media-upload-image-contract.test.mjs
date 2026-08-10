@@ -40,9 +40,9 @@ test('image upload only accepts JPEG/PNG/GIF/WebP MIME types', async () => {
   );
 });
 
-test('image upload enforces 10 MB size limit', async () => {
+test('image upload enforces 50 MB size limit', async () => {
   const validation = await import('../../src/modules/media/validation.ts');
-  assert.equal(validation.MEDIA_UPLOAD_LIMITS.image, 10 * 1024 * 1024);
+  assert.equal(validation.MEDIA_UPLOAD_LIMITS.image, 50 * 1024 * 1024);
 });
 
 test('image upload requires ClamAV scan and fails closed when unavailable', async () => {

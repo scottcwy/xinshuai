@@ -12,8 +12,8 @@ const root = path.resolve(import.meta.dirname, '../..');
 
 test('capacity policy warns at 80 percent without blocking video uploads', () => {
   const result = evaluateBucketCapacity({
-    publicAssetsBytes: 10 * CAPACITY_LIMITS.gigabyte,
-    privateBusinessBytes: 70 * CAPACITY_LIMITS.gigabyte,
+    publicAssetsBytes: CAPACITY_LIMITS.totalBudgetBytes / 10,
+    privateBusinessBytes: (CAPACITY_LIMITS.totalBudgetBytes * 7) / 10,
     backupBytes: 0,
   });
 
@@ -25,8 +25,8 @@ test('capacity policy warns at 80 percent without blocking video uploads', () =>
 
 test('capacity policy blocks video uploads at 90 percent while preserving backups', () => {
   const result = evaluateBucketCapacity({
-    publicAssetsBytes: 20 * CAPACITY_LIMITS.gigabyte,
-    privateBusinessBytes: 70 * CAPACITY_LIMITS.gigabyte,
+    publicAssetsBytes: CAPACITY_LIMITS.totalBudgetBytes / 10,
+    privateBusinessBytes: (CAPACITY_LIMITS.totalBudgetBytes * 8) / 10,
     backupBytes: 0,
   });
 

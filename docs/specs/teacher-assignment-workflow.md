@@ -9,6 +9,8 @@
 
 本规格取代本文件旧版本中与以下内容冲突的规则：正文禁止内联媒体、学员端不在范围、视频必须通过现有转码流程、提交附件最多 5 个且合计 200MB。实现阶段必须同步 `docs/backend/API.md`、`docs/backend/DATA_MODEL.md`、`docs/backend/MEDIA.md`、`docs/backend/SECURITY.md` 及受影响的 ADR，不得让权威文档长期分叉。
 
+> 2026-08-10：本文档中的媒体数量/大小限制（视频最多 5 个/单个 500MB/合计 500MB；非视频最多 5 个/单个 50MB/合计 50MB）已由 `docs/specs/media-upload-limits-v2.md` 取代：作业媒体合计最多 **100 个**、合计 **≤1 GB**，**不设单文件上限**。
+
 ## 1. 目标与范围
 
 本批任务只处理四个范围：

@@ -440,7 +440,7 @@ if (!isBackendTestRuntime) {
               endpointScope: 'admin-media-assets',
               idempotencyKey: testIdempotencyKey(),
               requestHash: testRequestHash('nonvideo-' + i),
-              kind: i % 2 === 0 ? 'image' : 'attachment',
+              kind: 'image',
               now,
             });
             assert.equal(result.state, 'claimed');

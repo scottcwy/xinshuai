@@ -42,7 +42,7 @@ actions，并绑定一个私有业务 Bucket 的一个服务端 Object Key，不
 
 frozen spec §8-§10/§13-§14 的作业媒体语义：
 
-- 每个后台 Assignment Version 或每次学员 Submission：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB，仅接受 MP4/WebM；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB，仅接受 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV，明确禁止 ZIP/RAR 等压缩包。MIME、真实文件签名与扩展名必须匹配（例如 `video/mp4` 只接受 `.mp4`，`text/plain` 只接受 `.txt`）；历史内容超过新限制时保持只读可访问，再次保存/提交必须满足当前限制。
+- 每个后台 Assignment Version 或每次学员 Submission：媒体（图片 + 视频 + 附件）合计最多 100 个、合计 ≤1 GB，不设单文件大小上限；仅接受 MP4/WebM 与 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV，明确禁止 ZIP/RAR 等压缩包。MIME、真实文件签名与扩展名必须匹配（例如 `video/mp4` 只接受 `.mp4`，`text/plain` 只接受 `.txt`）；历史内容超过新限制时保持只读可访问，再次保存/提交必须满足当前限制。
 - 图片、PDF、附件继续走 Node 流式上传（`multipart/form-data`，ClamAV + 真实 MIME 校验，服务端决定 Bucket 与 Key），返回 `assetId` 而非永久 URL。
 - 视频严格走腾讯 COS 分片直传：授权接口先校验 `COS_BUCKET/COS_REGION`、私有 Bucket 一致性并签发只绑定单个 Bucket + 单个 Key 的短期 STS 临时凭据（TC3-HMAC-SHA256 签名，建议有效期 2 小时；授权时断言 `COS_BUCKET === R2_PRIVATE_BUCKET`），STS 成功后才写入 `media_upload_session(pending)` 与 `media_asset(processing)`；缺少配置或 STS 不可用返回可恢复的 `503 COS_STS_UNAVAILABLE`，不留下持久化预留状态。浏览器用 COS 官方 SDK 分片上传（建议 8 MB/并发 3），Node 不接收视频字节、不保存视频临时文件、不接入转码；confirm 只对数据库绑定的 `sourceKey` 执行 HEAD，核对对象存在、大小与 Content-Type 后保持资产 `processing`，并创建 `media_job(status=pending)`。作业视频使用 `kind=video-scan`，管理后台视频使用 `kind=transcode`；两者都必须等 Media Worker 完成后才可变为 `ready`。HEAD 失败、大小或 MIME 不匹配时会话和资产同步进入失败状态，资产清除 `manifestKey` 并软删除，不能显示为成功。COS 未完成分片生命周期规则与未绑定资产清理任务负责残留清理；清理任务由 media worker 每日自动执行，不依赖外部 cron。
 - 作业媒体对象 Key 为 `assignment-media/{userId}/{assetId}/original.{ext}`，由服务端生成并绑定上传者与资产 ID，不可覆盖、不可目录穿越、不可跨用户伪造。
@@ -151,13 +151,13 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 管理媒体无引用时先软删除，再在同一 DELETE 请求中删除 source 与该资产 HLS 前缀对象；清理失败保留软删除记录并告警，重复 DELETE 幂等重试对象清理。
 - 视频清理按 `media/hls/{assetId}/` 前缀列举并删除 manifest 与全部分片，同时删除数据库记录的源对象，避免只依赖 `manifest_key` 遗漏残片。
 - 单次上传请求和 Worker 单任务结束时会清理临时文件；超过 24 小时的全局临时目录清理需要外部 scheduler 或显式维护任务，仓库没有每日 sweep。
-- 遗留未绑定附件使用 `attachments/{userId}/{assetId}/original.{ext}`；它们没有 assignment scope，不能再绑定作业版本或提交。清理 service 会在 24 小时后对未引用资产执行软删除和对象删除，生产调度由外部 scheduler 负责。作业提交只认领 `assignment-media/{userId}/` 资产，并在同一事务写入 submission 与附件关系、清除到期时间。
+- 历史遗留附件对象使用 `attachments/{userId}/{assetId}/original.{ext}`；遗留上传端点已移除，存量对象没有 assignment scope，不能再绑定作业版本或提交。清理 service 会在 24 小时后对未引用资产执行软删除和对象删除，生产调度由外部 scheduler 负责。作业提交只认领 `assignment-media/{userId}/` 资产，并在同一事务写入 submission 与附件关系、清除到期时间。
 - 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
 
 ## 容量策略
 
-三个 Bucket 合计预算 100 GB，其中备份预留 20 GB，公开资源和私有业务资源合计最多 80 GB。
+三个 Bucket 合计预算 500 GB，其中备份预留 100 GB，公开资源和私有业务资源合计最多 400 GB。
 
 - `src/modules/media/capacity.ts` 提供纯容量策略 `evaluateBucketCapacity`，统一接收公开资源、私有业务资源和备份 Bucket 的字节数；容量单位按 `1 GB = 1024^3` 字节计算。
 - 容量达总预算 80% 时生成告警。

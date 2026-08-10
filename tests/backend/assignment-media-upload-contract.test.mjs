@@ -235,7 +235,7 @@ test('video authorization rejects invalid inputs before touching storage', async
         ...base,
         filename: 'demo.mp4',
         mimeType: 'video/mp4',
-        declaredSizeBytes: 500 * 1024 * 1024 + 1,
+        declaredSizeBytes: 1024 * 1024 * 1024 + 1,
       }),
     (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
   );
@@ -442,7 +442,8 @@ test('upload quota is assignment scoped, size aware, and serialized', async () =
   assert.match(quota, /mediaUploadSession\.scopeId/);
   assert.match(quota, /input\.assignmentId/);
   assert.match(quota, /SUM\(/i);
-  assert.match(quota, /ASSIGNMENT_NON_VIDEO_TOTAL_BYTES/);
+  assert.match(quota, /ASSIGNMENT_MEDIA_MAX_COUNT/);
+  assert.match(quota, /ASSIGNMENT_MEDIA_TOTAL_BYTES/);
   assert.match(quota, /for\('update'\)/);
 });
 

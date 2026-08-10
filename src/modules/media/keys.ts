@@ -170,14 +170,6 @@ export function assignmentMediaObjectKey(
   return `assignment-media/${safeSegment(actorId, 'actorId')}/${safeSegment(assetId, 'assetId')}/original.${extension(fileExtension)}`;
 }
 
-export function attachmentObjectKey(
-  userId: string,
-  assetId: string,
-  fileExtension: string
-) {
-  return `attachments/${safeSegment(userId, 'userId')}/${safeSegment(assetId, 'assetId')}/original.${extension(fileExtension)}`;
-}
-
 export function backupObjectKey(date: string) {
   return `postgres/${safeSegment(date, 'date')}/staraigc.dump`;
 }

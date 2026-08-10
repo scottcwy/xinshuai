@@ -3,12 +3,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { sliceUploadToCos } from '@/lib/cos-client';
 
-export const VIDEO_MAX_COUNT = 5;
-export const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
-export const VIDEO_TOTAL_BYTES = 500 * 1024 * 1024;
-export const NON_VIDEO_MAX_COUNT = 5;
-export const NON_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
-export const NON_VIDEO_TOTAL_BYTES = 50 * 1024 * 1024;
+export const ASSIGNMENT_MEDIA_MAX_COUNT = 100;
+export const ASSIGNMENT_MEDIA_TOTAL_BYTES = 1 * 1024 * 1024 * 1024;
 
 export const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'webm']);
 export const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
@@ -190,14 +186,7 @@ export function assertAssignmentUploadReady(
 }
 
 export type UploadValidationError = {
-  code:
-    | 'too-many-video'
-    | 'video-too-large'
-    | 'video-total-too-large'
-    | 'too-many-non-video'
-    | 'file-too-large'
-    | 'total-too-large'
-    | 'type-not-allowed';
+  code: 'too-many' | 'total-too-large' | 'type-not-allowed';
   message: string;
 };
 
@@ -218,49 +207,21 @@ export function validateAssignmentUploads(
         : ('nonVideo' as const),
     })),
   ];
-  const videos = next.filter((item) => item.kind === 'video');
-  const nonVideos = next.filter((item) => item.kind === 'nonVideo');
-  if (videos.length > VIDEO_MAX_COUNT) {
+  if (next.length > ASSIGNMENT_MEDIA_MAX_COUNT) {
     return {
-      code: 'too-many-video',
-      message: `视频最多 ${VIDEO_MAX_COUNT} 个`,
+      code: 'too-many',
+      message: `作业媒体最多 ${ASSIGNMENT_MEDIA_MAX_COUNT} 个`,
     };
   }
-  if (nonVideos.length > NON_VIDEO_MAX_COUNT) {
-    return {
-      code: 'too-many-non-video',
-      message: `图片和附件合计最多 ${NON_VIDEO_MAX_COUNT} 个`,
-    };
-  }
-  let videoTotal = 0;
-  let nonVideoTotal = 0;
+  let totalBytes = 0;
   for (const item of next) {
-    if (item.kind === 'video') {
-      if (item.file.size > VIDEO_MAX_BYTES) {
-        return {
-          code: 'video-too-large',
-          message: `${item.file.name} 超过单视频 500 MB 限制`,
-        };
-      }
-      videoTotal += item.file.size;
-    } else {
-      if (item.file.size > NON_VIDEO_MAX_BYTES) {
-        return {
-          code: 'file-too-large',
-          message: `${item.file.name} 超过单文件 50 MB 限制`,
-        };
-      }
-      nonVideoTotal += item.file.size;
-    }
+    totalBytes += item.file.size;
   }
-  if (videoTotal > VIDEO_TOTAL_BYTES) {
+  if (totalBytes > ASSIGNMENT_MEDIA_TOTAL_BYTES) {
     return {
-      code: 'video-total-too-large',
-      message: '视频合计不得超过 500 MB',
+      code: 'total-too-large',
+      message: '作业媒体合计不得超过 1 GB',
     };
-  }
-  if (nonVideoTotal > NON_VIDEO_TOTAL_BYTES) {
-    return { code: 'total-too-large', message: '图片和附件合计不得超过 50 MB' };
   }
   for (const item of next) {
     const ext = extensionOf(item.file.name);
@@ -289,9 +250,8 @@ export function validateAssignmentUploads(
   }
   return null;
 }
-
 export const ASSIGNMENT_VIDEO_READY_POLL_INTERVAL_MS = 3_000;
-export const ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 10 * 60 * 1000;
+export const ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 60 * 60 * 1000;
 
 function assignmentVideoStatusUrl(scope: UploadScope, assetId: string) {
   return `${mediaBaseUrl(scope)}/${assetId}/status`;

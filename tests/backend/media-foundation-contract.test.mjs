@@ -6,7 +6,6 @@ import test from 'node:test';
 
 import {
   assertKeyBucketClass,
-  attachmentObjectKey,
   backupObjectKey,
   mediaManifestObjectKey,
   mediaSegmentObjectKey,
@@ -142,7 +141,6 @@ test('media object keys stay within the documented bucket namespaces', () => {
     'random',
     'webp'
   );
-  const attachment = attachmentObjectKey('user-1', 'asset-1', 'pdf');
   const backup = backupObjectKey('2026-07-18');
 
   assert.equal(source, 'media/source/asset-1/original.mp4');
@@ -157,7 +155,6 @@ test('media object keys stay within the documented bucket namespaces', () => {
     'media/hls/asset-1/attempt-2/segment-00000.ts'
   );
   assert.equal(publicKey, 'site/portfolio/case-1/random.webp');
-  assert.equal(attachment, 'attachments/user-1/asset-1/original.pdf');
   assert.equal(backup, 'postgres/2026-07-18/staraigc.dump');
   assert.doesNotThrow(() => assertKeyBucketClass(source, 'private-business'));
   assert.doesNotThrow(() => assertKeyBucketClass(publicKey, 'public-assets'));
@@ -246,9 +243,8 @@ test('media job transitions require a live lease and bounded retry attempts', as
 });
 
 test('upload validation enforces size, real MIME, ClamAV, and FFprobe boundaries', () => {
-  assert.equal(MEDIA_UPLOAD_LIMITS.image, 10 * 1024 * 1024);
-  assert.equal(MEDIA_UPLOAD_LIMITS.attachment, 50 * 1024 * 1024);
-  assert.equal(MEDIA_UPLOAD_LIMITS.video, 500 * 1024 * 1024);
+  assert.equal(MEDIA_UPLOAD_LIMITS.image, 50 * 1024 * 1024);
+  assert.equal(MEDIA_UPLOAD_LIMITS.video, 5 * 1024 * 1024 * 1024);
   assert.doesNotThrow(() =>
     assertUploadSize('image', MEDIA_UPLOAD_LIMITS.image)
   );

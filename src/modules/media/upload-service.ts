@@ -11,18 +11,13 @@ import { envConfigs } from '@/config';
 import { mediaAsset, mediaJob, mediaUploadRequest } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
-import {
-  attachmentObjectKey,
-  mediaSourceObjectKey,
-  publicAssetObjectKey,
-} from './keys';
+import { mediaSourceObjectKey, publicAssetObjectKey } from './keys';
 import {
   parseMultipartUpload,
   type MultipartBeforeFileInput,
   type MultipartUpload,
 } from './multipart';
 import { getPublicAssetUrl, r2ObjectStore, type R2ObjectStore } from './r2';
-import { assertAttachmentPendingLimit } from './upload-requests';
 import {
   assertAllowedUploadMime,
   assertClamAvClean,
@@ -38,11 +33,6 @@ import {
 
 const execFile = promisify(execFileCallback);
 const VIDEO_TEMP_SPACE_MARGIN_BYTES = 8 * 1024 * 1024 * 1024;
-const ATTACHMENT_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
-const ATTACHMENT_PENDING_LIMIT = 10;
-const ATTACHMENT_PENDING_BYTES_LIMIT = 500 * 1024 * 1024;
-const ATTACHMENT_RATE_WINDOW_MS = 60 * 60 * 1000;
-const ATTACHMENT_RATE_LIMIT = 20;
 const USER_IMAGE_COUNT_LIMIT = 100;
 const USER_IMAGE_BYTES_LIMIT = 500 * 1024 * 1024;
 
@@ -81,23 +71,10 @@ function toIso(value: Date | string | null | undefined) {
   return null;
 }
 
-export function bucketClassForUploadKind(
-  kind: 'image' | 'video' | 'attachment'
-) {
+export function bucketClassForUploadKind(kind: 'image' | 'video') {
   return kind === 'image'
     ? ('public-assets' as const)
     : ('private-business' as const);
-}
-
-export function serializeAttachmentAsset(asset: any) {
-  return {
-    id: asset.id,
-    originalName: asset.originalName,
-    mimeType: asset.mimeType,
-    sizeBytes: asset.sizeBytes,
-    status: asset.status,
-    pendingExpiresAt: toIso(asset.pendingExpiresAt),
-  };
 }
 
 export function createUploadRequestHash(input: {
@@ -356,8 +333,8 @@ export type ParsedUpload = MultipartUpload;
 
 export type MediaUploadInput = {
   actorId: string;
-  endpointScope: 'admin-media-assets' | 'me-attachments' | 'me-images';
-  kind: 'image' | 'video' | 'attachment';
+  endpointScope: 'admin-media-assets' | 'me-images';
+  kind: 'image' | 'video';
   title?: string;
   parsed: ParsedUpload;
   contentLength?: number | null;
@@ -428,10 +405,7 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
     input.kind,
     input.parsed.file.mimeType
   );
-  const title =
-    input.kind === 'attachment'
-      ? input.parsed.file.filename
-      : assertMediaTitle(input.title);
+  const title = assertMediaTitle(input.title);
 
   const tempPath = input.parsed.file.tempPath;
   const tempDir = tempDirectory();
@@ -459,9 +433,7 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
   const objectKey =
     input.kind === 'image'
       ? publicAssetObjectKey('home', assetId, getUuid(), extension)
-      : input.kind === 'attachment'
-        ? attachmentObjectKey(input.actorId, assetId, extension)
-        : mediaSourceObjectKey(assetId, extension);
+      : mediaSourceObjectKey(assetId, extension);
   const bucketClass = bucketClassForUploadKind(input.kind);
   const objectStore = input.objectStore || r2ObjectStore;
   let objectUploaded = false;
@@ -476,14 +448,6 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
     objectUploaded = true;
 
     const result = await db().transaction(async (tx: any) => {
-      if (input.kind === 'attachment') {
-        await assertAttachmentPendingLimit(
-          tx,
-          input.actorId,
-          input.parsed.file.sizeBytes,
-          now
-        );
-      }
       if (input.kind === 'image' && input.endpointScope === 'me-images') {
         await assertUserImageStorageLimit(
           tx,
@@ -491,10 +455,7 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
           input.parsed.file.sizeBytes
         );
       }
-      const pendingExpiresAt =
-        input.kind === 'attachment'
-          ? new Date(now.getTime() + ATTACHMENT_PENDING_TTL_MS)
-          : null;
+      const pendingExpiresAt = null;
       const [asset] = await tx
         .insert(mediaAsset)
         .values({
@@ -509,9 +470,7 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
           sha256: input.parsed.file.sha256,
           createdBy: input.actorId,
           ownerUserId:
-            input.kind === 'attachment' || input.endpointScope === 'me-images'
-              ? input.actorId
-              : null,
+            input.endpointScope === 'me-images' ? input.actorId : null,
           pendingExpiresAt,
           status: input.kind === 'video' ? 'processing' : 'ready',
           errorCode: null,
@@ -551,13 +510,10 @@ export async function validateAndUploadMedia(input: MediaUploadInput) {
       }
       const publicUrl =
         input.kind === 'image' ? getPublicAssetUrl(objectKey) : null;
-      const responseData =
-        input.kind === 'attachment'
-          ? serializeAttachmentAsset(asset)
-          : {
-              asset: serializeMediaAsset(asset, publicUrl),
-              job: serializeMediaJob(job),
-            };
+      const responseData = {
+        asset: serializeMediaAsset(asset, publicUrl),
+        job: serializeMediaJob(job),
+      };
       const responseStatus = input.kind === 'video' ? 202 : 201;
       const [updatedUploadRequest] = await tx
         .update(mediaUploadRequest)
@@ -638,18 +594,7 @@ export async function parseAdminMediaUpload(
 ) {
   return parseMultipartUpload(request, {
     tempDir: tempDirectory(),
-    maxFileBytes: 4 * 1024 * 1024 * 1024,
-    beforeFile,
-  });
-}
-
-export async function parseAttachmentUpload(
-  request: Request,
-  beforeFile?: (input: MultipartBeforeFileInput) => Promise<void> | void
-) {
-  return parseMultipartUpload(request, {
-    tempDir: tempDirectory(),
-    maxFileBytes: 50 * 1024 * 1024,
+    maxFileBytes: 6 * 1024 * 1024 * 1024,
     beforeFile,
   });
 }
@@ -660,7 +605,7 @@ export async function parseUserImageUpload(
 ) {
   return parseMultipartUpload(request, {
     tempDir: tempDirectory(),
-    maxFileBytes: 10 * 1024 * 1024,
+    maxFileBytes: 50 * 1024 * 1024,
     beforeFile,
   });
 }

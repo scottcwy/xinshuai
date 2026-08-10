@@ -456,25 +456,7 @@ test('assignment upload quota is isolated by assignment and atomic under concurr
     return result;
   }
 
-  try {
-    for (let index = 0; index < 5; index++) {
-      await upload(assignmentAId);
-    }
-    await upload(assignmentBId);
-
-    const concurrent = await Promise.allSettled(
-      Array.from({ length: 5 }, () => upload(assignmentBId))
-    );
-    assert.equal(
-      concurrent.filter((result) => result.status === 'fulfilled').length,
-      4
-    );
-    const rejected = concurrent.filter(
-      (result) => result.status === 'rejected'
-    );
-    assert.equal(rejected.length, 1);
-    assert.equal(rejected[0].reason.code, 'ASSIGNMENT_MEDIA_LIMIT');
-
+  async function clearAssets() {
     await database
       .delete(schema.mediaUploadSession)
       .where(inArray(schema.mediaUploadSession.assetId, assetIds));
@@ -482,10 +464,43 @@ test('assignment upload quota is isolated by assignment and atomic under concurr
       .delete(schema.mediaAsset)
       .where(inArray(schema.mediaAsset.id, assetIds));
     assetIds.length = 0;
+  }
 
-    await upload(assignmentAId, 30 * 1024 * 1024);
+  try {
+    for (let index = 0; index < 5; index++) {
+      await upload(assignmentAId);
+    }
+    await upload(assignmentBId);
+
+    // 总配额 100：并发 5 个全部成功（旧"非视频 5 个"封顶已取消）。
+    const concurrent = await Promise.allSettled(
+      Array.from({ length: 5 }, () => upload(assignmentBId))
+    );
+    assert.equal(
+      concurrent.filter((result) => result.status === 'fulfilled').length,
+      5
+    );
+    assert.equal(
+      concurrent.filter((result) => result.status === 'rejected').length,
+      0
+    );
+
+    await clearAssets();
+
+    // 合计 1 GB：600MB + 600MB 超出，第二个被拒（assignment 行锁串行化）。
+    await upload(assignmentAId, 600 * 1024 * 1024);
     await assert.rejects(
-      () => upload(assignmentAId, 20 * 1024 * 1024 + 1),
+      () => upload(assignmentAId, 600 * 1024 * 1024 + 1),
+      (error) => error?.code === 'ASSIGNMENT_MEDIA_LIMIT'
+    );
+    await clearAssets();
+
+    // 数量 100：第 101 个被拒。
+    for (let index = 0; index < 100; index++) {
+      await upload(assignmentAId);
+    }
+    await assert.rejects(
+      () => upload(assignmentAId),
       (error) => error?.code === 'ASSIGNMENT_MEDIA_LIMIT'
     );
   } finally {

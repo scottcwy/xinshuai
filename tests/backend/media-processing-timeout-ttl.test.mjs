@@ -3,7 +3,7 @@
  *
  * 宽松配置：HLS 分片签名有效期覆盖最长视频；ClamAV 扫描与 R2 下载按大小
  * 给预算（保守速率 + 余量 + 安全上限），不再被固定 30s 硬超时杀死；
- * 服务端视频上限与服务端/客户端统一为 500MB。
+ * 上传上限见 docs/specs/media-upload-limits-v2.md（管理端视频 5GB、作业媒体 100 个/1GB）。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -55,6 +55,13 @@ test('ClamAV scan budget is size-aware and generous', async () => {
   );
   assert.ok(fiveHundredMb < MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS);
 
+  // 5GB：2MB/s ≈ 2560s + 120s 余量，必须低于 60min 安全上限
+  const fiveGb = computeClamAvScanTimeoutMs(5 * GB);
+  assert.ok(
+    fiveGb < MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS,
+    `5GB scan budget must stay under the 60min cap, got ${fiveGb}`
+  );
+
   // 超大文件封顶在安全上限
   assert.equal(
     computeClamAvScanTimeoutMs(100 * GB),
@@ -92,17 +99,24 @@ test('R2 download budget is size-aware and generous', async () => {
   assert.equal(computeR2DownloadBudgetMs(100 * GB), R2_DOWNLOAD_BUDGET_CAP_MS);
 });
 
-test('admin video limit is aligned with client and assignment at 500MB', async () => {
+test('media upload limits follow media-upload-limits-v2', async () => {
   const { MEDIA_UPLOAD_LIMITS } =
     await import('../../src/modules/media/validation.ts');
   const { ADMIN_VIDEO_MAX_BYTES } =
     await import('../../src/modules/media/admin-video-upload.ts');
-  const { ASSIGNMENT_VIDEO_MAX_BYTES } =
+  const { ASSIGNMENT_MEDIA_TOTAL_BYTES, ASSIGNMENT_MEDIA_MAX_COUNT } =
     await import('../../src/modules/assignments/policy.ts');
-  const { VIDEO_MAX_BYTES } =
-    await import('../../src/components/editor/media-upload.ts');
-  assert.equal(MEDIA_UPLOAD_LIMITS.video, 500 * MB);
+  const {
+    ASSIGNMENT_MEDIA_TOTAL_BYTES: CLIENT_TOTAL,
+    ASSIGNMENT_MEDIA_MAX_COUNT: CLIENT_COUNT,
+    ASSIGNMENT_VIDEO_READY_TIMEOUT_MS,
+  } = await import('../../src/components/editor/media-upload.ts');
+  assert.equal(MEDIA_UPLOAD_LIMITS.image, 50 * MB);
+  assert.equal(MEDIA_UPLOAD_LIMITS.video, 5 * GB);
   assert.equal(ADMIN_VIDEO_MAX_BYTES, MEDIA_UPLOAD_LIMITS.video);
-  assert.equal(ASSIGNMENT_VIDEO_MAX_BYTES, MEDIA_UPLOAD_LIMITS.video);
-  assert.equal(VIDEO_MAX_BYTES, MEDIA_UPLOAD_LIMITS.video);
+  assert.equal(ASSIGNMENT_MEDIA_TOTAL_BYTES, GB);
+  assert.equal(ASSIGNMENT_MEDIA_MAX_COUNT, 100);
+  assert.equal(CLIENT_TOTAL, GB);
+  assert.equal(CLIENT_COUNT, 100);
+  assert.ok(ASSIGNMENT_VIDEO_READY_TIMEOUT_MS >= 60 * 60 * 1000);
 });

@@ -27,7 +27,7 @@ export const MEDIA_JOB_RETRY_BACKOFF_MS = [
   5 * 60 * 1000,
 ] as const;
 
-export const MEDIA_UPLOAD_KINDS = ['image', 'video', 'attachment'] as const;
+export const MEDIA_UPLOAD_KINDS = ['image', 'video'] as const;
 export type MediaUploadKind = (typeof MEDIA_UPLOAD_KINDS)[number];
 
 export const MEDIA_UPLOAD_REQUEST_STATUSES = [

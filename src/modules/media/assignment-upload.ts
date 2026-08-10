@@ -24,12 +24,8 @@ import {
 } from '@/config/db/schema';
 import {
   assertMediaAssetMimeAllowed,
-  ASSIGNMENT_NON_VIDEO_MAX_BYTES,
-  ASSIGNMENT_NON_VIDEO_MAX_COUNT,
-  ASSIGNMENT_NON_VIDEO_TOTAL_BYTES,
-  ASSIGNMENT_VIDEO_MAX_BYTES,
-  ASSIGNMENT_VIDEO_MAX_COUNT,
-  ASSIGNMENT_VIDEO_TOTAL_BYTES,
+  ASSIGNMENT_MEDIA_MAX_COUNT,
+  ASSIGNMENT_MEDIA_TOTAL_BYTES,
 } from '@/modules/assignments/policy';
 import { hasPermission } from '@/modules/rbac/service';
 import { getUuid } from '@/lib/hash';
@@ -226,24 +222,15 @@ export function assertAssignmentNonVideoMime(input: {
   throw assignmentMediaError('ASSIGNMENT_MEDIA_INVALID', '不支持的文件类型');
 }
 
-function mediaCategory(kind: 'image' | 'attachment' | 'video') {
-  return kind === 'video' ? 'video' : 'nonVideo';
-}
-
 async function countScopeUnboundAssets(
   tx: any,
   input: {
     actorId: string;
     assignmentId: string;
-    category: 'video' | 'nonVideo';
     now: Date;
     excludeAssetId?: string;
   }
 ) {
-  const kindFilter =
-    input.category === 'video'
-      ? eq(mediaAsset.kind, 'video')
-      : inArray(mediaAsset.kind, ['image', 'attachment']);
   const [row] = await tx
     .select({
       value: count(),
@@ -265,7 +252,6 @@ async function countScopeUnboundAssets(
         eq(mediaAsset.bucketClass, 'private-business'),
         isNull(mediaAsset.deletedAt),
         gt(mediaAsset.pendingExpiresAt, input.now),
-        kindFilter,
         ...(input.excludeAssetId
           ? [ne(mediaAsset.id, input.excludeAssetId)]
           : []),
@@ -281,55 +267,43 @@ async function countScopeUnboundAssets(
 }
 
 /**
- * Upload-time quota (spec §10): a scope may hold at most 5 videos and 5
- * non-video files that are uploaded but not yet bound to a version or
- * submission ("in flight"). Binding clears pendingExpiresAt and the asset
- * drops out of this count, so editing a saved version or submitting again is
- * never blocked by already-bound media. Final limits are re-checked at save
- * time from the extracted content references.
+ * Upload-time quota (spec v2): a scope may hold at most 100 media files
+ * (video + non-video) totaling 1 GB that are uploaded but not yet bound to a
+ * version or submission ("in flight"). Binding clears pendingExpiresAt and
+ * the asset drops out of this count, so editing a saved version or submitting
+ * again is never blocked by already-bound media. Final limits are re-checked
+ * at save time from the extracted content references.
  */
 async function assertAssignmentMediaQuota(
   tx: any,
   input: {
     actorId: string;
     assignmentId: string;
-    kind: 'image' | 'attachment' | 'video';
     now: Date;
     additionalCount: 0 | 1;
     additionalSizeBytes: number;
     excludeAssetId?: string;
   }
 ) {
-  const category = mediaCategory(input.kind);
   const current = await countScopeUnboundAssets(tx, {
     actorId: input.actorId,
     assignmentId: input.assignmentId,
-    category,
     now: input.now,
     excludeAssetId: input.excludeAssetId,
   });
-  const limit =
-    category === 'video'
-      ? ASSIGNMENT_VIDEO_MAX_COUNT
-      : ASSIGNMENT_NON_VIDEO_MAX_COUNT;
-  if (current.count + input.additionalCount > limit) {
+  if (current.count + input.additionalCount > ASSIGNMENT_MEDIA_MAX_COUNT) {
     throw assignmentMediaError(
       'ASSIGNMENT_MEDIA_LIMIT',
-      category === 'video'
-        ? `每个作业版本最多 ${ASSIGNMENT_VIDEO_MAX_COUNT} 个视频`
-        : `图片和附件合计最多 ${ASSIGNMENT_NON_VIDEO_MAX_COUNT} 个`
+      `作业媒体最多 ${ASSIGNMENT_MEDIA_MAX_COUNT} 个`
     );
   }
-  const totalLimit =
-    category === 'video'
-      ? ASSIGNMENT_VIDEO_TOTAL_BYTES
-      : ASSIGNMENT_NON_VIDEO_TOTAL_BYTES;
-  if (current.totalBytes + input.additionalSizeBytes > totalLimit) {
+  if (
+    current.totalBytes + input.additionalSizeBytes >
+    ASSIGNMENT_MEDIA_TOTAL_BYTES
+  ) {
     throw assignmentMediaError(
       'ASSIGNMENT_MEDIA_LIMIT',
-      category === 'video'
-        ? '视频合计不得超过 500 MB'
-        : '图片和附件合计不得超过 50 MB'
+      '作业媒体合计不得超过 1 GB'
     );
   }
 }
@@ -379,7 +353,7 @@ async function writeAssignmentMediaAudit(
 export async function parseAssignmentNonVideoUpload(request: Request) {
   return parseMultipartUpload(request, {
     tempDir: tempDirectory(),
-    maxFileBytes: ASSIGNMENT_NON_VIDEO_MAX_BYTES,
+    maxFileBytes: ASSIGNMENT_MEDIA_TOTAL_BYTES,
   });
 }
 
@@ -403,12 +377,6 @@ export async function createAssignmentNonVideoUpload(
   let sourceKey: string | null = null;
   let objectUploaded = false;
   try {
-    if (parsed.file.sizeBytes > ASSIGNMENT_NON_VIDEO_MAX_BYTES) {
-      throw assignmentMediaError(
-        'ASSIGNMENT_MEDIA_LIMIT',
-        '单个图片或附件不得超过 50 MB'
-      );
-    }
     const header = await readFileHeader(parsed.file.tempPath);
     const { kind, mimeType, extension } = assertAssignmentNonVideoMime({
       declaredMime: parsed.file.mimeType,
@@ -441,7 +409,6 @@ export async function createAssignmentNonVideoUpload(
       await assertAssignmentMediaQuota(tx, {
         actorId: input.actorId,
         assignmentId: input.assignmentId,
-        kind,
         now,
         additionalCount: 1,
         additionalSizeBytes: parsed.file.sizeBytes,
@@ -586,7 +553,7 @@ export async function authorizeAssignmentVideoUpload(
     mimeType: input.mimeType,
     sizeBytes: input.declaredSizeBytes,
     title: input.filename,
-    maxBytes: ASSIGNMENT_VIDEO_MAX_BYTES,
+    maxBytes: ASSIGNMENT_MEDIA_TOTAL_BYTES,
     ownerUserId: input.actorId,
     keyFactory: ({ actorId, assetId, extension }) =>
       directVideoObjectKey('assignment', actorId, assetId, extension),
@@ -596,7 +563,6 @@ export async function authorizeAssignmentVideoUpload(
       assertAssignmentMediaQuota(tx, {
         actorId: quotaInput.actorId,
         assignmentId: quotaInput.scopeId,
-        kind: 'video',
         now: quotaInput.now,
         additionalCount: quotaInput.additionalCount,
         additionalSizeBytes: quotaInput.sizeBytes,
@@ -674,7 +640,6 @@ export async function confirmAssignmentVideoUpload(
       assertAssignmentMediaQuota(tx, {
         actorId: quotaInput.actorId,
         assignmentId: quotaInput.scopeId,
-        kind: 'video',
         now: quotaInput.now,
         additionalCount: quotaInput.additionalCount,
         additionalSizeBytes: quotaInput.sizeBytes,
