@@ -102,7 +102,7 @@ test('compose restarts an abnormally exiting media worker', async () => {
     compose.indexOf('  caddy:')
   );
   assert.match(workerBlock, /restart:\s*unless-stopped/);
-  assert.match(workerBlock, /stop_grace_period:\s*2h/);
+  assert.match(workerBlock, /stop_grace_period:\s*30m/);
 });
 
 test('compose healthcheck proves heartbeat freshness, not only PID', async () => {

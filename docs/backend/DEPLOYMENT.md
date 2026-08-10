@@ -23,11 +23,9 @@
 
 数据库备份与对象存储容量采集不是 Compose 长驻服务，`pnpm backup:postgres` 和 `pnpm storage:capacity` 由已审核的外部 scheduler/运维环境按周期调用。长驻 `media-worker` 内建每日作业会话及软删除媒体对象清理；通用附件、全局临时目录、stale processing 与心跳告警仍需外部调度。
 
-`media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；该卷不得小于 20 GB，视频上传开始前必须保留请求体之外至少 8 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1。
+`media-worker` 使用同一仓库镜像但独立执行 `pnpm worker:media`，不得嵌入 `app` 进程。`app` 和 `media-worker` 共享 `/opt/staraigc/tmp/media/` 临时卷；**临时卷所在文件系统不得小于 48 GB**（media-worker-size-budget-v1 §3.5：app 流式 5GB + Worker 源 5GB + HLS 输出按 16GB 余量覆盖 + 单一 free 门槛 21GB ≈ 47GB），且与 postgres/备份分盘或计入宿主机总量（4C8G CVM 默认盘需核实）。视频上传开始前必须保留请求体之外至少 16 GB 可用空间。Worker 转码并发固定为 1，API 视频上传全局并发固定为 1；Worker 每日 cleanup 会删除超过 24h 的临时目录残留，临时卷可用空间低于 21GB 时写 `capacity_threshold` 告警。
 
-Worker 接收 `SIGTERM/SIGINT` 后停止领取新任务；当前轮处理结束后关闭数据库连接并以
-状态码 0 退出。`stop_grace_period: 2h` 只用于给在途转码和补偿清理留时间，空闲
-Worker 不应等待到强杀超时。
+Worker 接收 `SIGTERM/SIGINT` 后**立即中止在途任务并收尾退出**：`runMediaWorkerProcess` 的 abort 传播到任务控制器，本地 ffmpeg 被杀（`MEDIA_WORKER_TIMEOUT`，不进入退避、允许其他 Worker 立即接管），随后清理 workDir、写回数据库并以状态码 0 退出；收尾为秒级。`stop_grace_period: 30m` 只留调度余量，不再等待在途转码跑完。
 
 ### 本地生产拓扑演练
 
@@ -72,6 +70,8 @@ OPS_COMPOSE_ENV_FILE=/absolute/path/to/compose.env pnpm ops:local:smoke
 
 4C8G 资源上限为：Web `900m/0.75 CPU`、Worker `2300m/1.75 CPU`、
 PostgreSQL `1800m/0.75 CPU`、ClamAV `1900m/0.5 CPU`、Caddy `200m/0.25 CPU`。
+ClamAV `0.5 CPU` 保持不动（media-worker-size-budget-v1 §4）：2MB/s 最坏速率假设在
+0.5 核下现实可行，4C8G 合计 4.0 不破；若实测吞吐 <2MB/s，再提 CPU/扩容并更新资源表。
 内存合计约 7.1 GB，为宿主机、Docker 和页缓存保留约 0.9 GB；生产机仍应
 配置 2-4 GB swap 作为故障缓冲。
 

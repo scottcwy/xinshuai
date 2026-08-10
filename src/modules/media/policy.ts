@@ -19,6 +19,9 @@ export type MediaJobStatus = (typeof MEDIA_JOB_STATUSES)[number];
 
 export const MEDIA_MAX_JOB_ATTEMPTS = 4;
 
+/** 用户主动取消处理中任务的稳定错误码（media-task-cancel-v1 §2.1）。 */
+export const MEDIA_JOB_CANCELLED = 'MEDIA_JOB_CANCELLED';
+
 // 自动重试指数退避（毫秒）：attempts=1 失败后等 30s 重试，attempts=2 后等
 // 2min，attempts=3 后等 5min；attempts=4（耗尽）为最终失败，不再调度。
 export const MEDIA_JOB_RETRY_BACKOFF_MS = [
@@ -44,7 +47,9 @@ export const MEDIA_UPLOAD_SLOT_LIMITS = {
 } as const;
 
 export const MEDIA_UPLOAD_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
-export const MEDIA_UPLOAD_LEASE_TTL_MS = 2 * 60 * 1000;
+// 上传请求租约覆盖 multipart body 接收（parse）阶段；5GB @1.4MB/s 以上才可能
+// 在 60min 内完成，弱网边界走 COS 直传主路径（media-worker-size-budget-v1 §3.6）。
+export const MEDIA_UPLOAD_LEASE_TTL_MS = 60 * 60 * 1000;
 
 type MediaPolicyError = Error & { code: string };
 

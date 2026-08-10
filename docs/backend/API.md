@@ -838,6 +838,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 - `GET /api/admin/media-assets`
 - `GET/PATCH/DELETE /api/admin/media-assets/:assetId`
+- `POST /api/admin/media-assets/:assetId/cancel-processing`
 - `GET /api/admin/media-jobs`
 - `GET /api/admin/media-jobs/:jobId`
 - `POST /api/admin/media-jobs/:jobId/retry`
@@ -859,7 +860,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - 管理媒体新视频必须使用上方 `/api/admin/media-assets/video/*` JSON 直传接口；旧 `POST /api/admin/media-assets` multipart 视频入口仅作为迁移期兼容面，不能作为新客户端路径，稳定后按发布计划禁用。新直传路径不解析视频 multipart body。
 - 所有文件流式写入临时文件并同步计算 SHA-256，禁止完整读入内存。ClamAV 不可用或超时统一 fail closed，不上传 R2、不创建可用资产。
 - V1 全局最多同时接收 1 个视频上传，图片和附件合计最多 4 个；槽位使用 PostgreSQL 带过期时间的租约。超限返回 `429 MEDIA_UPLOAD_BUSY` 和 `Retry-After`。
-- 视频开始接收前必须确认临时卷可用空间不少于请求体大小加 8 GB；不足返回 `503 MEDIA_TEMP_STORAGE_UNAVAILABLE`。
+- 视频开始接收前必须确认临时卷可用空间不少于请求体大小加 16 GB（media-worker-size-budget-v1 §3.5）；不足返回 `503 MEDIA_TEMP_STORAGE_UNAVAILABLE`。multipart body 接收租约为 60 分钟（`MEDIA_UPLOAD_LEASE_TTL_MS`，§3.6），finalize 之后的 ClamAV 扫描与对象上传不受租约约束。
 
 成功 data 固定为：
 
@@ -913,6 +914,8 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 `GET /api/admin/media-jobs` 需要 `media.read`，支持 `page, pageSize, status=pending|running|succeeded|failed, kind=transcode|video-scan, assetId`。`assetId` trim 后最长 191 字符，非法白名单值返回 `400 VALIDATION_ERROR`。列表按 `createdAt DESC, id ASC` 稳定排序，元素字段与单任务详情一致且不暴露 `leaseOwner`。管理员可读取全部任务；教师仅能读取自己创建的资产或其当前负责课程已引用资产的任务。
 
 `GET /api/admin/media-jobs/:jobId` 需要 `media.read` 并继承资产对象权限，返回 `id, assetId, kind, status, attempts, leaseExpiresAt, errorCode, errorMessage, startedAt, finishedAt, createdAt, updatedAt`，不返回 `leaseOwner`。`POST /api/admin/media-jobs/:jobId/retry` 需要 `media.write`、同源 Origin 和相同对象权限，只允许最终 failed 的 job；在事务中将 failed asset 改为 processing、清空旧 `manifest_key` 并创建新的 pending replacement job，不覆盖旧 job。旧 generation 由原 job 历史和路径可追踪，资产删除时按完整 HLS 前缀清理。若已有 pending/running job，返回 HTTP `200` 当前 active job；其他状态返回 `409 MEDIA_JOB_STATE_CONFLICT`。人工重试写 `media.job_retried` 审计，快速重复请求不会创建重复任务。
+
+`POST /api/admin/media-assets/:assetId/cancel-processing` 需要 `media.write` 和同源 Origin，请求体 `{ reason? }`。仅接受 `processing` 的资产：事务内将 active `media_job`（pending/running）置终态 `failed + MEDIA_JOB_CANCELLED` 并清空租约/`nextAttemptAt`（**不进入自动重试**），资产置 `failed + MEDIA_JOB_CANCELLED` 并清 `manifestKey`，写 `media.video.cancel_processing` 审计，再复用 `deleteMediaAssetStorage` 同步删除源对象与已上传 HLS 对象（失败写 critical 告警并返回 `503 MEDIA_STORAGE_CLEANUP_FAILED`，重复取消幂等重试）。已 `failed + MEDIA_JOB_CANCELLED` 时重复取消返回成功（幂等）；`ready` 或其他终态返回 `409 MEDIA_STATE_CONFLICT`。作业端 `POST /api/me/assignments/:assignmentId/media/:assetId/cancel-processing` 同语义（`{ reason? }`），仅允许本人 `ownerUserId` 的作业视频资产；在途 Worker 因租约续租失败最迟 30 秒内中止本地转码并清理 workDir。
 
 `POST /api/admin/media-assets/:assetId/playback-token` 需要 `media.read`、同源 Origin 和对象权限，仅允许真实 HLS 对象完整的 ready 视频，返回 10 分钟 `{ playbackToken, manifestUrl, expiresAt }`；processing/failed 或确认对象缺失统一返回 `409 MEDIA_NOT_READY`，不签发无效播放结果。确认性对象损坏会把资产和追加的失败任务历史一并收敛为 `failed`；临时对象存储故障返回 `MEDIA_STORAGE_UNAVAILABLE` 且不修改资产状态。manifest 路径为 `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`，必须携带同一用户有效 Cookie Session 并重新执行权限检查；学员和公开案例播放接口执行相同的真实对象确认，已软删除资产不能签发或读取播放结果。
 

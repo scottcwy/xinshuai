@@ -1222,6 +1222,13 @@ export function AssignmentEditor({
               item={item}
               onRemove={() => uploadsApi.removeUpload(item.localId)}
               onRetry={() => uploadsApi.retryUpload(item.localId)}
+              onCancelProcessing={() => {
+                uploadsApi.cancelProcessing(item.localId).catch((error) => {
+                  toast.error(
+                    (error as { message?: string }).message || '取消处理失败'
+                  );
+                });
+              }}
             />
           ))}
         </div>
@@ -1262,10 +1269,12 @@ function UploadRow({
   item,
   onRemove,
   onRetry,
+  onCancelProcessing,
 }: {
   item: UploadItem;
   onRemove: () => void;
   onRetry: () => void;
+  onCancelProcessing: () => void;
 }) {
   return (
     <div className="flex items-center gap-2 text-xs">
@@ -1287,7 +1296,17 @@ function UploadRow({
         </span>
       ) : null}
       {item.status === 'processing' ? (
-        <span className="text-muted-foreground">处理中</span>
+        <>
+          <span className="text-muted-foreground">处理中</span>
+          <button
+            type="button"
+            aria-label="取消处理"
+            onClick={onCancelProcessing}
+            className="text-muted-foreground hover:text-destructive"
+          >
+            取消
+          </button>
+        </>
       ) : item.status === 'ready' ? (
         <span className="text-emerald-600">就绪</span>
       ) : item.status === 'error' ? (
@@ -1306,7 +1325,6 @@ function UploadRow({
         </>
       ) : null}
       {item.status === 'uploading' ||
-      item.status === 'processing' ||
       item.status === 'error' ||
       item.status === 'ready' ? (
         <button

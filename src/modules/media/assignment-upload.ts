@@ -19,8 +19,10 @@ import {
   assignmentVersionAttachment,
   auditLog,
   mediaAsset,
+  mediaJob,
   mediaUploadSession,
   submissionAttachment,
+  systemAlert,
 } from '@/config/db/schema';
 import {
   assertMediaAssetMimeAllowed,
@@ -39,7 +41,12 @@ import {
   type DirectVideoAuthorization,
 } from './direct-upload';
 import { assignmentMediaObjectKey } from './keys';
+import {
+  cancelProcessingMediaAssetInTransaction,
+  deleteMediaAssetStorage,
+} from './management-service';
 import { parseMultipartUpload, type MultipartUpload } from './multipart';
+import { MEDIA_JOB_CANCELLED } from './policy';
 import {
   headR2Object,
   r2ObjectStore,
@@ -697,6 +704,79 @@ export async function cancelAssignmentVideoUpload(
     objectStore: input.objectStore,
     now: input.now,
   });
+}
+
+/**
+ * 作业端取消处理中任务（media-task-cancel-v1 §2.1）：
+ * `POST /api/me/assignments/{assignmentId}/media/{assetId}/cancel-processing`，仅本人
+ * （ownerUserId === actorId）。复用管理端同一事务语义与对象清理补偿。
+ */
+export async function cancelAssignmentMediaProcessing(input: {
+  actorId: string;
+  assignmentId: string;
+  assetId: string;
+  reason?: string;
+  now?: Date;
+}) {
+  if (!input.assignmentId.trim() || !input.assetId.trim()) {
+    throw assignmentMediaError('VALIDATION_ERROR', '取消参数无效');
+  }
+  const cancelled = await db().transaction(async (tx: any) => {
+    const [asset] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          eq(mediaAsset.id, input.assetId),
+          eq(mediaAsset.kind, 'video'),
+          eq(mediaAsset.bucketClass, 'private-business'),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .limit(1)
+      .for('update');
+    if (!asset || asset.ownerUserId !== input.actorId) {
+      throw assignmentMediaError('NOT_FOUND', '媒体资产不存在或不可用');
+    }
+    return cancelProcessingMediaAssetInTransaction(tx, {
+      asset,
+      actorId: input.actorId,
+      reason: input.reason,
+      now: input.now,
+    });
+  });
+  if (cancelled.cancelled) {
+    try {
+      await deleteMediaAssetStorage(cancelled.asset);
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : '媒体对象存储清理失败';
+      await db()
+        .insert(systemAlert)
+        .values({
+          id: getUuid(),
+          type: 'media_failure',
+          severity: 'critical',
+          status: 'open',
+          message: `媒体资产 ${cancelled.asset.id} 取消后对象清理失败：${detail}`,
+          detectedAt: new Date(),
+          resolvedBy: null,
+          resolvedAt: null,
+        });
+      throw assignmentMediaError(
+        'MEDIA_STORAGE_CLEANUP_FAILED',
+        '媒体对象清理失败，请重试取消'
+      );
+    }
+  }
+  return {
+    asset: {
+      id: cancelled.asset.id,
+      status: cancelled.asset.status,
+      errorCode: cancelled.asset.errorCode,
+      errorMessage: cancelled.asset.errorMessage,
+    },
+  };
 }
 
 async function isAssetReferenced(tx: any, assetId: string) {

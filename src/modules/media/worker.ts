@@ -56,9 +56,12 @@ export const MEDIA_WORKER_LEASE_TTL_MS = 2 * 60 * 1000;
 export const MEDIA_WORKER_HEARTBEAT_INTERVAL_MS = 30 * 1000;
 export const MEDIA_WORKER_HEARTBEAT_STALE_MS =
   3 * MEDIA_WORKER_HEARTBEAT_INTERVAL_MS;
-export const MEDIA_WORKER_MAX_RUNTIME_MS = 2 * 60 * 60 * 1000;
+// 单任务总 deadline 4h（media-worker-size-budget-v1 §3.4）；转码独立预算 120min，
+// ffmpeg 阶段超时 = min(deadline 剩余, MEDIA_TRANSCODE_BUDGET_MS)。
+export const MEDIA_WORKER_MAX_RUNTIME_MS = 4 * 60 * 60 * 1000;
+export const MEDIA_TRANSCODE_BUDGET_MS = 120 * 60 * 1000;
 export const MEDIA_WORKER_POLL_INTERVAL_MS = 3 * 1000;
-export const MEDIA_WORKER_DISK_MARGIN_BYTES = 8 * 1024 * 1024 * 1024;
+export const MEDIA_WORKER_DISK_MARGIN_BYTES = 16 * 1024 * 1024 * 1024;
 
 const MEDIA_WORKER_JOB_KINDS = ['transcode', 'video-scan'] as const;
 type MediaWorkerJobKind = (typeof MEDIA_WORKER_JOB_KINDS)[number];
@@ -1204,6 +1207,10 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
 
           await mkdir(outputDir, { recursive: true });
           const remainingRuntimeMs = Math.max(1, deadlineAt - Date.now());
+          const transcodeTimeoutMs = Math.min(
+            remainingRuntimeMs,
+            MEDIA_TRANSCODE_BUDGET_MS
+          );
           await runWorkerStage({
             code: 'MEDIA_TRANSCODE_FAILED',
             message: '媒体 FFmpeg 转码失败',
@@ -1218,7 +1225,7 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
                   sourceHeight: probe.sourceHeight,
                   sourceFps: probe.sourceFps,
                 }),
-                timeoutMs: remainingRuntimeMs,
+                timeoutMs: transcodeTimeoutMs,
                 signal: taskSignal,
               }),
           });
@@ -1306,15 +1313,122 @@ export async function processNextMediaJob(input: ProcessMediaWorkerInput) {
 
 export const MEDIA_WORKER_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+// 崩溃残留清理（media-worker-size-budget-v1 §5）：SIGKILL/OOM 后
+// `worker-{assetId}-*` 目录与 multipart 临时文件（`upload-*.tmp`）可能残留，
+// 每日 cleanup 仅按命名规则删除超过 24h 的条目，避免误删在途文件；
+// 临时卷可用空间低于 21GB 门槛（与磁盘校验共用语义）写 system_alert。
+export const MEDIA_TEMP_RESIDUE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const MEDIA_TEMP_DISK_ALERT_THRESHOLD_BYTES = 21 * 1024 * 1024 * 1024;
+
+const WORKER_TEMP_DIR_NAME = /^worker-[^-]+-.+$/;
+const MULTIPART_TEMP_FILE_NAME = /^upload-[0-9a-f-]{36}\.tmp$/i;
+
+async function reportMediaTempDiskPressure(input: {
+  tempDir: string;
+  availableBytes: number;
+  thresholdBytes: number;
+}) {
+  await db()
+    .insert(systemAlert)
+    .values({
+      id: getUuid(),
+      type: 'capacity_threshold',
+      severity: 'warning',
+      status: 'open',
+      message:
+        `媒体临时卷可用空间不足：${input.tempDir} 剩余 ${input.availableBytes} 字节，` +
+        `低于 ${input.thresholdBytes} 字节门槛`.slice(0, 2000),
+      detectedAt: new Date(),
+      resolvedBy: null,
+      resolvedAt: null,
+    });
+}
+
+async function readTempDiskAvailableBytes(directory: string) {
+  const filesystem = await statfs(directory);
+  const availableBytes = Number(filesystem.bavail) * Number(filesystem.bsize);
+  return Number.isSafeInteger(availableBytes) ? availableBytes : null;
+}
+
+export async function cleanupMediaTempResidue(input: {
+  now?: Date;
+  tempDir?: string;
+  onError?: (error: unknown) => void;
+  /** Injectable for tests: replaces the statfs disk check. */
+  readDiskSpace?: (directory: string) => Promise<number | null>;
+  /** Injectable for tests: replaces the system_alert write. */
+  reportDiskPressure?: (input: {
+    tempDir: string;
+    availableBytes: number;
+    thresholdBytes: number;
+  }) => Promise<void>;
+}) {
+  const now = input.now || new Date();
+  const tempDir = (input.tempDir || envConfigs.media_temp_dir).trim();
+  const errors: unknown[] = [];
+  const report = (error: unknown) => {
+    errors.push(error);
+    input.onError?.(error);
+  };
+  if (!tempDir) {
+    report(new Error('媒体临时目录未配置'));
+    return { errors };
+  }
+  let entries;
+  try {
+    entries = await readdir(tempDir, { withFileTypes: true });
+  } catch (error) {
+    report(error);
+    return { errors };
+  }
+  const cutoffMs = now.getTime() - MEDIA_TEMP_RESIDUE_MAX_AGE_MS;
+  for (const entry of entries) {
+    const isWorkerDir =
+      entry.isDirectory() && WORKER_TEMP_DIR_NAME.test(entry.name);
+    const isUploadTmp =
+      entry.isFile() && MULTIPART_TEMP_FILE_NAME.test(entry.name);
+    if (!isWorkerDir && !isUploadTmp) continue;
+    try {
+      const fileStat = await stat(join(tempDir, entry.name));
+      if (fileStat.mtimeMs <= cutoffMs) {
+        await rm(join(tempDir, entry.name), { recursive: true, force: true });
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
+  try {
+    const readDiskSpace = input.readDiskSpace || readTempDiskAvailableBytes;
+    const availableBytes = await readDiskSpace(tempDir);
+    if (
+      availableBytes !== null &&
+      availableBytes < MEDIA_TEMP_DISK_ALERT_THRESHOLD_BYTES
+    ) {
+      const reportDiskPressure =
+        input.reportDiskPressure || reportMediaTempDiskPressure;
+      await reportDiskPressure({
+        tempDir,
+        availableBytes,
+        thresholdBytes: MEDIA_TEMP_DISK_ALERT_THRESHOLD_BYTES,
+      });
+    }
+  } catch (error) {
+    report(error);
+  }
+  return { errors };
+}
+
 async function defaultMediaCleanup(input: { now: Date }) {
-  const [assignmentResult, managementResult] = await Promise.all([
+  const [assignmentResult, managementResult, tempResult] = await Promise.all([
     defaultAssignmentMediaCleanup(input),
     cleanupDeletedMediaAssets(input),
+    cleanupMediaTempResidue(input),
   ]);
   return {
     errors: [
       ...(assignmentResult.errors || []),
       ...(managementResult.errors || []),
+      ...(tempResult.errors || []),
     ],
   };
 }

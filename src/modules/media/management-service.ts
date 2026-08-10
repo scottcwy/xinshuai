@@ -42,6 +42,7 @@ import {
   mediaManifestObjectKey,
 } from '@/modules/media/keys';
 import { readVerifiedHlsManifest } from '@/modules/media/manifest';
+import { MEDIA_JOB_CANCELLED } from '@/modules/media/policy';
 import {
   deleteR2Object,
   getPublicAssetUrl,
@@ -622,6 +623,159 @@ export async function updateMediaAssetTitle(input: {
     });
     return serializeMediaAssetForManagement(updated);
   });
+}
+
+/**
+ * 取消处理中媒体任务（media-task-cancel-v1 §2.1）的事务核心：调用方必须已锁定
+ * 资产并完成权限校验。置 `mediaJob`（pending/running）为终态
+ * `failed + MEDIA_JOB_CANCELLED` 并清租约（不进入自动重试），置 `mediaAsset` 为
+ * `failed + MEDIA_JOB_CANCELLED` 并清 manifestKey，写审计 `media.video.cancel_processing`。
+ * 幂等：已 `failed + MEDIA_JOB_CANCELLED` 时返回 cancelled=false（重复取消成功）。
+ */
+export async function cancelProcessingMediaAssetInTransaction(
+  tx: any,
+  input: {
+    asset: any;
+    actorId: string;
+    reason?: string;
+    auditContext?: AuditContext;
+    now?: Date;
+  }
+): Promise<{ cancelled: boolean; asset: any }> {
+  const now = input.now || new Date();
+  const reason = input.reason?.trim()
+    ? input.reason.trim().slice(0, 2000)
+    : null;
+  if (
+    input.asset.status === 'failed' &&
+    input.asset.errorCode === MEDIA_JOB_CANCELLED
+  ) {
+    return { cancelled: false, asset: input.asset };
+  }
+  if (input.asset.status !== 'processing') {
+    throw mediaManagementError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
+  }
+  await tx
+    .update(mediaJob)
+    .set({
+      status: 'failed',
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: null,
+      errorCode: MEDIA_JOB_CANCELLED,
+      errorMessage: reason,
+      finishedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(mediaJob.assetId, input.asset.id),
+        inArray(mediaJob.status, ['pending', 'running'])
+      )
+    );
+  const [updated] = await tx
+    .update(mediaAsset)
+    .set({
+      status: 'failed',
+      manifestKey: null,
+      errorCode: MEDIA_JOB_CANCELLED,
+      errorMessage: reason,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(mediaAsset.id, input.asset.id),
+        eq(mediaAsset.status, 'processing'),
+        isNull(mediaAsset.deletedAt)
+      )
+    )
+    .returning();
+  if (!updated) {
+    throw mediaManagementError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
+  }
+  await writeAuditLogInTransaction(tx, {
+    actorId: input.actorId,
+    action: 'media.video.cancel_processing',
+    resourceType: 'media_asset',
+    resourceId: input.asset.id,
+    before: {
+      status: input.asset.status,
+      errorCode: input.asset.errorCode,
+      errorMessage: input.asset.errorMessage,
+      manifestKey: input.asset.manifestKey,
+    },
+    after: {
+      status: 'failed',
+      errorCode: MEDIA_JOB_CANCELLED,
+      errorMessage: reason,
+      manifestKey: null,
+    },
+    auditContext: input.auditContext,
+    createdAt: now,
+  });
+  return { cancelled: true, asset: updated };
+}
+
+/** 管理端取消处理中任务：`POST /api/admin/media-assets/{assetId}/cancel-processing`。 */
+export async function cancelMediaAssetProcessing(
+  input: {
+    userId: string;
+    assetId: string;
+    reason?: string;
+    auditContext?: AuditContext;
+  },
+  cleanupStore: MediaStorageCleanupStore = defaultMediaStorageCleanupStore
+) {
+  const cancelled = await db().transaction(async (tx: any) => {
+    const [asset] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          eq(mediaAsset.id, input.assetId),
+          inArray(mediaAsset.kind, ['image', 'video']),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .limit(1)
+      .for('update');
+    if (!asset) throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
+    const isAdmin = await hasAdminRole(tx, input.userId, new Date());
+    if (isAdmin !== true && asset.createdBy !== input.userId) {
+      throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
+    }
+    return cancelProcessingMediaAssetInTransaction(tx, {
+      asset,
+      actorId: input.userId,
+      reason: input.reason,
+      auditContext: input.auditContext,
+    });
+  });
+  if (cancelled.cancelled) {
+    try {
+      await deleteMediaAssetStorage(cancelled.asset, cleanupStore);
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : '媒体对象存储清理失败';
+      await db()
+        .insert(systemAlert)
+        .values({
+          id: getUuid(),
+          type: 'media_failure',
+          severity: 'critical',
+          status: 'open',
+          message: `媒体资产 ${cancelled.asset.id} 取消后对象清理失败：${detail}`,
+          detectedAt: new Date(),
+          resolvedBy: null,
+          resolvedAt: null,
+        });
+      throw mediaManagementError(
+        'MEDIA_STORAGE_CLEANUP_FAILED',
+        '媒体对象清理失败，请重试取消'
+      );
+    }
+  }
+  return serializeMediaAssetForManagement(cancelled.asset);
 }
 
 async function findMediaReference(tx: any, assetId: string) {

@@ -253,6 +253,9 @@ export function validateAssignmentUploads(
 export const ASSIGNMENT_VIDEO_READY_POLL_INTERVAL_MS = 3_000;
 export const ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 60 * 60 * 1000;
 
+/** 用户主动取消处理中任务的稳定错误码（media-task-cancel-v1 §2.1）。 */
+export const MEDIA_JOB_CANCELLED = 'MEDIA_JOB_CANCELLED';
+
 function assignmentVideoStatusUrl(scope: UploadScope, assetId: string) {
   return `${mediaBaseUrl(scope)}/${assetId}/status`;
 }
@@ -285,6 +288,12 @@ export async function waitForAssignmentVideoReady(
     const status = result?.asset?.status;
     if (status === 'ready') return;
     if (status === 'failed') {
+      if (result.asset?.errorCode === MEDIA_JOB_CANCELLED) {
+        // 用户已主动取消：立即停止轮询，由调用方显示"已取消"。
+        throw Object.assign(new Error('视频处理已取消'), {
+          code: MEDIA_JOB_CANCELLED,
+        });
+      }
       throw new Error(
         result.asset?.errorMessage ||
           result.asset?.errorCode ||
@@ -296,6 +305,21 @@ export async function waitForAssignmentVideoReady(
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/**
+ * 作业端取消处理中任务：POST /api/me/assignments/{assignmentId}/media/{assetId}/cancel-processing。
+ * 仅取消 confirm 之后进入 processing 的视频；上传阶段仍走 sessionId cancel。
+ */
+export async function cancelAssignmentVideoProcessing(
+  scope: UploadScope,
+  assetId: string,
+  reason?: string
+): Promise<void> {
+  await apiPost(
+    `${mediaBaseUrl(scope)}/${encodeURIComponent(assetId)}/cancel-processing`,
+    { reason }
+  );
 }
 
 function mediaBaseUrl(scope: UploadScope) {
@@ -465,7 +489,10 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
             )
           );
         } catch (error) {
-          if (abort.signal.aborted) {
+          if (
+            abort.signal.aborted ||
+            (error as { code?: string })?.code === MEDIA_JOB_CANCELLED
+          ) {
             setUploads((current) =>
               current.map((item) =>
                 item.localId === localId
@@ -506,6 +533,27 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
     [uploads]
   );
 
+  /** 取消 confirm 后处理中的视频：调作业端接口并停止本地轮询。 */
+  const cancelProcessing = useCallback(
+    async (localId: string) => {
+      const item = uploads.find((entry) => entry.localId === localId);
+      if (!item || item.status !== 'processing' || !item.assetId) {
+        throw new Error('当前项不处于处理中状态');
+      }
+      const activeScope = scope;
+      if (!activeScope) {
+        throw new Error('媒体上传需要有效的作业上下文，请先创建草稿');
+      }
+      await cancelAssignmentVideoProcessing(
+        activeScope,
+        item.assetId,
+        '用户取消'
+      );
+      item.abort?.abort();
+    },
+    [uploads, scope]
+  );
+
   const retryUpload = useCallback(
     async (localId: string) => {
       const item = uploads.find((entry) => entry.localId === localId);
@@ -539,6 +587,7 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
     addFiles,
     removeUpload,
     retryUpload,
+    cancelProcessing,
     readyAssetIds,
     hasPendingUploads,
   };

@@ -153,3 +153,70 @@ test('editor waits for ready after confirm and renders click-to-download', async
     /onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*download\(\);/
   );
 });
+
+test('waitForAssignmentVideoReady stops immediately on MEDIA_JOB_CANCELLED', async () => {
+  const { waitForAssignmentVideoReady, MEDIA_JOB_CANCELLED } =
+    await import('../../src/components/editor/media-upload.ts');
+  let calls = 0;
+  await assert.rejects(
+    withFetchMock(
+      async () => {
+        calls += 1;
+        return {
+          asset: {
+            id: 'a1',
+            status: 'failed',
+            errorCode: MEDIA_JOB_CANCELLED,
+            errorMessage: '管理员取消',
+          },
+        };
+      },
+      () =>
+        waitForAssignmentVideoReady(SCOPE, 'a1', {
+          intervalMs: 1,
+          timeoutMs: 5000,
+        })
+    ),
+    (error) =>
+      error instanceof Error &&
+      error.message === '视频处理已取消' &&
+      error.code === MEDIA_JOB_CANCELLED
+  );
+  assert.equal(calls, 1, 'polling must stop immediately after cancellation');
+});
+
+test('cancelAssignmentVideoProcessing posts to the learner cancel-processing route', async () => {
+  const { cancelAssignmentVideoProcessing } =
+    await import('../../src/components/editor/media-upload.ts');
+  let calledUrl = null;
+  let calledBody = null;
+  await withFetchMock(
+    async (url, init) => {
+      calledUrl = url;
+      calledBody = init?.body ? JSON.parse(String(init.body)) : null;
+      return {
+        asset: { id: 'a1', status: 'failed', errorCode: 'MEDIA_JOB_CANCELLED' },
+      };
+    },
+    () => cancelAssignmentVideoProcessing(SCOPE, 'a1', '用户取消')
+  );
+  assert.equal(
+    calledUrl,
+    '/api/me/assignments/assignment-1/media/a1/cancel-processing'
+  );
+  assert.deepEqual(calledBody, { reason: '用户取消' });
+});
+
+test('editor exposes cancelProcessing for processing video items', async () => {
+  const { useAssignmentMediaUpload, MEDIA_JOB_CANCELLED } =
+    await import('../../src/components/editor/media-upload.ts');
+  const source = await read('src/components/editor/media-upload.ts');
+  assert.equal(MEDIA_JOB_CANCELLED, 'MEDIA_JOB_CANCELLED');
+  assert.match(source, /cancelProcessing/);
+  assert.match(source, /item\.status !== 'processing' \|\| !item\.assetId/);
+  assert.match(
+    source,
+    /error as \{ code\?: string \}\)\?\.code === MEDIA_JOB_CANCELLED/
+  );
+  assert.ok(typeof useAssignmentMediaUpload === 'function');
+});
