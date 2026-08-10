@@ -7,11 +7,10 @@ import * as mediaPolicy from '../../src/modules/media/policy.ts';
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
 
-test('upload lease policy keeps video separate and groups image with attachments', () => {
-  assert.deepEqual(
-    [...mediaPolicy.MEDIA_UPLOAD_KINDS],
-    ['image', 'video', 'attachment']
-  );
+test('upload lease policy keeps video separate and groups image uploads', () => {
+  // media-upload-limits-v2: the legacy attachment upload kind is gone; only
+  // image and video remain on the upload pipeline.
+  assert.deepEqual([...mediaPolicy.MEDIA_UPLOAD_KINDS], ['image', 'video']);
   assert.deepEqual(
     [...mediaPolicy.MEDIA_UPLOAD_REQUEST_STATUSES],
     ['processing', 'succeeded', 'failed']
@@ -20,7 +19,6 @@ test('upload lease policy keeps video separate and groups image with attachments
   assert.equal(mediaPolicy.MEDIA_UPLOAD_SLOT_LIMITS.nonVideo, 4);
   assert.equal(mediaPolicy.getMediaUploadSlotGroup('video'), 'video');
   assert.equal(mediaPolicy.getMediaUploadSlotGroup('image'), 'nonVideo');
-  assert.equal(mediaPolicy.getMediaUploadSlotGroup('attachment'), 'nonVideo');
   assert.equal(
     mediaPolicy.MEDIA_UPLOAD_IDEMPOTENCY_TTL_MS,
     24 * 60 * 60 * 1000

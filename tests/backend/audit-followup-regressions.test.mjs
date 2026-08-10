@@ -37,7 +37,7 @@ test('ordinary-user images are capped while streaming and have user quotas', asy
   assert.match(route, /parseUserImageUpload/);
   assert.doesNotMatch(route, /parseAdminMediaUpload/);
   assert.match(service, /export async function parseUserImageUpload/);
-  assert.match(service, /maxFileBytes:\s*10 \* 1024 \* 1024/);
+  assert.match(service, /maxFileBytes:\s*50 \* 1024 \* 1024/);
   assert.match(service, /endpointScope:.*'me-images'/s);
   assert.match(requests, /IMAGE_RATE_LIMITED/);
   assert.match(requests, /endpointScope, 'me-images'/);

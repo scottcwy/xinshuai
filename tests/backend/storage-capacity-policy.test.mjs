@@ -57,6 +57,12 @@ test('capacity policy rejects negative or fractional byte counts', () => {
   );
 });
 
+test('capacity budget is 500 GB total with 400 GB business and 100 GB backup reserve', () => {
+  assert.equal(CAPACITY_LIMITS.totalBudgetBytes, 500 * 1024 ** 3);
+  assert.equal(CAPACITY_LIMITS.businessBudgetBytes, 400 * 1024 ** 3);
+  assert.equal(CAPACITY_LIMITS.backupReserveBytes, 100 * 1024 ** 3);
+});
+
 test('capacity snapshot collection remains internal operations tooling', async () => {
   const media = await fs.readFile(
     path.join(root, 'docs/backend/MEDIA.md'),

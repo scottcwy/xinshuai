@@ -94,6 +94,7 @@ test('assignment media quota counts unbound assets only; binding releases slots 
 
   const assetIds = [];
   let againAssetId = null;
+  let sixthAssetId = null;
   let orphanId = null;
   let legacyOrphanId = null;
   try {
@@ -111,19 +112,18 @@ test('assignment media quota counts unbound assets only; binding releases slots 
     }
     assert.equal(new Set(assetIds).size, 5);
 
-    // 6th unbound upload is rejected (frozen non-video limit is 5).
-    await assert.rejects(
-      async () =>
-        createAssignmentNonVideoUpload({
-          actorId: teacherAId,
-          assignmentId: assignmentAId,
-          parsed: await makeParsed(),
-          clamav,
-          objectStore,
-          now,
-        }),
-      (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
-    );
+    // media-upload-limits-v2: no per-kind cap — the 6th unbound upload
+    // succeeds (the combined 100-item / 1 GB quota still applies).
+    const sixth = await createAssignmentNonVideoUpload({
+      actorId: teacherAId,
+      assignmentId: assignmentAId,
+      parsed: await makeParsed(),
+      clamav,
+      objectStore,
+      now,
+    });
+    assert.ok(sixth.asset.id);
+    sixthAssetId = sixth.asset.id;
 
     // Bind the 5 assets by saving a new version through the real service.
     const doc = {
@@ -384,6 +384,7 @@ test('assignment media quota counts unbound assets only; binding releases slots 
     // media-edge-worker-crash 等测试的清理钩子删除 media_asset 失败。
     const cleanupAssetIds = [...assetIds];
     if (againAssetId) cleanupAssetIds.push(againAssetId);
+    if (sixthAssetId) cleanupAssetIds.push(sixthAssetId);
     if (orphanId) cleanupAssetIds.push(orphanId);
     if (legacyOrphanId) cleanupAssetIds.push(legacyOrphanId);
     if (cleanupAssetIds.length) {

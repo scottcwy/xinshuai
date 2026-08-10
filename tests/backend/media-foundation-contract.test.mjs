@@ -252,6 +252,15 @@ test('upload validation enforces size, real MIME, ClamAV, and FFprobe boundaries
     () => assertUploadSize('image', MEDIA_UPLOAD_LIMITS.image + 1),
     (error) => error.code === 'MEDIA_SIZE_LIMIT'
   );
+  // media-upload-limits-v2: admin videos may reach 5 GB; anything above is
+  // rejected before the business layer sees it.
+  assert.doesNotThrow(() =>
+    assertUploadSize('video', MEDIA_UPLOAD_LIMITS.video)
+  );
+  assert.throws(
+    () => assertUploadSize('video', MEDIA_UPLOAD_LIMITS.video + 1),
+    (error) => error.code === 'MEDIA_SIZE_LIMIT'
+  );
 
   const pngHeader = Uint8Array.from([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -325,6 +334,12 @@ test('media MIME validation strips parameters and keeps image/video kinds separa
       ),
     (error) => error.code === 'ASSIGNMENT_MEDIA_INVALID'
   );
+});
+
+test('admin media streaming buffer is 6 GB so 5 GB videos reach business validation', async () => {
+  const service = await read('src/modules/media/upload-service.ts');
+  assert.match(service, /parseAdminMediaUpload/);
+  assert.match(service, /maxFileBytes:\s*6 \* 1024 \* 1024 \* 1024/);
 });
 
 test('streaming temporary files clean up on size failure and success', async () => {
