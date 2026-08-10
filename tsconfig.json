@@ -18,5 +18,13 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules", ".output", ".nitro", ".tanstack", "tmp"]
+  "exclude": [
+    "node_modules",
+    ".output",
+    ".nitro",
+    ".tanstack",
+    "tmp",
+    "data",
+    ".worktrees"
+  ]
 }

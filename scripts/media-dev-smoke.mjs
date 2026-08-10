@@ -385,6 +385,7 @@ async function main() {
 
     // Run the smoke suite inside the worker image (has ffmpeg/ffprobe + tsx).
     const testEnvFile = writeEnvFile([
+      ...Object.entries(loadEnvFile(ENV_LOCAL)),
       ['DATABASE_URL', DB_URL],
       ['DATABASE_PROVIDER', 'postgres'],
       ['DB_SINGLETON_ENABLED', 'true'],
@@ -404,7 +405,6 @@ async function main() {
             ['MEDIA_E2E_TRANSCODE_VIDEO', '/opt/e2e/transcode-fixture.mp4'],
           ]
         : []),
-      ...Object.entries(loadEnvFile(ENV_LOCAL)),
     ]);
     const testArgs = [
       'run',
