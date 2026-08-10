@@ -78,7 +78,7 @@ export function PortfolioPageBlock() {
             aria-label="正在加载公开案例"
           >
             {[0, 1, 2, 3, 4, 5].map((index) => (
-              <li key={index} className={index === 0 ? 'is-wide' : undefined}>
+              <li key={index}>
                 <div className="staraigc-skeleton staraigc-skeleton-media" />
                 <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
                 <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-lg" />
@@ -160,22 +160,20 @@ function PortfolioDetailBlock({
         <ArrowLeft />
         返回案例列表
       </Link>
-      <MediaFrame
-        media={{
-          src: item.coverImage?.url,
-          alt: `${item.title}项目封面`,
-          kind: item.coverImage ? 'image' : 'placeholder',
-          width: 1600,
-          height: 1000,
-        }}
-        className="staraigc-detail-cover"
-      />
       {item.hasVideo ? (
-        <section className="staraigc-subsection">
-          <h2>案例视频</h2>
-          <PortfolioVideo caseId={item.id} />
-        </section>
-      ) : null}
+        <PortfolioVideo caseId={item.id} />
+      ) : (
+        <MediaFrame
+          media={{
+            src: item.coverImage?.url,
+            alt: `${item.title}项目封面`,
+            kind: item.coverImage ? 'image' : 'placeholder',
+            width: 1600,
+            height: 1000,
+          }}
+          className="staraigc-detail-cover"
+        />
+      )}
       <dl className="staraigc-meta">
         {[
           ['客户', item.client],

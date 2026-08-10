@@ -1,10 +1,11 @@
-import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 
 import { Link } from '@/core/i18n/navigation';
 import type { PublicPortfolioCase } from '@/lib/staraigc-public-content';
 
 import { MediaFrame } from './media-frame';
+import { Pagination } from './pagination';
 
 export function PortfolioList({
   items,
@@ -20,7 +21,6 @@ export function PortfolioList({
   onPageChange: (page: number) => void;
 }) {
   const reduceMotion = useReducedMotion();
-  const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
 
   return (
     <>
@@ -39,8 +39,8 @@ export function PortfolioList({
         }}
         aria-live="polite"
       >
-        {items.map((item, index) => (
-          <li key={item.id} className={index === 0 ? 'is-wide' : ''}>
+        {items.map((item) => (
+          <li key={item.id}>
             <Link href={`/portfolio/${item.id}`}>
               <MediaFrame
                 media={{
@@ -59,35 +59,12 @@ export function PortfolioList({
         ))}
       </motion.ul>
 
-      <nav className="staraigc-pagination" aria-label="案例翻页">
-        <button
-          type="button"
-          aria-label="上一页"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        {pages.map((pageNumber) => (
-          <button
-            key={pageNumber}
-            type="button"
-            aria-label={`第 ${pageNumber} 页`}
-            aria-current={pageNumber === page ? 'page' : undefined}
-            onClick={() => onPageChange(pageNumber)}
-          >
-            {pageNumber}
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-label="下一页"
-          disabled={page >= pageCount}
-          onClick={() => onPageChange(page + 1)}
-        >
-          <ChevronRight aria-hidden="true" />
-        </button>
-      </nav>
+      <Pagination
+        page={page}
+        pageCount={pageCount}
+        ariaLabel="案例翻页"
+        onPageChange={onPageChange}
+      />
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, LoaderCircle } from 'lucide-react';
+import { AlertTriangle, LoaderCircle, Play } from 'lucide-react';
 
 import { ApiError, apiPost } from '@/lib/api-client';
 import type { PublicPortfolioPlayback } from '@/lib/staraigc-public-content';
@@ -11,6 +11,20 @@ export function PortfolioVideo({ caseId }: { caseId: string }) {
   const [manifestUrl, setManifestUrl] = useState<string | null>(null);
   const [state, setState] = useState<PlaybackState>('authorizing');
   const [message, setMessage] = useState('');
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const handlePlay = () => setPlaying(true);
+    const handlePause = () => setPlaying(false);
+    video.addEventListener('play', handlePlay);
+    video.addEventListener('pause', handlePause);
+    return () => {
+      video.removeEventListener('play', handlePlay);
+      video.removeEventListener('pause', handlePause);
+    };
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -91,6 +105,12 @@ export function PortfolioVideo({ caseId }: { caseId: string }) {
     };
   }, [manifestUrl]);
 
+  const handlePlayClick = () => {
+    void videoRef.current?.play().catch(() => {
+      // Keep the overlay when playback is blocked; native controls remain usable.
+    });
+  };
+
   return (
     <div className="staraigc-detail-video">
       <div className="relative aspect-video">
@@ -102,6 +122,18 @@ export function PortfolioVideo({ caseId }: { caseId: string }) {
           className="size-full bg-black object-contain"
           aria-label="案例视频播放器"
         />
+        {state === 'ready' && !playing ? (
+          <button
+            type="button"
+            className="staraigc-video-play"
+            aria-label="播放案例视频"
+            onClick={handlePlayClick}
+          >
+            <span>
+              <Play fill="currentColor" aria-hidden="true" />
+            </span>
+          </button>
+        ) : null}
         {state === 'authorizing' ? (
           <div
             role="status"

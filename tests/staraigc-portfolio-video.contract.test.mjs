@@ -6,11 +6,11 @@ const root = new URL('../', import.meta.url);
 
 const read = (path) => readFile(new URL(path, root), 'utf8');
 
-test('portfolio detail renders a video player when the case hasVideo', async () => {
+test('portfolio detail renders the video player in place of the cover when hasVideo', async () => {
   const page = await read('src/blocks/staraigc/portfolio-page.tsx');
   assert.match(page, /item\.hasVideo/);
   assert.match(page, /<PortfolioVideo caseId=\{item\.id\} \/>/);
-  assert.match(page, /案例视频/);
+  assert.doesNotMatch(page, /案例视频/);
 });
 
 test('public portfolio playback uses the frozen playback-token contract', async () => {
