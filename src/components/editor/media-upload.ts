@@ -52,6 +52,8 @@ export type UploadItem = {
   assetId?: string;
   message?: string;
   abort?: AbortController;
+  /** Scope used for this upload; learner scope only exposes cancel-processing. */
+  scope?: UploadScope;
 };
 
 type AssignmentUploadResponse = {
@@ -359,7 +361,8 @@ async function uploadVideo(
   scope: UploadScope,
   file: File,
   onProgress: (percent: number) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onProcessing?: (assetId: string) => void
 ): Promise<AssignmentUploadResult> {
   const base = mediaBaseUrl(scope);
   const authorization = assertAssignmentVideoAuthorization(
@@ -390,6 +393,8 @@ async function uploadVideo(
       file.type || 'video/mp4',
       authorization.assetId
     );
+    // confirm 后立即进入 processing（轮询期间可取消），而非等 ready 才更新。
+    onProcessing?.(confirmResult.assetId);
     await waitForAssignmentVideoReady(scope, confirmResult.assetId, { signal });
     return { assetId: confirmResult.assetId, status: 'ready' };
   } catch (error) {
@@ -444,7 +449,15 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
         const kind = file.type.startsWith('video/') ? 'video' : 'nonVideo';
         setUploads((current) => [
           ...current,
-          { localId, file, kind, status: 'uploading', progress: 0, abort },
+          {
+            localId,
+            file,
+            kind,
+            status: 'uploading',
+            progress: 0,
+            abort,
+            scope: activeScope,
+          },
         ]);
         try {
           const uploadResult: AssignmentUploadResult =
@@ -459,7 +472,16 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
                       )
                     );
                   },
-                  abort.signal
+                  abort.signal,
+                  (assetId) => {
+                    setUploads((current) =>
+                      current.map((item) =>
+                        item.localId === localId
+                          ? { ...item, status: 'processing', assetId }
+                          : item
+                      )
+                    );
+                  }
                 )
               : await uploadNonVideoResult(
                   activeScope,
@@ -540,18 +562,18 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
       if (!item || item.status !== 'processing' || !item.assetId) {
         throw new Error('当前项不处于处理中状态');
       }
-      const activeScope = scope;
-      if (!activeScope) {
-        throw new Error('媒体上传需要有效的作业上下文，请先创建草稿');
+      // media-task-cancel-v1 只定义 learner 端点；admin 作用域不提供取消按钮。
+      if (item.scope?.scope !== 'learner') {
+        throw new Error('当前作用域不支持取消处理');
       }
       await cancelAssignmentVideoProcessing(
-        activeScope,
+        item.scope,
         item.assetId,
         '用户取消'
       );
       item.abort?.abort();
     },
-    [uploads, scope]
+    [uploads]
   );
 
   const retryUpload = useCallback(

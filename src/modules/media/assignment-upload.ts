@@ -22,7 +22,6 @@ import {
   mediaJob,
   mediaUploadSession,
   submissionAttachment,
-  systemAlert,
 } from '@/config/db/schema';
 import {
   assertMediaAssetMimeAllowed,
@@ -44,6 +43,7 @@ import { assignmentMediaObjectKey } from './keys';
 import {
   cancelProcessingMediaAssetInTransaction,
   deleteMediaAssetStorage,
+  reportMediaStorageCleanupFailure,
 } from './management-service';
 import { parseMultipartUpload, type MultipartUpload } from './multipart';
 import { MEDIA_JOB_CANCELLED } from './policy';
@@ -721,7 +721,7 @@ export async function cancelAssignmentMediaProcessing(input: {
   if (!input.assignmentId.trim() || !input.assetId.trim()) {
     throw assignmentMediaError('VALIDATION_ERROR', '取消参数无效');
   }
-  const cancelled = await db().transaction(async (tx: any) => {
+  const { asset } = await db().transaction(async (tx: any) => {
     const [asset] = await tx
       .select()
       .from(mediaAsset)
@@ -745,36 +745,22 @@ export async function cancelAssignmentMediaProcessing(input: {
       now: input.now,
     });
   });
-  if (cancelled.cancelled) {
-    try {
-      await deleteMediaAssetStorage(cancelled.asset);
-    } catch (error) {
-      const detail =
-        error instanceof Error ? error.message : '媒体对象存储清理失败';
-      await db()
-        .insert(systemAlert)
-        .values({
-          id: getUuid(),
-          type: 'media_failure',
-          severity: 'critical',
-          status: 'open',
-          message: `媒体资产 ${cancelled.asset.id} 取消后对象清理失败：${detail}`,
-          detectedAt: new Date(),
-          resolvedBy: null,
-          resolvedAt: null,
-        });
-      throw assignmentMediaError(
-        'MEDIA_STORAGE_CLEANUP_FAILED',
-        '媒体对象清理失败，请重试取消'
-      );
-    }
+  // 幂等重复取消同样执行对象清理（与删除资产同语义，删除本身幂等）。
+  try {
+    await deleteMediaAssetStorage(asset);
+  } catch (error) {
+    await reportMediaStorageCleanupFailure(asset.id, error);
+    throw assignmentMediaError(
+      'MEDIA_STORAGE_CLEANUP_FAILED',
+      '媒体对象清理失败，请重试取消'
+    );
   }
   return {
     asset: {
-      id: cancelled.asset.id,
-      status: cancelled.asset.status,
-      errorCode: cancelled.asset.errorCode,
-      errorMessage: cancelled.asset.errorMessage,
+      id: asset.id,
+      status: asset.status,
+      errorCode: asset.errorCode,
+      errorMessage: asset.errorMessage,
     },
   };
 }

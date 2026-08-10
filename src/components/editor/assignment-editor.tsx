@@ -1298,17 +1298,23 @@ function UploadRow({
       {item.status === 'processing' ? (
         <>
           <span className="text-muted-foreground">处理中</span>
-          <button
-            type="button"
-            aria-label="取消处理"
-            onClick={onCancelProcessing}
-            className="text-muted-foreground hover:text-destructive"
-          >
-            取消
-          </button>
+          {item.scope?.scope === 'learner' && (
+            <button
+              type="button"
+              aria-label="取消处理"
+              onClick={onCancelProcessing}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              取消
+            </button>
+          )}
         </>
       ) : item.status === 'ready' ? (
         <span className="text-emerald-600">就绪</span>
+      ) : item.status === 'cancelled' ? (
+        <span className="text-muted-foreground max-w-40 truncate">
+          {item.message || '已取消'}
+        </span>
       ) : item.status === 'error' ? (
         <>
           <span className="text-destructive max-w-40 truncate">

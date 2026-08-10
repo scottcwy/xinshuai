@@ -69,33 +69,49 @@ test('cancel is idempotent for failed+MEDIA_JOB_CANCELLED and conflicts otherwis
     service.indexOf(
       'export async function cancelProcessingMediaAssetInTransaction'
     ),
-    service.indexOf('export async function cancelMediaAssetProcessing')
+    service.indexOf('export async function reportMediaStorageCleanupFailure')
   );
 
-  // 幂等：failed + MEDIA_JOB_CANCELLED 直接返回成功（cancelled=false）
+  // 幂等：failed + MEDIA_JOB_CANCELLED 不再写审计，但仍返回资产供对象清理补偿
   assert.match(
     cancelTx,
     /input\.asset\.status === 'failed' &&\s*input\.asset\.errorCode === MEDIA_JOB_CANCELLED/
   );
-  assert.match(cancelTx, /cancelled: false/);
+  assert.match(cancelTx, /return \{ asset: input\.asset \}/);
   // 其他终态（如 ready）返回 MEDIA_STATE_CONFLICT
   assert.match(cancelTx, /input\.asset\.status !== 'processing'/);
   assert.match(cancelTx, /MEDIA_STATE_CONFLICT/);
 });
 
-test('cancel is atomic and object cleanup falls back to systemAlert compensation', async () => {
+test('cancel runs storage cleanup on every call, including idempotent retries', async () => {
   const service = await read('src/modules/media/management-service.ts');
   const adminCancel = service.slice(
     service.indexOf('export async function cancelMediaAssetProcessing'),
     service.indexOf('async function findMediaReference')
   );
+  const learnerCancel = await read('src/modules/media/assignment-upload.ts');
+  const learnerSlice = learnerCancel.slice(
+    learnerCancel.indexOf(
+      'export async function cancelAssignmentMediaProcessing'
+    ),
+    learnerCancel.indexOf('async function isAssetReferenced')
+  );
+
+  // 事务后无条件调用 deleteMediaAssetStorage（无 cancelled 门控），幂等重试也能补偿
   assert.match(adminCancel, /\.for\('update'\)/);
+  assert.match(adminCancel, /deleteMediaAssetStorage\(asset, cleanupStore\)/);
+  assert.doesNotMatch(adminCancel, /cancelled\.cancelled/);
   assert.match(
     adminCancel,
-    /deleteMediaAssetStorage\(cancelled\.asset, cleanupStore\)/
+    /reportMediaStorageCleanupFailure\(asset\.id, error\)/
   );
-  assert.match(adminCancel, /insert\(systemAlert\)/);
   assert.match(adminCancel, /MEDIA_STORAGE_CLEANUP_FAILED/);
+  assert.match(learnerSlice, /deleteMediaAssetStorage\(asset\)/);
+  assert.doesNotMatch(learnerSlice, /cancelled\.cancelled/);
+  assert.match(
+    learnerSlice,
+    /reportMediaStorageCleanupFailure\(asset\.id, error\)/
+  );
 });
 
 test('learner cancel only allows the owner user', async () => {
@@ -106,8 +122,7 @@ test('learner cancel only allows the owner user', async () => {
   );
   assert.match(learnerCancel, /ownerUserId !== input\.actorId/);
   assert.match(learnerCancel, /NOT_FOUND/);
-  assert.match(learnerCancel, /deleteMediaAssetStorage\(cancelled\.asset\)/);
-  assert.match(learnerCancel, /insert\(systemAlert\)/);
+  assert.match(learnerCancel, /deleteMediaAssetStorage\(asset\)/);
 });
 
 test('in-flight worker aborts within one lease heartbeat when the lease is revoked', async () => {

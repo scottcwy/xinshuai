@@ -207,16 +207,31 @@ test('cancelAssignmentVideoProcessing posts to the learner cancel-processing rou
   assert.deepEqual(calledBody, { reason: '用户取消' });
 });
 
-test('editor exposes cancelProcessing for processing video items', async () => {
-  const { useAssignmentMediaUpload, MEDIA_JOB_CANCELLED } =
+test('editor marks video processing right after confirm so cancel stays reachable', async () => {
+  const { MEDIA_JOB_CANCELLED } =
     await import('../../src/components/editor/media-upload.ts');
   const source = await read('src/components/editor/media-upload.ts');
   assert.equal(MEDIA_JOB_CANCELLED, 'MEDIA_JOB_CANCELLED');
-  assert.match(source, /cancelProcessing/);
-  assert.match(source, /item\.status !== 'processing' \|\| !item\.assetId/);
+
+  // confirm 成功后、轮询开始前通过 onProcessing 回调置 processing + assetId
+  assert.match(source, /onProcessing\?: \(assetId: string\) => void/);
+  assert.match(source, /onProcessing\?\.\(confirmResult\.assetId\)/);
+  assert.match(source, /status: 'processing', assetId/);
+  // 轮询取消（MEDIA_JOB_CANCELLED）置 cancelled + 已取消
   assert.match(
     source,
     /error as \{ code\?: string \}\)\?\.code === MEDIA_JOB_CANCELLED/
   );
-  assert.ok(typeof useAssignmentMediaUpload === 'function');
+  assert.match(source, /status: 'cancelled', message: '已取消'/);
+
+  // learner 作用域才允许取消（admin 作用域无 cancel-processing 路由）
+  assert.match(source, /item\.scope\?\.scope !== 'learner'/);
+  assert.match(source, /item\.status !== 'processing' \|\| !item\.assetId/);
+});
+
+test('UploadRow renders the cancelled label and hides cancel outside learner scope', async () => {
+  const editor = await read('src/components/editor/assignment-editor.tsx');
+  assert.match(editor, /item\.status === 'cancelled'/);
+  assert.match(editor, /item\.message \|\| '已取消'/);
+  assert.match(editor, /item\.scope\?\.scope === 'learner' &&/);
 });
