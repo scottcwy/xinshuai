@@ -1,0 +1,1 @@
+ALTER TABLE "media_job" ADD COLUMN "next_attempt_at" timestamp;

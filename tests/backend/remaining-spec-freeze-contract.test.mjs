@@ -20,7 +20,7 @@ test('remaining backend slices stay frozen without claiming implementation', asy
   assert.match(api, /image\/video 流程/);
   assert.match(
     api,
-    /管理媒体上传（image\/video）和附件上传已实现，状态：`FROZEN \/ IMPLEMENTED`/
+    /管理媒体上传（image\/video）已实现，状态：`FROZEN \/ IMPLEMENTED`/
   );
   assert.match(
     api,

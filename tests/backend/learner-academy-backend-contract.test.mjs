@@ -70,12 +70,12 @@ test('submission media uses the shared assignment limits instead of a legacy 200
           { assetId: 'asset-2', nodeType: 'assetFile' },
         ],
         [
-          { id: 'asset-1', kind: 'attachment', sizeBytes: 30 * MB },
-          { id: 'asset-2', kind: 'attachment', sizeBytes: 20 * MB + 1 },
+          { id: 'asset-1', kind: 'attachment', sizeBytes: 600 * MB },
+          { id: 'asset-2', kind: 'attachment', sizeBytes: 600 * MB },
         ]
       ),
     (error) =>
-      error?.code === 'ASSIGNMENT_MEDIA_LIMIT' && /50 MB/.test(error.message)
+      error?.code === 'ASSIGNMENT_MEDIA_LIMIT' && /1 GB/.test(error.message)
   );
 });
 

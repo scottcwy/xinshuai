@@ -702,7 +702,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - 正文为受限 Tiptap JSON（`contentDoc`）：节点白名单 `doc/paragraph/heading/text/bulletList/orderedList/listItem/blockquote/codeBlock/hardBreak/table/tableRow/tableHeader/tableCell/assetImage/assetVideo/assetFile`，标记白名单 `bold/italic/strike/code/link`（link 仅 https）；序列化后最长 100000 字符、嵌套至多 20 层；作业名最长 200 字符。非法文档返回 `400 ASSIGNMENT_CONTENT_INVALID`。表格单元格只允许 `colspan/rowspan/colwidth/align` 白名单属性；资产节点只保存 `assetId` 与展示属性（alt/caption/align/width/label/displayMode），禁止 URL、对象 Key、Bucket 或 Base64。
 - 版本不可变：`POST` 创建作业和版本 1；`PATCH` 不改历史版本，而是复制出新草稿版本，必须携带 `expectedCurrentVersionId` 乐观锁，不匹配返回 `409 ASSIGNMENT_VERSION_CONFLICT`。
 - `POST …/publish` 将 `published_version_id` 指向当前版本（可带 `expectedCurrentVersionId`）；`POST …/versions/:versionId/restore` 把历史版本复制为新的当前草稿版本，不回写旧行。
-- 媒体必须出现在正文具体位置；保存时服务端遍历规范化后的 `contentDoc`，按首次出现顺序提取并去重 `assetId`，同一资产使用不同节点类型时拒绝（客户端附件列表不是安全真源）。每版本/每次提交：视频最多 5 个、单个 ≤500 MB、合计 ≤500 MB（仅 MP4/WebM）；图片、PDF、普通附件合计最多 5 个、总计 ≤50 MB、单文件 ≤50 MB（仅 JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV）。保存新版本时，用户所有的媒体必须来自当前作业、当前用户、未过期的 completed assignment 上传会话；已绑定媒体只可在同一作业的后续版本、发布和恢复中复用。保存、发布与提交前必须确认每个资产存在、`ready`、类型匹配且可被当前业务主体引用。
+- 媒体必须出现在正文具体位置；保存时服务端遍历规范化后的 `contentDoc`，按首次出现顺序提取并去重 `assetId`，同一资产使用不同节点类型时拒绝（客户端附件列表不是安全真源）。每版本/每次提交：媒体（图片 + 视频 + 附件）合计最多 100 个、合计 ≤1 GB，不设单文件大小上限（仅 MP4/WebM；JPEG/PNG/GIF/WebP/PDF/DOCX/XLSX/PPTX/TXT/CSV）。保存新版本时，用户所有的媒体必须来自当前作业、当前用户、未过期的 completed assignment 上传会话；已绑定媒体只可在同一作业的后续版本、发布和恢复中复用。保存、发布与提交前必须确认每个资产存在、`ready`、类型匹配且可被当前业务主体引用。
 - 调度字段 `availableFrom / dueAt / maxAttempts` 存于 assignment 行；`availableFrom` 不得晚于 `dueAt`。
 - 小节绑定为课程内 M:N：`GET /api/admin/lessons/:lessonId/assignments` 返回 `{ assignmentIds, updatedAt }`，`PUT` 以整体替换语义写入并必须携带 `expectedUpdatedAt`；版本冲突返回 `409 VERSION_CONFLICT`，只接受同课程作业。
 - 创建、修改、发布、恢复、删除和绑定变更均写审计。
@@ -734,7 +734,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - `expectedAssignmentVersionId` 为必填字符串，必须等于当前课程发布快照绑定的作业版本；版本变化返回 `409 ASSIGNMENT_VERSION_CHANGED`，客户端必须保留正文和已完成上传并刷新后重试。
 - `courseVersionId` 和 `lessonId` 可选，但页面内提交必须原样透传读取时的版本与小节上下文；字段一旦出现必须为非空字符串。历史课程版本可读但不能创建新提交，返回 `409 COURSE_VERSION_CHANGED`。
 - 服务端从 `contentDoc` 提取媒体引用（客户端不传附件列表），只能引用当前用户拥有、私有业务 Bucket、状态 `ready` 且 Key 位于 `assignment-media/{userId}/` 的资产；对应上传会话必须属于当前作业、状态为 `completed` 且未过期。遗留 `attachments/{userId}/` 资产不具备作业 scope，不能绑定提交。不存在、已删除、非本人、未 ready、跨作业、已过期或已绑定的资产统一返回 `400 SUBMISSION_ATTACHMENT_INVALID`。旧版请求体携带非空 `attachmentAssetIds` 会显式返回 `400 SUBMISSION_ATTACHMENT_INVALID`，不会静默丢弃。
-- 视频与图片/附件数量、单个与合计大小限制与作业版本相同（视频 5/500 MB/500 MB；非视频 5/50 MB/50 MB）。同一资产使用不同节点类型时拒绝；同类型重复节点按首次出现去重。业务限制、资产 pending 认领、`submission` 和 `submission_attachment` 写入处于同一数据库事务；认领失败时提交整体回滚，不复制或移动对象。
+- 媒体数量与合计大小限制与作业版本相同（合计最多 100 个 / 合计 ≤1 GB，无单文件上限）。同一资产使用不同节点类型时拒绝；同类型重复节点按首次出现去重。业务限制、资产 pending 认领、`submission` 和 `submission_attachment` 写入处于同一数据库事务；认领失败时提交整体回滚，不复制或移动对象。
 - 成功创建返回 HTTP `201` 和完整 `submission`，包含 `id, assignmentId, assignmentVersionId, userId, attemptNo, contentHtml, contentDoc, documentSchemaVersion, isLate, submittedAt, attachments`；附件包含 `id, assetId, originalName, sizeBytes, mimeType, kind, status, createdAt`（来自 `media_asset`，不靠扩展名猜测）。
 - 两个提交列表接口都使用 `{ items, total, page, pageSize }` 分页。免费课程和当前有有效资格的受限课程可读取本人列表；受限课程资格结束或撤销后，只有存在本人历史提交时才可读取历史提交、评分和反馈，没有本人历史提交时返回 `403 COURSE_ACCESS_REQUIRED`。无论资格状态如何，都不能新建提交。
 
@@ -793,7 +793,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 - 浏览器用腾讯 COS 官方 SDK 分片上传（建议 8 MB 分片、并发 3）；上传完成调用 `POST …/media/video/confirm` 或 `POST /api/admin/media-assets/video/confirm`（`{ sessionId }`），服务端只使用数据库中的 `sourceKey` 执行 HEAD，核对存在、大小与 Content-Type，成功后写 `session=completed`、`asset=processing`、唯一 `media_job=pending`。confirm 重放返回同一资产和任务，不重复创建 job；资产只有 Worker 完成安全扫描及必要处理后才能变为 `ready`。HEAD、大小或 MIME 不匹配时会话置为 `failed`，资产置为 `failed` 并软删除。失败或取消调用对应 `POST …/media/video/cancel`（`{ sessionId, reason? }`），更新会话、软删除预留资产并尽力删除 COS 源对象；删除失败由清理任务重试。授权、确认、取消都写审计，审计不含文件内容、Key 以外的临时凭据或临时 URL。
 - 生产授权还必须通过五个 `COS_*`、完整 `R2_PRIVATE_*`、Bucket/Region/endpoint 一致性校验：`COS_BUCKET == R2_PRIVATE_BUCKET`、`COS_REGION == R2_PRIVATE_REGION`，且 `R2_PRIVATE_ENDPOINT` 的 COS 地域匹配；`COS_STS_ENDPOINT` 缺失、非腾讯 STS 或地域不匹配时 fail closed，返回 `503 COS_STS_UNAVAILABLE`，不创建资产或会话。
 - 作业视频 confirm 创建 `video-scan` pending job，管理后台视频 confirm 创建 `transcode` pending job；两者都保持 `asset=processing`，只有 Worker 完成安全扫描和必要处理后才可进入 `ready`。
-- 同一作业作用域上传额度：视频与图片/附件各最多 5 个在途/已完成会话；最终数量与大小在保存/提交时从正文引用再次校验。
+- 同一作业作用域上传额度：在途/已完成会话合计最多 100 个、合计 ≤1 GB；最终数量与大小在保存/提交时从正文引用再次校验。
 
 媒体读取：`POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/access`（`assignments.read` + 课程对象权限）与 `POST /api/me/assignments/:assignmentId/media/:assetId/access`（学员本人资格 + 发布版本/本人提交引用）返回 `{ url, disposition, expiresAt, mimeType, kind }`，签名 URL 默认 10 分钟、可请求 `{ disposition: "download" }`；不写入数据库、日志或正文。批改页与学员提交页的内嵌播放使用原生 `<video controls playsInline preload="metadata">` + 短期 inline URL；播放失败保留下载兜底，不接入转码。
 
@@ -826,14 +826,13 @@ pending --cancel---> cancelled
 
 Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IMPLEMENTED`。
 
-管理媒体上传（image/video）和附件上传已实现，状态：`FROZEN / IMPLEMENTED`。
+管理媒体上传（image/video）已实现，状态：`FROZEN / IMPLEMENTED`。
 客户端必须使用下列正式上传 API；不提供通用兼容上传端点。
 
 已实现接口状态：`FROZEN / IMPLEMENTED`。
 
 - `POST /api/admin/media-assets`（image/video 流程）
 - `POST /api/me/images`
-- `POST /api/me/attachments`
 
 以下管理媒体查询、修改、删除和任务接口实现状态：`FROZEN / IMPLEMENTED`。
 
@@ -855,8 +854,8 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 `POST /api/admin/media-assets` 需要 `media.write`、同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data`，字段固定为 `file, kind, title`。`kind` 只允许 `image/video`，`title` trim 后为 `1..200` 字符并拒绝控制字符和 HTML 标签；客户端不得提交 Bucket、对象 Key、状态、创建者或 MIME 探测结果。
 
-- `image` 只允许 JPEG、PNG、GIF、WebP，最大 10 MB，服务端固定写入 `public-assets`。扫描和 R2 写入成功后同步成为 `ready`，返回 HTTP `201`。
-- `video` 只允许 MP4 或 WebM，最大 4 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。每次 Worker 尝试写入包含 `jobId + attempt` 的独立 HLS generation；只有 GET 远端 manifest 并确认源对象、manifest 和其引用的全部分片后才转为 `ready`。
+- `image` 只允许 JPEG、PNG、GIF、WebP，最大 50 MB，服务端固定写入 `public-assets`。扫描和 R2 写入成功后同步成为 `ready`，返回 HTTP `201`。
+- `video` 只允许 MP4 或 WebM，最大 5 GB，必须有有效 `Content-Length`，服务端固定写入 `private-business`。完成临时落盘、真实 MIME、ClamAV、FFprobe 和源文件 R2 写入后，在一个数据库事务中创建 `media_asset(processing)` 与 `media_job(pending)`，返回 HTTP `202`；请求不等待 FFmpeg。每次 Worker 尝试写入包含 `jobId + attempt` 的独立 HLS generation；只有 GET 远端 manifest 并确认源对象、manifest 和其引用的全部分片后才转为 `ready`。
 - 管理媒体新视频必须使用上方 `/api/admin/media-assets/video/*` JSON 直传接口；旧 `POST /api/admin/media-assets` multipart 视频入口仅作为迁移期兼容面，不能作为新客户端路径，稳定后按发布计划禁用。新直传路径不解析视频 multipart body。
 - 所有文件流式写入临时文件并同步计算 SHA-256，禁止完整读入内存。ClamAV 不可用或超时统一 fail closed，不上传 R2、不创建可用资产。
 - V1 全局最多同时接收 1 个视频上传，图片和附件合计最多 4 个；槽位使用 PostgreSQL 带过期时间的租约。超限返回 `429 MEDIA_UPLOAD_BUSY` 和 `Retry-After`。
@@ -903,7 +902,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ### 已登录用户公开图片
 
-`POST /api/me/images` 用于头像、工单内联图片等需要稳定公开 URL 的已登录用户场景。要求 active Cookie Session、同源 Origin 和 `Idempotency-Key`，`multipart/form-data` 字段固定为 `file, kind=image, title`。该路径与管理图片共用流式临时落盘、文件签名 MIME 检测、10 MB 限制、ClamAV fail-closed、上传槽位和幂等管线；只允许 JPEG、PNG、GIF 和 WebP，明确禁止 SVG。返回结构与管理图片响应一致，`job=null`，不暴露对象 Key。
+`POST /api/me/images` 用于头像、工单内联图片等需要稳定公开 URL 的已登录用户场景。要求 active Cookie Session、同源 Origin 和 `Idempotency-Key`，`multipart/form-data` 字段固定为 `file, kind=image, title`。该路径与管理图片共用流式临时落盘、文件签名 MIME 检测、50 MB 限制、ClamAV fail-closed、上传槽位和幂等管线；只允许 JPEG、PNG、GIF 和 WebP，明确禁止 SVG。返回结构与管理图片响应一致，`job=null`，不暴露对象 Key。
 
 ### 媒体查询、修改、删除和任务
 
@@ -924,21 +923,6 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - 当前发布版本附件：免费课程用户，或持有有效 restricted 课程资格的用户可访问。
 - 历史版本附件：只有当前用户存在绑定同一 `assignmentVersionId` 的历史提交时可访问，资格失效后仍保留该历史读取语义。
 - 草稿版本、他人提交和不属于当前发布课程的附件统一拒绝；不得返回永久 R2 URL，也不得提供裸 `media_asset` 查询/下载接口。
-
-`POST /api/me/attachments` 是遗留的用户私有附件上传端点。它要求 active Cookie Session；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可上传。请求还必须携带同源 Origin 和 `Idempotency-Key`，使用 `multipart/form-data` 且只接受 `file`。允许 JPEG、PNG、GIF、WebP、PDF、MP4 和 WebM，单文件最大 50 MB；固定创建 `kind=attachment`、`bucketClass=private-business` 的 ready 资产，Key 为 `attachments/{userId}/{assetId}/original.{ext}`。该端点不建立 assignment scope，其资产不能绑定作业版本或提交；作业编辑器必须使用 `/api/me/assignments/:assignmentId/media`。成功返回 HTTP `201`：
-
-```json
-{
-  "id": "asset-id",
-  "originalName": "work.pdf",
-  "mimeType": "application/pdf",
-  "sizeBytes": 1000,
-  "status": "ready",
-  "pendingExpiresAt": "2026-07-20T12:00:00.000Z"
-}
-```
-
-附件资产记录 `ownerUserId`，上传后先处于未绑定状态。每名用户同时最多 10 个未绑定附件且总计不超过 500 MB，滚动 1 小时最多发起 20 次上传，失败尝试也计数；超限分别返回 `409 ATTACHMENT_PENDING_LIMIT` 或 `429 ATTACHMENT_RATE_LIMITED`。清理 service 会对超过 24 小时且未被引用的遗留附件执行数据库软删除和对象删除；生产调度仍由外部 scheduler 负责。幂等语义与管理媒体上传一致。
 
 `POST /api/me/submission-attachments/:attachmentId/download-token` 和 `POST /api/admin/submission-attachments/:attachmentId/download-token` 请求体为空，成功返回 `{ downloadUrl, expiresAt }`，R2 URL 有效期 10 分钟并设置安全的下载文件名。`/api/me` 只允许 submission 所有者下载，资格结束后仍按历史提交读取语义允许；`/api/admin` 需要 `submissions.read`，管理员可全局访问，教师必须仍负责对应课程。不得提供裸 `media_asset` 通用下载接口。
 

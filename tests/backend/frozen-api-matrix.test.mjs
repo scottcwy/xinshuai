@@ -317,6 +317,14 @@ test('/api/user route group must not exist', async () => {
   );
 });
 
+test('/api/me/attachments route must not exist after media-upload-limits-v2', async () => {
+  assert.equal(
+    await pathExists(join(API_SRC, 'me', 'attachments')),
+    false,
+    'media-upload-limits-v2 removes the legacy /api/me/attachments endpoint; the attachments/ prefix only serves stale-object cleanup'
+  );
+});
+
 test('no /api/admin/me/permissions route exists', async () => {
   // /api/me/permissions is the only permissions surface for current user
   const mePermissions = join(API_SRC, 'me', 'permissions.ts');

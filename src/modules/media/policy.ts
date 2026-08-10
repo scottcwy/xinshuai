@@ -17,9 +17,17 @@ export const MEDIA_JOB_STATUSES = [
 ] as const;
 export type MediaJobStatus = (typeof MEDIA_JOB_STATUSES)[number];
 
-export const MEDIA_MAX_JOB_ATTEMPTS = 3;
+export const MEDIA_MAX_JOB_ATTEMPTS = 4;
 
-export const MEDIA_UPLOAD_KINDS = ['image', 'video', 'attachment'] as const;
+// 自动重试指数退避（毫秒）：attempts=1 失败后等 30s 重试，attempts=2 后等
+// 2min，attempts=3 后等 5min；attempts=4（耗尽）为最终失败，不再调度。
+export const MEDIA_JOB_RETRY_BACKOFF_MS = [
+  30 * 1000,
+  2 * 60 * 1000,
+  5 * 60 * 1000,
+] as const;
+
+export const MEDIA_UPLOAD_KINDS = ['image', 'video'] as const;
 export type MediaUploadKind = (typeof MEDIA_UPLOAD_KINDS)[number];
 
 export const MEDIA_UPLOAD_REQUEST_STATUSES = [
@@ -161,4 +169,21 @@ export function assertMediaJobAttempts(attempts: number) {
   ) {
     throw mediaPolicyError('MEDIA_ATTEMPTS_INVALID', '媒体任务尝试次数无效');
   }
+}
+
+/** 已失败的 attempts 次之后、下一次自动重试前的等待时长（指数退避）。 */
+export function computeMediaJobRetryDelayMs(attempts: number): number {
+  assertMediaJobAttempts(attempts);
+  if (attempts < 1) {
+    throw mediaPolicyError(
+      'MEDIA_ATTEMPTS_INVALID',
+      '媒体任务退避时长要求至少失败过 1 次'
+    );
+  }
+  if (attempts >= MEDIA_MAX_JOB_ATTEMPTS) return 0;
+  return (
+    MEDIA_JOB_RETRY_BACKOFF_MS[attempts - 1] ??
+    MEDIA_JOB_RETRY_BACKOFF_MS[MEDIA_JOB_RETRY_BACKOFF_MS.length - 1] ??
+    0
+  );
 }

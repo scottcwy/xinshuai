@@ -171,7 +171,7 @@ POST /api/admin/media-assets/video/authorize
 }
 ```
 
-接口要求 `media.write`，使用服务端生成的 `assetId` 和 `media/source/...` Key。视频大小上限沿用管理媒体当前规则，默认最大 4 GB，除非后续规格明确变更。
+接口要求 `media.write`，使用服务端生成的 `assetId` 和 `media/source/...` Key。视频大小上限沿用管理媒体当前规则（`docs/specs/media-upload-limits-v2.md`：管理端 5 GB；作业媒体合计 ≤1 GB、不设单文件上限）。
 
 ### 7.3 authorize 响应
 

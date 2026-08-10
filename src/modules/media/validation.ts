@@ -1,9 +1,8 @@
 import { open, rm } from 'node:fs/promises';
 
 export const MEDIA_UPLOAD_LIMITS = {
-  image: 10 * 1024 * 1024,
-  attachment: 50 * 1024 * 1024,
-  video: 500 * 1024 * 1024,
+  image: 50 * 1024 * 1024,
+  video: 5 * 1024 * 1024 * 1024,
 } as const;
 
 export const ALLOWED_IMAGE_MIMES = [
@@ -14,12 +13,6 @@ export const ALLOWED_IMAGE_MIMES = [
 ] as const;
 
 export const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'] as const;
-
-export const ALLOWED_ATTACHMENT_MIMES = [
-  ...ALLOWED_IMAGE_MIMES,
-  'application/pdf',
-  ...ALLOWED_VIDEO_MIMES,
-] as const;
 
 export type MediaUploadKind = keyof typeof MEDIA_UPLOAD_LIMITS;
 
@@ -73,16 +66,10 @@ export function assertAllowedUploadMime(kind: string, mime: string) {
   const allowed =
     kind === 'image'
       ? ALLOWED_IMAGE_MIMES
-      : kind === 'attachment'
-        ? ALLOWED_ATTACHMENT_MIMES
-        : kind === 'video'
-          ? ALLOWED_VIDEO_MIMES
-          : [];
-  const allAllowed = [
-    ...ALLOWED_IMAGE_MIMES,
-    ...ALLOWED_ATTACHMENT_MIMES,
-    ...ALLOWED_VIDEO_MIMES,
-  ];
+      : kind === 'video'
+        ? ALLOWED_VIDEO_MIMES
+        : [];
+  const allAllowed = [...ALLOWED_IMAGE_MIMES, ...ALLOWED_VIDEO_MIMES];
   if (!allAllowed.includes(normalized as never)) {
     throw mediaValidationError('MEDIA_MIME_UNKNOWN', '文件 MIME 类型无法识别');
   }

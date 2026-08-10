@@ -288,6 +288,53 @@ test('course assignments admin page drives the versioned workflow with independe
   assert.match(form, /发布当前版本/);
 });
 
+test('assignment creation defers media context until a real assignment exists', async () => {
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+
+  assert.doesNotMatch(form, /assignmentId: assignmentId \|\| ''/);
+  assert.match(
+    form,
+    /media=\{mode === 'edit' && assignmentId \? mediaContext : undefined\}/
+  );
+  assert.match(form, /请先创建草稿，保存后进入编辑页面上传图片、视频或附件。/);
+  assert.match(form, /mode !== 'edit' \|\| !normalizedAssignmentId/);
+});
+
+test('assignment creation navigates to the returned assignment edit page', async () => {
+  const form = await read('src/routes/admin/-assignment-form.tsx');
+
+  assert.match(
+    form,
+    /createdAssignmentIdFromResponse\(\s*createdAssignment\s*\)/s
+  );
+  assert.match(form, /草稿已创建，但接口未返回有效的作业 ID，无法进入编辑页面/);
+  assert.match(
+    form,
+    /to: '\/admin\/courses\/\$courseId\/assignments\/\$assignmentId\/edit'/
+  );
+  assert.match(form, /assignmentId: createdAssignmentId/);
+  assert.match(form, /ignoreBlocker: true/);
+});
+
+test('assignment media paths remain assignment-scoped and never use an empty id', async () => {
+  const media = await read('src/components/editor/media-upload.ts');
+  const editor = await read('src/components/editor/assignment-editor.tsx');
+
+  assert.match(
+    media,
+    /`\/api\/admin\/courses\/\$\{scope\.courseId\}\/assignments\/\$\{scope\.assignmentId\}\/media`/
+  );
+  assert.match(media, /\$\{base\}\/video\/authorize/);
+  assert.match(media, /\$\{base\}\/video\/confirm/);
+  assert.match(media, /\$\{base\}\/video\/cancel/);
+  assert.match(
+    editor,
+    /\/api\/admin\/courses\/\$\{scope\.courseId\}\/assignments\/\$\{assignmentId\}\/media\/\$\{assetId\}\/access/
+  );
+  assert.doesNotMatch(media, /\/assignments\/\/media/);
+  assert.doesNotMatch(editor, /\/assignments\/\/media/);
+});
+
 test('assignment pages fail closed when the teacher is not bound to the course', async () => {
   const source = await read(
     'src/routes/admin/courses/$courseId_/assignments/index.tsx'

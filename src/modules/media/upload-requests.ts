@@ -2,7 +2,7 @@ import { and, count, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { envConfigs } from '@/config';
-import { mediaAsset, mediaUploadRequest } from '@/config/db/schema';
+import { mediaUploadRequest } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
 import {
@@ -107,24 +107,6 @@ export type ReplayMediaUploadRequest = {
   response: unknown;
 };
 
-async function assertAttachmentRateLimit(tx: any, actorId: string, now: Date) {
-  await lockPostgresAdvisory(tx, `media-upload-rate:${actorId}`);
-  const since = new Date(now.getTime() - 60 * 60 * 1000);
-  const [recent] = await tx
-    .select({ count: count() })
-    .from(mediaUploadRequest)
-    .where(
-      and(
-        eq(mediaUploadRequest.actorId, actorId),
-        eq(mediaUploadRequest.endpointScope, 'me-attachments'),
-        gte(mediaUploadRequest.createdAt, since)
-      )
-    );
-  if (Number(recent?.count || 0) >= 20) {
-    throw uploadRequestError('ATTACHMENT_RATE_LIMITED', '附件上传频率超出限制');
-  }
-}
-
 async function assertUserImageRateLimit(tx: any, actorId: string, now: Date) {
   await lockPostgresAdvisory(tx, `media-upload-rate:${actorId}`);
   const since = new Date(now.getTime() - 60 * 60 * 1000);
@@ -140,40 +122,6 @@ async function assertUserImageRateLimit(tx: any, actorId: string, now: Date) {
     );
   if (Number(recent?.count || 0) >= 20) {
     throw uploadRequestError('IMAGE_RATE_LIMITED', '图片上传频率超出限制');
-  }
-}
-
-export async function assertAttachmentPendingLimit(
-  tx: any,
-  actorId: string,
-  sizeBytes: number,
-  now: Date
-) {
-  await lockPostgresAdvisory(tx, `media-upload-pending:${actorId}`);
-  const [pending] = await tx
-    .select({
-      count: count(),
-      totalBytes:
-        sql<number>`coalesce(sum(${mediaAsset.sizeBytes}), 0)`.mapWith(Number),
-    })
-    .from(mediaAsset)
-    .where(
-      and(
-        eq(mediaAsset.ownerUserId, actorId),
-        eq(mediaAsset.kind, 'attachment'),
-        eq(mediaAsset.status, 'ready'),
-        gt(mediaAsset.pendingExpiresAt, now),
-        sql`${mediaAsset.deletedAt} is null`
-      )
-    );
-  if (
-    Number(pending?.count || 0) + 1 > 10 ||
-    Number(pending?.totalBytes || 0) + sizeBytes > 500 * 1024 * 1024
-  ) {
-    throw uploadRequestError(
-      'ATTACHMENT_PENDING_LIMIT',
-      '未绑定附件已达到数量或容量上限'
-    );
   }
 }
 
@@ -259,17 +207,6 @@ export async function claimMediaUploadRequest(
       }
     }
 
-    if (endpointScope === 'me-attachments') {
-      await assertAttachmentRateLimit(tx, actorId, now);
-      if (!input.preflight) {
-        await assertAttachmentPendingLimit(
-          tx,
-          actorId,
-          input.sizeBytes || 0,
-          now
-        );
-      }
-    }
     if (endpointScope === 'me-images') {
       await assertUserImageRateLimit(tx, actorId, now);
     }

@@ -1,8 +1,8 @@
 export const CAPACITY_LIMITS = {
   gigabyte: 1024 ** 3,
-  totalBudgetBytes: 100 * 1024 ** 3,
-  businessBudgetBytes: 80 * 1024 ** 3,
-  backupReserveBytes: 20 * 1024 ** 3,
+  totalBudgetBytes: 500 * 1024 ** 3,
+  businessBudgetBytes: 400 * 1024 ** 3,
+  backupReserveBytes: 100 * 1024 ** 3,
   warningRatio: 0.8,
   videoUploadBlockRatio: 0.9,
 } as const;

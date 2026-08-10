@@ -60,3 +60,10 @@ AGENTS.md
 
 # shadcn/ui components (auto-generated)
 src/components/ui
+
+# Local scratch / worktrees
+.worktrees
+tmp
+test_image
+playwright-report
+test-results

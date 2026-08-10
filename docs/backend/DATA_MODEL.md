@@ -4,7 +4,7 @@
 
 当前用户资料、邮箱变更、有效权限读取和完整用户管理补齐契约已为 `REQUIRED / VERIFIED`。
 
-Submission 媒体绑定与 Assignment Version 共用限制：视频最多 5 个/合计 500 MB，非视频最多 5 个/合计 50 MB；资产 pending 认领、submission 和 `submission_attachment` 写入在同一事务完成。
+Submission 媒体绑定与 Assignment Version 共用限制：媒体合计最多 100 个/合计 1 GB（不设单文件上限）；资产 pending 认领、submission 和 `submission_attachment` 写入在同一事务完成。
 
 ## Schema 原则
 
@@ -78,7 +78,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：视频最多 5 个/
 - `media_upload_session` 记录作业媒体直传会话（非视频 completed、视频 pending→completed/cancelled/failed/expired），包含服务端生成的 `source_key`、声明大小与作用域（`scope_type='assignment', scope_id=assignmentId`）；管理后台视频使用 `scope_type='admin-media', scope_id=assetId`。`upload_id` 列预留，当前取消分片由客户端 `cancelTask` + COS 生命周期规则兜底；过期会话与未绑定资产由清理任务处理。
 - `submission_review(submission_id, created_at, id)` 保留每次批改；当前批改是最新未失效记录。
 - `submission`、`submission_attachment` 和 `submission_review` 不级联删除；历史事实只能追加或由失效时间标记排除。
-- 创建 submission 时必须在同一事务中从 `content_doc` 提取媒体引用并校验 owner、未绑定状态、重复 ID、数量与大小（视频 5/500 MB/500 MB；图片、PDF、附件 5/50 MB/50 MB），写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
+- 创建 submission 时必须在同一事务中从 `content_doc` 提取媒体引用并校验 owner、未绑定状态、重复 ID、数量与大小（合计最多 100 个/合计 1 GB，无单文件上限），写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
 - `lesson_progress(user_id, lesson_id)` 和 `video_progress(user_id, lesson_id)` 唯一；资格过期不删除进度。
 - `lesson_progress` 的 `completed` 默认 `false`；`completed_at` 只在首次完成时写入，普通进度上报不得清空。
 - `video_progress.position_seconds` 为非负整数；`duration_seconds` 从关联 `media_asset.duration_seconds` 读取，可为空；已知时位置不得超过时长。
@@ -190,7 +190,7 @@ pending --cancel---> cancelled
 | 表                          | 关键字段                                                                                                                                                                                                            |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `media_asset`               | `kind, bucket_class, title, source_key, manifest_key, status, original_name, mime_type, sha256, created_by, owner_user_id, pending_expires_at, error_code, error_message, duration_seconds, size_bytes, deleted_at` |
-| `media_job`                 | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, error_code, error_message, started_at, finished_at`                                                                                               |
+| `media_job`                 | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, next_attempt_at, error_code, error_message, started_at, finished_at`                                                                              |
 | `media_upload_request`      | `actor_id, endpoint_scope, idempotency_key, preflight_hash, request_hash (nullable until file hash exists), kind, status, response_status, response_json, lease_expires_at, expires_at, created_at, updated_at`     |
 | `worker_heartbeat`          | `worker_name, worker_id, last_seen_at, metadata_json`                                                                                                                                                               |
 | `storage_capacity_snapshot` | `public_assets_bytes, course_media_bytes, attachments_bytes, backups_bytes, total_bytes, collected_at`                                                                                                              |
@@ -200,12 +200,12 @@ pending --cancel---> cancelled
 
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
-- `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
+- `media_job.attempts` 取值为 `0..4`；自动重试只允许在未达到 `4` 次时进行，`running` 必须持有未过期租约。非最终失败写入 `next_attempt_at`（指数退避：attempts 1→30s、2→2min、3→5min），`pending` 任务在 `next_attempt_at` 之前不可领取，领取时清空该字段；`MEDIA_WORKER_TIMEOUT`（Worker 中断/部署接管）不进入退避，立即允许其他 Worker 接管。
 - 对 `source_key` 属于 `media/source/{assetId}/...` 的课程转码视频，`ready` 是对象状态不变量：远端 manifest 必须可读取，源对象、`manifest_key` 指向的对象和 manifest 引用的全部 HLS 分片都必须存在且可确认。HLS generation 包含 `jobId + attempt`，使租约接管前后的产物与补偿清理互不覆盖，并可追溯到任务历史；读取兼容历史确定性路径。检查失败时 `manifest_key` 清空，资产保持 `processing` 或进入 `failed`，`error_code/error_message` 与对应 `media_job` 历史同时保留。新管理视频 confirm 先保持 `processing`，由 `transcode` 任务完成 HLS 后才成为 `ready`。
 - `media_job` 是追加历史；自动重试沿用同一任务的 attempts，人工重试追加新的 `pending` 任务，不覆盖失败任务。任务耗尽时资产保持 `failed` 并追加 `media_failure` 告警。
 - `assignment-media/{userId}/{assetId}/...` 是作业视频原文件直传命名空间；confirm 只创建 `video-scan` 任务并保持资产 `processing`，Worker 完成安全扫描和 FFprobe 后才写 `ready`，不能被课程 HLS reconciliation 改写。
 - `media_asset.kind` 只允许 `image/video/attachment`。管理媒体使用 `created_by`；附件同时使用 `owner_user_id`，其他类型的 `owner_user_id` 为空。
-- 遗留附件上传 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`，具有 `pending_expires_at` 但没有 assignment scope，因此不能绑定作业提交。可提交媒体使用 `assignment-media/{userId}/{assetId}/original.{ext}`，由 `media_upload_session(scope_type='assignment', scope_id=assignmentId)` 记录归属；创建 submission 时在同一事务认领资产、写 `submission_attachment` 并清空 pending TTL，不移动对象。
+- 历史遗留附件对象 Key 固定为 `attachments/{userId}/{assetId}/original.{ext}`（上传端点已移除，仅存量清理），具有 `pending_expires_at` 但没有 assignment scope，因此不能绑定作业提交。可提交媒体使用 `assignment-media/{userId}/{assetId}/original.{ext}`，由 `media_upload_session(scope_type='assignment', scope_id=assignmentId)` 记录归属；创建 submission 时在同一事务认领资产、写 `submission_attachment` 并清空 pending TTL，不移动对象。
 - `media_upload_request(actor_id, endpoint_scope, idempotency_key)` 唯一，保留 24 小时；同表的 processing 记录和 `lease_expires_at` 同时用于全局上传并发租约，不使用进程内计数。
 - confirm 在同一事务锁定上传会话和资产，先复用该资产已有的 pending/running job，再创建唯一初始 job；重复 confirm 不重复创建任务。`media_job` 仍保留追加历史语义以支持人工重试，因此不增加破坏重试历史的全局唯一约束。
 - `worker_heartbeat(worker_name)` 唯一；Media Worker 定期 upsert。目标监控根据 `last_seen_at` 判定超过 2 分钟无心跳，但仓库当前只写入心跳，stale 检测、告警和通知尚未接线。

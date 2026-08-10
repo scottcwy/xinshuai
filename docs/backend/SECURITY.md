@@ -61,11 +61,11 @@
 8. 服务端始终按业务用途选择 Bucket；客户端不得指定 Bucket、Key、权限或 backup Bucket。
 9. 上传、确认、取消或数据库写入失败后执行幂等补偿清理；对象删除失败不得回滚已落库的终态，必须由清理任务重试并可观测。
 
-默认上限：图片 10 MB、作业附件 50 MB、课程视频 4 GB；作业媒体（Assignment Media）单独执行 frozen 上限（视频 5 个/单个 500 MB/合计 500 MB；图片、PDF、附件 5 个/单个 50 MB/合计 50 MB）。V1 不允许 SVG。
+默认上限：图片 50 MB、管理端视频 5 GB；作业媒体（Assignment Media）单独执行 frozen 上限（合计最多 100 个、合计 ≤1 GB，不设单文件上限）。V1 不允许 SVG。
 
-- 管理端 `kind=image` 固定进入公开 Bucket，`kind=video` 固定进入私有业务 Bucket；学员作业媒体只能通过 `/api/me/assignments/:assignmentId/media` 创建并固定进入私有业务 Bucket。遗留 `/api/me/attachments` 资产没有作业 scope，不允许绑定作业提交。
+- 管理端 `kind=image` 固定进入公开 Bucket，`kind=video` 固定进入私有业务 Bucket；学员作业媒体只能通过 `/api/me/assignments/:assignmentId/media` 创建并固定进入私有业务 Bucket。历史遗留 `attachments/` 资产没有作业 scope，不允许绑定作业提交。
 - 管理员按权限管理全部媒体；教师只能管理自己创建的资产，并只读查看所授课程已引用资产。任何私有媒体响应都不得返回 source/manifest Key 或永久 URL。
-- 附件上传记录 owner；作业媒体按 actor + assignment 上传会话执行 frozen 限额（视频 5/500 MB/500 MB，图片、PDF、附件 5/50 MB/50 MB），同一作业的配额检查与预留由 assignment 行事务锁串行化。绑定保存/提交后资产退出在途计数，最终数量与大小在保存/提交时从 `contentDoc` 引用再次校验。每用户遗留附件 pending 最多 10 个/500 MB。24 小时清理 service 已覆盖作业媒体和遗留附件并保持幂等，生产调度由外部 scheduler 负责。
+- 作业媒体按 actor + assignment 上传会话执行 frozen 限额（合计最多 100 个/合计 ≤1 GB，无单文件上限），同一作业的配额检查与预留由 assignment 行事务锁串行化。绑定保存/提交后资产退出在途计数，最终数量与大小在保存/提交时从 `contentDoc` 引用再次校验。历史遗留附件无新上传入口，存量对象由 24 小时清理 service 覆盖并保持幂等，生产调度由外部 scheduler 负责。
 - 全局视频上传并发 1，图片和附件合计并发 4；上传幂等键保留 24 小时。上传槽位、频率和幂等判定使用 PostgreSQL，不使用进程内锁或 Redis。
 
 ## 外部内容抓取（AI Hot RSS）

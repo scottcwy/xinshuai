@@ -270,6 +270,7 @@ if (!isBackendTestRuntime) {
         attempts: options.attempts || 0,
         leaseOwner: options.leaseOwner || null,
         leaseExpiresAt: options.leaseExpiresAt || null,
+        nextAttemptAt: options.nextAttemptAt ?? null,
         errorCode: null,
         errorMessage: null,
         startedAt: null,
@@ -1241,9 +1242,19 @@ if (!isBackendTestRuntime) {
           assert.equal(failedAsset.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
           assert.equal(pendingJob.status, 'pending');
           assert.equal(pendingJob.errorCode, 'MEDIA_STORAGE_UNAVAILABLE');
+          assert.ok(
+            pendingJob.nextAttemptAt instanceof Date,
+            'failed attempt must schedule a backoff-gated retry'
+          );
           assert.deepEqual(fakeStore.keysForBucket('private-business'), [
             `media/source/${assetId}/original.mp4`,
           ]);
+
+          // 退避到期（模拟 30s 已过）后，重试必须能领取并成功。
+          await db()
+            .update(mediaJob)
+            .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+            .where(eq(mediaJob.id, jobId));
 
           await processNextMediaJob({
             workerId: 'worker-confirmation-retry-test',
@@ -1454,7 +1465,9 @@ if (!isBackendTestRuntime) {
       });
 
       test('retry exhaustion leaves a failed asset, error reason, and alert', async () => {
-        const { assetId, jobId } = await seedVideoJob({ attempts: 2 });
+        const { assetId, jobId } = await seedVideoJob({
+          attempts: MEDIA_MAX_JOB_ATTEMPTS - 1,
+        });
         const tempDir = await mkdtemp(join(tmpdir(), 'media-edge-exhausted-'));
         const fakeStore = createFakeR2ObjectStore();
         seedFakeSource(fakeStore, assetId);
@@ -1594,7 +1607,8 @@ if (!isBackendTestRuntime) {
             probeVideoSource: fakeProbeVideoSource,
             ffmpegRunner: fakeFfmpeg.run,
           });
-          // attempts was 0 → now 1, which is < MAX(3), so job goes back to pending
+          // attempts was 0 → now 1, which is < MEDIA_MAX_JOB_ATTEMPTS, so the
+          // job goes back to pending with a backoff-gated retry time
           const [job] = await db()
             .select()
             .from(mediaJob)
@@ -1604,6 +1618,11 @@ if (!isBackendTestRuntime) {
             job.status,
             'pending',
             'job returns to pending when attempts remain'
+          );
+          assert.ok(
+            job.nextAttemptAt instanceof Date &&
+              job.nextAttemptAt.getTime() > Date.now(),
+            'retry must be scheduled in the future (exponential backoff)'
           );
           const [asset] = await db()
             .select()
@@ -1615,6 +1634,37 @@ if (!isBackendTestRuntime) {
           envConfigs.media_temp_dir = origTempDir;
           await rm(tempDir, { recursive: true, force: true });
         }
+      });
+
+      test('failed job is not reclaimable before its retry backoff elapses', async () => {
+        const { assetId, jobId } = await seedVideoJob({
+          status: 'pending',
+          attempts: 1,
+          nextAttemptAt: new Date(Date.now() + 30 * 1000),
+        });
+        await db()
+          .update(mediaAsset)
+          .set({ status: 'processing' })
+          .where(eq(mediaAsset.id, assetId));
+
+        const before = await claimNextMediaJob({
+          workerId: 'worker-backoff-gate-test',
+          now: new Date(),
+        });
+        assert.equal(
+          before,
+          null,
+          'job must stay hidden before next_attempt_at'
+        );
+
+        const after = await claimNextMediaJob({
+          workerId: 'worker-backoff-gate-test',
+          now: new Date(Date.now() + 31 * 1000),
+        });
+        assert.ok(after, 'job must become claimable after next_attempt_at');
+        assert.equal(after.job.id, jobId);
+        assert.equal(after.job.nextAttemptAt, null);
+        assert.equal(Number(after.job.attempts), 2);
       });
     });
 

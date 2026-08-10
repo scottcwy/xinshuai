@@ -6,7 +6,6 @@ import test from 'node:test';
 
 import {
   assertKeyBucketClass,
-  attachmentObjectKey,
   backupObjectKey,
   mediaManifestObjectKey,
   mediaSegmentObjectKey,
@@ -18,8 +17,10 @@ import {
   assertMediaAssetTransition,
   assertMediaBucketClass,
   assertMediaJobTransition,
+  computeMediaJobRetryDelayMs,
   MEDIA_ASSET_STATUSES,
   MEDIA_BUCKET_CLASSES,
+  MEDIA_JOB_RETRY_BACKOFF_MS,
   MEDIA_JOB_STATUSES,
   MEDIA_MAX_JOB_ATTEMPTS,
 } from '../../src/modules/media/policy.ts';
@@ -110,6 +111,26 @@ test('media bucket and state policies are closed and transition-safe', () => {
   );
 });
 
+test('media job automatic retry uses a 30s/2min/5min exponential backoff', () => {
+  assert.deepEqual(
+    [...MEDIA_JOB_RETRY_BACKOFF_MS],
+    [30 * 1000, 2 * 60 * 1000, 5 * 60 * 1000]
+  );
+  assert.equal(computeMediaJobRetryDelayMs(1), 30 * 1000);
+  assert.equal(computeMediaJobRetryDelayMs(2), 2 * 60 * 1000);
+  assert.equal(computeMediaJobRetryDelayMs(3), 5 * 60 * 1000);
+  // 最后一次尝试（耗尽）不再调度下一次重试。
+  assert.equal(computeMediaJobRetryDelayMs(MEDIA_MAX_JOB_ATTEMPTS), 0);
+  assert.throws(
+    () => computeMediaJobRetryDelayMs(0),
+    (error) => error.code === 'MEDIA_ATTEMPTS_INVALID'
+  );
+  assert.throws(
+    () => computeMediaJobRetryDelayMs(MEDIA_MAX_JOB_ATTEMPTS + 1),
+    (error) => error.code === 'MEDIA_ATTEMPTS_INVALID'
+  );
+});
+
 test('media object keys stay within the documented bucket namespaces', () => {
   const source = mediaSourceObjectKey('asset-1', 'mp4');
   const manifest = mediaManifestObjectKey('asset-1');
@@ -120,7 +141,6 @@ test('media object keys stay within the documented bucket namespaces', () => {
     'random',
     'webp'
   );
-  const attachment = attachmentObjectKey('user-1', 'asset-1', 'pdf');
   const backup = backupObjectKey('2026-07-18');
 
   assert.equal(source, 'media/source/asset-1/original.mp4');
@@ -135,7 +155,6 @@ test('media object keys stay within the documented bucket namespaces', () => {
     'media/hls/asset-1/attempt-2/segment-00000.ts'
   );
   assert.equal(publicKey, 'site/portfolio/case-1/random.webp');
-  assert.equal(attachment, 'attachments/user-1/asset-1/original.pdf');
   assert.equal(backup, 'postgres/2026-07-18/staraigc.dump');
   assert.doesNotThrow(() => assertKeyBucketClass(source, 'private-business'));
   assert.doesNotThrow(() => assertKeyBucketClass(publicKey, 'public-assets'));
@@ -207,7 +226,7 @@ test('media job transitions require a live lease and bounded retry attempts', as
       validateMediaJobTransitionInput({
         from: 'running',
         to: 'pending',
-        attempts: 3,
+        attempts: MEDIA_MAX_JOB_ATTEMPTS,
         leaseOwner: null,
         leaseExpiresAt: null,
       }),
@@ -224,14 +243,22 @@ test('media job transitions require a live lease and bounded retry attempts', as
 });
 
 test('upload validation enforces size, real MIME, ClamAV, and FFprobe boundaries', () => {
-  assert.equal(MEDIA_UPLOAD_LIMITS.image, 10 * 1024 * 1024);
-  assert.equal(MEDIA_UPLOAD_LIMITS.attachment, 50 * 1024 * 1024);
-  assert.equal(MEDIA_UPLOAD_LIMITS.video, 500 * 1024 * 1024);
+  assert.equal(MEDIA_UPLOAD_LIMITS.image, 50 * 1024 * 1024);
+  assert.equal(MEDIA_UPLOAD_LIMITS.video, 5 * 1024 * 1024 * 1024);
   assert.doesNotThrow(() =>
     assertUploadSize('image', MEDIA_UPLOAD_LIMITS.image)
   );
   assert.throws(
     () => assertUploadSize('image', MEDIA_UPLOAD_LIMITS.image + 1),
+    (error) => error.code === 'MEDIA_SIZE_LIMIT'
+  );
+  // media-upload-limits-v2: admin videos may reach 5 GB; anything above is
+  // rejected before the business layer sees it.
+  assert.doesNotThrow(() =>
+    assertUploadSize('video', MEDIA_UPLOAD_LIMITS.video)
+  );
+  assert.throws(
+    () => assertUploadSize('video', MEDIA_UPLOAD_LIMITS.video + 1),
     (error) => error.code === 'MEDIA_SIZE_LIMIT'
   );
 
@@ -307,6 +334,12 @@ test('media MIME validation strips parameters and keeps image/video kinds separa
       ),
     (error) => error.code === 'ASSIGNMENT_MEDIA_INVALID'
   );
+});
+
+test('admin media streaming buffer is 6 GB so 5 GB videos reach business validation', async () => {
+  const service = await read('src/modules/media/upload-service.ts');
+  assert.match(service, /parseAdminMediaUpload/);
+  assert.match(service, /maxFileBytes:\s*6 \* 1024 \* 1024 \* 1024/);
 });
 
 test('streaming temporary files clean up on size failure and success', async () => {

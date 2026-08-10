@@ -5,14 +5,12 @@ export const ASSIGNMENT_NAME_MAX_LENGTH = 200;
 export const ASSIGNMENT_ATTACHMENT_TITLE_MAX_LENGTH = 200;
 export const REVIEW_INVALIDATION_REASON_MAX_LENGTH = 2_000;
 
-// Frozen spec §6/§10: media limits per Assignment Version or Submission.
-// Videos are direct COS uploads; images/PDF/attachments go through Node.
-export const ASSIGNMENT_VIDEO_MAX_COUNT = 5;
-export const ASSIGNMENT_VIDEO_MAX_BYTES = 500 * 1024 * 1024;
-export const ASSIGNMENT_VIDEO_TOTAL_BYTES = 500 * 1024 * 1024;
-export const ASSIGNMENT_NON_VIDEO_MAX_COUNT = 5;
-export const ASSIGNMENT_NON_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
-export const ASSIGNMENT_NON_VIDEO_TOTAL_BYTES = 50 * 1024 * 1024;
+// Frozen spec v2（docs/specs/media-upload-limits-v2.md §2.1）: media limits per
+// Assignment Version or Submission. One combined quota — at most 100 media
+// items and 1 GB total; no per-file size limit. Videos are direct COS
+// uploads; images/PDF/attachments go through Node.
+export const ASSIGNMENT_MEDIA_MAX_COUNT = 100;
+export const ASSIGNMENT_MEDIA_TOTAL_BYTES = 1 * 1024 * 1024 * 1024;
 
 export const ASSIGNMENT_VIDEO_ALLOWED_MIMES = [
   'video/mp4',
@@ -508,46 +506,15 @@ export function assertMediaLimits(
   refs: MediaAssetReference[],
   assets: Array<{ id: string; kind: string; sizeBytes: number | null }>
 ) {
+  if (refs.length > ASSIGNMENT_MEDIA_MAX_COUNT) {
+    throw policyError(
+      'ASSIGNMENT_MEDIA_LIMIT',
+      `作业媒体最多 ${ASSIGNMENT_MEDIA_MAX_COUNT} 个`
+    );
+  }
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
-  const videos: MediaAssetReference[] = [];
-  const nonVideos: MediaAssetReference[] = [];
+  let totalBytes = 0;
   for (const ref of refs) {
-    if (ref.nodeType === 'assetVideo') videos.push(ref);
-    else nonVideos.push(ref);
-  }
-  if (videos.length > ASSIGNMENT_VIDEO_MAX_COUNT) {
-    throw policyError(
-      'ASSIGNMENT_MEDIA_LIMIT',
-      `视频最多 ${ASSIGNMENT_VIDEO_MAX_COUNT} 个`
-    );
-  }
-  if (nonVideos.length > ASSIGNMENT_NON_VIDEO_MAX_COUNT) {
-    throw policyError(
-      'ASSIGNMENT_MEDIA_LIMIT',
-      `图片和附件合计最多 ${ASSIGNMENT_NON_VIDEO_MAX_COUNT} 个`
-    );
-  }
-
-  let videoTotal = 0;
-  for (const ref of videos) {
-    const sizeBytes = assetsById.get(ref.assetId)?.sizeBytes;
-    if (
-      !Number.isSafeInteger(sizeBytes as number) ||
-      (sizeBytes as number) < 0
-    ) {
-      throw policyError('ASSIGNMENT_MEDIA_INVALID', '视频资产大小数据无效');
-    }
-    if ((sizeBytes as number) > ASSIGNMENT_VIDEO_MAX_BYTES) {
-      throw policyError('ASSIGNMENT_MEDIA_LIMIT', '单个视频不得超过 500 MB');
-    }
-    videoTotal += sizeBytes as number;
-  }
-  if (videoTotal > ASSIGNMENT_VIDEO_TOTAL_BYTES) {
-    throw policyError('ASSIGNMENT_MEDIA_LIMIT', '视频合计不得超过 500 MB');
-  }
-
-  let nonVideoTotal = 0;
-  for (const ref of nonVideos) {
     const sizeBytes = assetsById.get(ref.assetId)?.sizeBytes;
     if (
       !Number.isSafeInteger(sizeBytes as number) ||
@@ -555,16 +522,10 @@ export function assertMediaLimits(
     ) {
       throw policyError('ASSIGNMENT_MEDIA_INVALID', '媒体资产大小数据无效');
     }
-    if ((sizeBytes as number) > ASSIGNMENT_NON_VIDEO_MAX_BYTES) {
-      throw policyError(
-        'ASSIGNMENT_MEDIA_LIMIT',
-        '单个图片或附件不得超过 50 MB'
-      );
-    }
-    nonVideoTotal += sizeBytes as number;
+    totalBytes += sizeBytes as number;
   }
-  if (nonVideoTotal > ASSIGNMENT_NON_VIDEO_TOTAL_BYTES) {
-    throw policyError('ASSIGNMENT_MEDIA_LIMIT', '图片和附件合计不得超过 50 MB');
+  if (totalBytes > ASSIGNMENT_MEDIA_TOTAL_BYTES) {
+    throw policyError('ASSIGNMENT_MEDIA_LIMIT', '作业媒体合计不得超过 1 GB');
   }
 }
 

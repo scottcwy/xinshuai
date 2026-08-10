@@ -204,77 +204,48 @@ test('media reference matching, limits, and ownership fail closed', async () => 
     [asset('a1', 'image', 10), asset('a2', 'attachment', 20)]
   );
 
-  // Video limits: 5 max, 500MB each, 500MB total.
-  const fiveVideos = Array.from({ length: 5 }, (_, i) =>
-    ref(`v${i}`, 'assetVideo')
+  // Media limits (spec v2): at most 100 items total and 1 GB total;
+  // no per-file size cap.
+  const hundredMedia = Array.from({ length: 100 }, (_, i) =>
+    ref(`m${i}`, 'assetImage')
   );
   policy.assertMediaLimits(
-    fiveVideos,
-    fiveVideos.map((r, i) => asset(r.assetId, 'video', 100))
+    hundredMedia,
+    hundredMedia.map((r) => asset(r.assetId, 'image', 1024))
   );
   assert.throws(
     () =>
       policy.assertMediaLimits(
-        [...fiveVideos, ref('v5', 'assetVideo')],
-        [...fiveVideos, ref('v5', 'assetVideo')].map((r, i) =>
-          asset(r.assetId, 'video', 10)
+        [...hundredMedia, ref('m100', 'assetFile')],
+        [...hundredMedia, ref('m100', 'assetFile')].map((r) =>
+          asset(r.assetId, 'attachment', 1024)
         )
       ),
     (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
   );
-  assert.throws(
-    () =>
-      policy.assertMediaLimits(
-        [ref('big', 'assetVideo')],
-        [asset('big', 'video', 500 * 1024 * 1024 + 1)]
-      ),
-    (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
+  // 单文件不设上限：合计 1 GB 内单个大文件允许；合计超 1 GB 拒绝。
+  policy.assertMediaLimits(
+    [ref('big-image', 'assetImage')],
+    [asset('big-image', 'image', 800 * 1024 * 1024)]
+  );
+  policy.assertMediaLimits(
+    [ref('big-video', 'assetVideo')],
+    [asset('big-video', 'video', 600 * 1024 * 1024)]
+  );
+  policy.assertMediaLimits(
+    [ref('a', 'assetFile'), ref('b', 'assetFile')],
+    [
+      asset('a', 'attachment', 40 * 1024 * 1024),
+      asset('b', 'attachment', 40 * 1024 * 1024),
+    ]
   );
   assert.throws(
     () =>
       policy.assertMediaLimits(
         [ref('a', 'assetVideo'), ref('b', 'assetVideo')],
         [
-          asset('a', 'video', 300 * 1024 * 1024),
-          asset('b', 'video', 300 * 1024 * 1024),
-        ]
-      ),
-    (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
-  );
-
-  // Non-video limits: 5 max, 50MB each, 50MB total.
-  const fiveNonVideo = Array.from({ length: 5 }, (_, i) =>
-    ref(`n${i}`, 'assetImage')
-  );
-  policy.assertMediaLimits(
-    fiveNonVideo,
-    fiveNonVideo.map((r) => asset(r.assetId, 'image', 10))
-  );
-  assert.throws(
-    () =>
-      policy.assertMediaLimits(
-        [...fiveNonVideo, ref('n5', 'assetFile')],
-        [...fiveNonVideo, ref('n5', 'assetFile')].map((r) =>
-          asset(r.assetId, 'attachment', 10)
-        )
-      ),
-    (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
-  );
-  assert.throws(
-    () =>
-      policy.assertMediaLimits(
-        [ref('big', 'assetImage')],
-        [asset('big', 'image', 50 * 1024 * 1024 + 1)]
-      ),
-    (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
-  );
-  assert.throws(
-    () =>
-      policy.assertMediaLimits(
-        [ref('a', 'assetFile'), ref('b', 'assetFile')],
-        [
-          asset('a', 'attachment', 40 * 1024 * 1024),
-          asset('b', 'attachment', 40 * 1024 * 1024),
+          asset('a', 'video', 600 * 1024 * 1024),
+          asset('b', 'video', 600 * 1024 * 1024),
         ]
       ),
     (error) => error.code === 'ASSIGNMENT_MEDIA_LIMIT'
