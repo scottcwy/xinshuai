@@ -18,8 +18,10 @@ import {
   assertMediaAssetTransition,
   assertMediaBucketClass,
   assertMediaJobTransition,
+  computeMediaJobRetryDelayMs,
   MEDIA_ASSET_STATUSES,
   MEDIA_BUCKET_CLASSES,
+  MEDIA_JOB_RETRY_BACKOFF_MS,
   MEDIA_JOB_STATUSES,
   MEDIA_MAX_JOB_ATTEMPTS,
 } from '../../src/modules/media/policy.ts';
@@ -107,6 +109,26 @@ test('media bucket and state policies are closed and transition-safe', () => {
   assert.throws(
     () => assertAutomaticRetryAllowed(MEDIA_MAX_JOB_ATTEMPTS),
     (error) => error.code === 'MEDIA_RETRY_EXHAUSTED'
+  );
+});
+
+test('media job automatic retry uses a 30s/2min/5min exponential backoff', () => {
+  assert.deepEqual(
+    [...MEDIA_JOB_RETRY_BACKOFF_MS],
+    [30 * 1000, 2 * 60 * 1000, 5 * 60 * 1000]
+  );
+  assert.equal(computeMediaJobRetryDelayMs(1), 30 * 1000);
+  assert.equal(computeMediaJobRetryDelayMs(2), 2 * 60 * 1000);
+  assert.equal(computeMediaJobRetryDelayMs(3), 5 * 60 * 1000);
+  // 最后一次尝试（耗尽）不再调度下一次重试。
+  assert.equal(computeMediaJobRetryDelayMs(MEDIA_MAX_JOB_ATTEMPTS), 0);
+  assert.throws(
+    () => computeMediaJobRetryDelayMs(0),
+    (error) => error.code === 'MEDIA_ATTEMPTS_INVALID'
+  );
+  assert.throws(
+    () => computeMediaJobRetryDelayMs(MEDIA_MAX_JOB_ATTEMPTS + 1),
+    (error) => error.code === 'MEDIA_ATTEMPTS_INVALID'
   );
 });
 
@@ -207,7 +229,7 @@ test('media job transitions require a live lease and bounded retry attempts', as
       validateMediaJobTransitionInput({
         from: 'running',
         to: 'pending',
-        attempts: 3,
+        attempts: MEDIA_MAX_JOB_ATTEMPTS,
         leaseOwner: null,
         leaseExpiresAt: null,
       }),

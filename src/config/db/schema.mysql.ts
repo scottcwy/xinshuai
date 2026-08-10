@@ -1047,6 +1047,8 @@ export const mediaJob = table(
     attempts: int('attempts').default(0).notNull(),
     leaseOwner: varchar191('lease_owner'),
     leaseExpiresAt: timestamp('lease_expires_at'),
+    // 非最终失败后的下一次自动重试最早时间（指数退避），NULL 表示可立即领取。
+    nextAttemptAt: timestamp('next_attempt_at'),
     errorCode: varchar191('error_code'),
     errorMessage: text('error_message'),
     startedAt: timestamp('started_at'),

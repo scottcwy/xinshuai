@@ -47,11 +47,11 @@ test('ClamAV scan budget is size-aware and generous', async () => {
     MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS
   );
 
-  // 500MB：10MB/s ≈ 50s + 60s 余量 = 110s
+  // 500MB：2MB/s ≈ 250s + 120s 余量 = 370s
   const fiveHundredMb = computeClamAvScanTimeoutMs(500 * MB);
   assert.ok(
-    fiveHundredMb >= 110_000,
-    `500MB scan budget must be >= 110s, got ${fiveHundredMb}`
+    fiveHundredMb >= 370_000,
+    `500MB scan budget must be >= 370s, got ${fiveHundredMb}`
   );
   assert.ok(fiveHundredMb < MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS);
 

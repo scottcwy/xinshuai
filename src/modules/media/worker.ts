@@ -31,7 +31,11 @@ import {
 } from './keys';
 import { cleanupDeletedMediaAssets } from './management-service';
 import { parseHlsSegmentNames, readVerifiedHlsManifest } from './manifest';
-import { assertAutomaticRetryAllowed, MEDIA_MAX_JOB_ATTEMPTS } from './policy';
+import {
+  assertAutomaticRetryAllowed,
+  computeMediaJobRetryDelayMs,
+  MEDIA_MAX_JOB_ATTEMPTS,
+} from './policy';
 import {
   downloadR2Object,
   r2ObjectStore,
@@ -487,7 +491,13 @@ export async function claimNextMediaJob(input: {
           eq(mediaAsset.status, 'processing'),
           isNull(mediaAsset.deletedAt),
           or(
-            eq(mediaJob.status, 'pending'),
+            and(
+              eq(mediaJob.status, 'pending'),
+              or(
+                isNull(mediaJob.nextAttemptAt),
+                lte(mediaJob.nextAttemptAt, now)
+              )
+            ),
             and(
               eq(mediaJob.status, 'running'),
               lte(mediaJob.leaseExpiresAt, now)
@@ -509,6 +519,7 @@ export async function claimNextMediaJob(input: {
           status: 'failed',
           leaseOwner: null,
           leaseExpiresAt: null,
+          nextAttemptAt: null,
           errorCode: 'MEDIA_RETRY_EXHAUSTED',
           errorMessage: '媒体任务自动重试次数已耗尽',
           finishedAt: now,
@@ -565,6 +576,7 @@ export async function claimNextMediaJob(input: {
         attempts,
         leaseOwner: workerId,
         leaseExpiresAt,
+        nextAttemptAt: null,
         errorCode: null,
         errorMessage: null,
         startedAt: now,
@@ -935,6 +947,12 @@ async function failMediaJob(input: {
   const code = errorCode(input.error);
   const message = errorMessage(input.error);
   const finalFailure = Number(input.job.attempts) >= MEDIA_MAX_JOB_ATTEMPTS;
+  // Worker 中断（SIGTERM/部署/任务超时中止）不算管线瞬时故障：任务必须允许
+  // 其他 Worker 立即接管（既有接管契约），不进入指数退避。
+  const retryDelayMs =
+    code === 'MEDIA_WORKER_TIMEOUT'
+      ? 0
+      : computeMediaJobRetryDelayMs(Number(input.job.attempts));
 
   await db().transaction(async (tx: any) => {
     const [job] = await tx
@@ -943,6 +961,9 @@ async function failMediaJob(input: {
         status: finalFailure ? 'failed' : 'pending',
         leaseOwner: null,
         leaseExpiresAt: null,
+        nextAttemptAt: finalFailure
+          ? null
+          : new Date(input.now.getTime() + retryDelayMs),
         errorCode: code,
         errorMessage: message,
         finishedAt: finalFailure ? input.now : null,

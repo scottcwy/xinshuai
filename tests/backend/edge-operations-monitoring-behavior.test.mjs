@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS "media_job" (
   "attempts" integer DEFAULT 0 NOT NULL,
   "lease_owner" text,
   "lease_expires_at" timestamp,
+  "next_attempt_at" timestamp,
   "error_code" text,
   "error_message" text,
   "started_at" timestamp,

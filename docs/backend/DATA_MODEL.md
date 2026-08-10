@@ -190,7 +190,7 @@ pending --cancel---> cancelled
 | 表                          | 关键字段                                                                                                                                                                                                            |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `media_asset`               | `kind, bucket_class, title, source_key, manifest_key, status, original_name, mime_type, sha256, created_by, owner_user_id, pending_expires_at, error_code, error_message, duration_seconds, size_bytes, deleted_at` |
-| `media_job`                 | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, error_code, error_message, started_at, finished_at`                                                                                               |
+| `media_job`                 | `asset_id, kind, status, attempts, lease_owner, lease_expires_at, next_attempt_at, error_code, error_message, started_at, finished_at`                                                                              |
 | `media_upload_request`      | `actor_id, endpoint_scope, idempotency_key, preflight_hash, request_hash (nullable until file hash exists), kind, status, response_status, response_json, lease_expires_at, expires_at, created_at, updated_at`     |
 | `worker_heartbeat`          | `worker_name, worker_id, last_seen_at, metadata_json`                                                                                                                                                               |
 | `storage_capacity_snapshot` | `public_assets_bytes, course_media_bytes, attachments_bytes, backups_bytes, total_bytes, collected_at`                                                                                                              |
@@ -200,7 +200,7 @@ pending --cancel---> cancelled
 
 - `media_job(status, lease_expires_at, created_at, id)` 支持任务领取。
 - `media_asset.source_key` 必须与 `bucket_class` 的三类命名空间匹配；不接受路径穿越片段或相似前缀。
-- `media_job.attempts` 取值为 `0..3`；自动重试只允许在未达到 `3` 次时进行，`running` 必须持有未过期租约。
+- `media_job.attempts` 取值为 `0..4`；自动重试只允许在未达到 `4` 次时进行，`running` 必须持有未过期租约。非最终失败写入 `next_attempt_at`（指数退避：attempts 1→30s、2→2min、3→5min），`pending` 任务在 `next_attempt_at` 之前不可领取，领取时清空该字段；`MEDIA_WORKER_TIMEOUT`（Worker 中断/部署接管）不进入退避，立即允许其他 Worker 接管。
 - 对 `source_key` 属于 `media/source/{assetId}/...` 的课程转码视频，`ready` 是对象状态不变量：远端 manifest 必须可读取，源对象、`manifest_key` 指向的对象和 manifest 引用的全部 HLS 分片都必须存在且可确认。HLS generation 包含 `jobId + attempt`，使租约接管前后的产物与补偿清理互不覆盖，并可追溯到任务历史；读取兼容历史确定性路径。检查失败时 `manifest_key` 清空，资产保持 `processing` 或进入 `failed`，`error_code/error_message` 与对应 `media_job` 历史同时保留。新管理视频 confirm 先保持 `processing`，由 `transcode` 任务完成 HLS 后才成为 `ready`。
 - `media_job` 是追加历史；自动重试沿用同一任务的 attempts，人工重试追加新的 `pending` 任务，不覆盖失败任务。任务耗尽时资产保持 `failed` 并追加 `media_failure` 告警。
 - `assignment-media/{userId}/{assetId}/...` 是作业视频原文件直传命名空间；confirm 只创建 `video-scan` 任务并保持资产 `processing`，Worker 完成安全扫描和 FFprobe 后才写 `ready`，不能被课程 HLS reconciliation 改写。

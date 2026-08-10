@@ -8,9 +8,10 @@ import type { ClamAvScanner, MalwareScanResult } from './validation';
 export const MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS = 30 * 1000;
 
 // 大文件扫描预算：以保守速率估算耗时并加余量，避免整次扫描被固定短超时杀死。
-// 宽松配置：最小预算 30s，估算按 10MB/s，余量 60s，安全上限 30min。
-export const MEDIA_CLAMAV_SCAN_RATE_BYTES_PER_SEC = 10 * 1024 * 1024;
-export const MEDIA_CLAMAV_SCAN_BUDGET_MARGIN_MS = 60 * 1000;
+// 宽松配置：最小预算 30s，估算按 2MB/s（生产实测 297MB 在 10MB/s+60s 预算下
+// 仍偶发超时，实际吞吐可被并发拖到 <3.3MB/s），余量 120s，安全上限 30min。
+export const MEDIA_CLAMAV_SCAN_RATE_BYTES_PER_SEC = 2 * 1024 * 1024;
+export const MEDIA_CLAMAV_SCAN_BUDGET_MARGIN_MS = 120 * 1000;
 export const MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS = 30 * 60 * 1000;
 
 export function computeClamAvScanTimeoutMs(
