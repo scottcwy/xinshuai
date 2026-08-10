@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
@@ -7,11 +8,12 @@ import {
 } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
-import { apiGet, fetchAllPages, type PageResult } from '@/lib/api-client';
+import { apiGet, type PageResult } from '@/lib/api-client';
 import { PUBLIC_CONTENT_QUERY_OPTIONS } from '@/lib/staraigc-public-content';
 import { useStableHeight } from '@/hooks/use-stable-height';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
 import { MediaFrame } from '@/components/staraigc/media-frame';
+import { Pagination } from '@/components/staraigc/pagination';
 import { OrbBackground } from '@/components/visuals/orb-background';
 
 import { AiNewsBoard } from './ai-news-board';
@@ -25,6 +27,8 @@ export interface PublicAcademyCourse {
   coverImage: { id: string; url: string } | null;
   accessPolicy: 'free' | 'restricted';
 }
+
+const ACADEMY_PAGE_SIZE = 6;
 
 function AcademyCatalogState({
   kind,
@@ -69,19 +73,20 @@ function AcademyCatalogState({
 
 export function AcademyPageBlock() {
   const stable = useStableHeight();
+  const [page, setPage] = useState(1);
   const coursesQuery = useQuery({
     ...PUBLIC_CONTENT_QUERY_OPTIONS,
-    queryKey: ['public-academy-courses'],
+    queryKey: ['public-academy-courses', page],
     queryFn: () =>
-      fetchAllPages<PublicAcademyCourse>(
-        (page, pageSize) =>
-          apiGet<PageResult<PublicAcademyCourse>>(
-            `/api/public/courses?page=${page}&pageSize=${pageSize}`
-          ),
-        100
+      apiGet<PageResult<PublicAcademyCourse>>(
+        `/api/public/courses?page=${page}&pageSize=${ACADEMY_PAGE_SIZE}`
       ),
     retry: false,
   });
+  const pageCount = Math.max(
+    1,
+    Math.ceil((coursesQuery.data?.total ?? 0) / ACADEMY_PAGE_SIZE)
+  );
 
   return (
     <StarPublicShell
@@ -147,38 +152,48 @@ export function AcademyPageBlock() {
         ) : coursesQuery.data.items.length === 0 ? (
           <AcademyCatalogState kind="empty" />
         ) : (
-          <div className="staraigc-course-list">
-            {coursesQuery.data.items.map((course, index) => (
-              <article key={course.id}>
-                <div className="staraigc-course-index">
-                  {String(index + 1).padStart(2, '0')}
-                </div>
-                <MediaFrame
-                  media={{
-                    alt: `${course.title}课程封面`,
-                    src: course.coverImage?.url,
-                    kind: course.coverImage ? 'image' : 'placeholder',
-                    width: 1280,
-                    height: 800,
-                  }}
-                />
-                <div>
-                  <span>{course.category}</span>
-                  <Link href={`/learn/courses/${course.id}`}>
-                    <h2>{course.title}</h2>
-                  </Link>
-                  <p>{course.excerpt || '课程介绍待补充'}</p>
-                  <Link
-                    href={`/learn/courses/${course.id}`}
-                    className="staraigc-text-link"
-                  >
-                    查看课程
-                    <ArrowUpRight />
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
+          <>
+            <div className="staraigc-course-list">
+              {coursesQuery.data.items.map((course, index) => (
+                <article key={course.id}>
+                  <div className="staraigc-course-index">
+                    {String(
+                      (page - 1) * ACADEMY_PAGE_SIZE + index + 1
+                    ).padStart(2, '0')}
+                  </div>
+                  <MediaFrame
+                    media={{
+                      alt: `${course.title}课程封面`,
+                      src: course.coverImage?.url,
+                      kind: course.coverImage ? 'image' : 'placeholder',
+                      width: 1280,
+                      height: 800,
+                    }}
+                  />
+                  <div>
+                    <span>{course.category}</span>
+                    <Link href={`/learn/courses/${course.id}`}>
+                      <h2>{course.title}</h2>
+                    </Link>
+                    <p>{course.excerpt || '课程介绍待补充'}</p>
+                    <Link
+                      href={`/learn/courses/${course.id}`}
+                      className="staraigc-text-link"
+                    >
+                      查看课程
+                      <ArrowUpRight />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              ariaLabel="课程翻页"
+              onPageChange={setPage}
+            />
+          </>
         )}
       </div>
     </StarPublicShell>
