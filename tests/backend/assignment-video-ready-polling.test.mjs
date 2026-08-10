@@ -153,3 +153,85 @@ test('editor waits for ready after confirm and renders click-to-download', async
     /onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*download\(\);/
   );
 });
+
+test('waitForAssignmentVideoReady stops immediately on MEDIA_JOB_CANCELLED', async () => {
+  const { waitForAssignmentVideoReady, MEDIA_JOB_CANCELLED } =
+    await import('../../src/components/editor/media-upload.ts');
+  let calls = 0;
+  await assert.rejects(
+    withFetchMock(
+      async () => {
+        calls += 1;
+        return {
+          asset: {
+            id: 'a1',
+            status: 'failed',
+            errorCode: MEDIA_JOB_CANCELLED,
+            errorMessage: '管理员取消',
+          },
+        };
+      },
+      () =>
+        waitForAssignmentVideoReady(SCOPE, 'a1', {
+          intervalMs: 1,
+          timeoutMs: 5000,
+        })
+    ),
+    (error) =>
+      error instanceof Error &&
+      error.message === '视频处理已取消' &&
+      error.code === MEDIA_JOB_CANCELLED
+  );
+  assert.equal(calls, 1, 'polling must stop immediately after cancellation');
+});
+
+test('cancelAssignmentVideoProcessing posts to the learner cancel-processing route', async () => {
+  const { cancelAssignmentVideoProcessing } =
+    await import('../../src/components/editor/media-upload.ts');
+  let calledUrl = null;
+  let calledBody = null;
+  await withFetchMock(
+    async (url, init) => {
+      calledUrl = url;
+      calledBody = init?.body ? JSON.parse(String(init.body)) : null;
+      return {
+        asset: { id: 'a1', status: 'failed', errorCode: 'MEDIA_JOB_CANCELLED' },
+      };
+    },
+    () => cancelAssignmentVideoProcessing(SCOPE, 'a1', '用户取消')
+  );
+  assert.equal(
+    calledUrl,
+    '/api/me/assignments/assignment-1/media/a1/cancel-processing'
+  );
+  assert.deepEqual(calledBody, { reason: '用户取消' });
+});
+
+test('editor marks video processing right after confirm so cancel stays reachable', async () => {
+  const { MEDIA_JOB_CANCELLED } =
+    await import('../../src/components/editor/media-upload.ts');
+  const source = await read('src/components/editor/media-upload.ts');
+  assert.equal(MEDIA_JOB_CANCELLED, 'MEDIA_JOB_CANCELLED');
+
+  // confirm 成功后、轮询开始前通过 onProcessing 回调置 processing + assetId
+  assert.match(source, /onProcessing\?: \(assetId: string\) => void/);
+  assert.match(source, /onProcessing\?\.\(confirmResult\.assetId\)/);
+  assert.match(source, /status: 'processing', assetId/);
+  // 轮询取消（MEDIA_JOB_CANCELLED）置 cancelled + 已取消
+  assert.match(
+    source,
+    /error as \{ code\?: string \}\)\?\.code === MEDIA_JOB_CANCELLED/
+  );
+  assert.match(source, /status: 'cancelled', message: '已取消'/);
+
+  // learner 作用域才允许取消（admin 作用域无 cancel-processing 路由）
+  assert.match(source, /item\.scope\?\.scope !== 'learner'/);
+  assert.match(source, /item\.status !== 'processing' \|\| !item\.assetId/);
+});
+
+test('UploadRow renders the cancelled label and hides cancel outside learner scope', async () => {
+  const editor = await read('src/components/editor/assignment-editor.tsx');
+  assert.match(editor, /item\.status === 'cancelled'/);
+  assert.match(editor, /item\.message \|\| '已取消'/);
+  assert.match(editor, /item\.scope\?\.scope === 'learner' &&/);
+});

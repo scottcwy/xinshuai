@@ -156,3 +156,52 @@ export function MediaDeleteDialog({
     </Dialog>
   );
 }
+
+export function MediaCancelProcessingDialog({
+  asset,
+  pending,
+  onConfirm,
+  onCancel,
+  error,
+  onRetry,
+  onReload,
+}: {
+  asset: AdminMediaAsset | null;
+  pending: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  error: Error | null;
+  onRetry: () => void;
+  onReload: () => void;
+}) {
+  if (!asset) return null;
+  return (
+    <Dialog open={!!asset} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>取消处理</DialogTitle>
+          <DialogDescription>
+            将停止转码并删除源文件，素材状态变为「已取消」；取消后不会自动重试。
+          </DialogDescription>
+        </DialogHeader>
+        {error && (
+          <MediaWriteFeedback
+            error={error}
+            title="取消失败"
+            onRetry={onRetry}
+            onReload={onReload}
+            retrying={pending}
+          />
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel} disabled={pending}>
+            返回
+          </Button>
+          <Button variant="destructive" disabled={pending} onClick={onConfirm}>
+            确认取消
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

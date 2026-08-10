@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Info, Pencil, Play, Trash2 } from 'lucide-react';
+import { CircleX, Info, Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
@@ -44,7 +44,11 @@ import {
 } from '@/components/ui/select';
 
 import { MediaDetailDialog } from './-media-detail-dialog';
-import { MediaDeleteDialog, MediaEditDialog } from './-media-edit-dialogs';
+import {
+  MediaCancelProcessingDialog,
+  MediaDeleteDialog,
+  MediaEditDialog,
+} from './-media-edit-dialogs';
 import { MediaPlaybackDialog } from './-media-playback-dialog';
 import {
   formatMediaBytes,
@@ -148,6 +152,8 @@ function MediaPage() {
   const [deletingAsset, setDeletingAsset] = useState<AdminMediaAsset | null>(
     null
   );
+  const [cancellingAsset, setCancellingAsset] =
+    useState<AdminMediaAsset | null>(null);
   const [playingAsset, setPlayingAsset] = useState<AdminMediaAsset | null>(
     null
   );
@@ -359,6 +365,25 @@ function MediaPage() {
     onError: handleWriteError,
   });
 
+  const cancelProcessingMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiPost(
+        `/api/admin/media-assets/${encodeURIComponent(id)}/cancel-processing`,
+        { reason: '管理员取消' }
+      ),
+    onSuccess: (_result, id) => {
+      toast.success('已取消');
+      setCancellingAsset(null);
+      clearFeedback();
+      invalidate();
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-media-asset', id],
+      });
+      if (selectedAsset?.id === id) setSelectedAsset(null);
+    },
+    onError: handleWriteError,
+  });
+
   const playbackMutation = useMutation({
     mutationFn: (id: string) =>
       apiPost<{ manifestUrl: string }>(
@@ -399,7 +424,12 @@ function MediaPage() {
       retryUpload();
       return;
     }
-    retryWrite([editMutation, deleteMutation, playbackMutation]);
+    retryWrite([
+      editMutation,
+      deleteMutation,
+      cancelProcessingMutation,
+      playbackMutation,
+    ]);
   }
 
   const columns: Column<AdminMediaAsset>[] = [
@@ -442,12 +472,21 @@ function MediaPage() {
               ? '处理中'
               : asset.status === 'ready'
                 ? '就绪'
-                : '失败'}
+                : asset.errorCode === 'MEDIA_JOB_CANCELLED'
+                  ? '已取消'
+                  : '失败'}
           </Badge>
-          {asset.errorMessage && (
-            <p className="text-destructive max-w-[180px] text-xs break-words">
-              处理未完成，请稍后重试。
+          {asset.status === 'failed' &&
+          asset.errorCode === 'MEDIA_JOB_CANCELLED' ? (
+            <p className="text-muted-foreground max-w-[180px] text-xs break-words">
+              已取消
             </p>
+          ) : (
+            asset.errorMessage && (
+              <p className="text-destructive max-w-[180px] text-xs break-words">
+                处理未完成，请稍后重试。
+              </p>
+            )
           )}
         </div>
       ),
@@ -525,6 +564,23 @@ function MediaPage() {
               <Play className="size-3.5" />
             </Button>
           )}
+          {canWrite &&
+            asset.kind === 'video' &&
+            asset.status === 'processing' && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9"
+                onClick={() => {
+                  clearFeedback();
+                  setCancellingAsset(asset);
+                }}
+                aria-label={`取消处理 ${asset.title}`}
+                title="取消处理"
+              >
+                <CircleX className="size-3.5" />
+              </Button>
+            )}
           {canWrite && (
             <Button
               variant="ghost"
@@ -679,6 +735,20 @@ function MediaPage() {
         title={title}
         setTitle={setTitle}
         mutation={editMutation}
+        onRetry={retryLastWrite}
+        onReload={reloadAfterConflict}
+      />
+      <MediaCancelProcessingDialog
+        asset={cancellingAsset}
+        pending={cancelProcessingMutation.isPending}
+        onConfirm={() =>
+          cancellingAsset && cancelProcessingMutation.mutate(cancellingAsset.id)
+        }
+        onCancel={() => {
+          setCancellingAsset(null);
+          cancelProcessingMutation.reset();
+        }}
+        error={cancelProcessingMutation.error}
         onRetry={retryLastWrite}
         onReload={reloadAfterConflict}
       />

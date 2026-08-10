@@ -36,12 +36,13 @@ const R2_MAX_ATTEMPTS = 3;
 const R2_BACKOFF_BASE_MS = 250;
 const R2_BACKOFF_MAX_MS = 2_000;
 
-// 大文件下载预算：整对象下载不再被固定 30s 掐断。按保守速率估算 + 余量；
-// 未知大小时给宽松的固定预算。上限 30min 防失控。
-export const R2_DOWNLOAD_RATE_BYTES_PER_SEC = 5 * 1024 * 1024;
+// 大文件下载预算：整对象下载不再被固定 30s 掐断。按最坏 2MB/s 估算 + 余量；
+// 未知大小时给宽松的固定预算。上限 60min 防失控（5GB ≈ 43.7min < 60min，
+// 仅防 >6.91GB 失控对象；见 docs/specs/media-worker-size-budget-v1.md §3.2）。
+export const R2_DOWNLOAD_RATE_BYTES_PER_SEC = 2 * 1024 * 1024;
 export const R2_DOWNLOAD_BUDGET_MARGIN_MS = 60 * 1000;
 export const R2_DOWNLOAD_UNKNOWN_SIZE_BUDGET_MS = 10 * 60 * 1000;
-export const R2_DOWNLOAD_BUDGET_CAP_MS = 30 * 60 * 1000;
+export const R2_DOWNLOAD_BUDGET_CAP_MS = 60 * 60 * 1000;
 
 export function computeR2DownloadBudgetMs(
   expectedSizeBytes: number | null | undefined,
@@ -61,6 +62,33 @@ export function computeR2DownloadBudgetMs(
   }
   const budget = estimatedMs + R2_DOWNLOAD_BUDGET_MARGIN_MS;
   return Math.min(budget, R2_DOWNLOAD_BUDGET_CAP_MS);
+}
+
+// 大文件上传预算（putObject 大小感知）：按最坏 2MB/s 估算 + 60s 余量，
+// 小文件（估算 ≤30s）取 30s 基础预算，安全上限 60min 与下载一致。
+// 5GB → 2560s + 60s ≈ 43.7min < 60min；不套用下载的 unknown-size 10min 分支
+// （见 docs/specs/media-worker-size-budget-v1.md §3.3）。
+export const R2_UPLOAD_RATE_BYTES_PER_SEC = 2 * 1024 * 1024;
+export const R2_UPLOAD_BUDGET_MARGIN_MS = 60 * 1000;
+export const R2_UPLOAD_MIN_BUDGET_MS = 30 * 1000;
+export const R2_UPLOAD_BUDGET_CAP_MS = 60 * 60 * 1000;
+
+export function computeR2UploadBudgetMs(
+  fileSizeBytes: number | null | undefined,
+  baseMs = R2_UPLOAD_MIN_BUDGET_MS
+): number {
+  const size =
+    typeof fileSizeBytes === 'number' &&
+    Number.isFinite(fileSizeBytes) &&
+    fileSizeBytes > 0
+      ? fileSizeBytes
+      : 0;
+  if (size <= 0) return baseMs;
+  const estimatedMs = Math.ceil((size / R2_UPLOAD_RATE_BYTES_PER_SEC) * 1000);
+  // 小文件（估算 ≤ 基础预算）：取 30s 基础预算，不加余量。
+  if (estimatedMs <= baseMs) return baseMs;
+  const budget = estimatedMs + R2_UPLOAD_BUDGET_MARGIN_MS;
+  return Math.min(budget, R2_UPLOAD_BUDGET_CAP_MS);
 }
 
 // Transient network/system failures worth one bounded retry. HTTP 5xx is
@@ -149,6 +177,8 @@ type S3Attempt<T> =
 async function withS3Retry<T>(input: {
   stage: string;
   signal?: AbortSignal;
+  /** Per-attempt budget; defaults to the fixed small-operation timeout. */
+  timeoutMs?: number;
   run: (signal: AbortSignal) => Promise<S3Attempt<T>>;
 }): Promise<T> {
   let lastStatus: number | undefined;
@@ -156,7 +186,9 @@ async function withS3Retry<T>(input: {
   for (let attempt = 0; attempt < R2_MAX_ATTEMPTS; attempt += 1) {
     const aborted = userAbortReason(input.signal);
     if (aborted) throw aborted;
-    const result = await input.run(attemptSignal(input.signal));
+    const result = await input.run(
+      attemptSignal(input.signal, input.timeoutMs ?? R2_REQUEST_TIMEOUT_MS)
+    );
     if ('response' in result) return result.response;
     lastStatus = result.status;
     lastError = result.error;
@@ -294,12 +326,14 @@ async function fetchS3WithRetry(input: {
   bucketClass: R2BucketClass;
   stage: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
   buildRequest: (signal: AbortSignal) => Request;
 }): Promise<Response> {
   const client = await clientFor(input.bucketClass, 0);
   return withS3Retry<Response>({
     stage: input.stage,
     signal: input.signal,
+    timeoutMs: input.timeoutMs,
     run: async (signal) => {
       let response: Response;
       try {
@@ -388,6 +422,7 @@ export const r2ObjectStore: R2ObjectStore = {
   async putObject(input) {
     const { url } = objectUrl(input.bucketClass, input.key);
     const fileStat = await stat(input.filePath);
+    const uploadBudgetMs = computeR2UploadBudgetMs(fileStat.size);
     const headers = new Headers({
       'Content-Type': input.contentType,
       'Content-Disposition': input.disposition || 'inline',
@@ -399,6 +434,7 @@ export const r2ObjectStore: R2ObjectStore = {
       bucketClass: input.bucketClass,
       stage: 'R2 上传',
       signal: input.signal,
+      timeoutMs: uploadBudgetMs,
       buildRequest: (signal) =>
         new Request(url, {
           method: 'PUT',

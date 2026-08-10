@@ -72,7 +72,7 @@ Media Worker
   -> delete the worker temporary directory
 ```
 
-当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，任务最长运行两小时；ClamAV、FFprobe、下载、转码、manifest、分片或对象确认失败时，资产保持 `processing` 以等待自动重试并保留稳定错误原因，耗尽 4 次尝试后置为 `failed` 并创建 `media_failure` 告警；自动重试间隔为 30s/2min/5min 指数退避。HLS 源文件下载、产物上传、对象确认和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。作业视频不生成 HLS，只有 ClamAV 和 FFprobe 均完成后才可进入 `ready`。
+当前 Worker 使用 PostgreSQL `FOR UPDATE SKIP LOCKED` 领取单个视频任务，写入两分钟租约并每 30 秒更新 `worker_heartbeat`。单实例并发固定为 1，单任务最长运行 4 小时（media-worker-size-budget-v1 §3.4），其中转码阶段独立预算 120min（`MEDIA_TRANSCODE_BUDGET_MS`，ffmpeg 超时 = `min(deadline 剩余, 120min)`）；ClamAV、FFprobe、下载、转码、manifest、分片或对象确认失败时，资产保持 `processing` 以等待自动重试并保留稳定错误原因，耗尽 4 次尝试后置为 `failed` 并创建 `media_failure` 告警；自动重试间隔为 30s/2min/5min 指数退避。HLS 源文件下载、产物上传、对象确认和临时目录清理均在 Worker 进程内完成，Web 请求不执行转码。作业视频不生成 HLS，只有 ClamAV 和 FFprobe 均完成后才可进入 `ready`。
 
 图片和附件上传请求在安全扫描与 R2 写入完成后返回；视频 confirm 请求不等待 Worker。视频只在 Worker 临时目录保存源文件，下载受 HEAD 大小和磁盘余量约束，禁止把大文件完整读入 Node 内存。
 
@@ -134,13 +134,24 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 
 - Worker 作为同仓库独立长驻进程运行，命令固定为 `pnpm worker:media`，不嵌入 Web 进程。
 - Worker 每 3 秒查询可领取任务，使用 `FOR UPDATE SKIP LOCKED`。
-- 领取时写 `lease_owner` 和 `lease_expires_at`，每 30 秒续租，初始租约 2 分钟。
-- 单任务最长运行 2 小时，超时终止 FFmpeg 并进入重试。
+- 领取时写 `lease_owner` 和 `lease_expires_at`，每 30 秒续租，初始租约 2 分钟（任务级租约不变）。
+- 单任务最长运行 4 小时（media-worker-size-budget-v1 §3.4），超时终止 FFmpeg 并进入重试；转码阶段独立预算 120min（ffmpeg 超时 = `min(deadline 剩余, 120min)`），转码不再静默吃掉全部剩余时间。
+- 上传请求租约 `MEDIA_UPLOAD_LEASE_TTL_MS` 为 60 分钟，只覆盖 multipart body 接收（parse）阶段；finalize 之后的 ClamAV 扫描与对象上传不受租约约束。
 - 自动最多尝试 4 次（3 次自动重试）；非最终失败写入 `next_attempt_at = now + 退避`（attempts 1→30s、2→2min、3→5min），未到时间不得领取；`MEDIA_WORKER_TIMEOUT`（SIGTERM/部署/任务中止）不进入退避，立即允许其他 Worker 接管。人工重试清空资产旧 manifest 和错误字段，创建新的 pending replacement job，不覆盖原失败任务记录；连续点击在存在 active job 时复用该任务。
 - 每次租约执行使用独立的 `media/hls/{assetId}/job-{jobId}/attempt-{attempt}/` 输出前缀；只有持有未过期租约的 Worker 可以发布 `manifestKey`。失去租约的 Worker 只清理自己的 generation，不能覆盖或删除接管 Worker 的 HLS 对象。读取兼容历史无 generation 路径和随机 attempt 路径。
 - `running` 任务必须同时有非空 `lease_owner` 和未过期 `lease_expires_at`；进入 `pending/succeeded/failed` 时清理租约。
 - 目标运维语义是 Worker 超过 2 分钟无心跳时生成系统告警和邮件通知；当前 Worker 只会定期写入 `worker_heartbeat`，stale 检测、告警和邮件通知尚未在仓库内接线。
 - FFmpeg 输出配置固定为本文单码率规格；单实例并发为 1，不根据队列长度自动扩容。
+
+## 取消处理中任务
+
+管理端与作业端都能主动取消 confirm 之后处理中（`processing`）的视频（media-task-cancel-v1）：
+
+- 管理端 `POST /api/admin/media-assets/:assetId/cancel-processing`（`media.write`），作业端 `POST /api/me/assignments/:assignmentId/media/:assetId/cancel-processing`（仅本人 `ownerUserId`）。
+- 事务内把 active `media_job`（pending/running）置终态 `failed + MEDIA_JOB_CANCELLED` 并清空 `leaseOwner/leaseExpiresAt/nextAttemptAt`、写 `finishedAt`，**不进入自动重试**；`mediaAsset` 置 `failed + MEDIA_JOB_CANCELLED`、清 `manifestKey`；写 `media.video.cancel_processing` 审计。
+- 事务提交后复用 `deleteMediaAssetStorage` 删除源对象与已上传 HLS 对象；清理失败走既有 `systemAlert` 补偿路径。
+- 幂等：已 `failed + MEDIA_JOB_CANCELLED` 重复取消返回成功；`ready` 或其他终态返回 `409 MEDIA_STATE_CONFLICT`。不新增状态枚举，前端按 `MEDIA_JOB_CANCELLED` 显示"已取消"。
+- 在途 Worker 不新增代码：取消置终态并清租约后，Worker 下一次 `renewMediaJobLease`（每 30s）失败 → `taskController.abort()` → 本地 ffmpeg 被杀、workDir 清理；`failMediaJob` 因租约/状态冲突不覆盖取消结果。已上传 HLS 由取消接口删除，Worker 侧只清理自己 generation，幂等。
 
 ## 删除和清理
 
@@ -150,7 +161,7 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 有引用时返回 `409 RESOURCE_IN_USE`，不自动解除业务关系。
 - 管理媒体无引用时先软删除，再在同一 DELETE 请求中删除 source 与该资产 HLS 前缀对象；清理失败保留软删除记录并告警，重复 DELETE 幂等重试对象清理。
 - 视频清理按 `media/hls/{assetId}/` 前缀列举并删除 manifest 与全部分片，同时删除数据库记录的源对象，避免只依赖 `manifest_key` 遗漏残片。
-- 单次上传请求和 Worker 单任务结束时会清理临时文件；超过 24 小时的全局临时目录清理需要外部 scheduler 或显式维护任务，仓库没有每日 sweep。
+- 单次上传请求和 Worker 单任务结束时会清理临时文件；Worker 每日 cleanup 会按命名规则扫描 `MEDIA_TEMP_DIR`，删除超过 24 小时的 `worker-{assetId}-*` 目录与 `upload-*.tmp` multipart 残留（media-worker-size-budget-v1 §5），避免 SIGKILL/OOM 后残留撑爆临时卷；临时卷可用空间低于 21GB 门槛时写 `capacity_threshold` 告警。
 - 历史遗留附件对象使用 `attachments/{userId}/{assetId}/original.{ext}`；遗留上传端点已移除，存量对象没有 assignment scope，不能再绑定作业版本或提交。清理 service 会在 24 小时后对未引用资产执行软删除和对象删除，生产调度由外部 scheduler 负责。作业提交只认领 `assignment-media/{userId}/` 资产，并在同一事务写入 submission 与附件关系、清除到期时间。
 - 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
