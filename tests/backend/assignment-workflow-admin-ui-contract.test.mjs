@@ -292,27 +292,32 @@ test('assignment creation defers media context until a real assignment exists', 
   const form = await read('src/routes/admin/-assignment-form.tsx');
 
   assert.doesNotMatch(form, /assignmentId: assignmentId \|\| ''/);
+  // 创建模式在拿到真实草稿 ID 前 mediaContext 必须为 undefined（spec §5）
   assert.match(
     form,
-    /media=\{mode === 'edit' && assignmentId \? mediaContext : undefined\}/
+    /const effectiveAssignmentId =\s*mode === 'edit' \? assignmentId\?\.trim\(\) : draftAssignmentId;/
   );
-  assert.match(form, /请先创建草稿，保存后进入编辑页面上传图片、视频或附件。/);
-  assert.match(form, /mode !== 'edit' \|\| !normalizedAssignmentId/);
+  assert.match(form, /if \(!effectiveAssignmentId\) return undefined;/);
+  assert.match(form, /media=\{mediaContext\}/);
+  assert.match(
+    form,
+    /onEnsureMedia=\{mode === 'create' \? ensureMediaContext : undefined\}/
+  );
+  // 首次媒体操作前先创建草稿：名称/正文未填写时拒绝上传
+  assert.match(form, /请先填写作业名称，再上传媒体/);
+  assert.match(form, /请先填写作业正文，再上传媒体/);
 });
 
 test('assignment creation navigates to the returned assignment edit page', async () => {
   const form = await read('src/routes/admin/-assignment-form.tsx');
 
-  assert.match(
-    form,
-    /createdAssignmentIdFromResponse\(\s*createdAssignment\s*\)/s
-  );
+  assert.match(form, /createdAssignmentIdFromResponse\(created\)/);
   assert.match(form, /草稿已创建，但接口未返回有效的作业 ID，无法进入编辑页面/);
   assert.match(
     form,
     /to: '\/admin\/courses\/\$courseId\/assignments\/\$assignmentId\/edit'/
   );
-  assert.match(form, /assignmentId: createdAssignmentId/);
+  assert.match(form, /assignmentId: targetAssignmentId/);
   assert.match(form, /ignoreBlocker: true/);
 });
 
@@ -327,10 +332,12 @@ test('assignment media paths remain assignment-scoped and never use an empty id'
   assert.match(media, /\$\{base\}\/video\/authorize/);
   assert.match(media, /\$\{base\}\/video\/confirm/);
   assert.match(media, /\$\{base\}\/video\/cancel/);
+  // 访问路径使用规范化后的 assignmentId；空 ID 在 mediaBaseUrl 处 fail closed
   assert.match(
     editor,
-    /\/api\/admin\/courses\/\$\{scope\.courseId\}\/assignments\/\$\{assignmentId\}\/media\/\$\{assetId\}\/access/
+    /\/api\/admin\/courses\/\$\{scope\.courseId\}\/assignments\/\$\{normalizedAssignmentId\}\/media\/\$\{assetId\}\/access/
   );
+  assert.match(media, /媒体上传需要有效的作业上下文，请先创建草稿/);
   assert.doesNotMatch(media, /\/assignments\/\/media/);
   assert.doesNotMatch(editor, /\/assignments\/\/media/);
 });
