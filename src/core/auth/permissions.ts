@@ -26,7 +26,7 @@ export const REGISTERED_PERMISSIONS: readonly RegisteredPermission[] = [
     resource: 'users',
     action: 'write',
     title: '管理用户',
-    description: '修改用户状态并发起邮箱流程',
+    description: '创建用户、修改用户状态',
   },
   {
     code: 'roles.read',

@@ -20,6 +20,7 @@
 
 - 已实现验收证据：身份/RBAC 契约测试、RBAC 策略测试、Origin/当前密码测试和课程教师策略测试通过；类型检查和构建门禁已恢复，真实邮件投递仍依赖联调环境配置。
 - 当前用户资料、邮箱变更、完整用户读取/状态管理、管理角色双层门禁、角色权限读取和 `GET /api/me/permissions` 已实现并通过后端契约验收；真实邮件投递仍依赖联调环境配置。
+- 管理后台创建账号（`POST /api/admin/users`，邮箱+密码、`emailVerified` 管理员背书、`user.created` 审计、`409 EMAIL_EXISTS`、操作人维度 10 次/小时限流）已实现，状态为 `IMPLEMENTED`。
 
 - 开放邮箱注册；邮箱验证策略默认强制，可由 `email_verification_enabled` 按数据库 Settings > `EMAIL_VERIFICATION_ENABLED` > 默认值配置，不提供邀请码门槛。
 - 固化 `admin/teacher` 内置角色，权限码改为代码注册和 Dashboard 只读。
