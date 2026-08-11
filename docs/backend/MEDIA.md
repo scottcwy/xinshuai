@@ -163,6 +163,9 @@ manifest URL 不得进入应用日志或错误上报。Web 请求日志将 playb
 - 视频清理按 `media/hls/{assetId}/` 前缀列举并删除 manifest 与全部分片，同时删除数据库记录的源对象，避免只依赖 `manifest_key` 遗漏残片。
 - 单次上传请求和 Worker 单任务结束时会清理临时文件；Worker 每日 cleanup 会按命名规则扫描 `MEDIA_TEMP_DIR`，删除超过 24 小时的 `worker-{assetId}-*` 目录与 `upload-*.tmp` multipart 残留（media-worker-size-budget-v1 §5），避免 SIGKILL/OOM 后残留撑爆临时卷；临时卷可用空间低于 21GB 门槛时写 `capacity_threshold` 告警。
 - 历史遗留附件对象使用 `attachments/{userId}/{assetId}/original.{ext}`；遗留上传端点已移除，存量对象没有 assignment scope，不能再绑定作业版本或提交。清理 service 会在 24 小时后对未引用资产执行软删除和对象删除，生产调度由外部 scheduler 负责。作业提交只认领 `assignment-media/{userId}/` 资产，并在同一事务写入 submission 与附件关系、清除到期时间。
+- 作业域删除（assignment-media-lifecycle-fix-v1 §4.1）：`DELETE /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId`（`assignments.write`）与 `DELETE /api/me/assignments/:assignmentId/media/:assetId`（学员本人）只允许删除未绑定资产（`image/video/attachment`）。事务内**先锁 `media_asset` 行再查引用**（防止删除与保存版本/提交的竞态）；有 active job 返回 `409 MEDIA_ASSET_BUSY`，被版本/提交引用返回 `409 RESOURCE_IN_USE`。软删后立即移出 in-flight 配额，对象清理复用同一 `deleteMediaAssetStorage` 补偿路径；重复删除幂等。作业软删后端点仍可用（assignment 查询不带 `deletedAt` 过滤）。
+- 作业域管理端取消：`POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/cancel-processing`（`assignments.write`，与作业上传权限对齐，不要求 `media.write`）复用 `cancelProcessingMediaAssetInTransaction`；非管理员只能取消本人上传。
+- 删除作业：`softDeleteAssignment` 在同事务 hard delete“无提交历史版本”的 `assignment_version_attachment` 行（释放仅被版本引用的媒体），保留有提交历史版本的附件行，保证学员历史题目图片可用；提交引用媒体仍不可删。
 - 目标语义是 `processing` 超过 3 小时且无有效任务的资产生成告警；当前没有 stale processing detector。
 - R2 临时上传对象设置 7 天生命周期；正式源文件和 HLS 不自动过期。
 

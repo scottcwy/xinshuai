@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { apiGet, apiPost } from '@/lib/api-client';
+import { apiDelete, apiGet, apiPost } from '@/lib/api-client';
 import { sliceUploadToCos } from '@/lib/cos-client';
 
 export const ASSIGNMENT_MEDIA_MAX_COUNT = 100;
 export const ASSIGNMENT_MEDIA_TOTAL_BYTES = 1 * 1024 * 1024 * 1024;
+/** 与 src/modules/assignments/policy.ts 同步（assignment-media-lifecycle-fix-v1 §4.4）。 */
+export const ASSIGNMENT_DOC_SCHEMA_VERSION = 2;
 
 export const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'webm']);
 export const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
@@ -324,6 +326,33 @@ export async function cancelAssignmentVideoProcessing(
   );
 }
 
+/**
+ * 作业域删除上传的媒体资产（assignment-media-lifecycle-fix-v1 §4.1）：
+ * admin 走 /api/admin/courses/{courseId}/assignments/{assignmentId}/media/{assetId}，
+ * learner 走 /api/me/assignments/{assignmentId}/media/{assetId}。
+ */
+export async function deleteAssignmentMediaUpload(
+  scope: UploadScope,
+  assetId: string
+): Promise<void> {
+  await apiDelete(`${mediaBaseUrl(scope)}/${encodeURIComponent(assetId)}`);
+}
+
+/** 作业域管理端取消处理中视频（assignment-media-lifecycle-fix-v1 §4.5）。 */
+export async function cancelAdminAssignmentVideoProcessing(
+  scope: UploadScope,
+  assetId: string,
+  reason?: string
+): Promise<void> {
+  if (scope.scope !== 'admin') {
+    throw new Error('当前作用域不支持管理端取消');
+  }
+  await apiPost(
+    `${mediaBaseUrl(scope)}/${encodeURIComponent(assetId)}/cancel-processing`,
+    { reason }
+  );
+}
+
 function mediaBaseUrl(scope: UploadScope) {
   if (
     !scope.assignmentId.trim() ||
@@ -543,14 +572,31 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
     [scope, uploads]
   );
 
+  /**
+   * 移除上传项：ready/error 且已有 assetId 时调用作业域 DELETE 真删资产（成功后
+   * 返回 assetId 供编辑器同步移除正文节点）；无 assetId（上传未落库）或
+   * skipRemote（重试前）只做本地移除。删除失败保留行并向上抛错。
+   */
   const removeUpload = useCallback(
-    async (localId: string) => {
+    async (
+      localId: string,
+      options?: { skipRemote?: boolean }
+    ): Promise<{ localId: string; assetId?: string } | undefined> => {
       const item = uploads.find((entry) => entry.localId === localId);
-      if (!item) return;
-      item.abort?.abort();
-      setUploads((current) =>
-        current.filter((entry) => entry.localId !== localId)
-      );
+      if (!item) return undefined;
+      const dropLocal = () => {
+        item.abort?.abort();
+        setUploads((current) =>
+          current.filter((entry) => entry.localId !== localId)
+        );
+      };
+      if (options?.skipRemote || !item.assetId || !item.scope) {
+        dropLocal();
+        return { localId, assetId: item.assetId };
+      }
+      await deleteAssignmentMediaUpload(item.scope, item.assetId);
+      dropLocal();
+      return { localId, assetId: item.assetId };
     },
     [uploads]
   );
@@ -562,15 +608,25 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
       if (!item || item.status !== 'processing' || !item.assetId) {
         throw new Error('当前项不处于处理中状态');
       }
-      // media-task-cancel-v1 只定义 learner 端点；admin 作用域不提供取消按钮。
-      if (item.scope?.scope !== 'learner') {
+      if (!item.scope) {
         throw new Error('当前作用域不支持取消处理');
       }
-      await cancelAssignmentVideoProcessing(
-        item.scope,
-        item.assetId,
-        '用户取消'
-      );
+      // learner 走既有作业端端点；admin 走作业域管理端端点（lifecycle-fix-v1 §4.5）。
+      if (item.scope.scope === 'learner') {
+        await cancelAssignmentVideoProcessing(
+          item.scope,
+          item.assetId,
+          '用户取消'
+        );
+      } else if (item.scope.scope === 'admin') {
+        await cancelAdminAssignmentVideoProcessing(
+          item.scope,
+          item.assetId,
+          '用户取消'
+        );
+      } else {
+        throw new Error('当前作用域不支持取消处理');
+      }
       item.abort?.abort();
     },
     [uploads]
@@ -580,7 +636,7 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
     async (localId: string) => {
       const item = uploads.find((entry) => entry.localId === localId);
       if (!item) return;
-      await removeUpload(localId);
+      await removeUpload(localId, { skipRemote: true });
       await addFiles([item.file]);
     },
     [uploads, removeUpload, addFiles]

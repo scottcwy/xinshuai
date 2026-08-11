@@ -224,14 +224,17 @@ test('editor marks video processing right after confirm so cancel stays reachabl
   );
   assert.match(source, /status: 'cancelled', message: '已取消'/);
 
-  // learner 作用域才允许取消（admin 作用域无 cancel-processing 路由）
-  assert.match(source, /item\.scope\?\.scope !== 'learner'/);
+  // learner 走既有作业端端点；admin 走作业域管理端端点（lifecycle-fix-v1 §4.5）
+  assert.match(source, /if \(!item\.scope\) \{/);
+  assert.match(source, /item\.scope\.scope === 'learner'/);
+  assert.match(source, /item\.scope\.scope === 'admin'/);
   assert.match(source, /item\.status !== 'processing' \|\| !item\.assetId/);
 });
 
-test('UploadRow renders the cancelled label and hides cancel outside learner scope', async () => {
+test('UploadRow renders the cancelled label and shows cancel for any scoped processing upload', async () => {
   const editor = await read('src/components/editor/assignment-editor.tsx');
   assert.match(editor, /item\.status === 'cancelled'/);
   assert.match(editor, /item\.message \|\| '已取消'/);
-  assert.match(editor, /item\.scope\?\.scope === 'learner' &&/);
+  assert.match(editor, /item\.scope \? \(/);
+  assert.match(editor, /aria-label="取消处理"/);
 });

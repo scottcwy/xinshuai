@@ -802,6 +802,13 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 
 媒体删除：管理媒体删除继续返回 `409 RESOURCE_IN_USE`，引用检查已覆盖 `assignment_version_attachment`（草稿/发布/历史版本）与 `submission_attachment`。未绑定且过期的作业媒体由 media worker 每日自动清理（软删除并尽力删除对象，幂等、可重试、失败可观测），不依赖外部 cron。
 
+作业域媒体删除与取消（`docs/specs/assignment-media-lifecycle-fix-v1.md` §4.1/§4.5）：
+
+- `DELETE /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId`（`assignments.write` + 课程对象权限 + Origin）：仅允许删除未被任何版本/提交引用的作业媒体（`image/video/attachment` 三种 kind）。事务内**先对 `media_asset` 行加 `FOR UPDATE`**，锁内依次校验作业作用域（assignment 查询不含 `deletedAt` 过滤，作业软删后仍可清理）、上传会话作用域、归属（非管理员只能删本人上传，返回 `404 NOT_FOUND`；`media.write` 管理员可删作业作用域内任意未绑定资产）、active job（存在返回 `409 MEDIA_ASSET_BUSY`）与引用（命中返回 `409 RESOURCE_IN_USE`）；随后软删资产、会话置 `cancelled`、写审计 `assignment.media.delete`。事务提交后补偿清理对象存储，失败写 `systemAlert` 并返回 `503 MEDIA_STORAGE_CLEANUP_FAILED`。重复删除幂等成功；删除后立即移出 in-flight 配额。
+- `DELETE /api/me/assignments/:assignmentId/media/:assetId`（学员本人 + Origin + `assertLearnerAssignmentMediaScope`）：语义同上，仅允许 `ownerUserId === 本人` 且未绑定资产。
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/cancel-processing`（`assignments.write` + 课程对象权限 + Origin）：作业域管理端取消处理中视频，复用 `cancelProcessingMediaAssetInTransaction`，语义与学员端 cancel-processing 一致；非管理员只能取消本人上传。
+- 删除作业（`DELETE /api/admin/assignments/:assignmentId`）在事务内级联释放“无提交历史版本”的 `assignment_version_attachment` 行（审计记录 `releasedMediaCount`）；有提交历史的版本保留附件行（学员历史题目图片保持可用），提交引用媒体仍返回 `409 RESOURCE_IN_USE`。
+
 ## 线下课程订单
 
 - `GET /api/admin/course-orders`：支持 `status, userId, courseId` 白名单筛选和通用分页。

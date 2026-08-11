@@ -50,6 +50,7 @@
 当前基础子切片状态：`VERIFIED`；学习目录、本人小节读取和进度已实现并通过验收。管理媒体上传（image/video）、独立 Worker、媒体管理、HLS、播放与下载授权已实现，状态：`IMPLEMENTED`。学员资格 `courseId` 筛选、提交媒体按作业版本统一执行合计最多 100 个/合计 1 GB 的事务限制，本人批改历史接口已实现；playback 应用请求日志已脱敏，仓库外 Caddy/CDN 验收仍是生产阻断项。
 
 - `media_asset/media_job` 基础模型、入口元数据、三 Bucket Key policy、流式临时文件边界、ClamAV/FFprobe 适配接口、上传幂等/槽位租约、视频上传和租约 Worker、媒体管理 API、人工重试、HLS、公开案例播放和附件下载已实现并通过媒体契约测试，状态为 `IMPLEMENTED`。未绑定附件清理、软删除媒体 R2 补偿删除和 stale processing/Worker 心跳告警仍缺生产调度闭环。
+- 作业域媒体删除/取消与生命周期（assignment-media-lifecycle-fix-v1）：管理端/学员端作业媒体 DELETE（先锁行、归属覆盖、attachment kind、幂等、配额即时释放）、作业域管理端 cancel-processing 路由、删除作业级联释放版本附件（保留有提交历史版本）、学员作业摘要开放/截止/次数字段、文档 schema v2 与 `assetImageRow` 服务端校验已实现（阶段 1），状态为 `IMPLEMENTED`；前端托盘真删（ready/error 调 DELETE 并同步移除正文节点）、正文“从正文移除”文案、管理端作业域取消按钮、学员端开放/截止/剩余次数/限额与提交不可改提示、提交携带 schema 版本已实现（阶段 2）。图片行节点编辑器（contentDOM、并排/取消并排工具栏、多图自动成行、剪贴板/sanitize 白名单）与只读/批改 flex 渲染已实现（阶段 3）。
 - 单码率 HLS、私有分片和短时播放授权。
 - `/learn` 所需免费/受限课程读取、进度和历史保留。
 - 学习目录、本人小节读取、进度写入和历史进度读取当前为 `VERIFIED`；播放 token 与 manifest 已冻结并实现，状态为 `IMPLEMENTED`。

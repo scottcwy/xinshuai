@@ -20,6 +20,7 @@ import {
 import {
   assertFeedbackDoc,
   assertMediaReferences,
+  ASSIGNMENT_DOC_SCHEMA_VERSION,
   extractAssetReferences,
   serializeDocToHtml,
   serializeDocToText,
@@ -45,6 +46,7 @@ import {
   assertSubmissionDocumentSchemaVersion,
   htmlToSubmissionDoc,
   nextAttemptNumber,
+  SUBMISSION_DOC_SCHEMA_VERSION,
 } from './policy';
 
 export type SubmissionAuditContext = {
@@ -322,6 +324,12 @@ function learnerAssignmentSummary(
       contentDoc: context.assignmentContentDoc,
       versionId: context.publishedVersionId,
       attachments: context.assignmentAttachments,
+      // assignment-media-lifecycle-fix-v1 §4.3：开放/截止/最大提交次数对学员可见。
+      availableFrom: context.availableFrom
+        ? context.availableFrom.toISOString()
+        : null,
+      dueAt: context.dueAt ? context.dueAt.toISOString() : null,
+      maxAttempts: context.maxAttempts,
     },
   };
 }
@@ -728,6 +736,16 @@ async function assertSubmissionMediaScope(
   }
 }
 
+function contentDocContainsAssetImageRow(doc: unknown): boolean {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return false;
+  const node = doc as { type?: unknown; content?: unknown[] };
+  if (node.type === 'assetImageRow') return true;
+  return (
+    Array.isArray(node.content) &&
+    node.content.some(contentDocContainsAssetImageRow)
+  );
+}
+
 export async function createSubmission(input: {
   assignmentId: string;
   userId: string;
@@ -739,15 +757,21 @@ export async function createSubmission(input: {
   expectedAssignmentVersionId: unknown;
   auditContext?: SubmissionAuditContext;
 }) {
-  const documentSchemaVersion = assertSubmissionDocumentSchemaVersion(
-    input.documentSchemaVersion
-  );
   // Frozen spec §12: content_doc is the source of truth; legacy HTML clients
   // are converted server-side into a safe paragraph projection.
   const contentDoc =
     input.contentDoc !== undefined && input.contentDoc !== null
       ? assertSubmissionContentDoc(input.contentDoc)
       : htmlToSubmissionDoc(assertSubmissionContent(input.contentHtml));
+  // assignment-media-lifecycle-fix-v1 §4.4：提交版本号与内容一致——客户端显式携带
+  // 优先；缺失时服务端按正文是否含 assetImageRow 自动判定（含 → 2，否则 1）。
+  const documentSchemaVersion =
+    input.documentSchemaVersion === undefined ||
+    input.documentSchemaVersion === null
+      ? contentDocContainsAssetImageRow(contentDoc)
+        ? ASSIGNMENT_DOC_SCHEMA_VERSION
+        : SUBMISSION_DOC_SCHEMA_VERSION
+      : assertSubmissionDocumentSchemaVersion(input.documentSchemaVersion);
   const contentHtml = serializeDocToHtml(contentDoc);
   const mediaRefs = extractAssetReferences(contentDoc);
   const uniqueAttachmentAssetIds = [
