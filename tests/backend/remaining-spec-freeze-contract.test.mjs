@@ -41,7 +41,7 @@ test('remaining backend slices stay frozen without claiming implementation', asy
   assert.match(api, /Idempotency-Key/);
   assert.match(api, /MEDIA_UPLOAD_BUSY/);
   assert.match(media, /视频上传并发为 1/);
-  assert.match(deployment, /临时卷；该卷不得小于 20 GB/);
+  assert.match(deployment, /临时卷所在文件系统不得小于 48 GB/);
   assert.match(security, /ClamAV.*失败关闭/s);
 
   assert.match(
