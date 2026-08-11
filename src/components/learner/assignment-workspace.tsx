@@ -21,6 +21,7 @@ import {
   buildDefaultMediaContext,
   editorDocHasText,
 } from '@/components/editor/assignment-editor';
+import { ASSIGNMENT_DOC_SCHEMA_VERSION } from '@/components/editor/media-upload';
 import { ReadonlyDoc } from '@/components/editor/readonly-doc';
 
 import {
@@ -85,6 +86,7 @@ export function AssignmentWorkspace({
       expectedAssignmentVersionId: string;
       courseVersionId: string;
       lessonId: string;
+      documentSchemaVersion: number;
     }) =>
       apiPost<AssignmentSubmission>(
         `/api/me/assignments/${assignmentId}/submissions`,
@@ -132,6 +134,7 @@ export function AssignmentWorkspace({
       expectedAssignmentVersionId: assignment.versionId,
       courseVersionId,
       lessonId,
+      documentSchemaVersion: ASSIGNMENT_DOC_SCHEMA_VERSION,
     });
   }
 
@@ -176,6 +179,43 @@ export function AssignmentWorkspace({
         </ul>
       ) : null}
 
+      {assignment &&
+      !readOnly &&
+      (assignment.availableFrom ||
+        assignment.dueAt ||
+        assignment.maxAttempts != null) ? (
+        <dl className="learner-page__surface-muted mt-4 flex flex-wrap gap-x-6 gap-y-1 p-3 text-xs leading-5 text-[var(--learner-body)]">
+          {assignment.availableFrom ? (
+            <div>
+              <dt className="inline font-medium text-[var(--learner-ink)]">
+                开放：
+              </dt>
+              <dd className="inline">
+                {formatChinaDate(assignment.availableFrom)}
+              </dd>
+            </div>
+          ) : null}
+          {assignment.dueAt ? (
+            <div>
+              <dt className="inline font-medium text-[var(--learner-ink)]">
+                截止：
+              </dt>
+              <dd className="inline">{formatChinaDate(assignment.dueAt)}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt className="inline font-medium text-[var(--learner-ink)]">
+              剩余提交次数：
+            </dt>
+            <dd className="inline">
+              {assignment.maxAttempts == null
+                ? '不限'
+                : `${Math.max(0, assignment.maxAttempts - (submissionsQuery.data?.total ?? 0))} 次`}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+
       {readOnly ? (
         <div className="learner-page__surface-muted mt-6 p-4 text-sm leading-6 text-[var(--learner-body)]">
           {readOnlyMessage ||
@@ -196,7 +236,8 @@ export function AssignmentWorkspace({
           <label className="block text-sm font-medium text-[var(--learner-ink)]">
             提交正文
             <span className="ml-2 text-xs text-[var(--learner-muted)]">
-              支持表格、图片、视频（直传）和附件；视频与附件合计限额见页面提示。
+              支持表格、图片、视频（直传）和附件；图片/视频/附件合计最多 100
+              个、合计 ≤1 GB。提交后不可修改或撤回。
             </span>
           </label>
           <div className="mt-2">

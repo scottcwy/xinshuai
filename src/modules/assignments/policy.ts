@@ -1,4 +1,5 @@
-export const ASSIGNMENT_DOC_SCHEMA_VERSION = 1;
+// assignment-media-lifecycle-fix-v1 §4.4：v2 引入 assetImageRow 行节点；v1 文档仍可读取。
+export const ASSIGNMENT_DOC_SCHEMA_VERSION = 2;
 export const ASSIGNMENT_DOC_MAX_LENGTH = 100_000;
 export const ASSIGNMENT_DOC_MAX_DEPTH = 20;
 export const ASSIGNMENT_NAME_MAX_LENGTH = 200;
@@ -58,6 +59,7 @@ const DOC_NODE_TYPES = new Set([
   'assetImage',
   'assetVideo',
   'assetFile',
+  'assetImageRow',
 ]);
 const CONTENT_MARK_TYPES = new Set([
   'bold',
@@ -95,6 +97,7 @@ const BLOCK_NODES = new Set([
   'assetImage',
   'assetVideo',
   'assetFile',
+  'assetImageRow',
 ]);
 
 const ALLOWED_CHILDREN: Record<string, ReadonlySet<string>> = {
@@ -113,6 +116,7 @@ const ALLOWED_CHILDREN: Record<string, ReadonlySet<string>> = {
     'assetImage',
     'assetVideo',
     'assetFile',
+    'assetImageRow',
   ]),
   table: new Set(['tableRow']),
   tableRow: new Set(['tableHeader', 'tableCell']),
@@ -126,6 +130,7 @@ const ALLOWED_CHILDREN: Record<string, ReadonlySet<string>> = {
     'assetImage',
     'assetVideo',
     'assetFile',
+    'assetImageRow',
   ]),
   tableCell: new Set([
     'paragraph',
@@ -137,12 +142,14 @@ const ALLOWED_CHILDREN: Record<string, ReadonlySet<string>> = {
     'assetImage',
     'assetVideo',
     'assetFile',
+    'assetImageRow',
   ]),
   text: new Set(),
   hardBreak: new Set(),
   assetImage: new Set(),
   assetVideo: new Set(),
   assetFile: new Set(),
+  assetImageRow: new Set(['assetImage']),
 };
 
 const TABLE_CELL_ALIGNMENTS = new Set(['left', 'center', 'right']);
@@ -279,6 +286,13 @@ function assertNodeAttrs(node: DocNode, fail: (message: string) => never) {
     assertOptionalAlign(node.attrs, 'align', fail);
     return;
   }
+  if (node.type === 'assetImageRow') {
+    if (keys.some((key) => key !== 'align')) {
+      fail('图片行节点属性无效');
+    }
+    assertOptionalAlign(node.attrs, 'align', fail);
+    return;
+  }
   if (node.type === 'assetImage') {
     if (
       keys.some(
@@ -399,6 +413,19 @@ function walkDoc(
     return;
   }
 
+  if (typed.type === 'assetImageRow') {
+    if (!Array.isArray(typed.content) || typed.content.length === 0) {
+      fail('图片行不能为空');
+    }
+    if (typed.content.length > 4) {
+      fail('图片行最多 4 张图片');
+    }
+    for (const child of typed.content) {
+      if (!isPlainObject(child) || child.type !== 'assetImage') {
+        fail('图片行只允许包含图片节点');
+      }
+    }
+  }
   if (typed.content === undefined) {
     if (
       typed.type === 'table' ||
@@ -612,7 +639,8 @@ function collectText(node: DocNode, parts: string[]) {
     node.type === 'codeBlock' ||
     node.type === 'tableCell' ||
     node.type === 'tableHeader' ||
-    node.type === 'tableRow'
+    node.type === 'tableRow' ||
+    node.type === 'assetImageRow'
   ) {
     parts.push('\n');
   }
@@ -688,6 +716,8 @@ function nodeToHtml(node: DocNode): string {
       return `<figure data-asset-type="video" data-asset-id="${escapeHtml(String(node.attrs?.assetId || ''))}"></figure>`;
     case 'assetFile':
       return `<figure data-asset-type="file" data-asset-id="${escapeHtml(String(node.attrs?.assetId || ''))}"></figure>`;
+    case 'assetImageRow':
+      return `<div data-asset-row="image">${children}</div>`;
     default:
       return children;
   }

@@ -2,6 +2,7 @@ import { open } from 'node:fs/promises';
 import {
   and,
   count,
+  desc,
   eq,
   gt,
   inArray,
@@ -18,6 +19,7 @@ import {
   assignment,
   assignmentVersionAttachment,
   auditLog,
+  course,
   mediaAsset,
   mediaJob,
   mediaUploadSession,
@@ -746,6 +748,293 @@ export async function cancelAssignmentMediaProcessing(input: {
     });
   });
   // 幂等重复取消同样执行对象清理（与删除资产同语义，删除本身幂等）。
+  try {
+    await deleteMediaAssetStorage(asset);
+  } catch (error) {
+    await reportMediaStorageCleanupFailure(asset.id, error);
+    throw assignmentMediaError(
+      'MEDIA_STORAGE_CLEANUP_FAILED',
+      '媒体对象清理失败，请重试取消'
+    );
+  }
+  return {
+    asset: {
+      id: asset.id,
+      status: asset.status,
+      errorCode: asset.errorCode,
+      errorMessage: asset.errorMessage,
+    },
+  };
+}
+
+async function hasActiveMediaJob(tx: any, assetId: string) {
+  const [job] = await tx
+    .select({ id: mediaJob.id })
+    .from(mediaJob)
+    .where(
+      and(
+        eq(mediaJob.assetId, assetId),
+        inArray(mediaJob.status, ['pending', 'running'])
+      )
+    )
+    .limit(1);
+  return Boolean(job);
+}
+
+async function findAssignmentMediaSession(
+  tx: any,
+  input: { assignmentId: string; assetId: string }
+) {
+  const [session] = await tx
+    .select()
+    .from(mediaUploadSession)
+    .where(
+      and(
+        eq(mediaUploadSession.assetId, input.assetId),
+        eq(mediaUploadSession.scopeType, 'assignment'),
+        eq(mediaUploadSession.scopeId, input.assignmentId)
+      )
+    )
+    .orderBy(desc(mediaUploadSession.createdAt), desc(mediaUploadSession.id))
+    .limit(1);
+  if (!session) {
+    throw assignmentMediaError('NOT_FOUND', '媒体资产不属于当前作业');
+  }
+  return session;
+}
+
+/**
+ * 作业域删除作用域校验（assignment-media-lifecycle-fix-v1 §4.1/P1-2）：
+ * assignment 查询**不带 deletedAt 过滤**，作业软删后仍允许清理该作业剩余
+ * 未绑定媒体；管理端额外校验 courseId 匹配且课程未删（学员端由路由层
+ * assertLearnerAssignmentMediaScope 保证课程可访问）。
+ */
+async function assertAssignmentDeletionScope(
+  tx: any,
+  input: { assignmentId: string; expectedCourseId?: string }
+) {
+  const [row] = await tx
+    .select({ id: assignment.id, courseId: assignment.courseId })
+    .from(assignment)
+    .where(eq(assignment.id, input.assignmentId))
+    .limit(1);
+  if (!row) throw assignmentMediaError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+  if (!input.expectedCourseId) return;
+  if (row.courseId !== input.expectedCourseId) {
+    throw assignmentMediaError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+  }
+  const [courseRow] = await tx
+    .select({ id: course.id })
+    .from(course)
+    .where(and(eq(course.id, input.expectedCourseId), isNull(course.deletedAt)))
+    .limit(1);
+  if (!courseRow)
+    throw assignmentMediaError('ASSIGNMENT_NOT_FOUND', '作业不存在');
+}
+
+export type DeleteAssignmentMediaAssetInput = {
+  actorId: string;
+  assignmentId: string;
+  assetId: string;
+  /** 管理端路由传入 courseId；学员端省略。 */
+  expectedCourseId?: string;
+  /** 管理端允许 media.write 管理员覆盖归属校验（对齐 confirmDirectVideoUpload）。 */
+  allowAdminOverride?: boolean;
+  now?: Date;
+};
+
+/**
+ * 作业域媒体删除（assignment-media-lifecycle-fix-v1 §4.1）：仅允许删除未被任何
+ * 版本/提交引用的资产，支持 image/video/attachment 三种 kind。
+ *
+ * 竞态约定（P1-1）：事务内**先对 media_asset 行加 FOR UPDATE**，锁内完成作用域/
+ * 归属/active job/引用检查与软删；保存版本与提交侧的 claim 自带
+ * `isNull(deletedAt)` 守卫，锁序保证不会出现“新版本/新提交引用已软删资产”。
+ *
+ * 幂等：已软删资产重复删除返回成功。事务提交后补偿清理对象存储。
+ */
+export async function deleteAssignmentMediaAsset(
+  input: DeleteAssignmentMediaAssetInput
+) {
+  const now = input.now || new Date();
+  // 管理员覆盖判断放事务外：sqlite 单连接事务持锁期间调用 db() 会死锁。
+  const canOverride = input.allowAdminOverride
+    ? await hasPermission(input.actorId, 'media.write')
+    : false;
+  let deleted: any;
+  await db().transaction(async (tx: any) => {
+    // 1) 先锁资产行
+    const [asset] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          eq(mediaAsset.id, input.assetId),
+          eq(mediaAsset.bucketClass, 'private-business'),
+          like(mediaAsset.sourceKey, 'assignment-media/%'),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .limit(1)
+      .for('update');
+    if (!asset) {
+      // 幂等：已软删资产重复删除返回成功，并继续补偿清理对象存储。
+      const [already] = await tx
+        .select({
+          id: mediaAsset.id,
+          kind: mediaAsset.kind,
+          status: mediaAsset.status,
+          bucketClass: mediaAsset.bucketClass,
+          sourceKey: mediaAsset.sourceKey,
+          manifestKey: mediaAsset.manifestKey,
+        })
+        .from(mediaAsset)
+        .where(
+          and(
+            eq(mediaAsset.id, input.assetId),
+            eq(mediaAsset.bucketClass, 'private-business'),
+            like(mediaAsset.sourceKey, 'assignment-media/%')
+          )
+        )
+        .limit(1);
+      if (already) {
+        deleted = already;
+        return;
+      }
+      throw assignmentMediaError('NOT_FOUND', '媒体资产不存在或不可用');
+    }
+    // 2) 作业作用域（不按 deletedAt 过滤）
+    await assertAssignmentDeletionScope(tx, {
+      assignmentId: input.assignmentId,
+      expectedCourseId: input.expectedCourseId,
+    });
+    // 3) 上传会话作用域
+    const session = await findAssignmentMediaSession(tx, {
+      assignmentId: input.assignmentId,
+      assetId: asset.id,
+    });
+    // 4) 归属：非管理员只能删自己上传；media.write 管理员可删作业作用域内未绑定资产
+    if (
+      !canOverride &&
+      (session.actorId !== input.actorId || asset.ownerUserId !== input.actorId)
+    ) {
+      throw assignmentMediaError('NOT_FOUND', '媒体资产不存在或不可用');
+    }
+    // 5) active job 拦截（processing 且有任务 → 先取消）
+    if (await hasActiveMediaJob(tx, asset.id)) {
+      throw assignmentMediaError(
+        'MEDIA_ASSET_BUSY',
+        '媒体资产正在处理中，请先取消处理'
+      );
+    }
+    // 6) 锁内引用检查
+    if (await isAssetReferenced(tx, asset.id)) {
+      throw assignmentMediaError(
+        'RESOURCE_IN_USE',
+        '媒体资产仍被作业版本或提交引用，无法删除'
+      );
+    }
+    // 7) 软删 + 会话置 cancelled + 审计
+    const [updated] = await tx
+      .update(mediaAsset)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(mediaAsset.id, asset.id), isNull(mediaAsset.deletedAt)))
+      .returning();
+    if (!updated) {
+      throw assignmentMediaError('MEDIA_STATE_CONFLICT', '媒体资产状态已变化');
+    }
+    await tx
+      .update(mediaUploadSession)
+      .set({ status: 'cancelled', updatedAt: now })
+      .where(eq(mediaUploadSession.id, session.id));
+    await writeAssignmentMediaAudit(tx, {
+      actorId: input.actorId,
+      action: 'assignment.media.delete',
+      resourceId: input.assignmentId,
+      after: {
+        assetId: asset.id,
+        sessionId: session.id,
+        kind: asset.kind,
+        mimeType: asset.mimeType,
+        sizeBytes: asset.sizeBytes,
+      },
+      now,
+    });
+    deleted = updated;
+  });
+  // 事务提交后补偿清理；失败告警并让客户端可重试（幂等）。
+  try {
+    await deleteMediaAssetStorage(deleted);
+  } catch (error) {
+    await reportMediaStorageCleanupFailure(deleted.id, error);
+    throw assignmentMediaError(
+      'MEDIA_STORAGE_CLEANUP_FAILED',
+      '媒体对象清理失败，请重试删除'
+    );
+  }
+  return {
+    asset: {
+      id: deleted.id,
+      status: deleted.status,
+    },
+  };
+}
+
+/**
+ * 作业域管理端取消处理中视频（assignment-media-lifecycle-fix-v1 §4.5）：
+ * `POST /api/admin/courses/{courseId}/assignments/{assignmentId}/media/{assetId}/cancel-processing`，
+ * 权限 `assignments.write`（不要求 media.write，与作业上传对齐）；非管理员只能取消
+ * 本人上传，media.write 管理员可取消作业作用域内任意处理中视频。
+ */
+export async function cancelAdminAssignmentMediaProcessing(input: {
+  actorId: string;
+  courseId: string;
+  assignmentId: string;
+  assetId: string;
+  reason?: string;
+  now?: Date;
+}) {
+  // 管理员覆盖判断放事务外：sqlite 单连接事务持锁期间调用 db() 会死锁。
+  const canOverride = await hasPermission(input.actorId, 'media.write');
+  const { asset } = await db().transaction(async (tx: any) => {
+    const [asset] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(
+        and(
+          eq(mediaAsset.id, input.assetId),
+          eq(mediaAsset.kind, 'video'),
+          eq(mediaAsset.bucketClass, 'private-business'),
+          like(mediaAsset.sourceKey, 'assignment-media/%'),
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .limit(1)
+      .for('update');
+    if (!asset) {
+      throw assignmentMediaError('NOT_FOUND', '媒体资产不存在或不可用');
+    }
+    await assertAssignmentDeletionScope(tx, {
+      assignmentId: input.assignmentId,
+      expectedCourseId: input.courseId,
+    });
+    const session = await findAssignmentMediaSession(tx, {
+      assignmentId: input.assignmentId,
+      assetId: asset.id,
+    });
+    if (
+      !canOverride &&
+      (session.actorId !== input.actorId || asset.ownerUserId !== input.actorId)
+    ) {
+      throw assignmentMediaError('NOT_FOUND', '媒体资产不存在或不可用');
+    }
+    return cancelProcessingMediaAssetInTransaction(tx, {
+      asset,
+      actorId: input.actorId,
+      reason: input.reason,
+      now: input.now,
+    });
+  });
   try {
     await deleteMediaAssetStorage(asset);
   } catch (error) {

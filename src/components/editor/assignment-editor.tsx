@@ -21,6 +21,7 @@ import { Selection, type SelectionBookmark } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import {
   EditorContent,
+  NodeViewContent,
   NodeViewWrapper,
   ReactNodeViewRenderer,
   useEditor,
@@ -36,6 +37,7 @@ import {
   FileImage,
   FileText,
   Heading,
+  Images,
   Italic,
   Link as LinkIcon,
   List,
@@ -60,6 +62,7 @@ import { markdownStyles } from '@/components/markdown-content';
 import { Button } from '@/components/ui/button';
 
 import {
+  ASSIGNMENT_MEDIA_MAX_COUNT,
   useAssignmentMediaUpload,
   type UploadItem,
   type UploadScope,
@@ -211,7 +214,7 @@ function assetHTMLAttributes(
 }
 
 function AssetNodeView(props: NodeViewProps) {
-  const { node, deleteNode, editor } = props;
+  const { node, editor, getPos } = props;
   const media = useContext(EditorMediaContext);
   const type = node.type.name as AssetNodeType;
   const assetId = (node.attrs.assetId as string) || '';
@@ -331,9 +334,10 @@ function AssetNodeView(props: NodeViewProps) {
       {editor.isEditable ? (
         <button
           type="button"
-          aria-label="移除媒体"
+          aria-label="从正文移除"
+          title="仅从正文移除，不影响已保存的历史版本"
           className="text-muted-foreground hover:text-destructive"
-          onClick={() => deleteNode()}
+          onClick={() => removeAssetNodeFromDoc(editor, getPos())}
         >
           <X className="size-4" />
         </button>
@@ -390,6 +394,125 @@ function assetNodeSpec(type: AssetNodeType) {
   });
 }
 
+function chunkItems<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    result.push(items.slice(i, i + size));
+  }
+  return result;
+}
+
+function imageBlockContent(assetId: string) {
+  return {
+    type: 'assetImage',
+    attrs: { assetId, alt: '', caption: '', align: 'center', width: null },
+  };
+}
+
+/** 把当前选区内的 2–4 张图片合并为一个并排行（未命中则不动文档）。 */
+function wrapSelectedImagesInRow(editor: any): boolean {
+  const { from, to } = editor.state.selection;
+  if (from === to) return false;
+  const images: Array<{ pos: number; node: any }> = [];
+  let hasOtherContent = false;
+  // 只允许“纯图片”选区：除 assetImage 与空段落外存在任何其它节点（视频/附件/
+  // 表格/列表/带文本段落等）都拒绝并排，避免整段替换静默删除内容。
+  editor.state.doc.nodesBetween(from, to, (node: any, pos: number) => {
+    if (node.type.name === 'assetImage') {
+      images.push({ pos, node });
+      return false;
+    }
+    if (node.type.name === 'doc') return true;
+    if (node.type.name === 'paragraph' && node.childCount === 0) return false;
+    hasOtherContent = true;
+    return false;
+  });
+  if (images.length < 2 || images.length > 4 || hasOtherContent) return false;
+  images.sort((a, b) => a.pos - b.pos);
+  const row = editor.schema.nodes.assetImageRow.create(
+    { align: 'center' },
+    images.map((item) => item.node)
+  );
+  editor.chain().focus().insertContentAt({ from, to }, row).run();
+  return true;
+}
+
+/**
+ * 把指定位置的图片行拆回独立块级图片。用 NodeView 的 getPos 定位，不依赖选区
+ * （点击行内按钮时选区可能不在行内）。
+ */
+function unwrapAssetImageRowAt(editor: any, pos: number | undefined): void {
+  if (typeof pos !== 'number' || !Number.isFinite(pos)) return;
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'assetImageRow') return;
+  editor
+    .chain()
+    .focus()
+    .command(({ tr }: { tr: any }) => {
+      tr.replaceWith(pos, pos + node.nodeSize, node.content);
+      return true;
+    })
+    .run();
+}
+
+function AssetImageRowView(props: NodeViewProps) {
+  const { editor, getPos } = props;
+  return (
+    <NodeViewWrapper
+      as="div"
+      data-asset-row="image"
+      className="asset-image-row border-border bg-muted/20 relative my-2 rounded-md border p-1"
+    >
+      <NodeViewContent className="asset-image-row__content" />
+      {editor.isEditable ? (
+        <button
+          type="button"
+          aria-label="取消并排"
+          title="拆分为独立图片"
+          className="text-muted-foreground hover:text-destructive absolute top-2 right-2"
+          onClick={() => unwrapAssetImageRowAt(editor, getPos())}
+        >
+          <X className="size-3.5" />
+        </button>
+      ) : null}
+    </NodeViewWrapper>
+  );
+}
+
+function assetRowSpec() {
+  return Node.create({
+    name: 'assetImageRow',
+    group: 'block',
+    content: 'assetImage{1,4}',
+    addAttributes() {
+      return { align: persistedAttr('center') };
+    },
+    parseHTML() {
+      return [
+        {
+          tag: 'div[data-asset-row="image"]',
+          getAttrs: (element) => {
+            const align = element.getAttribute('data-row-align');
+            return align === 'left' || align === 'right' ? { align } : {};
+          },
+        },
+      ];
+    },
+    renderHTML({ node, HTMLAttributes }) {
+      return [
+        'div',
+        mergeAttributes(HTMLAttributes, {
+          'data-asset-row': 'image',
+          'data-row-align': node.attrs.align,
+        }),
+      ];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(AssetImageRowView);
+    },
+  });
+}
+
 function buildExtensions(input: { allowStrike: boolean; placeholder: string }) {
   const base = [
     StarterKit.configure({
@@ -410,6 +533,7 @@ function buildExtensions(input: { allowStrike: boolean; placeholder: string }) {
     assetNodeSpec('assetImage'),
     assetNodeSpec('assetVideo'),
     assetNodeSpec('assetFile'),
+    assetRowSpec(),
     Placeholder.configure({ placeholder: input.placeholder }),
   ];
   return base;
@@ -748,8 +872,12 @@ export function AssignmentEditor({
         }
       }
       if (!uploadMedia) return;
+      const allImagesBatch =
+        files.length > 1 &&
+        files.every((file) => file.type.startsWith('image/'));
       let pendingSelection = uploadSelectionRef.current;
       uploadSelectionRef.current = null;
+      const readyImages: Array<{ assetId: string; file: File }> = [];
       for (const file of files) {
         const kind = file.type.startsWith('video/')
           ? ('video' as const)
@@ -762,6 +890,11 @@ export function AssignmentEditor({
           const assetId = ready[0];
           if (kind === 'image' || kind === 'video') {
             registerPreview(assetId, file);
+          }
+          // 一次选中/粘贴多张图片 → 上传完统一按行插入（lifecycle-fix-v1 §4.4）。
+          if (allImagesBatch && kind === 'image') {
+            readyImages.push({ assetId, file });
+            continue;
           }
           const savedSelection = pendingSelection;
           pendingSelection = null;
@@ -789,16 +922,7 @@ export function AssignmentEditor({
           }
           const chain = editor.chain().focus();
           if (kind === 'image') {
-            const content = {
-              type: 'assetImage',
-              attrs: {
-                assetId,
-                alt: '',
-                caption: '',
-                align: 'center',
-                width: null,
-              },
-            };
+            const content = imageBlockContent(assetId);
             if (insertionPosition !== null) {
               chain.insertContentAt(insertionPosition, content).run();
             } else {
@@ -829,6 +953,50 @@ export function AssignmentEditor({
           reportError((error as { message?: string }).message || '上传失败');
         }
       }
+      if (allImagesBatch && readyImages.length > 0) {
+        const savedSelection = pendingSelection;
+        let insertionPosition: number | null = null;
+        if (savedSelection) {
+          try {
+            const resolved = savedSelection.resolve(editor.state.doc);
+            insertionPosition = tableCellInsertionPosition(resolved);
+            if (insertionPosition === null) {
+              const insertionSelection =
+                resolved instanceof CellSelection
+                  ? Selection.near(
+                      editor.state.doc.resolve(resolved.$anchorCell.pos + 1),
+                      1
+                    )
+                  : resolved;
+              editor.view.dispatch(
+                editor.state.tr.setSelection(insertionSelection)
+              );
+            }
+          } catch {
+            reportError('无法恢复编辑器插入位置，图片未插入。');
+          }
+        }
+        const chain = editor.chain().focus();
+        if (readyImages.length === 1) {
+          const content = imageBlockContent(readyImages[0].assetId);
+          if (insertionPosition !== null) {
+            chain.insertContentAt(insertionPosition, content).run();
+          } else {
+            chain.insertContent(content).run();
+          }
+        } else {
+          const rows = chunkItems(readyImages, 4).map((chunk) => ({
+            type: 'assetImageRow',
+            attrs: { align: 'center' },
+            content: chunk.map((item) => imageBlockContent(item.assetId)),
+          }));
+          if (insertionPosition !== null) {
+            chain.insertContentAt(insertionPosition, rows).run();
+          } else {
+            chain.insertContent(rows).run();
+          }
+        }
+      }
     },
     [
       activeMedia,
@@ -855,6 +1023,20 @@ export function AssignmentEditor({
       void uploadAndInsert(Array.from(files));
     },
     [editor, uploadAndInsert]
+  );
+
+  const removeUploadItem = useCallback(
+    async (localId: string) => {
+      try {
+        const removed = await uploadsApi.removeUpload(localId);
+        if (removed?.assetId && editor) {
+          removeAssetNodesFromDoc(editor, removed.assetId);
+        }
+      } catch (error) {
+        toast.error((error as { message?: string }).message || '删除失败');
+      }
+    },
+    [uploadsApi, editor]
   );
 
   if (!editor) {
@@ -1186,6 +1368,17 @@ export function AssignmentEditor({
             >
               <File className="size-4" />
             </ToolbarButton>
+            <ToolbarButton
+              label="图片并排"
+              disabled={disabled}
+              onClick={() => {
+                if (!wrapSelectedImagesInRow(editor)) {
+                  toast.info('请先选中 2–4 张图片，或一次上传多张图片');
+                }
+              }}
+            >
+              <Images className="size-4" />
+            </ToolbarButton>
           </>
         ) : null}
         <span className="bg-border mx-1 h-5 w-px" />
@@ -1220,7 +1413,7 @@ export function AssignmentEditor({
             <UploadRow
               key={item.localId}
               item={item}
-              onRemove={() => uploadsApi.removeUpload(item.localId)}
+              onRemove={() => void removeUploadItem(item.localId)}
               onRetry={() => uploadsApi.retryUpload(item.localId)}
               onCancelProcessing={() => {
                 uploadsApi.cancelProcessing(item.localId).catch((error) => {
@@ -1231,6 +1424,21 @@ export function AssignmentEditor({
               }}
             />
           ))}
+          {(() => {
+            const active = uploadsApi.uploads.filter(
+              (entry) => entry.status !== 'cancelled'
+            );
+            const totalMb = (
+              active.reduce((sum, entry) => sum + entry.file.size, 0) /
+              (1024 * 1024)
+            ).toFixed(1);
+            return (
+              <p className="text-muted-foreground pt-1 text-xs">
+                本次已上传 {active.length} 个 / {totalMb} MB（上限{' '}
+                {ASSIGNMENT_MEDIA_MAX_COUNT} 个 / 1 GB；删除后立即释放）
+              </p>
+            );
+          })()}
         </div>
       ) : null}
 
@@ -1238,6 +1446,7 @@ export function AssignmentEditor({
         ref={imageInput}
         type="file"
         accept="image/jpeg,image/png,image/gif,image/webp"
+        multiple
         style={hiddenInputStyle}
         onChange={(event) => insertMedia('image', event.target.files)}
       />
@@ -1277,7 +1486,10 @@ function UploadRow({
   onCancelProcessing: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div
+      className="flex items-center gap-2 text-xs"
+      data-upload-name={item.file.name}
+    >
       {item.status === 'uploading' ? (
         <LoaderCircle className="size-3 animate-spin" />
       ) : item.status === 'processing' ? (
@@ -1298,7 +1510,7 @@ function UploadRow({
       {item.status === 'processing' ? (
         <>
           <span className="text-muted-foreground">处理中</span>
-          {item.scope?.scope === 'learner' && (
+          {item.scope ? (
             <button
               type="button"
               aria-label="取消处理"
@@ -1307,7 +1519,7 @@ function UploadRow({
             >
               取消
             </button>
-          )}
+          ) : null}
         </>
       ) : item.status === 'ready' ? (
         <span className="text-emerald-600">就绪</span>
@@ -1361,6 +1573,70 @@ function setLink(editor: any, chain: any) {
   }
 }
 
+/**
+ * 删除一个媒体节点；若其父节点是图片行且这是行内最后一张图，则删除整行
+ * （否则 ProseMirror 的 assetImage{1,4} 内容约束会自动补一个 assetId 为空的
+ * 幽灵 assetImage，导致保存/提交被服务端拒绝）。行被删后若文档为空则补空段落。
+ */
+function deleteAssetNodeOrRow(tr: any, pos: number, schema: any): void {
+  const node = tr.doc.nodeAt(pos);
+  if (!node) return;
+  const $pos = tr.doc.resolve(pos);
+  const parent = $pos.parent;
+  if (parent?.type.name === 'assetImageRow' && parent.childCount === 1) {
+    const rowStart = $pos.before($pos.depth);
+    const rowNode = tr.doc.nodeAt(rowStart);
+    if (rowNode && rowNode.type.name === 'assetImageRow') {
+      tr.delete(rowStart, rowStart + rowNode.nodeSize);
+    } else {
+      tr.delete(pos, pos + node.nodeSize);
+    }
+  } else {
+    tr.delete(pos, pos + node.nodeSize);
+  }
+  if (tr.doc.childCount === 0 && schema?.nodes?.paragraph) {
+    tr.insert(0, schema.nodes.paragraph.create());
+  }
+}
+
+/** 按 NodeView getPos 删除一个媒体节点（行内最后一张图会连带删除整行）。 */
+function removeAssetNodeFromDoc(editor: any, pos: number | undefined): void {
+  if (typeof pos !== 'number' || !Number.isFinite(pos)) return;
+  editor
+    .chain()
+    .focus()
+    .command(({ tr }: { tr: any }) => {
+      deleteAssetNodeOrRow(tr, pos, editor.schema);
+      return true;
+    })
+    .run();
+}
+
+/** 从正文删除所有引用指定 assetId 的媒体节点（真删成功后同步调用）。 */
+function removeAssetNodesFromDoc(editor: any, assetId: string) {
+  editor
+    .chain()
+    .focus()
+    .command(({ tr }: { tr: any }) => {
+      const positions: number[] = [];
+      tr.doc.descendants((node: any, pos: number) => {
+        if (
+          (node.type.name === 'assetImage' ||
+            node.type.name === 'assetVideo' ||
+            node.type.name === 'assetFile') &&
+          String(node.attrs.assetId) === assetId
+        ) {
+          positions.push(pos);
+        }
+      });
+      for (let i = positions.length - 1; i >= 0; i -= 1) {
+        deleteAssetNodeOrRow(tr, positions[i], editor.schema);
+      }
+      return true;
+    })
+    .run();
+}
+
 export function emptyDoc() {
   return { type: 'doc', content: [{ type: 'paragraph' }] };
 }
@@ -1383,6 +1659,7 @@ const DOC_NODE_TYPES = new Set([
   'assetImage',
   'assetVideo',
   'assetFile',
+  'assetImageRow',
 ]);
 const DOC_MARK_TYPES = new Set(['bold', 'italic', 'strike', 'code', 'link']);
 const HTTPS_LINK_PATTERN = /^https:\/\/\S+$/i;
@@ -1464,6 +1741,11 @@ function sanitizeAttrs(node: DocNode): Record<string, unknown> | undefined {
     if (typeof attrs.align === 'string') result.align = attrs.align;
     return Object.keys(result).length ? result : undefined;
   }
+  if (node.type === 'assetImageRow') {
+    return typeof attrs.align === 'string' && attrs.align
+      ? { align: attrs.align }
+      : undefined;
+  }
   if (node.type === 'assetImage') {
     const result: Record<string, unknown> = {
       assetId: String(attrs.assetId || ''),
@@ -1540,11 +1822,16 @@ function sanitizeNode(input: unknown, allowStrike: boolean): DocNode | null {
     return { type: node.type, ...(attrs ? { attrs } : {}) };
   }
   const attrs = sanitizeAttrs(node);
-  const content = Array.isArray(node.content)
+  let content = Array.isArray(node.content)
     ? node.content
         .map((child) => sanitizeNode(child, allowStrike))
         .filter((child): child is DocNode => child !== null)
     : undefined;
+  if (node.type === 'assetImageRow') {
+    // 与服务端策略一致：行内最多 4 张；空行整行丢弃。
+    content = content?.slice(0, 4);
+    if (!content || content.length === 0) return null;
+  }
   return {
     type: node.type,
     ...(attrs ? { attrs } : {}),

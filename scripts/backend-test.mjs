@@ -415,6 +415,7 @@ const DB_REQUIRED_TEST_FILES = new Set([
   'course-media-playback-behavior.test.mjs',
   'edge-account-identity-behavior.test.mjs',
   'edge-ai-hot-sync-behavior.test.mjs',
+  'edge-assignment-media-lifecycle-behavior.test.mjs',
   'edge-assignment-quota-behavior.test.mjs',
   'edge-assignment-versioning-behavior.test.mjs',
   'edge-assignment-workflow-behavior.test.mjs',

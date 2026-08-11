@@ -70,7 +70,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：媒体合计最多 
 - `assignment.name/content_html/content_text` 是旧消费者仍可读取的镜像字段；作业名称和正文的正式真源是 `assignment_version`，新服务逻辑不得维护第二份独立内容。
 - `assignment.course_id` 是作业归属的唯一课程边界；`assignment_version` 是名称和正文的正式真源，Assignment 上的旧列只能作为兼容镜像，不得维护第二份独立内容。
 - `assignment_version(assignment_id, version_no)` 唯一；发布和恢复都通过不可变版本行推进指针，不覆盖历史版本。
-- `assignment_version_attachment(assignment_version_id, asset_id)` 唯一；附件只能引用 ready 媒体，历史版本引用的媒体不能删除。
+- `assignment_version_attachment(assignment_version_id, asset_id)` 唯一；附件只能引用 ready 媒体，历史版本引用的媒体不能删除。删除作业时（assignment-media-lifecycle-fix-v1 §4.2），“无提交历史版本”的附件行被同事务 hard delete（审计 `releasedMediaCount`），有提交历史的版本保留附件行；被保留版本/提交引用的媒体仍不可删除。
 - `submission(assignment_id, user_id, attempt_no)` 唯一；每次提交都是新记录。
 - `submission.assignment_version_id` 固定提交实际对应的发布版本；`is_late` 在创建时根据 `due_at` 写入，之后不可变。
 - `submission.content_doc` 是提交正文真源（Tiptap JSON，与作业正文同一白名单），`content_html` 保留为服务端生成的兼容投影；`document_schema_version` 记录文档 schema 版本。

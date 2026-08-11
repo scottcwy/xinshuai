@@ -953,6 +953,38 @@ export async function softDeleteAssignment(input: {
     if (binding || legacyBinding) {
       throw assignmentError('ASSIGNMENT_IN_USE', '作业已绑定到有效小节');
     }
+    // assignment-media-lifecycle-fix-v1 §4.2：级联释放“无提交历史版本”的附件引用，
+    // 使仅被版本引用的媒体可回收；有提交历史的版本保留附件行（学员历史题目图片可用）。
+    const versionRows = await tx
+      .select({ id: assignmentVersion.id })
+      .from(assignmentVersion)
+      .where(eq(assignmentVersion.assignmentId, input.assignmentId));
+    const versionIds = versionRows.map((version: any) => version.id);
+    let releasedMediaCount = 0;
+    if (versionIds.length) {
+      const submittedVersionRows = await tx
+        .selectDistinct({ assignmentVersionId: submission.assignmentVersionId })
+        .from(submission)
+        .where(inArray(submission.assignmentVersionId, versionIds));
+      const retainedVersionIds = new Set(
+        submittedVersionRows.map((version: any) => version.assignmentVersionId)
+      );
+      const releaseVersionIds = versionIds.filter(
+        (versionId: string) => !retainedVersionIds.has(versionId)
+      );
+      if (releaseVersionIds.length) {
+        const released = await tx
+          .delete(assignmentVersionAttachment)
+          .where(
+            inArray(
+              assignmentVersionAttachment.assignmentVersionId,
+              releaseVersionIds
+            )
+          )
+          .returning({ id: assignmentVersionAttachment.id });
+        releasedMediaCount = released.length;
+      }
+    }
     const [updated] = await tx
       .update(assignment)
       .set({ deletedAt: new Date() })
@@ -969,7 +1001,10 @@ export async function softDeleteAssignment(input: {
       resourceType: 'assignment',
       resourceId: input.assignmentId,
       beforeJson: JSON.stringify({ deletedAt: null }),
-      afterJson: JSON.stringify({ deletedAt: updated.deletedAt }),
+      afterJson: JSON.stringify({
+        deletedAt: updated.deletedAt,
+        releasedMediaCount,
+      }),
       ip: input.auditContext?.ip || null,
       userAgent: input.auditContext?.userAgent || null,
     });
