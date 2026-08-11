@@ -1,7 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { createReadStream } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { and, count, eq, sql } from 'drizzle-orm';
@@ -11,6 +11,10 @@ import { envConfigs } from '@/config';
 import { mediaAsset, mediaJob, mediaUploadRequest } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
+import {
+  computeClamAvScanTimeoutMs,
+  MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS,
+} from './clamav';
 import { mediaSourceObjectKey, publicAssetObjectKey } from './keys';
 import {
   parseMultipartUpload,
@@ -32,7 +36,7 @@ import {
 } from './validation';
 
 const execFile = promisify(execFileCallback);
-const VIDEO_TEMP_SPACE_MARGIN_BYTES = 8 * 1024 * 1024 * 1024;
+export const VIDEO_TEMP_SPACE_MARGIN_BYTES = 16 * 1024 * 1024 * 1024;
 const USER_IMAGE_COUNT_LIMIT = 100;
 const USER_IMAGE_BYTES_LIMIT = 500 * 1024 * 1024;
 
@@ -132,6 +136,14 @@ export function createClamAvScanner(config?: {
       }
 
       try {
+        // 与 Worker 同一套大小感知扫描预算（media-worker-size-budget-v1 §3.1），
+        // 不再固定 30s：5GB 流式扫描需要 ~44.7min 预算。
+        let scanTimeoutMs = MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS;
+        try {
+          scanTimeoutMs = computeClamAvScanTimeoutMs(statSync(filePath).size);
+        } catch {
+          // 文件不可 stat 时退回基础预算，不阻断扫描。
+        }
         const net = await import('node:net');
         const socket = await new Promise<import('node:net').Socket>(
           (resolve, reject) => {
@@ -145,7 +157,7 @@ export function createClamAvScanner(config?: {
             candidate.once('timeout', () =>
               fail(new Error('ClamAV scan timeout'))
             );
-            candidate.setTimeout(30_000);
+            candidate.setTimeout(scanTimeoutMs);
           }
         );
 

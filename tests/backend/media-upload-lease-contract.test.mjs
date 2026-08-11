@@ -23,7 +23,8 @@ test('upload lease policy keeps video separate and groups image uploads', () => 
     mediaPolicy.MEDIA_UPLOAD_IDEMPOTENCY_TTL_MS,
     24 * 60 * 60 * 1000
   );
-  assert.equal(mediaPolicy.MEDIA_UPLOAD_LEASE_TTL_MS, 2 * 60 * 1000);
+  // multipart body 接收租约 60min（media-worker-size-budget-v1 §3.6）
+  assert.equal(mediaPolicy.MEDIA_UPLOAD_LEASE_TTL_MS, 60 * 60 * 1000);
 });
 
 test('upload request service owns transactional idempotency and lease transitions', async () => {

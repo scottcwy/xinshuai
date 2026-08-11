@@ -221,7 +221,9 @@ services:
     mem_limit: 2300m
     cpus: 1.75
     pids_limit: 300
-    stop_grace_period: 2h
+    # SIGTERM 立即中止在途任务（MEDIA_WORKER_TIMEOUT，不进入退避），收尾为秒级；
+    # 30min 只留调度余量（media-worker-size-budget-v1 §4）。
+    stop_grace_period: 30m
     networks: [backend, egress]
 
   caddy:
