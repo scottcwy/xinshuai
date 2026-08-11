@@ -285,6 +285,13 @@ describe(
       runMediaWorker,
       upsertMediaWorkerHeartbeat,
     } = await import('../../src/modules/media/worker.ts');
+    // 磁盘余量检查（16GB）依赖宿主机实际可用空间；失败注入用例不关心磁盘
+    // 行为，统一注入通过型 checkDiskSpace，专门的磁盘用例再自行覆盖。
+    const runMediaJob = (input) =>
+      processNextMediaJob({
+        checkDiskSpace: async () => undefined,
+        ...input,
+      });
 
     const created = { assets: [], jobs: [] };
 
@@ -351,7 +358,7 @@ describe(
       const origTempDir = envConfigs.media_temp_dir;
       envConfigs.media_temp_dir = tempDir;
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: safe('fail'),
           objectStore: fakeStore,
           downloadObject: createFakeDownload().download,
@@ -514,7 +521,7 @@ describe(
       const origTempDir = envConfigs.media_temp_dir;
       envConfigs.media_temp_dir = tempDir;
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: safe('ffmpeg-fail'),
           objectStore: fakeStore,
           downloadObject: createFakeDownload().download,
@@ -584,7 +591,7 @@ describe(
           .where(eq(mediaJob.id, jobId));
 
         const workerB = safe('crash-B');
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: workerB,
           objectStore: {
             ...fakeStore,
@@ -663,7 +670,7 @@ describe(
           })
           .where(eq(mediaJob.id, jobId));
 
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: workerA,
           objectStore: {
             ...fakeStore,
@@ -738,7 +745,7 @@ describe(
           'private-business',
           `media/source/${assetId}/original.mp4`
         );
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: safe('manifest-missing'),
           objectStore: droppingStore,
           downloadObject: createFakeDownload().download,
@@ -805,7 +812,7 @@ describe(
           'private-business',
           `media/source/${assetId}/original.mp4`
         );
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: safe('segment-missing'),
           objectStore: droppingStore,
           downloadObject: createFakeDownload().download,
@@ -896,7 +903,7 @@ describe(
               processedJobs += 1;
               // Run a REAL failing job through the real pipeline: the worker
               // must persist the failure and continue consuming.
-              await processNextMediaJob({
+              await runMediaJob({
                 workerId: loopWorkerId,
                 objectStore: fakeStore,
                 downloadObject: createFakeDownload().download,
@@ -1152,7 +1159,7 @@ describe(
         pollIntervalMs: 500,
         cleanupIntervalMs: 24 * 60 * 60 * 1000,
         processNextJob: async ({ workerId: loopWorkerId }) =>
-          processNextMediaJob({
+          runMediaJob({
             workerId: loopWorkerId,
             objectStore: r2ObjectStore,
             downloadObject: downloadR2Object,

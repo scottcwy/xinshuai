@@ -207,6 +207,13 @@ if (!isBackendTestRuntime) {
     processNextMediaJob,
     MEDIA_WORKER_LEASE_TTL_MS,
   } = await import('../../src/modules/media/worker.ts');
+  // 磁盘余量检查（16GB）依赖宿主机实际可用空间；失败注入用例不关心磁盘
+  // 行为，统一注入通过型 checkDiskSpace，专门的磁盘用例再自行覆盖。
+  const runMediaJob = (input) =>
+    processNextMediaJob({
+      checkDiskSpace: async () => undefined,
+      ...input,
+    });
   const { transitionMediaAsset } =
     await import('../../src/modules/media/service.ts');
   const { deleteMediaAsset, reconcileReadyVideoAsset, retryMediaJob } =
@@ -331,7 +338,7 @@ if (!isBackendTestRuntime) {
       envConfigs.media_temp_dir = tempDir;
 
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-direct-scan-test',
           objectStore: fakeStore,
           downloadObject: createFakeDownload().download,
@@ -381,7 +388,7 @@ if (!isBackendTestRuntime) {
       envConfigs.media_temp_dir = tempDir;
 
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-direct-infected-test',
           objectStore: fakeStore,
           downloadObject: createFakeDownload().download,
@@ -432,7 +439,7 @@ if (!isBackendTestRuntime) {
       envConfigs.media_temp_dir = tempDir;
 
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-size-mismatch-test',
           objectStore: {
             ...fakeStore,
@@ -485,7 +492,7 @@ if (!isBackendTestRuntime) {
       envConfigs.media_temp_dir = tempDir;
 
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-download-error-test',
           objectStore: fakeStore,
           downloadObject: async () => {
@@ -525,7 +532,7 @@ if (!isBackendTestRuntime) {
       envConfigs.media_temp_dir = tempDir;
 
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-disk-test',
           objectStore: fakeStore,
           checkDiskSpace: async () => {
@@ -571,7 +578,7 @@ if (!isBackendTestRuntime) {
       envConfigs.media_temp_dir = tempDir;
 
       try {
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-expired-failure-test',
           now,
           objectStore: fakeStore,
@@ -757,7 +764,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          oldWorker = processNextMediaJob({
+          oldWorker = runMediaJob({
             workerId: 'worker-expired-output',
             clamav: createFakeClamAvScanner(),
             now,
@@ -776,7 +783,7 @@ if (!isBackendTestRuntime) {
             .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
             .where(eq(mediaJob.id, jobId));
 
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-takeover-output',
             clamav: createFakeClamAvScanner(),
             now: new Date(now.getTime() + MEDIA_WORKER_LEASE_TTL_MS + 1),
@@ -897,7 +904,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          const processed = await processNextMediaJob({
+          const processed = await runMediaJob({
             workerId: 'worker-fail-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -934,7 +941,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          const processing = processNextMediaJob({
+          const processing = runMediaJob({
             workerId: 'worker-sigterm-test',
             signal: controller.signal,
             clamav: createFakeClamAvScanner(),
@@ -1002,7 +1009,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          const processed = await processNextMediaJob({
+          const processed = await runMediaJob({
             workerId: 'worker-partial-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1046,7 +1053,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-ready-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1103,7 +1110,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-missing-manifest-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1156,7 +1163,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-missing-segment-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1219,7 +1226,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-confirmation-failure-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1256,7 +1263,7 @@ if (!isBackendTestRuntime) {
             .set({ nextAttemptAt: new Date(Date.now() - 1000) })
             .where(eq(mediaJob.id, jobId));
 
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-confirmation-retry-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1299,7 +1306,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-remote-get-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1346,7 +1353,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          const processed = await processNextMediaJob({
+          const processed = await runMediaJob({
             workerId: 'worker-cleanup-failure-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1417,7 +1424,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          const processed = await processNextMediaJob({
+          const processed = await runMediaJob({
             workerId: 'worker-partial-cleanup-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1478,7 +1485,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-exhausted-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1535,7 +1542,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-cleanup-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,
@@ -1559,7 +1566,7 @@ if (!isBackendTestRuntime) {
 
       test('work directory creation failure is recorded on the claimed job', async () => {
         const { assetId, jobId } = await seedVideoJob();
-        await processNextMediaJob({
+        await runMediaJob({
           workerId: 'worker-temp-create-test',
           clamav: createFakeClamAvScanner(),
           objectStore: createFakeR2ObjectStore(),
@@ -1599,7 +1606,7 @@ if (!isBackendTestRuntime) {
         envConfigs.media_temp_dir = tempDir;
 
         try {
-          await processNextMediaJob({
+          await runMediaJob({
             workerId: 'worker-state-test',
             clamav: createFakeClamAvScanner(),
             objectStore: fakeStore,

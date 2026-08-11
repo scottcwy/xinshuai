@@ -52,6 +52,8 @@ export type UploadItem = {
   assetId?: string;
   message?: string;
   abort?: AbortController;
+  /** Scope used for this upload; learner scope only exposes cancel-processing. */
+  scope?: UploadScope;
 };
 
 type AssignmentUploadResponse = {
@@ -253,6 +255,9 @@ export function validateAssignmentUploads(
 export const ASSIGNMENT_VIDEO_READY_POLL_INTERVAL_MS = 3_000;
 export const ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 60 * 60 * 1000;
 
+/** 用户主动取消处理中任务的稳定错误码（media-task-cancel-v1 §2.1）。 */
+export const MEDIA_JOB_CANCELLED = 'MEDIA_JOB_CANCELLED';
+
 function assignmentVideoStatusUrl(scope: UploadScope, assetId: string) {
   return `${mediaBaseUrl(scope)}/${assetId}/status`;
 }
@@ -285,6 +290,12 @@ export async function waitForAssignmentVideoReady(
     const status = result?.asset?.status;
     if (status === 'ready') return;
     if (status === 'failed') {
+      if (result.asset?.errorCode === MEDIA_JOB_CANCELLED) {
+        // 用户已主动取消：立即停止轮询，由调用方显示"已取消"。
+        throw Object.assign(new Error('视频处理已取消'), {
+          code: MEDIA_JOB_CANCELLED,
+        });
+      }
       throw new Error(
         result.asset?.errorMessage ||
           result.asset?.errorCode ||
@@ -296,6 +307,21 @@ export async function waitForAssignmentVideoReady(
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/**
+ * 作业端取消处理中任务：POST /api/me/assignments/{assignmentId}/media/{assetId}/cancel-processing。
+ * 仅取消 confirm 之后进入 processing 的视频；上传阶段仍走 sessionId cancel。
+ */
+export async function cancelAssignmentVideoProcessing(
+  scope: UploadScope,
+  assetId: string,
+  reason?: string
+): Promise<void> {
+  await apiPost(
+    `${mediaBaseUrl(scope)}/${encodeURIComponent(assetId)}/cancel-processing`,
+    { reason }
+  );
 }
 
 function mediaBaseUrl(scope: UploadScope) {
@@ -335,7 +361,8 @@ async function uploadVideo(
   scope: UploadScope,
   file: File,
   onProgress: (percent: number) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onProcessing?: (assetId: string) => void
 ): Promise<AssignmentUploadResult> {
   const base = mediaBaseUrl(scope);
   const authorization = assertAssignmentVideoAuthorization(
@@ -366,6 +393,8 @@ async function uploadVideo(
       file.type || 'video/mp4',
       authorization.assetId
     );
+    // confirm 后立即进入 processing（轮询期间可取消），而非等 ready 才更新。
+    onProcessing?.(confirmResult.assetId);
     await waitForAssignmentVideoReady(scope, confirmResult.assetId, { signal });
     return { assetId: confirmResult.assetId, status: 'ready' };
   } catch (error) {
@@ -420,7 +449,15 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
         const kind = file.type.startsWith('video/') ? 'video' : 'nonVideo';
         setUploads((current) => [
           ...current,
-          { localId, file, kind, status: 'uploading', progress: 0, abort },
+          {
+            localId,
+            file,
+            kind,
+            status: 'uploading',
+            progress: 0,
+            abort,
+            scope: activeScope,
+          },
         ]);
         try {
           const uploadResult: AssignmentUploadResult =
@@ -435,7 +472,16 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
                       )
                     );
                   },
-                  abort.signal
+                  abort.signal,
+                  (assetId) => {
+                    setUploads((current) =>
+                      current.map((item) =>
+                        item.localId === localId
+                          ? { ...item, status: 'processing', assetId }
+                          : item
+                      )
+                    );
+                  }
                 )
               : await uploadNonVideoResult(
                   activeScope,
@@ -465,7 +511,10 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
             )
           );
         } catch (error) {
-          if (abort.signal.aborted) {
+          if (
+            abort.signal.aborted ||
+            (error as { code?: string })?.code === MEDIA_JOB_CANCELLED
+          ) {
             setUploads((current) =>
               current.map((item) =>
                 item.localId === localId
@@ -506,6 +555,27 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
     [uploads]
   );
 
+  /** 取消 confirm 后处理中的视频：调作业端接口并停止本地轮询。 */
+  const cancelProcessing = useCallback(
+    async (localId: string) => {
+      const item = uploads.find((entry) => entry.localId === localId);
+      if (!item || item.status !== 'processing' || !item.assetId) {
+        throw new Error('当前项不处于处理中状态');
+      }
+      // media-task-cancel-v1 只定义 learner 端点；admin 作用域不提供取消按钮。
+      if (item.scope?.scope !== 'learner') {
+        throw new Error('当前作用域不支持取消处理');
+      }
+      await cancelAssignmentVideoProcessing(
+        item.scope,
+        item.assetId,
+        '用户取消'
+      );
+      item.abort?.abort();
+    },
+    [uploads]
+  );
+
   const retryUpload = useCallback(
     async (localId: string) => {
       const item = uploads.find((entry) => entry.localId === localId);
@@ -539,6 +609,7 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
     addFiles,
     removeUpload,
     retryUpload,
+    cancelProcessing,
     readyAssetIds,
     hasPendingUploads,
   };

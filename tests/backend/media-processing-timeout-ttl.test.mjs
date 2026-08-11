@@ -1,12 +1,18 @@
 /**
- * 媒体处理超时与播放有效期契约（docs/specs/media-processing-timeout-ttl-v1.md）。
+ * 媒体处理超时与播放有效期契约（docs/specs/media-processing-timeout-ttl-v1.md，
+ * 数值按 docs/specs/media-worker-size-budget-v1.md 更新）。
  *
- * 宽松配置：HLS 分片签名有效期覆盖最长视频；ClamAV 扫描与 R2 下载按大小
- * 给预算（保守速率 + 余量 + 安全上限），不再被固定 30s 硬超时杀死；
+ * 宽松配置：HLS 分片签名有效期覆盖最长视频；ClamAV 扫描、R2 下载与 R2 上传按大小
+ * 给预算（最坏 2MB/s 速率 + 余量 + 安全上限），不再被固定 30s 硬超时杀死；
+ * Worker 单任务最长 4h、转码独立 120min、磁盘余量 16GB；
  * 上传上限见 docs/specs/media-upload-limits-v2.md（管理端视频 5GB、作业媒体 100 个/1GB）。
  */
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+const read = (path) => readFile(new URL(path, root), 'utf8');
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -47,7 +53,7 @@ test('ClamAV scan budget is size-aware and generous', async () => {
     MEDIA_CLAMAV_FILE_SCAN_TIMEOUT_MS
   );
 
-  // 500MB：2MB/s ≈ 250s + 120s 余量 = 370s
+  // 500MB：2MB/s ≈ 250s + 120s 余量 = 370s（≥310s）
   const fiveHundredMb = computeClamAvScanTimeoutMs(500 * MB);
   assert.ok(
     fiveHundredMb >= 370_000,
@@ -55,14 +61,23 @@ test('ClamAV scan budget is size-aware and generous', async () => {
   );
   assert.ok(fiveHundredMb < MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS);
 
-  // 5GB：2MB/s ≈ 2560s + 120s 余量，必须低于 60min 安全上限
+  // 5GB：2MB/s ≈ 2560s + 120s 余量 = 44.7min，必须低于 60min 安全上限
   const fiveGb = computeClamAvScanTimeoutMs(5 * GB);
   assert.ok(
     fiveGb < MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS,
     `5GB scan budget must stay under the 60min cap, got ${fiveGb}`
   );
 
-  // 超大文件封顶在安全上限
+  // 触发封顶：>6.80GB（精确 6.796875GiB：3600s - 120s 余量 × 2MB/s）。
+  // 注：spec §3.1 写 ">6.68GB"，按 120s 余量 + 60min cap 公式实际为 >6.80GB，
+  // 公式为准（6.68GB 需 180s 余量才成立，属 spec 笔误）。
+  assert.ok(
+    computeClamAvScanTimeoutMs(6.79 * GB) < MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS
+  );
+  assert.equal(
+    computeClamAvScanTimeoutMs(6.8 * GB),
+    MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS
+  );
   assert.equal(
     computeClamAvScanTimeoutMs(100 * GB),
     MEDIA_CLAMAV_SCAN_BUDGET_CAP_MS
@@ -87,16 +102,114 @@ test('R2 download budget is size-aware and generous', async () => {
     Math.max(R2_REQUEST_TIMEOUT_MS, R2_DOWNLOAD_UNKNOWN_SIZE_BUDGET_MS)
   );
 
-  // 500MB：5MB/s ≈ 100s + 60s 余量 = 160s
+  // 500MB：2MB/s ≈ 250s + 60s 余量 = 310s
   const fiveHundredMb = computeR2DownloadBudgetMs(500 * MB);
   assert.ok(
-    fiveHundredMb >= 160_000,
-    `500MB download budget must be >= 160s, got ${fiveHundredMb}`
+    fiveHundredMb >= 310_000,
+    `500MB download budget must be >= 310s, got ${fiveHundredMb}`
   );
   assert.ok(fiveHundredMb < R2_DOWNLOAD_BUDGET_CAP_MS);
 
-  // 超大文件封顶在安全上限
+  // 5GB：2MB/s ≈ 2560s + 60s = 43.7min < 60min
+  assert.ok(
+    computeR2DownloadBudgetMs(5 * GB) < R2_DOWNLOAD_BUDGET_CAP_MS,
+    '5GB download budget must stay under the 60min cap'
+  );
+
+  // 触发封顶：>6.91GB（精确 6.9140625GiB：3600s - 60s 余量 × 2MB/s）
+  assert.ok(computeR2DownloadBudgetMs(6.9 * GB) < R2_DOWNLOAD_BUDGET_CAP_MS);
+  assert.equal(computeR2DownloadBudgetMs(6.92 * GB), R2_DOWNLOAD_BUDGET_CAP_MS);
   assert.equal(computeR2DownloadBudgetMs(100 * GB), R2_DOWNLOAD_BUDGET_CAP_MS);
+});
+
+test('R2 upload budget is size-aware with a 30s floor and 60min cap', async () => {
+  const {
+    computeR2UploadBudgetMs,
+    R2_UPLOAD_MIN_BUDGET_MS,
+    R2_UPLOAD_BUDGET_CAP_MS,
+  } = await import('../../src/modules/media/r2.ts');
+
+  // 未知大小与小文件：30s 基础预算，不套用下载的 unknown-size 10min 分支
+  assert.equal(computeR2UploadBudgetMs(null), R2_UPLOAD_MIN_BUDGET_MS);
+  assert.equal(computeR2UploadBudgetMs(0), R2_UPLOAD_MIN_BUDGET_MS);
+  assert.equal(computeR2UploadBudgetMs(1024), R2_UPLOAD_MIN_BUDGET_MS);
+  // 估算 ≤30s 的文件（≤60MB @2MB/s）取 30s 基础预算
+  assert.equal(computeR2UploadBudgetMs(60 * MB), R2_UPLOAD_MIN_BUDGET_MS);
+
+  // 500MB：2MB/s ≈ 250s + 60s 余量 = 310s
+  const fiveHundredMb = computeR2UploadBudgetMs(500 * MB);
+  assert.ok(
+    fiveHundredMb >= 310_000,
+    `500MB upload budget must be >= 310s, got ${fiveHundredMb}`
+  );
+  assert.ok(fiveHundredMb < R2_UPLOAD_BUDGET_CAP_MS);
+
+  // 5GB：2MB/s ≈ 2560s + 60s = 43.7min < 60min
+  assert.ok(
+    computeR2UploadBudgetMs(5 * GB) < R2_UPLOAD_BUDGET_CAP_MS,
+    '5GB upload budget must stay under the 60min cap'
+  );
+
+  // 与下载同规则封顶：>6.91GB
+  assert.ok(computeR2UploadBudgetMs(6.9 * GB) < R2_UPLOAD_BUDGET_CAP_MS);
+  assert.equal(computeR2UploadBudgetMs(6.92 * GB), R2_UPLOAD_BUDGET_CAP_MS);
+  assert.equal(computeR2UploadBudgetMs(100 * GB), R2_UPLOAD_BUDGET_CAP_MS);
+});
+
+test('worker budgets follow media-worker-size-budget-v1', async () => {
+  const {
+    MEDIA_WORKER_MAX_RUNTIME_MS,
+    MEDIA_TRANSCODE_BUDGET_MS,
+    MEDIA_WORKER_DISK_MARGIN_BYTES,
+    MEDIA_TEMP_DISK_ALERT_THRESHOLD_BYTES,
+  } = await import('../../src/modules/media/worker.ts');
+  const { VIDEO_TEMP_SPACE_MARGIN_BYTES } =
+    await import('../../src/modules/media/upload-service.ts');
+  const { MEDIA_UPLOAD_LEASE_TTL_MS } =
+    await import('../../src/modules/media/policy.ts');
+
+  assert.equal(MEDIA_WORKER_MAX_RUNTIME_MS, 4 * 60 * 60 * 1000);
+  assert.equal(MEDIA_TRANSCODE_BUDGET_MS, 120 * 60 * 1000);
+  assert.equal(MEDIA_WORKER_DISK_MARGIN_BYTES, 16 * GB);
+  assert.equal(VIDEO_TEMP_SPACE_MARGIN_BYTES, 16 * GB);
+  // 21GB 门槛 = 最大视频 5GB + 16GB 余量，与磁盘校验共用语义
+  assert.equal(MEDIA_TEMP_DISK_ALERT_THRESHOLD_BYTES, 21 * GB);
+  assert.equal(MEDIA_UPLOAD_LEASE_TTL_MS, 60 * 60 * 1000);
+
+  // 转码阶段超时 = min(deadline 剩余, 120min)
+  const worker = await read('src/modules/media/worker.ts');
+  assert.match(
+    worker,
+    /Math\.min\(\s*remainingRuntimeMs,\s*MEDIA_TRANSCODE_BUDGET_MS\s*\)/
+  );
+});
+
+test('compose and deployment docs follow media-worker-size-budget-v1', async () => {
+  const compose = await read('compose.prodlike.yml');
+  const workerBlock = compose.slice(
+    compose.indexOf('  media-worker:'),
+    compose.indexOf('  caddy:')
+  );
+  assert.match(workerBlock, /stop_grace_period:\s*30m/);
+  assert.doesNotMatch(workerBlock, /stop_grace_period:\s*2h/);
+
+  const clamavBlock = compose.slice(
+    compose.indexOf('  clamav:'),
+    compose.indexOf('  migrate:')
+  );
+  assert.match(clamavBlock, /cpus:\s*0\.5/);
+
+  const [api, media, deploy] = await Promise.all([
+    read('docs/backend/API.md'),
+    read('docs/backend/MEDIA.md'),
+    read('docs/backend/DEPLOYMENT.md'),
+  ]);
+  assert.match(api, /加 16 GB/);
+  assert.doesNotMatch(api, /加 8 GB/);
+  assert.match(media, /单任务最长运行 4 小时/);
+  assert.match(media, /转码阶段独立预算 120min/);
+  assert.match(deploy, /不得小于 48 GB/);
+  assert.match(deploy, /stop_grace_period: 30m/);
 });
 
 test('media upload limits follow media-upload-limits-v2', async () => {

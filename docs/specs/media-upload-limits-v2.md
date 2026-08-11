@@ -2,7 +2,7 @@
 
 > 状态：`FROZEN`（实现：`IMPLEMENTED`；2026-08-10 冻结意图并同步实现）
 >
-> 取代范围：本文档取代 `docs/specs/media-processing-timeout-ttl-v1.md` 的"服务端上传上限对齐"条款、`docs/specs/teacher-assignment-workflow.md` 与 `docs/specs/video-media-cos-direct-upload-v1.md` 中的媒体数量/大小条款。旧规格保留原文，冲突处以本文档为准。
+> 取代范围：本文档取代 `docs/specs/media-processing-timeout-ttl-v1.md` 的"服务端上传上限对齐"条款、`docs/specs/teacher-assignment-workflow.md` 与 `docs/specs/video-media-cos-direct-upload-v1.md` 中的媒体数量/大小条款。旧规格保留原文，冲突处以本文档为准。Worker 侧预算（下载/扫描/转码/上传/租约/磁盘）见 `docs/specs/media-worker-size-budget-v1.md` §3。
 
 ## 1. 目标
 
