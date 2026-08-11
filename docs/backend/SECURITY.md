@@ -4,7 +4,7 @@
 
 - 只使用 better-auth Cookie Session；不接受 Bearer 兼容。
 - 生产 Cookie 必须为 `HttpOnly, Secure, SameSite=Lax`，写请求执行 Origin/CSRF 校验。
-- 公众邮箱注册是否强制验证由统一 `email_verification_enabled` 策略决定：数据库 Settings > `EMAIL_VERIFICATION_ENABLED` > 默认 `true`。关闭时允许 active 未验证用户登录和使用其真实 RBAC 授权 API；`emailVerified` 始终保持数据库真实状态，不得伪造。
+- 公众邮箱注册是否强制验证由统一 `email_verification_enabled` 策略决定：数据库 Settings > `EMAIL_VERIFICATION_ENABLED` > 默认 `true`。关闭时允许 active 未验证用户登录和使用其真实 RBAC 授权 API；`emailVerified` 始终保持数据库真实状态，不得伪造。例外（管理员背书）：管理员通过 `POST /api/admin/users` 创建的账号 `emailVerified` 直接置 `true`，属于管理员身份授予而非伪造，且该次授予必须落入 `user.created` 审计（`after` 记录 `emailVerified: true` 与 `emailHash`）。
 - 登录失败统一提示，按 IP 和邮箱组合限流。
 - 修改密码、禁用用户、移除管理角色或更改角色关键权限后，撤销受影响的活动 Session。
 - 管理员不能直接修改或重置用户邮箱；本人邮箱变更要求同源 Origin、当次密码和新邮箱验证。
@@ -20,6 +20,7 @@
 - 确认线下收款和登记整单退款。
 - 人工撤销课程访问资格。
 - 删除自定义角色、修改角色权限、移除用户的 `admin` 角色。
+- 创建用户（管理后台新建邮箱账号）。
 - 禁用管理员。
 - 回滚已发布站点内容。
 
@@ -126,14 +127,14 @@
 
 公开留言以隐藏蜜罐字段 `website` 拦截全字段自动填充类机器人：非空即返回 `400 INQUIRY_INVALID` 且不落库。同一 IP 10 分钟最多 5 次、24 小时最多 20 次，全局 1 小时最多 100 次；所有尝试计数，蜜罐不能替代数据库限流和内容去重。留言防刷为服务端内置，无外部人机验证依赖。当前路由另有 500ms 的进程内最小间隔保护，只用于削减同一实例内的瞬时重复请求，不跨实例共享，也不能作为生产配额或安全边界。
 
-当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计；登录成功时清空该 key 的计数（防爆破针对失败尝试，正常重复登录不累积）。作业提交（10 次/小时）、批改（grading/reviews，60 次/小时）、播放 token（学员/管理 60 次/小时，公开案例按 IP 60 次/小时）、CSV 导出（10 次/小时）、学员附件授权（30 次/小时）已由批次 B2（B5）逐路由接入共享限流，超限返回 `429 RATE_LIMITED`；其他管理写操作仍按需补齐。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
+创建账号（`POST /api/admin/users`）按操作人维度 `admin:user-create:{actorId}` 限流 10 次/小时（actor-only，成功与失败均计数、不重置），置于当前密码校验之前。当前实现状态：上传、商务留言、邮箱变更和认证敏感端点（注册、登录、验证邮件、密码重置）已有数据库限流；认证限流由 `src/routes/api/auth/$.ts` 包装层在进入 better-auth 前执行（key 按 4.1 维度：登录/密码重置为 `auth:{action}:{ip}:{emailHash}`，注册/验证邮件为 `auth:{action}:{ip}`），超限返回 `429 RATE_LIMITED` 且不进入 better-auth，并写 `auth.rate_limited` 审计；登录成功时清空该 key 的计数（防爆破针对失败尝试，正常重复登录不累积）。作业提交（10 次/小时）、批改（grading/reviews，60 次/小时）、播放 token（学员/管理 60 次/小时，公开案例按 IP 60 次/小时）、CSV 导出（10 次/小时）、学员附件授权（30 次/小时）已由批次 B2（B5）逐路由接入共享限流，超限返回 `429 RATE_LIMITED`；其他管理写操作仍按需补齐。`src/lib/rate-limit.ts` 的 `Map` 不能跨 Worker、Web 多实例或重启保持状态，并且当前从 `x-forwarded-for` 直接取第一个地址；可信代理链和真实客户端 IP 解析尚未冻结（由批次 A 的 A3 保证）。
 
 ## 审计日志
 
 必须记录：
 
 - 注册、登录成功、连续失败、退出、OAuth、验证邮件、密码重置、Session 撤销、限流拒绝和用户禁用。
-- `profile.update`、`email_change.requested`、`email_change.completed` 和 `user.status_changed`。
+- `profile.update`、`email_change.requested`、`email_change.completed`、`user.created`（管理员创建账号）和 `user.status_changed`。
 - 角色变更和 `role.permissions_changed`；普通 GET 和无状态变化的幂等请求不重复写业务审计。
 - 课程发布、删除、结构调整和教师绑定。
 - 课程资格赠送、撤销、确认收款和整单退款。

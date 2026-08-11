@@ -1,11 +1,20 @@
-import { useEffect, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useForm } from '@tanstack/react-form';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Copy, LockKeyhole, UserPlus } from 'lucide-react';
+import { toast } from 'sonner';
+import { z } from 'zod';
 
 import { Link } from '@/core/i18n/navigation';
 import {
   apiGet,
+  apiPost,
   fetchAllPages,
   pageQuery,
   type PageResult,
@@ -18,9 +27,18 @@ import {
   AdminPageHeader,
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
+import { TextField } from '@/components/form-field';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
@@ -36,10 +54,148 @@ import {
   type AdminRole,
   type AdminUser,
 } from '../-identity-types';
+import type { DashboardForm } from '../courses/-course-detail-shared';
 
 type User = AdminUser;
 
 const PAGE_SIZE = 10;
+
+const createUserSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, '姓名不能为空')
+      .max(100, '姓名不能超过100个字符')
+      .refine(
+        (value) =>
+          !/\x00-\x1F\x7F/.test(value) && !/<\/?[a-zA-Z][^>]*>/.test(value),
+        '姓名包含无效字符或HTML标签'
+      ),
+    email: z
+      .string()
+      .trim()
+      .email('邮箱格式不正确')
+      .max(254, '邮箱不能超过254个字符'),
+    password: z.string().min(8, '密码至少需要8个字符'),
+    confirmPassword: z.string().min(1, '请再次输入密码'),
+    currentPassword: z.string().min(1, '请输入当前密码'),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    message: '两次输入的密码不一致',
+    path: ['confirmPassword'],
+  });
+
+type CreateUserFormValues = z.infer<typeof createUserSchema>;
+type CreateUserForm = DashboardForm<
+  CreateUserFormValues,
+  typeof createUserSchema
+>;
+
+const EMPTY_CREATE_USER_FORM: CreateUserFormValues = {
+  name: '',
+  email: '',
+  password: '',
+  confirmPassword: '',
+  currentPassword: '',
+};
+
+function CreateUserFormFields({
+  form,
+  disabled,
+}: {
+  form: CreateUserForm;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      <form.Field name="name">
+        {(field) => (
+          <TextField
+            field={field}
+            label="姓名"
+            autoComplete="name"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="email">
+        {(field) => (
+          <TextField
+            field={field}
+            label="邮箱"
+            type="email"
+            autoComplete="email"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="password">
+        {(field) => (
+          <TextField
+            field={field}
+            label="密码"
+            type="password"
+            autoComplete="new-password"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="confirmPassword">
+        {(field) => (
+          <TextField
+            field={field}
+            label="确认密码"
+            type="password"
+            autoComplete="new-password"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+      <form.Field name="currentPassword">
+        {(field) => (
+          <TextField
+            field={field}
+            label="当前密码"
+            type="password"
+            autoComplete="new-password"
+            required
+            disabled={disabled}
+          />
+        )}
+      </form.Field>
+    </>
+  );
+}
+
+function CredentialValue({
+  label,
+  value,
+  onCopy,
+}: {
+  label: string;
+  value: string;
+  onCopy: () => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-muted-foreground text-sm">{label}</span>
+        <Button type="button" variant="ghost" size="sm" onClick={onCopy}>
+          <Copy className="size-3.5" />
+          复制
+        </Button>
+      </div>
+      <code className="bg-muted block w-full rounded-md border px-3 py-2 text-sm break-all">
+        {value}
+      </code>
+    </div>
+  );
+}
 
 type UserFilterValue = '' | 'true' | 'false';
 
@@ -70,13 +226,18 @@ function buildUsersQuery(page: number, search: string, filters: UserFilters) {
 }
 
 function UsersPage() {
+  const queryClient = useQueryClient();
   const permissionsQuery = useUserPermissions();
   const canReadRoles =
     permissionsQuery.data?.hasPermission('roles.read') ?? false;
+  const canWriteUsers =
+    permissionsQuery.data?.hasPermission('users.write') ?? false;
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filters, setFilters] = useState<UserFilters>(EMPTY_FILTERS);
+  const [createOpen, setCreateOpen] = useState(false);
+  const clipboardClearTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -130,6 +291,80 @@ function UsersPage() {
     placeholderData: keepPreviousData,
     retry: false,
   });
+
+  const createForm = useForm({
+    defaultValues: EMPTY_CREATE_USER_FORM,
+    validators: { onSubmit: createUserSchema },
+    onSubmit: async ({ value }) => {
+      await createUserMutation.mutateAsync({
+        name: value.name,
+        email: value.email,
+        password: value.password,
+        currentPassword: value.currentPassword,
+      });
+    },
+  });
+
+  const createUserMutation = useMutation({
+    mutationFn: (input: {
+      name: string;
+      email: string;
+      password: string;
+      currentPassword: string;
+    }) => apiPost<unknown>('/api/admin/users', input),
+    onSuccess: () => {
+      toast.success('账号已创建');
+      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+
+  function scheduleClipboardClear() {
+    if (clipboardClearTimerRef.current !== undefined) {
+      window.clearTimeout(clipboardClearTimerRef.current);
+    }
+    clipboardClearTimerRef.current = window.setTimeout(() => {
+      // 尽力清理系统剪贴板，避免明文凭据长期残留；清理失败可接受。
+      void navigator.clipboard.writeText('').catch(() => {});
+      clipboardClearTimerRef.current = undefined;
+    }, 20_000);
+  }
+
+  function copyCredential(value: string, label: string) {
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        toast.success(`${label}已复制`);
+        scheduleClipboardClear();
+      })
+      .catch(() => {
+        toast.error('复制失败，请手动复制');
+      });
+  }
+
+  function openCreateDialog() {
+    if (!canWriteUsers) return;
+    createUserMutation.reset();
+    createForm.reset();
+    setCreateOpen(true);
+  }
+
+  function closeCreateDialog() {
+    if (createUserMutation.isPending) return;
+    if (clipboardClearTimerRef.current !== undefined) {
+      window.clearTimeout(clipboardClearTimerRef.current);
+      clipboardClearTimerRef.current = undefined;
+    }
+    void navigator.clipboard.writeText('').catch(() => {});
+    createUserMutation.reset();
+    createForm.reset();
+    setCreateOpen(false);
+  }
+
+  function retryCreateUser() {
+    if (createUserMutation.variables) {
+      createUserMutation.mutate(createUserMutation.variables);
+    }
+  }
 
   const columns: Column<User>[] = [
     {
@@ -224,6 +459,14 @@ function UsersPage() {
         eyebrow="管理后台"
         title={m['admin.users.title']()}
         description={m['admin.users.description']()}
+        action={
+          canWriteUsers ? (
+            <Button onClick={openCreateDialog}>
+              <UserPlus className="size-4" />
+              新建账号
+            </Button>
+          ) : undefined
+        }
       />
 
       <div
@@ -362,6 +605,101 @@ function UsersPage() {
           />
         </CardContent>
       </Card>
+
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open) closeCreateDialog();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>新建账号</DialogTitle>
+            <DialogDescription>
+              创建一个立即可用邮箱登录的学员账号。新账号默认启用、邮箱已验证，不分配任何管理角色；密码只展示一次，请立即复制保存。
+            </DialogDescription>
+          </DialogHeader>
+          {createUserMutation.error && (
+            <AdminErrorState
+              error={createUserMutation.error}
+              onRetry={retryCreateUser}
+              retrying={createUserMutation.isPending}
+              title="创建失败"
+              compact
+            />
+          )}
+          {createUserMutation.isSuccess ? (
+            <div className="space-y-4">
+              <div className="bg-muted/50 rounded-md border p-3 text-xs leading-5">
+                账号已创建。凭据只在此展示一次，关闭后无法再次查看密码。
+              </div>
+              <CredentialValue
+                label="邮箱"
+                value={createForm.state.values.email.trim()}
+                onCopy={() =>
+                  copyCredential(createForm.state.values.email.trim(), '邮箱')
+                }
+              />
+              <CredentialValue
+                label="密码"
+                value={createForm.state.values.password}
+                onCopy={() =>
+                  copyCredential(createForm.state.values.password, '密码')
+                }
+              />
+              <CredentialValue
+                label="登录地址"
+                value={`${window.location.origin}/sign-in`}
+                onCopy={() =>
+                  copyCredential(
+                    `${window.location.origin}/sign-in`,
+                    '登录地址'
+                  )
+                }
+              />
+              <DialogFooter>
+                <Button type="button" onClick={closeCreateDialog}>
+                  完成
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void createForm.handleSubmit();
+              }}
+            >
+              <CreateUserFormFields
+                form={createForm}
+                disabled={createUserMutation.isPending}
+              />
+              <div className="bg-destructive/5 border-destructive/30 flex min-w-0 items-start gap-3 rounded-md border p-3 text-xs leading-5">
+                <LockKeyhole className="text-destructive mt-0.5 size-4 shrink-0" />
+                <span>
+                  创建账号是高风险操作：需要当次输入当前密码，同一操作人每小时最多创建
+                  10 个账号；新账号不分配任何管理角色。
+                </span>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={closeCreateDialog}
+                  disabled={createUserMutation.isPending}
+                >
+                  取消
+                </Button>
+                <Button type="submit" disabled={createUserMutation.isPending}>
+                  {createUserMutation.isPending ? '创建中' : '创建账号'}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

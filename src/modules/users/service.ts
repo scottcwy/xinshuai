@@ -1,3 +1,4 @@
+import { hashPassword } from 'better-auth/crypto';
 import {
   and,
   asc,
@@ -15,6 +16,7 @@ import {
 import { ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
 import {
+  account,
   session as authSession,
   role,
   user,
@@ -24,6 +26,7 @@ import {
   requestAuditContext,
   writeAuditLogInTransaction,
 } from '@/modules/audit/service';
+import { getUuid, sha256Hex } from '@/lib/hash';
 import { lockLastAdminInvariant } from '@/lib/postgres-invariants';
 
 type UserServiceError = Error & { code: string };
@@ -297,5 +300,123 @@ export async function updateUserStatus(input: {
     });
 
     return getAdminUserFromExecutor(tx, input.userId);
+  });
+}
+
+// ─── Account creation (admin-created credential accounts) ─────────────────
+
+/**
+ * Provider-aware unique-conflict detection for the `user.email` insert.
+ * PostgreSQL reports code `23505`, MySQL reports errno `1062`, and SQLite
+ * reports `SQLITE_CONSTRAINT_UNIQUE`; drivers may wrap the original error in
+ * a cause chain, so walk the chain. Message-level fallbacks cover drivers that
+ * only surface the raw constraint text, scoped to the `user.email` constraint
+ * so an `account` primary-key collision is never misreported as EMAIL_EXISTS.
+ */
+function isEmailUniqueConflict(error: unknown): boolean {
+  let current: unknown = error;
+  const seen = new Set<object>();
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    const typed = current as {
+      code?: unknown;
+      errno?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    const code = typeof typed.code === 'string' ? typed.code : '';
+    const errno = typeof typed.errno === 'number' ? String(typed.errno) : '';
+    if (
+      code === '23505' ||
+      code === '1062' ||
+      errno === '1062' ||
+      code === 'SQLITE_CONSTRAINT_UNIQUE'
+    ) {
+      return true;
+    }
+    if (typeof typed.message === 'string') {
+      if (/unique constraint failed:\s*user\.email/i.test(typed.message)) {
+        return true;
+      }
+      if (
+        /duplicate\s+entry/i.test(typed.message) &&
+        /user_email/i.test(typed.message)
+      ) {
+        return true;
+      }
+    }
+    current = typed.cause;
+  }
+  return false;
+}
+
+/**
+ * Admin-created account (account = email). Single transaction:
+ * normalized email → uniqueness pre-check → insert `user` (emailVerified=true,
+ * isActive=true, no roles) → insert credential `account` (password hashed with
+ * better-auth/crypto) → `user.created` audit (after only emailHash/name/
+ * emailVerified) → AdminUser projection without any password.
+ */
+export async function createUser(input: {
+  actorId: string;
+  request: Request;
+  name: string;
+  email: string;
+  password: string;
+}): Promise<AdminUser> {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const userId = getUuid();
+  const accountRowId = getUuid();
+  const passwordHash = await hashPassword(input.password);
+
+  return db().transaction(async (tx: any) => {
+    const [existing] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, normalizedEmail))
+      .limit(1);
+    if (existing) throw userError('EMAIL_EXISTS', '邮箱已被使用');
+
+    try {
+      await tx.insert(user).values({
+        id: userId,
+        name: input.name.trim(),
+        email: normalizedEmail,
+        emailVerified: true,
+        isActive: true,
+        image: null,
+        utmSource: '',
+        ip: '',
+        locale: '',
+      });
+      await tx.insert(account).values({
+        id: accountRowId,
+        accountId: userId,
+        providerId: 'credential',
+        userId,
+        password: passwordHash,
+      });
+    } catch (error) {
+      // Concurrent duplicate email is covered by the DB unique constraint.
+      if (isEmailUniqueConflict(error)) {
+        throw userError('EMAIL_EXISTS', '邮箱已被使用');
+      }
+      throw error;
+    }
+
+    await writeAuditLogInTransaction(tx, {
+      actorId: input.actorId,
+      action: 'user.created',
+      resourceType: 'user',
+      resourceId: userId,
+      after: {
+        emailHash: await sha256Hex(normalizedEmail),
+        name: input.name.trim(),
+        emailVerified: true,
+      },
+      auditContext: requestAuditContext(input.request),
+    });
+
+    return getAdminUserFromExecutor(tx, userId);
   });
 }

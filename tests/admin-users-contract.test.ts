@@ -133,3 +133,81 @@ test('user detail preserves high-risk failure states and refreshes affected quer
   assert.match(detail, /目标用户/);
   assert.match(detail, /操作后果/);
 });
+
+test('users page exposes the admin account creation entry with credential-safe form', async () => {
+  const users = await read('src/routes/admin/users/index.tsx');
+
+  assert.match(users, /新建账号/);
+  assert.match(users, /hasPermission\('users\.write'\)/);
+  assert.match(users, /confirmPassword/);
+  assert.match(users, /currentPassword/);
+  assert.match(users, /autoComplete="new-password"/);
+  assert.match(users, /window\.location\.origin/);
+  assert.match(users, /navigator\.clipboard/);
+  assert.match(users, /invalidateQueries\(\{ queryKey: \['admin-users'\] \}\)/);
+  assert.match(users, /createForm\.reset\(\)/);
+});
+
+test('admin user creation route gates in frozen order and returns no password', async () => {
+  const route = await read('src/routes/api/admin/users/index.ts');
+  const service = await read('src/modules/users/service.ts');
+  const api = await read('docs/backend/API.md');
+
+  assert.match(route, /requirePermission\(request, 'users\.write'\)/);
+  assert.match(
+    route,
+    /requireSafeMutationOrigin\(request, envConfigs\.app_url\)/
+  );
+  assert.match(route, /enforceDbRateLimit\(\{/);
+  assert.match(route, /admin:user-create:\$\{current\.user\.id\}/);
+  assert.match(
+    route,
+    /verifyCurrentPassword\(request, body\.currentPassword\)/
+  );
+  assert.match(route, /respData\(\s*await createUser\(/);
+
+  const postBody = route.slice(route.indexOf('async function POST'));
+  const rateIndex = postBody.indexOf('enforceDbRateLimit');
+  const passwordIndex = postBody.indexOf('verifyCurrentPassword');
+  assert.ok(rateIndex !== -1 && passwordIndex !== -1);
+  assert.ok(
+    rateIndex < passwordIndex,
+    'rate limit must run before current-password verification'
+  );
+
+  // The create response is the AdminUser projection, which has no password
+  // field; the API contract states the same.
+  assert.match(service, /return getAdminUserFromExecutor\(tx, userId\)/);
+  assert.match(api, /POST \/api\/admin\/users/);
+  assert.match(api, /不含密码|不返回密码/);
+});
+
+test('EMAIL_EXISTS is registered as 409 with a stable message', async () => {
+  const resp = await read('src/lib/resp.ts');
+
+  assert.match(resp, /EMAIL_EXISTS: 409/);
+  assert.match(resp, /EMAIL_EXISTS: '邮箱已被使用'/);
+});
+
+test('user creation audit records only emailHash/name/emailVerified', async () => {
+  const service = await read('src/modules/users/service.ts');
+  const marker = "action: 'user.created'";
+  const auditStart = service.indexOf(marker);
+  assert.ok(auditStart !== -1, 'user.created audit action must exist');
+  const auditBlock = service.slice(auditStart);
+
+  assert.match(auditBlock, /emailHash/);
+  assert.match(auditBlock, /name/);
+  assert.match(auditBlock, /emailVerified: true/);
+  assert.doesNotMatch(auditBlock, /email:\s/);
+  assert.doesNotMatch(auditBlock, /password/);
+});
+
+test('user creation maps database unique conflicts to EMAIL_EXISTS across providers', async () => {
+  const service = await read('src/modules/users/service.ts');
+
+  assert.match(service, /'23505'/);
+  assert.match(service, /'1062'/);
+  assert.match(service, /SQLITE_CONSTRAINT_UNIQUE/);
+  assert.match(service, /EMAIL_EXISTS/);
+});

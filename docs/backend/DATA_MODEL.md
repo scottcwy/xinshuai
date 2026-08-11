@@ -31,6 +31,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：媒体合计最多 
 约束：
 
 - `user.email` 唯一；`email_verification_enabled=true` 时，学习和管理 API 要求 `email_verified=true`；策略关闭时 active 未验证用户可以按当前 Session 和 RBAC 使用授权 API，但 `email_verified` 始终保持真实状态。
+- 管理员创建账号（`POST /api/admin/users`，账号=邮箱）不新增任何表：同一事务内写入 `user`（`email_verified=true`、`is_active=true`、无角色）与 `account`（`provider_id='credential'`、`account_id=user_id`，密码哈希来自 `better-auth/crypto` 的 `hashPassword`，不落明文），并写 `user.created` 审计（`after` 只含 `emailHash/name/emailVerified`）。管理员背书例外：该入口置 `emailVerified=true` 属于管理员身份授予，不视为伪造；`user.email` 唯一约束兜底并发重复。
 - `role.name` 唯一；`admin/teacher` 的 `is_system=true`，不得删除或修改内部名称，其权限映射由代码初始化同步且 API 不可修改。
 - `permission.code` 唯一，Dashboard 无写入权限码的能力。
 - `role_permission(role_id, permission_id)` 和 `user_role(user_id, role_id)` 唯一。
