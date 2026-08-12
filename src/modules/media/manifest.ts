@@ -100,6 +100,7 @@ export async function assertHlsObjectSet(input: {
   manifest: string;
   objectStore: HlsObjectStore;
   signal?: AbortSignal;
+  verifySegments?: boolean;
 }) {
   assertHlsKeys(input);
 
@@ -122,35 +123,37 @@ export async function assertHlsObjectSet(input: {
     throw manifestError('MEDIA_HLS_OBJECT_MISSING', 'HLS manifest 对象不存在');
   }
 
-  for (
-    let offset = 0;
-    offset < segmentNames.length;
-    offset += HLS_OBJECT_VERIFY_CONCURRENCY
-  ) {
-    const batch = segmentNames.slice(
-      offset,
-      offset + HLS_OBJECT_VERIFY_CONCURRENCY
-    );
-    const segmentExists = await Promise.all(
-      batch.map(async (segmentName) => ({
-        segmentName,
-        exists: await input.objectStore.headObject({
-          bucketClass: 'private-business',
-          key: mediaSegmentObjectKeyForManifest(
-            input.assetId,
-            input.manifestKey,
-            segmentName
-          ),
-          signal: input.signal,
-        }),
-      }))
-    );
-    const missing = segmentExists.find((segment) => !segment.exists);
-    if (missing) {
-      throw manifestError(
-        'MEDIA_HLS_OBJECT_MISSING',
-        `HLS 分片对象不存在：${missing.segmentName}`
+  if (input.verifySegments !== false) {
+    for (
+      let offset = 0;
+      offset < segmentNames.length;
+      offset += HLS_OBJECT_VERIFY_CONCURRENCY
+    ) {
+      const batch = segmentNames.slice(
+        offset,
+        offset + HLS_OBJECT_VERIFY_CONCURRENCY
       );
+      const segmentExists = await Promise.all(
+        batch.map(async (segmentName) => ({
+          segmentName,
+          exists: await input.objectStore.headObject({
+            bucketClass: 'private-business',
+            key: mediaSegmentObjectKeyForManifest(
+              input.assetId,
+              input.manifestKey,
+              segmentName
+            ),
+            signal: input.signal,
+          }),
+        }))
+      );
+      const missing = segmentExists.find((segment) => !segment.exists);
+      if (missing) {
+        throw manifestError(
+          'MEDIA_HLS_OBJECT_MISSING',
+          `HLS 分片对象不存在：${missing.segmentName}`
+        );
+      }
     }
   }
   return segmentNames;
@@ -162,6 +165,7 @@ export async function readVerifiedHlsManifest(input: {
   manifestKey: string;
   objectStore?: HlsObjectStore;
   signal?: AbortSignal;
+  verifySegments?: boolean;
 }) {
   assertHlsKeys(input);
   const objectStore = input.objectStore || r2ObjectStore;
