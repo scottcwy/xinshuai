@@ -93,6 +93,7 @@ test('media ready lists reconcile only the selected page before serialization', 
     service.indexOf('export async function getAdminMediaAsset')
   );
   assert.match(listBody, /loadVerifiedMediaAssetPage/);
+  assert.match(listBody, /reconcileReadyVideoAssetForList/);
   assert.match(listBody, /\.limit\(input\.pageSize\)/);
   assert.match(listBody, /\.offset\(\(input\.page - 1\) \* input\.pageSize\)/);
   const helperBody = service.slice(
@@ -114,7 +115,10 @@ test('media detail locks the asset while reconciling HLS readiness', async () =>
     service.indexOf('export async function updateMediaAssetTitle')
   );
   assert.match(detailBody, /getMediaAssetOrThrow\(tx, assetId, true\)/);
-  assert.match(detailBody, /reconcileReadyVideoAsset\(asset, undefined, tx\)/);
+  assert.match(
+    detailBody,
+    /reconcileReadyVideoAssetForList\(asset, undefined, tx\)/
+  );
 });
 
 test('media job retry clears stale database state before creating the replacement', async () => {

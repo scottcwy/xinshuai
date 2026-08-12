@@ -123,6 +123,95 @@ const HLS_READINESS_FAILURE_CODES = new Set([
   'MEDIA_MANIFEST_INVALID',
 ]);
 
+function isManagedReadyVideo(asset: any) {
+  if (
+    asset.kind !== 'video' ||
+    asset.status !== 'ready' ||
+    asset.bucketClass !== 'private-business'
+  ) {
+    return false;
+  }
+  // Assignment videos are direct-upload originals, not course HLS assets.
+  return !(
+    typeof asset.sourceKey === 'string' &&
+    asset.sourceKey.startsWith('assignment-media/')
+  );
+}
+
+async function persistReadyVideoFailure(
+  asset: any,
+  code: string,
+  message: string,
+  transaction?: any
+) {
+  const now = new Date();
+  const persistFailure = async (tx: any) => {
+    const [current] = await tx
+      .select()
+      .from(mediaAsset)
+      .where(and(eq(mediaAsset.id, asset.id), isNull(mediaAsset.deletedAt)))
+      .limit(1)
+      .for('update');
+    if (!current) {
+      throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
+    }
+    if (current.status !== 'ready') return current;
+    if (current.manifestKey !== asset.manifestKey) return current;
+    const manifestKeyMatches =
+      asset.manifestKey === null
+        ? isNull(mediaAsset.manifestKey)
+        : eq(mediaAsset.manifestKey, asset.manifestKey);
+
+    const [updated] = await tx
+      .update(mediaAsset)
+      .set({
+        status: 'failed',
+        manifestKey: null,
+        errorCode: code,
+        errorMessage: message,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(mediaAsset.id, asset.id),
+          eq(mediaAsset.status, 'ready'),
+          manifestKeyMatches,
+          isNull(mediaAsset.deletedAt)
+        )
+      )
+      .returning();
+    if (!updated) return current;
+
+    const [latestJob] = await tx
+      .select()
+      .from(mediaJob)
+      .where(eq(mediaJob.assetId, asset.id))
+      .orderBy(desc(mediaJob.createdAt), desc(mediaJob.id))
+      .limit(1);
+    if (!latestJob || latestJob.status === 'succeeded') {
+      await tx.insert(mediaJob).values({
+        id: getUuid(),
+        assetId: asset.id,
+        kind: latestJob?.kind || 'transcode',
+        status: 'failed',
+        attempts: latestJob?.attempts || 0,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        errorCode: code,
+        errorMessage: message,
+        startedAt: null,
+        finishedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return updated;
+  };
+  return transaction
+    ? persistFailure(transaction)
+    : db().transaction(persistFailure);
+}
+
 export async function reconcileReadyVideoAsset(
   asset: any,
   objectStore?: Pick<R2ObjectStore, 'headObject'> & {
@@ -133,18 +222,7 @@ export async function reconcileReadyVideoAsset(
   },
   transaction?: any
 ) {
-  if (
-    asset.kind !== 'video' ||
-    asset.status !== 'ready' ||
-    asset.bucketClass !== 'private-business'
-  ) {
-    return asset;
-  }
-  // Assignment videos are direct-upload originals, not course HLS assets.
-  if (
-    typeof asset.sourceKey === 'string' &&
-    asset.sourceKey.startsWith('assignment-media/')
-  ) {
+  if (!isManagedReadyVideo(asset)) {
     return asset;
   }
 
@@ -157,7 +235,7 @@ export async function reconcileReadyVideoAsset(
     });
     return asset;
   } catch (error) {
-    const code = (error as { code?: string })?.code;
+    const code = (error as { code?: string })?.code || '';
     if (!HLS_READINESS_FAILURE_CODES.has(code || '')) {
       throw mediaManagementError(
         'MEDIA_STORAGE_UNAVAILABLE',
@@ -166,72 +244,41 @@ export async function reconcileReadyVideoAsset(
     }
     const message =
       error instanceof Error ? error.message : 'HLS 对象不完整，无法播放';
-    const now = new Date();
-    const persistFailure = async (tx: any) => {
-      const [current] = await tx
-        .select()
-        .from(mediaAsset)
-        .where(and(eq(mediaAsset.id, asset.id), isNull(mediaAsset.deletedAt)))
-        .limit(1)
-        .for('update');
-      if (!current) {
-        throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
-      }
-      if (current.status !== 'ready') return current;
-      if (current.manifestKey !== asset.manifestKey) return current;
-      const manifestKeyMatches =
-        asset.manifestKey === null
-          ? isNull(mediaAsset.manifestKey)
-          : eq(mediaAsset.manifestKey, asset.manifestKey);
+    return persistReadyVideoFailure(asset, code, message, transaction);
+  }
+}
 
-      const [updated] = await tx
-        .update(mediaAsset)
-        .set({
-          status: 'failed',
-          manifestKey: null,
-          errorCode: code,
-          errorMessage: message,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(mediaAsset.id, asset.id),
-            eq(mediaAsset.status, 'ready'),
-            manifestKeyMatches,
-            isNull(mediaAsset.deletedAt)
-          )
-        )
-        .returning();
-      if (!updated) return current;
+export async function reconcileReadyVideoAssetForList(
+  asset: any,
+  objectStore?: Pick<R2ObjectStore, 'headObject'> & {
+    readObjectText?: (input: {
+      bucketClass: 'private-business';
+      key: string;
+    }) => Promise<string>;
+  },
+  transaction?: any
+) {
+  if (!isManagedReadyVideo(asset)) {
+    return asset;
+  }
 
-      const [latestJob] = await tx
-        .select()
-        .from(mediaJob)
-        .where(eq(mediaJob.assetId, asset.id))
-        .orderBy(desc(mediaJob.createdAt), desc(mediaJob.id))
-        .limit(1);
-      if (!latestJob || latestJob.status === 'succeeded') {
-        await tx.insert(mediaJob).values({
-          id: getUuid(),
-          assetId: asset.id,
-          kind: latestJob?.kind || 'transcode',
-          status: 'failed',
-          attempts: latestJob?.attempts || 0,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-          errorCode: code,
-          errorMessage: message,
-          startedAt: null,
-          finishedAt: now,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-      return updated;
-    };
-    return transaction
-      ? persistFailure(transaction)
-      : db().transaction(persistFailure);
+  try {
+    await readVerifiedHlsManifest({
+      assetId: asset.id,
+      sourceKey: asset.sourceKey,
+      manifestKey: asset.manifestKey,
+      objectStore,
+      verifySegments: false,
+    });
+    return asset;
+  } catch (error) {
+    const code = (error as { code?: string })?.code || '';
+    if (!HLS_READINESS_FAILURE_CODES.has(code || '')) {
+      return asset;
+    }
+    const message =
+      error instanceof Error ? error.message : 'HLS 对象不完整，无法播放';
+    return persistReadyVideoFailure(asset, code, message, transaction);
   }
 }
 
@@ -552,6 +599,7 @@ export async function listAdminMediaAssets(input: {
 
   const result = await loadVerifiedMediaAssetPage({
     readyOnly: input.status === 'ready',
+    reconcile: reconcileReadyVideoAssetForList,
     loadPage: () =>
       db().transaction(async (tx: any) => {
         const where = and(...conditions());
@@ -582,7 +630,7 @@ export async function getAdminMediaAsset(userId: string, assetId: string) {
       throw mediaManagementError('NOT_FOUND', '媒体资产不存在');
     }
     return serializeMediaAssetForManagement(
-      await reconcileReadyVideoAsset(asset, undefined, tx)
+      await reconcileReadyVideoAssetForList(asset, undefined, tx)
     );
   });
 }
