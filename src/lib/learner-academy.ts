@@ -142,6 +142,10 @@ export interface LearnerAssignment {
   contentHtml: string;
   contentText: string;
   attachments: LearnerAssignmentAttachment[];
+  /** ISO 时间或 null；学员端展示开放/截止与剩余提交次数（lifecycle-fix-v1 §4.3）。 */
+  availableFrom: string | null;
+  dueAt: string | null;
+  maxAttempts: number | null;
 }
 
 export interface AssignmentSubmission {

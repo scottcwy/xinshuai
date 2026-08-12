@@ -31,6 +31,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：媒体合计最多 
 约束：
 
 - `user.email` 唯一；`email_verification_enabled=true` 时，学习和管理 API 要求 `email_verified=true`；策略关闭时 active 未验证用户可以按当前 Session 和 RBAC 使用授权 API，但 `email_verified` 始终保持真实状态。
+- 管理员创建账号（`POST /api/admin/users`，账号=邮箱）不新增任何表：同一事务内写入 `user`（`email_verified=true`、`is_active=true`、无角色）与 `account`（`provider_id='credential'`、`account_id=user_id`，密码哈希来自 `better-auth/crypto` 的 `hashPassword`，不落明文），并写 `user.created` 审计（`after` 只含 `emailHash/name/emailVerified`）。管理员背书例外：该入口置 `emailVerified=true` 属于管理员身份授予，不视为伪造；`user.email` 唯一约束兜底并发重复。
 - `role.name` 唯一；`admin/teacher` 的 `is_system=true`，不得删除或修改内部名称，其权限映射由代码初始化同步且 API 不可修改。
 - `permission.code` 唯一，Dashboard 无写入权限码的能力。
 - `role_permission(role_id, permission_id)` 和 `user_role(user_id, role_id)` 唯一。
@@ -70,7 +71,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：媒体合计最多 
 - `assignment.name/content_html/content_text` 是旧消费者仍可读取的镜像字段；作业名称和正文的正式真源是 `assignment_version`，新服务逻辑不得维护第二份独立内容。
 - `assignment.course_id` 是作业归属的唯一课程边界；`assignment_version` 是名称和正文的正式真源，Assignment 上的旧列只能作为兼容镜像，不得维护第二份独立内容。
 - `assignment_version(assignment_id, version_no)` 唯一；发布和恢复都通过不可变版本行推进指针，不覆盖历史版本。
-- `assignment_version_attachment(assignment_version_id, asset_id)` 唯一；附件只能引用 ready 媒体，历史版本引用的媒体不能删除。
+- `assignment_version_attachment(assignment_version_id, asset_id)` 唯一；附件只能引用 ready 媒体，历史版本引用的媒体不能删除。删除作业时（assignment-media-lifecycle-fix-v1 §4.2），“无提交历史版本”的附件行被同事务 hard delete（审计 `releasedMediaCount`），有提交历史的版本保留附件行；被保留版本/提交引用的媒体仍不可删除。
 - `submission(assignment_id, user_id, attempt_no)` 唯一；每次提交都是新记录。
 - `submission.assignment_version_id` 固定提交实际对应的发布版本；`is_late` 在创建时根据 `due_at` 写入，之后不可变。
 - `submission.content_doc` 是提交正文真源（Tiptap JSON，与作业正文同一白名单），`content_html` 保留为服务端生成的兼容投影；`document_schema_version` 记录文档 schema 版本。

@@ -48,7 +48,7 @@ function toProfile(row: typeof user.$inferSelect): Profile {
 const HTML_TAG = /<\/?[a-zA-Z][^>]*>/;
 const CONTROL = /[\x00-\x1F\x7F]/;
 
-function validateName(raw: unknown): string {
+export function validateName(raw: unknown): string {
   if (typeof raw !== 'string') {
     throw profileError('PROFILE_NAME_INVALID', '名称必须是字符串');
   }

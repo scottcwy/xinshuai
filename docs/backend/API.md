@@ -13,7 +13,7 @@
 
 ### 阶段 1 状态：`VERIFIED`
 
-- better-auth 邮箱认证是否强制验证由 `email_verification_enabled` 统一策略决定，注册不再依赖邀请码；管理 API 始终只接受 active 的 Cookie Session 和真实 RBAC 角色/权限。策略开启时管理 API 还要求 `emailVerified=true`，策略关闭时 active 未验证用户也可使用其授权 API；`emailVerified` 字段始终保持真实状态。
+- better-auth 邮箱认证是否强制验证由 `email_verification_enabled` 统一策略决定，注册不再依赖邀请码；管理 API 始终只接受 active 的 Cookie Session 和真实 RBAC 角色/权限。策略开启时管理 API 还要求 `emailVerified=true`，策略关闭时 active 未验证用户也可使用其授权 API；`emailVerified` 字段始终保持真实状态（管理员通过 `POST /api/admin/users` 背书的例外见“认证与用户”章节）。
 - `admin/teacher` 由初始化代码注册，权限码来自代码注册表，`/api/admin/permissions` 只读。
 - 角色权限映射和用户角色映射均为事务操作；影响用户的 Session 会撤销，最后一名有效管理员受保护。
 - 高风险 RBAC 写操作校验当次 `currentPassword` 和 Origin；错误码使用统一 HTTP 状态映射。
@@ -75,7 +75,7 @@
 
 better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、密码重置和 Session。V1 不使用邀请码门槛，不提供自助注销。
 
-当前身份补齐切片状态：`FROZEN / IMPLEMENTED`。以下 `/api/me/*` 接口统一要求 active 的 better-auth Cookie Session；当 `email_verification_enabled=true` 时同时要求 `emailVerified=true`，关闭时 active 未验证用户也可访问授权 API。认证失败统一返回 `401 UNAUTHORIZED`；邮箱验证策略关闭不改变 `emailVerified` 的真实字段。
+当前身份补齐切片状态：`FROZEN / IMPLEMENTED`。以下 `/api/me/*` 接口统一要求 active 的 better-auth Cookie Session；当 `email_verification_enabled=true` 时同时要求 `emailVerified=true`，关闭时 active 未验证用户也可访问授权 API。认证失败统一返回 `401 UNAUTHORIZED`；邮箱验证策略关闭不改变 `emailVerified` 的真实字段。例外（管理员背书）：管理员通过 `POST /api/admin/users` 创建的账号 `emailVerified` 直接置 `true`，属于管理员身份授予而非伪造；该次授予必须写入 `user.created` 审计（`after` 记录 `emailVerified: true` 与 `emailHash`）。
 
 ### 当前用户资料
 
@@ -103,12 +103,13 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 ### 管理用户
 
-以下接口先通过管理角色门禁，再按权限码鉴权：用户读取要求 `users.read`，状态修改要求 `users.write`。
+以下接口先通过管理角色门禁，再按权限码鉴权：用户读取要求 `users.read`，创建与状态修改要求 `users.write`。
 
 - `GET /api/admin/users` 支持 `page, pageSize, search, isActive, emailVerified, roleId`。`search` trim 后最大 100 字符且只匹配 name/email；排序固定为 `createdAt DESC, id DESC`，V1 不开放客户端排序。后端必须先分页用户，再用第二条批量查询加载本页角色，禁止逐用户 N+1。
 - `GET /api/admin/users/:userId` 返回单个用户详情。
 - 列表项和详情字段固定为 `id, name, email, emailVerified, isActive, image, createdAt, updatedAt, roles`。`roles` 只包含有效角色的 `roleId, roleName, roleTitle, expiresAt`；不返回密码、Session、IP、UTM、locale、tags、订单或资格聚合。
 - `PATCH /api/admin/users/:userId/status` 请求体固定为 `{ isActive, currentPassword }`，要求同源 Origin 和操作人当次密码。不存在返回 `404 USER_NOT_FOUND`，非法请求返回 `400 USER_STATUS_INVALID`。
+- `POST /api/admin/users` 创建普通学员账号（账号=邮箱）：请求体固定为 `{ name, email, password, currentPassword }`，均必填。门禁顺序：`users.write` 权限 → 同源 Origin → 操作人维度限流 `admin:user-create:{actorId}`（10 次/小时，成功与失败均计数、不重置）→ 当次当前密码。校验：`name` 复用个人资料名称规则（trim 后 1–100 字符，拒绝纯空白/控制字符/HTML 标签）；`email` 合法且 trim 后 ≤254 字符；`password` ≥8 字符。成功返回 HTTP `200` 与列表项一致的 `AdminUser` 字段 `{ id, name, email, emailVerified, isActive, image, createdAt, updatedAt, roles: [] }`，**不含密码**；新账号 `emailVerified=true`、`isActive=true`、无角色。失败：未登录/未验证返回 `401 UNAUTHORIZED`，无权限返回 `403 FORBIDDEN`，来源校验失败返回 `403 CSRF_ORIGIN_MISMATCH`，当前密码错误返回 `403 INVALID_PASSWORD`，空当前密码返回 `400 PASSWORD_REQUIRED`，请求体/名称/密码/邮箱非法返回 `400 VALIDATION_ERROR`，邮箱已存在返回 `409 EMAIL_EXISTS`，超限返回 `429 RATE_LIMITED`。写入 `user` + `account`（`providerId='credential'`，密码用 better-auth/crypto 哈希）与 `user.created` 审计在同一事务内完成，不产生部分写入；响应、审计与日志均不出现明文密码。
 - 操作人不能把自己的 `isActive` 改为 false；任何操作都不能让系统失去最后一名 active + verified + admin 用户，分别返回 `409 SELF_DEACTIVATION_FORBIDDEN` 和 `409 LAST_ADMIN_REQUIRED`。
 - 状态真实变化时，必须在一个事务中完成 `user.isActive` 更新、目标用户全部 Session 撤销和 `user.status_changed` 审计。重新启用不创建 Session，用户必须重新登录。目标状态与当前状态相同时返回 HTTP `200` 当前用户详情，不撤销 Session，也不重复写状态变更审计。
 - 最后一名管理员检查必须在事务内按稳定顺序 `SELECT ... FOR UPDATE` 锁定所有有效 admin 角色映射及对应用户，重新计算后再执行状态更新；不得使用进程内锁或 Redis。
@@ -800,6 +801,13 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 原作业版本：`GET /api/admin/assignments/:assignmentId/versions/:versionId`（`assignments.read` + 课程对象权限）返回只读版本（`name, versionNo, contentDoc, changeNote, attachments(含 media_asset 元数据), createdAt`），供批改页新标签打开。`GET /api/admin/submissions/:submissionId`（`submissions.read` + 课程对象权限）返回提交详情（含 `contentDoc, documentSchemaVersion, attachments, latestReview`）。
 
 媒体删除：管理媒体删除继续返回 `409 RESOURCE_IN_USE`，引用检查已覆盖 `assignment_version_attachment`（草稿/发布/历史版本）与 `submission_attachment`。未绑定且过期的作业媒体由 media worker 每日自动清理（软删除并尽力删除对象，幂等、可重试、失败可观测），不依赖外部 cron。
+
+作业域媒体删除与取消（`docs/specs/assignment-media-lifecycle-fix-v1.md` §4.1/§4.5）：
+
+- `DELETE /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId`（`assignments.write` + 课程对象权限 + Origin）：仅允许删除未被任何版本/提交引用的作业媒体（`image/video/attachment` 三种 kind）。事务内**先对 `media_asset` 行加 `FOR UPDATE`**，锁内依次校验作业作用域（assignment 查询不含 `deletedAt` 过滤，作业软删后仍可清理）、上传会话作用域、归属（非管理员只能删本人上传，返回 `404 NOT_FOUND`；`media.write` 管理员可删作业作用域内任意未绑定资产）、active job（存在返回 `409 MEDIA_ASSET_BUSY`）与引用（命中返回 `409 RESOURCE_IN_USE`）；随后软删资产、会话置 `cancelled`、写审计 `assignment.media.delete`。事务提交后补偿清理对象存储，失败写 `systemAlert` 并返回 `503 MEDIA_STORAGE_CLEANUP_FAILED`。重复删除幂等成功；删除后立即移出 in-flight 配额。
+- `DELETE /api/me/assignments/:assignmentId/media/:assetId`（学员本人 + Origin + `assertLearnerAssignmentMediaScope`）：语义同上，仅允许 `ownerUserId === 本人` 且未绑定资产。
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/cancel-processing`（`assignments.write` + 课程对象权限 + Origin）：作业域管理端取消处理中视频，复用 `cancelProcessingMediaAssetInTransaction`，语义与学员端 cancel-processing 一致；非管理员只能取消本人上传。
+- 删除作业（`DELETE /api/admin/assignments/:assignmentId`）在事务内级联释放“无提交历史版本”的 `assignment_version_attachment` 行（审计记录 `releasedMediaCount`）；有提交历史的版本保留附件行（学员历史题目图片保持可用），提交引用媒体仍返回 `409 RESOURCE_IN_USE`。
 
 ## 线下课程订单
 

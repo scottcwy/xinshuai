@@ -354,6 +354,19 @@ function Block({
           </table>
         </div>
       );
+    case 'assetImageRow':
+      return (
+        <div className="asset-image-row" data-asset-row="image">
+          {node.content?.map((child, i) => (
+            <Block
+              key={i}
+              node={child}
+              media={media}
+              allowStrike={allowStrike}
+            />
+          ))}
+        </div>
+      );
     case 'assetImage':
     case 'assetVideo':
     case 'assetFile':

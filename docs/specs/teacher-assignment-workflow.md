@@ -199,6 +199,21 @@ table
 }
 ```
 
+图片行（`assignment-media-lifecycle-fix-v1.md` §4.4 引入）：
+
+```json
+{
+  "type": "assetImageRow",
+  "attrs": { "align": "center" },
+  "content": [
+    {
+      "type": "assetImage",
+      "attrs": { "assetId": "media-asset-id", "width": 360 }
+    }
+  ]
+}
+```
+
 冻结规则：
 
 - 媒体必须出现在正文具体位置。
@@ -208,6 +223,7 @@ table
 - `caption`、`alt`、`align`、`width` 和附件显示标签属于内容版本，可保存在 JSON。
 - 外部图片 URL、外部视频 URL、iframe 和任意 HTML 节点禁止进入文档。
 - 复制已有媒体节点只复制 `assetId` 引用，不复制 COS 对象。
+- `assetImageRow` 是块级图片行容器：仅包含 1–4 个 `assetImage`，attrs 仅 `align`（left/center/right），不允许空行或其他节点；允许出现在 `doc`/`tableCell`/`listItem`（不含 `blockquote`）。服务端与客户端白名单同步（`DOC_NODE_TYPES` / `ALLOWED_CHILDREN` / `sanitizeEditorDoc`），文档 schema 版本 bump 到 2，v1 文档仍可读取。
 - 粘贴本地文件可以进入上传流程；粘贴任意远程媒体 URL 不得绕过上传和权限校验。
 - 编辑器内的图片使用浏览器临时对象 URL 预览；视频使用浏览器加载到的首帧作为临时导览，点击视频打开当前本地对象 URL 或短期 `inline` URL。对象 URL、视频首帧和 `poster` 均不写入 Tiptap JSON、数据库、日志或错误上报。
 - 服务端必须验证节点、mark、attrs、文档大小、嵌套深度、表格结构和链接协议。
@@ -387,6 +403,9 @@ COS 临时授权不能被当作最终大小校验。完成确认和业务保存�
 - 从当前编辑器移除节点只影响下一次保存产生的新版本，不删除历史版本资产。
 - 引用草稿同样构成正式引用，不允许因尚未发布而删除媒体。
 - 管理后台删除被引用资产必须返回稳定 `409 RESOURCE_IN_USE`。
+- 作业域删除（`DELETE /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId` 与 `DELETE /api/me/assignments/:assignmentId/media/:assetId`，`assignment-media-lifecycle-fix-v1.md` §4.1）：只允许删除未被任何版本/提交引用的未绑定资产（`image/video/attachment`）；事务内**先锁 `media_asset` 行**再完成作用域/归属/active job/引用检查与软删，幂等，软删后配额即时释放；作业软删后端点仍可用（assignment 查询不带 `deletedAt` 过滤）。
+- 管理端作业域取消处理中视频使用 `POST /api/admin/courses/:courseId/assignments/:assignmentId/media/:assetId/cancel-processing`（`assignments.write`，与学员端对称），不依赖媒体库 `media.write` 端点。
+- 删除作业（`softDeleteAssignment`）在同事务级联 hard delete“无提交历史版本”的 `assignment_version_attachment` 行（审计 `releasedMediaCount`）；有提交历史的版本保留附件行，学员历史题目图片保持可用，提交引用媒体仍不可删除。
 - 数据库先做引用检查和软删除；对象存储删除使用可重试清理，不假装与数据库处于同一事务。
 - COS 必须配置未完成分片生命周期规则；应用清理任务负责过期上传会话和已完成但未绑定的孤立对象。
 - 清理必须幂等、可重试并产生可观测失败，不得静默泄漏对象。

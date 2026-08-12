@@ -34,6 +34,59 @@ function objectStore(keys) {
   };
 }
 
+function createMediaTxStub({ asset, updated }) {
+  const calls = { select: 0, update: 0, insert: 0 };
+  let assetSelects = 0;
+  const chain = (result) => {
+    const query = {
+      from() {
+        return query;
+      },
+      where() {
+        return query;
+      },
+      limit() {
+        return query;
+      },
+      orderBy() {
+        return query;
+      },
+      for() {
+        return query;
+      },
+      set() {
+        return query;
+      },
+      values() {
+        return query;
+      },
+      returning() {
+        return query;
+      },
+      then(resolve, reject) {
+        return Promise.resolve(result()).then(resolve, reject);
+      },
+    };
+    return query;
+  };
+  return {
+    calls,
+    select() {
+      calls.select += 1;
+      assetSelects += 1;
+      return chain(() => (assetSelects === 1 ? [asset] : []));
+    },
+    update() {
+      calls.update += 1;
+      return chain(() => (updated ? [updated] : []));
+    },
+    insert() {
+      calls.insert += 1;
+      return chain(() => []);
+    },
+  };
+}
+
 async function assertHlsObjectSet(input) {
   const module = await import('../../src/modules/media/manifest.ts');
   assert.equal(
@@ -625,4 +678,275 @@ test('verified manifest read maps missing objects without hiding other failures'
     }),
     (error) => error?.code === 'COS_UPLOAD_FORBIDDEN'
   );
+});
+
+test('light HLS verification only HEADs the source and manifest objects', async () => {
+  const { assertHlsObjectSet } =
+    await import('../../src/modules/media/manifest.ts');
+  const seen = [];
+  const segmentNames = await assertHlsObjectSet({
+    assetId,
+    sourceKey,
+    manifestKey,
+    manifest,
+    verifySegments: false,
+    objectStore: {
+      async headObject(input) {
+        seen.push(input.key);
+        return true;
+      },
+    },
+  });
+
+  assert.deepEqual(segmentNames, ['segment-00000.ts', 'segment-00001.ts']);
+  assert.deepEqual(seen.sort(), [sourceKey, manifestKey].sort());
+  assert.equal(
+    seen.some((key) => key.endsWith('.ts')),
+    false,
+    'light verification must not HEAD any HLS segment'
+  );
+});
+
+test('light verified manifest read still returns the manifest text', async () => {
+  const { readVerifiedHlsManifest } =
+    await import('../../src/modules/media/manifest.ts');
+  const seen = [];
+  const verified = await readVerifiedHlsManifest({
+    assetId,
+    sourceKey,
+    manifestKey,
+    verifySegments: false,
+    objectStore: {
+      async readObjectText(input) {
+        assert.equal(input.key, manifestKey);
+        return manifest;
+      },
+      async headObject(input) {
+        seen.push(input.key);
+        return true;
+      },
+    },
+  });
+
+  assert.equal(verified, manifest);
+  assert.deepEqual(seen.sort(), [sourceKey, manifestKey].sort());
+});
+
+test('light list reconciliation tolerates transient storage errors without downgrading', async () => {
+  const { reconcileReadyVideoAssetForList } =
+    await import('../../src/modules/media/management-service.ts');
+  const asset = {
+    id: assetId,
+    kind: 'video',
+    status: 'ready',
+    bucketClass: 'private-business',
+    sourceKey,
+    manifestKey,
+  };
+
+  for (const code of ['MEDIA_STORAGE_UNAVAILABLE', 'COS_UPLOAD_FORBIDDEN']) {
+    const error = new Error(`storage error: ${code}`);
+    error.code = code;
+    const tx = {
+      select() {
+        throw new Error('degradation transaction must not run');
+      },
+      update() {
+        throw new Error('degradation transaction must not run');
+      },
+      insert() {
+        throw new Error('degradation transaction must not run');
+      },
+    };
+    const reconciled = await reconcileReadyVideoAssetForList(
+      asset,
+      {
+        async readObjectText() {
+          throw error;
+        },
+        async headObject() {
+          return true;
+        },
+      },
+      tx
+    );
+
+    assert.equal(reconciled, asset, `${code} must keep the asset`);
+    assert.equal(reconciled.status, 'ready');
+  }
+});
+
+test('light list reconciliation downgrades deterministically missing objects', async () => {
+  const { reconcileReadyVideoAssetForList } =
+    await import('../../src/modules/media/management-service.ts');
+  const asset = {
+    id: assetId,
+    kind: 'video',
+    status: 'ready',
+    bucketClass: 'private-business',
+    sourceKey,
+    manifestKey,
+  };
+  const missing = new Error('R2 读取失败：HTTP 404');
+  missing.code = 'MEDIA_OBJECT_NOT_FOUND';
+  const updated = {
+    ...asset,
+    status: 'failed',
+    manifestKey: null,
+    errorCode: 'MEDIA_HLS_OBJECT_MISSING',
+  };
+  const tx = createMediaTxStub({ asset, updated });
+
+  const reconciled = await reconcileReadyVideoAssetForList(
+    asset,
+    {
+      async readObjectText() {
+        throw missing;
+      },
+      async headObject() {
+        return true;
+      },
+    },
+    tx
+  );
+
+  assert.equal(reconciled.status, 'failed');
+  assert.equal(reconciled.errorCode, 'MEDIA_HLS_OBJECT_MISSING');
+  assert.equal(
+    tx.calls.update,
+    1,
+    'downgrade transaction must lock and update'
+  );
+  assert.equal(tx.calls.insert, 1, 'failed mediaJob must be written');
+});
+
+test('light list reconciliation refills a page only after deterministic downgrades', async () => {
+  const { loadVerifiedMediaAssetPage, reconcileReadyVideoAssetForList } =
+    await import('../../src/modules/media/management-service.ts');
+  const stale = {
+    id: assetId,
+    kind: 'video',
+    status: 'ready',
+    bucketClass: 'private-business',
+    sourceKey,
+    manifestKey,
+  };
+  const okSourceKey = mediaSourceObjectKey('light-ok-asset', 'mp4');
+  const okManifestKey = mediaManifestObjectKey('light-ok-asset');
+  const ok = {
+    id: 'light-ok-asset',
+    kind: 'video',
+    status: 'ready',
+    bucketClass: 'private-business',
+    sourceKey: okSourceKey,
+    manifestKey: okManifestKey,
+  };
+  const missing = new Error('R2 读取失败：HTTP 404');
+  missing.code = 'MEDIA_OBJECT_NOT_FOUND';
+  const goodStore = {
+    async readObjectText() {
+      return manifest;
+    },
+    async headObject() {
+      return true;
+    },
+  };
+  const failingStore = {
+    async readObjectText() {
+      throw missing;
+    },
+    async headObject() {
+      return true;
+    },
+  };
+  const updatedStale = {
+    ...stale,
+    status: 'failed',
+    manifestKey: null,
+    errorCode: 'MEDIA_HLS_OBJECT_MISSING',
+  };
+  const tx = createMediaTxStub({ asset: stale, updated: updatedStale });
+
+  let loadPageCalls = 0;
+  const result = await loadVerifiedMediaAssetPage({
+    readyOnly: true,
+    loadPage: async () => {
+      loadPageCalls += 1;
+      if (loadPageCalls === 1) return { rows: [stale, ok], total: 2 };
+      return { rows: [ok], total: 1 };
+    },
+    reconcile: (asset) =>
+      reconcileReadyVideoAssetForList(
+        asset,
+        asset.id === stale.id ? failingStore : goodStore,
+        tx
+      ),
+  });
+
+  assert.equal(
+    loadPageCalls,
+    2,
+    'deterministic downgrade must refill the page'
+  );
+  assert.deepEqual(
+    result.rows.map((asset) => asset.id),
+    [ok.id]
+  );
+  assert.equal(tx.calls.update, 1, 'downgrade transaction must run');
+  assert.equal(tx.calls.insert, 1, 'failed mediaJob must be written');
+});
+
+test('light list reconciliation tolerates transient errors without refill or DB writes', async () => {
+  const { loadVerifiedMediaAssetPage, reconcileReadyVideoAssetForList } =
+    await import('../../src/modules/media/management-service.ts');
+  const asset = {
+    id: assetId,
+    kind: 'video',
+    status: 'ready',
+    bucketClass: 'private-business',
+    sourceKey,
+    manifestKey,
+  };
+  const unavailable = new Error('R2 对象确认失败：HTTP 503');
+  unavailable.code = 'MEDIA_STORAGE_UNAVAILABLE';
+  const tx = {
+    select() {
+      throw new Error('degradation transaction must not run');
+    },
+    update() {
+      throw new Error('degradation transaction must not run');
+    },
+    insert() {
+      throw new Error('degradation transaction must not run');
+    },
+  };
+
+  let loadPageCalls = 0;
+  const result = await loadVerifiedMediaAssetPage({
+    readyOnly: true,
+    loadPage: async () => {
+      loadPageCalls += 1;
+      return { rows: [asset], total: 1 };
+    },
+    reconcile: (item) =>
+      reconcileReadyVideoAssetForList(
+        item,
+        {
+          async readObjectText() {
+            throw unavailable;
+          },
+          async headObject() {
+            return true;
+          },
+        },
+        tx
+      ),
+  });
+
+  assert.equal(loadPageCalls, 1, 'transient errors must not refill the page');
+  assert.deepEqual(
+    result.rows.map((item) => item.id),
+    [asset.id]
+  );
+  assert.equal(result.rows[0].status, 'ready');
 });
