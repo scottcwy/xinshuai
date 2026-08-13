@@ -377,6 +377,8 @@ test('learner 访问课程→打开作业→提交内容', async ({ page }) => {
       response.url().endsWith('/submissions')
   );
   await page.getByRole('button', { name: '提交作业' }).click();
+  // R9：提交前二次确认弹窗
+  await page.getByRole('button', { name: '确认提交' }).click();
   const submissionResponse = await submissionResponsePromise;
   const submissionResponseText = await submissionResponse.text();
   expect(
