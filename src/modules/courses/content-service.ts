@@ -756,7 +756,10 @@ export async function softDeleteLesson(input: {
   });
 }
 
-async function reconcileCourseReadyVideoAssets(courseId: string) {
+async function reconcileCourseReadyVideoAssets(
+  courseId: string,
+  signal?: AbortSignal
+) {
   const readyMediaAssets = await db().transaction(async (tx: any) => {
     const chapters = await tx
       .select({ id: chapter.id })
@@ -798,7 +801,7 @@ async function reconcileCourseReadyVideoAssets(courseId: string) {
         )
       );
   });
-  await reconcileReadyVideoAssets(readyMediaAssets);
+  await reconcileReadyVideoAssets(readyMediaAssets, undefined, signal);
 }
 
 export async function publishCourse(input: {
@@ -806,8 +809,9 @@ export async function publishCourse(input: {
   expectedDraftVersion: unknown;
   actorId: string;
   auditContext?: CourseLifecycleAuditContext;
+  signal?: AbortSignal;
 }) {
-  await reconcileCourseReadyVideoAssets(input.courseId);
+  await reconcileCourseReadyVideoAssets(input.courseId, input.signal);
   return db().transaction(async (tx: any) => {
     const targetCourse = await getCourseOrThrow(tx, input.courseId);
     const [chapterCount] = await tx

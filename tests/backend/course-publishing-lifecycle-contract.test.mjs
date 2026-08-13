@@ -58,6 +58,28 @@ test('every course content mutation advances the draft and writes audit', async 
   assert.match(teacherService, /action: ['"]course\.teachers\.replace['"]/);
 });
 
+test('course publish overrides the 30s deadline and threads the request abort signal', async () => {
+  const [apiClient, page, route, content] = await Promise.all([
+    read('src/lib/api-client.ts'),
+    read('src/routes/admin/courses/$courseId.tsx'),
+    read('src/routes/api/admin/courses/$courseId/publish.ts'),
+    read('src/modules/courses/content-service.ts'),
+  ]);
+  assert.match(apiClient, /timeoutMs\?: number/);
+  assert.match(apiClient, /init\?\.timeoutMs \?\?/);
+  const publishCall = page.slice(
+    page.indexOf('publishMutation'),
+    page.indexOf('unpublishMutation')
+  );
+  assert.match(publishCall, /timeoutMs: 120_000/);
+  assert.match(route, /signal: request\.signal/);
+  assert.match(content, /signal\?: AbortSignal/);
+  assert.match(
+    content,
+    /reconcileCourseReadyVideoAssets\(input\.courseId, input\.signal\)/
+  );
+});
+
 test('course admin UI exposes unpublish and keeps draft writes behind version checks', async () => {
   const page = await read('src/routes/admin/courses/$courseId.tsx');
   assert.match(page, /\/unpublish/);
