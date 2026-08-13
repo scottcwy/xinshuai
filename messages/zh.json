@@ -13,6 +13,7 @@
   "common.sign.confirm_password_title": "确认密码",
   "common.sign.confirm_password_placeholder": "再次输入密码",
   "common.sign.password_mismatch": "两次输入的密码不一致",
+  "common.sign.password_min_length_hint": "密码至少 8 位",
   "common.sign.name_title": "姓名",
   "common.sign.name_placeholder": "输入姓名",
   "common.sign.no_account": "还没有账号？",

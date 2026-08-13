@@ -180,6 +180,7 @@ function SignUpPage() {
                     type="password"
                     required
                     placeholder={m['common.sign.password_placeholder']()}
+                    description={m['common.sign.password_min_length_hint']()}
                   />
                 )}
               </form.Field>

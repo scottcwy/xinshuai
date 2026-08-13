@@ -1,6 +1,6 @@
 import type { AnyFieldApi } from '@tanstack/react-form';
 
-import { Field, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 
 function fieldError(field: AnyFieldApi): string | null {
@@ -25,6 +25,7 @@ export function TextField({
   autoComplete,
   required,
   disabled,
+  description,
 }: {
   field: AnyFieldApi;
   label: string;
@@ -33,6 +34,7 @@ export function TextField({
   autoComplete?: string;
   required?: boolean;
   disabled?: boolean;
+  description?: string;
 }) {
   const error = fieldError(field);
 
@@ -52,6 +54,7 @@ export function TextField({
         disabled={disabled}
         aria-invalid={error ? true : undefined}
       />
+      {description && <FieldDescription>{description}</FieldDescription>}
       {error && <p className="text-destructive text-sm">{error}</p>}
     </Field>
   );

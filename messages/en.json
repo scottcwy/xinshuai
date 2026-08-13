@@ -13,6 +13,7 @@
   "common.sign.confirm_password_title": "Confirm Password",
   "common.sign.confirm_password_placeholder": "Re-enter your password",
   "common.sign.password_mismatch": "Passwords do not match",
+  "common.sign.password_min_length_hint": "At least 8 characters",
   "common.sign.name_title": "Name",
   "common.sign.name_placeholder": "Enter your name",
   "common.sign.no_account": "Don't have an account?",

@@ -126,6 +126,7 @@ function ResetPasswordPage() {
                     type="password"
                     required
                     placeholder={m['common.sign.new_password_placeholder']()}
+                    description={m['common.sign.password_min_length_hint']()}
                   />
                 )}
               </form.Field>

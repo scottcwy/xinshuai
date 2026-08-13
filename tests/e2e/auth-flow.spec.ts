@@ -72,6 +72,7 @@ test.describe('auth flow', () => {
     await page.waitForLoadState('networkidle');
     await page.locator('#name').fill('Auth Flow User');
     await page.locator('#email').fill(email);
+    await expect(page.getByText('密码至少 8 位')).toBeVisible();
     await page.locator('#password').fill('short');
     await page.locator('#confirmPassword').fill('short');
     await page.getByRole('button', { name: '注册', exact: true }).click();
