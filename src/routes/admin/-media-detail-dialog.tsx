@@ -79,6 +79,13 @@ export function MediaDetailDialog({
                     : '失败'}
               </Badge>
             </div>
+            {detailQuery.data.kind === 'image' && detailQuery.data.publicUrl ? (
+              <img
+                src={detailQuery.data.publicUrl}
+                alt={detailQuery.data.title}
+                className="max-h-40 w-full rounded border object-contain"
+              />
+            ) : null}
             <dl className="bg-muted/20 grid min-w-0 gap-3 rounded-lg border p-4 text-sm sm:grid-cols-[112px_1fr]">
               <dt className="text-muted-foreground">文件</dt>
               <dd className="min-w-0 break-words">
