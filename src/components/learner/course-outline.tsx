@@ -7,6 +7,7 @@ import {
   type CourseChapter,
   type LessonWithProgress,
 } from '@/lib/learner-academy';
+import { m } from '@/paraglide/messages.js';
 import {
   Accordion,
   AccordionContent,
@@ -124,6 +125,7 @@ export function CourseOutline({
                                   {progress?.state === 'in-progress' ? (
                                     <span className="inline-flex items-center gap-1">
                                       <Timer className="size-3" />
+                                      {m['learner.course.watched']()}{' '}
                                       {formatPosition(progress.positionSeconds)}
                                     </span>
                                   ) : null}

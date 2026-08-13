@@ -81,7 +81,7 @@ Submission 媒体绑定与 Assignment Version 共用限制：媒体合计最多 
 - `submission`、`submission_attachment` 和 `submission_review` 不级联删除；历史事实只能追加或由失效时间标记排除。
 - 创建 submission 时必须在同一事务中从 `content_doc` 提取媒体引用并校验 owner、未绑定状态、重复 ID、数量与大小（合计最多 100 个/合计 1 GB，无单文件上限），写入绑定后清除对应 `media_asset.pending_expires_at`；失败不得留下部分 submission 或部分绑定。
 - `lesson_progress(user_id, lesson_id)` 和 `video_progress(user_id, lesson_id)` 唯一；资格过期不删除进度。
-- `lesson_progress` 的 `completed` 默认 `false`；`completed_at` 只在首次完成时写入，普通进度上报不得清空。
+- `lesson_progress` 的 `completed` 默认 `false`；`completed_at` 只在首次完成时写入，普通进度上报（position-only）不得清空；**显式取消完成（`completed: false`）除外**，可清空 `completed` 与 `completed_at`。
 - `video_progress.position_seconds` 为非负整数；`duration_seconds` 从关联 `media_asset.duration_seconds` 读取，可为空；已知时位置不得超过时长。
 - 进度表的外键不级联删除，历史进度不得因课程、小节或用户记录删除而被应用层级联清除。
 - 免费课程可记录进度，V1 不允许创建人工批改。

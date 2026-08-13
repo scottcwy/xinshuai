@@ -3,7 +3,7 @@
 > 状态：`FROZEN`
 
 - 目标：作业编辑器在正文和表格单元格中上传视频后，立即绑定媒体资产引用，并在媒体 Worker 处理完成后允许作业保存、发布和播放。
-- 实现状态：COS 直传、上传会话、`video-scan` 任务和 Worker 处理链路：`IMPLEMENTED`；编辑器异步节点绑定、状态刷新和交互闭环：`PLANNED`。
+- 实现状态：COS 直传、上传会话、`video-scan` 任务和 Worker 处理链路：`IMPLEMENTED`；编辑器异步节点绑定、状态刷新和交互闭环：`PLANNED`。2026-08-13 新增增量（普通正文媒体插入去选中追加、error 项恢复语义、confirm 状态看门狗）已实现，见文末「修订（2026-08-13）」；原有「页面刷新后处理中节点仍存在并可从服务端恢复」验收项未验证，整体状态维持 `PLANNED`。
 
 ## 范围 / 边界
 
@@ -74,6 +74,15 @@ uploading ------------> cancelled
 - [ ] 取消或移除处理中视频后，文档不再引用该资产，且沿用现有媒体清理策略。
 - [ ] 两个以上视频同时上传时，节点和媒体资产一一对应。
 - [ ] 图片、附件和已有非视频上传行为不回归。
+
+## 修订（2026-08-13）
+
+依据 `docs/specs/learner-side-stability-fixes-v1.md`（R1/R2）追加以下增量，均已实现：
+
+- **普通正文多媒体插入不静默替换（R1）**：上传（图片/视频/附件）完成并绑定节点后，编辑器将选区移到新节点之后（`deselectMediaNode`）；若保存的选区落在媒体节点上，插入位置改为节点之后（`mediaAppendPosition`），不再走「替换选中节点」路径。上传列表增加标注「仅正文中引用的媒体会随作业提交」。
+- **error 项恢复语义（R2-b）**：error 项（有 `assetId`）可尝试「取消处理」（复用 cancel-processing，结果以服务端资产状态为准），取消成功后解除失败态；`removeUpload` 删除遇 `MEDIA_ASSET_BUSY` 时给出可操作提示「媒体正在处理中，请先取消后再移除」。
+- **confirm 状态看门狗（R2-c）**：新增 `UPLOAD_CONFIRM_WATCHDOG_MS = 60s`，作为请求级 30s 超时之上的状态级兜底；`processing → ready` 仍由 `ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 60 min` 轮询负责。
+- 边界：confirm 响应未进入 `processing` 时客户端拿不到 `assetId`，该 error 项仅提供「移除」（本地解除提交锁定），服务端残留资产由既有 pending TTL 清理（`teacher-assignment-workflow.md` §14）。
 
 ## 权威实现位置
 

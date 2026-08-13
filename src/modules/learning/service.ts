@@ -580,26 +580,34 @@ export async function updateLessonProgress(
       );
     }
 
-    const completedInput = payload.completed === true;
+    // R5：completed 支持三态——true 标记完成、false 显式取消完成、undefined
+    // (position-only) 保持既有完成态不变（普通进度上报不得回退完成态）。
+    const completedInput = payload.completed;
+    const completedTrue = completedInput === true;
+    const completedFalse = completedInput === false;
     const completedAtParam = sql.param(now, lessonProgress.completedAt);
     await tx
       .insert(lessonProgress)
       .values({
         userId,
         lessonId,
-        completed: completedInput,
-        completedAt: completedInput ? now : null,
+        completed: completedTrue,
+        completedAt: completedTrue ? now : null,
         lastActivityAt: now,
       })
       .onConflictDoUpdate({
         target: [lessonProgress.userId, lessonProgress.lessonId],
         set: {
-          completed: sql`${lessonProgress.completed} OR ${completedInput}`,
-          completedAt: sql`CASE
-            WHEN ${lessonProgress.completed} THEN ${lessonProgress.completedAt}
-            WHEN ${completedInput} THEN ${completedAtParam}
-            ELSE ${lessonProgress.completedAt}
-          END`,
+          completed: completedFalse
+            ? sql`false`
+            : sql`${lessonProgress.completed} OR ${completedTrue}`,
+          completedAt: completedFalse
+            ? null
+            : sql`CASE
+              WHEN ${lessonProgress.completed} THEN ${lessonProgress.completedAt}
+              WHEN ${completedTrue} THEN ${completedAtParam}
+              ELSE ${lessonProgress.completedAt}
+            END`,
           lastActivityAt: now,
         },
       });
@@ -647,7 +655,7 @@ export async function updateLessonProgress(
 
     return progressItem({
       lessonId,
-      completed: savedLessonProgress?.completed ?? completedInput,
+      completed: savedLessonProgress?.completed ?? completedTrue,
       completedAt: savedLessonProgress?.completedAt ?? null,
       positionSeconds:
         payload.positionSeconds ?? savedVideoProgress?.positionSeconds ?? 0,

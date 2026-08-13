@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatChinaDate, type CourseAccessGrant } from '@/lib/learner-academy';
+import { m } from '@/paraglide/messages.js';
 import { useAllLearnerCourses } from '@/hooks/use-learner-courses';
 import {
   LearnerLoading,
@@ -141,11 +142,13 @@ function LearnerAccessPage() {
                   </span>
                 </div>
                 <h2 className="mt-3 text-lg font-semibold break-words text-[var(--learner-ink)]">
-                  {courseNames.get(grant.courseId) || '课程信息暂不可用'}
+                  {courseNames.get(grant.courseId) ||
+                    m['learner.access.course_unavailable']()}
                 </h2>
                 {!courseNames.has(grant.courseId) ? (
                   <p className="mt-1 text-xs break-all text-[var(--learner-quiet)]">
-                    课程 ID：{grant.courseId}
+                    {m['learner.access.course_id']()}：…
+                    {grant.courseId.slice(-8)}
                   </p>
                 ) : null}
                 {grant.reason ? (

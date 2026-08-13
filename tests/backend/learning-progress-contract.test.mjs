@@ -82,7 +82,9 @@ test('progress policy validates payload and preserves completed state', async ()
     () => policy.assertPositionWithinDuration(601, 600),
     (error) => error.code === 'PROGRESS_INVALID'
   );
-  assert.equal(policy.mergeCompleted(true, false), true);
+  assert.equal(policy.mergeCompleted(true, false), false);
+  assert.equal(policy.mergeCompleted(true, undefined), true);
+  assert.equal(policy.mergeCompleted(true, true), true);
   assert.equal(policy.mergeCompleted(false, true), true);
   assert.equal(policy.mergeCompleted(false, undefined), false);
 });
@@ -249,7 +251,30 @@ test(
         .from(lessonProgress)
         .where(lessonWhere)
         .limit(1);
-      assert.equal(completion?.completed, true);
+      assert.equal(completion?.completed, false);
+      assert.equal(completion?.completedAt, null);
+
+      // position-only 上报不得在取消完成后重新置为完成，也不得清空已完成的态。
+      await updateLessonProgress(learner.id, lessonId, { positionSeconds: 6 });
+      const [afterPositionOnlyCancel] = await database
+        .select()
+        .from(lessonProgress)
+        .where(lessonWhere)
+        .limit(1);
+      assert.equal(afterPositionOnlyCancel?.completed, false);
+
+      // 取消后可重新标记完成；再次 position-only 上报保持完成态。
+      await updateLessonProgress(learner.id, lessonId, {
+        completed: true,
+        positionSeconds: 6,
+      });
+      await updateLessonProgress(learner.id, lessonId, { positionSeconds: 7 });
+      const [afterRemark] = await database
+        .select()
+        .from(lessonProgress)
+        .where(lessonWhere)
+        .limit(1);
+      assert.equal(afterRemark?.completed, true);
     } finally {
       await database.delete(videoProgress).where(videoWhere);
       await database.delete(lessonProgress).where(lessonWhere);

@@ -256,6 +256,8 @@ export function validateAssignmentUploads(
 }
 export const ASSIGNMENT_VIDEO_READY_POLL_INTERVAL_MS = 3_000;
 export const ASSIGNMENT_VIDEO_READY_TIMEOUT_MS = 60 * 60 * 1000;
+/** 状态级看门狗（SPC R2-c）：confirm 请求挂起时兜底进入失败态。 */
+export const UPLOAD_CONFIRM_WATCHDOG_MS = 60 * 1000;
 
 /** 用户主动取消处理中任务的稳定错误码（media-task-cancel-v1 §2.1）。 */
 export const MEDIA_JOB_CANCELLED = 'MEDIA_JOB_CANCELLED';
@@ -386,6 +388,28 @@ async function uploadNonVideo(
   return assetId;
 }
 
+/**
+ * confirm 请求的状态级看门狗（SPC R2-c）：请求级 30s 超时由 api-client 保证，
+ * 此处 60s 为兜底，确保 confirm 挂起时上传项最迟 60s 内进入失败态，
+ * 并走 uploadVideo 既有的未确认会话清理（video/cancel）。
+ */
+async function withConfirmWatchdog<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('视频上传确认超时，请移除后重试')),
+          UPLOAD_CONFIRM_WATCHDOG_MS
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function uploadVideo(
   scope: UploadScope,
   file: File,
@@ -412,9 +436,10 @@ async function uploadVideo(
       onProgress,
       signal,
     });
-    const result = await apiPost<AssignmentUploadResponse>(
-      `${base}/video/confirm`,
-      { sessionId: authorization.sessionId }
+    const result = await withConfirmWatchdog(
+      apiPost<AssignmentUploadResponse>(`${base}/video/confirm`, {
+        sessionId: authorization.sessionId,
+      })
     );
     confirmed = true;
     const confirmResult = assertAssignmentVideoConfirmResponse(
@@ -605,8 +630,11 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
   const cancelProcessing = useCallback(
     async (localId: string) => {
       const item = uploads.find((entry) => entry.localId === localId);
-      if (!item || item.status !== 'processing' || !item.assetId) {
-        throw new Error('当前项不处于处理中状态');
+      if (!item || !item.assetId) {
+        throw new Error('当前项不处于可取消状态');
+      }
+      if (item.status !== 'processing' && item.status !== 'error') {
+        throw new Error('当前项不处于可取消状态');
       }
       if (!item.scope) {
         throw new Error('当前作用域不支持取消处理');
@@ -628,6 +656,16 @@ export function useAssignmentMediaUpload(scope: UploadScope | null) {
         throw new Error('当前作用域不支持取消处理');
       }
       item.abort?.abort();
+      // R2-b：error 项取消成功后解除失败态（资产服务端已置 failed+MEDIA_JOB_CANCELLED）。
+      if (item.status === 'error') {
+        setUploads((current) =>
+          current.map((entry) =>
+            entry.localId === localId
+              ? { ...entry, status: 'cancelled', message: '已取消' }
+              : entry
+          )
+        );
+      }
     },
     [uploads]
   );

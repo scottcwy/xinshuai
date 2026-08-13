@@ -75,9 +75,16 @@ export function assertPositionWithinDuration(
   }
 }
 
+/**
+ * `updateLessonProgress` SQL 三态 upsert 语义的 JS 测试镜像（service.ts 以 SQL 为准）：
+ * true → 置完成；false → 显式取消完成；undefined（position-only）→ 保持当前值。
+ * 修改 SQL 语义时必须同步本函数与 `tests/backend/learning-progress-contract.test.mjs`。
+ */
 export function mergeCompleted(
   current: boolean,
   incoming: boolean | undefined
 ) {
+  // R5：显式 false 取消完成；position-only（undefined）保持当前值。
+  if (incoming === false) return false;
   return current || incoming === true;
 }

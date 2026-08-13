@@ -17,7 +17,11 @@ import {
   TableHeader,
   TableRow,
 } from '@tiptap/extension-table';
-import { Selection, type SelectionBookmark } from '@tiptap/pm/state';
+import {
+  NodeSelection,
+  Selection,
+  type SelectionBookmark,
+} from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import {
   EditorContent,
@@ -56,7 +60,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { apiPost } from '@/lib/api-client';
+import { ApiError, apiPost } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { markdownStyles } from '@/components/markdown-content';
 import { Button } from '@/components/ui/button';
@@ -634,6 +638,44 @@ function tableCellInsertionPosition(selection: Selection | CellSelection) {
   return null;
 }
 
+const MEDIA_NODE_NAMES = new Set([
+  'assetImage',
+  'assetVideo',
+  'assetFile',
+  'assetImageRow',
+]);
+
+/**
+ * R1：媒体插入不得静默替换既有媒体节点。
+ * 若保存的选区落在媒体节点上，返回该节点之后的插入位置（追加语义）；
+ * 否则返回 null，走既有光标/表格插入逻辑。
+ */
+function mediaAppendPosition(
+  editor: any,
+  bookmark: SelectionBookmark | null
+): number | null {
+  if (!bookmark) return null;
+  try {
+    const resolved = bookmark.resolve(editor.state.doc) as Selection;
+    if (resolved instanceof NodeSelection && resolved.node) {
+      if (MEDIA_NODE_NAMES.has(resolved.node.type.name)) {
+        return resolved.to;
+      }
+    }
+  } catch {
+    // 插入位置恢复失败时交给既有错误提示路径处理。
+  }
+  return null;
+}
+
+/** R1：媒体插入完成后把光标移到新节点之后，避免下一次上传替换它。 */
+function deselectMediaNode(editor: any): void {
+  const { selection } = editor.state;
+  if (selection instanceof NodeSelection) {
+    editor.commands.setTextSelection(selection.to);
+  }
+}
+
 // ─── Toolbar ────────────────────────────────────────────────────────────────
 
 function ToolbarButton(props: {
@@ -674,6 +716,7 @@ export function AssignmentEditor({
   onEnsureMedia,
   className,
   onBusyChange,
+  onMediaSummaryChange,
   onUploadError,
 }: {
   scene: AssignmentEditorScene;
@@ -688,6 +731,8 @@ export function AssignmentEditor({
   onEnsureMedia?: () => Promise<AssignmentEditorMediaContext | undefined>;
   className?: string;
   onBusyChange?: (busy: boolean) => void;
+  /** R2-a：向提交区上报上传项摘要（进行中/失败数量）。 */
+  onMediaSummaryChange?: (summary: { pending: number; failed: number }) => void;
   onUploadError?: (message: string) => void;
 }) {
   const [ensuredMedia, setEnsuredMedia] =
@@ -847,6 +892,23 @@ export function AssignmentEditor({
     onBusyChange?.(isEnsuringMedia || uploadsApi.hasPendingUploads);
   }, [isEnsuringMedia, uploadsApi.hasPendingUploads, onBusyChange]);
 
+  const mediaSummary = useMemo(() => {
+    let pending = 0;
+    let failed = 0;
+    for (const item of uploadsApi.uploads) {
+      if (item.status === 'uploading' || item.status === 'processing') {
+        pending += 1;
+      } else if (item.status === 'error') {
+        failed += 1;
+      }
+    }
+    return { pending, failed };
+  }, [uploadsApi.uploads]);
+
+  useEffect(() => {
+    onMediaSummaryChange?.(mediaSummary);
+  }, [mediaSummary, onMediaSummaryChange]);
+
   /**
    * Uploads local files (toolbar, paste or drop) and inserts the matching
    * asset node per file. Remote URLs are never fetched; paste of a URL falls
@@ -899,7 +961,9 @@ export function AssignmentEditor({
           const savedSelection = pendingSelection;
           pendingSelection = null;
           let insertionPosition: number | null = null;
+          let appendPosition: number | null = null;
           if (savedSelection) {
+            appendPosition = mediaAppendPosition(editor, savedSelection);
             try {
               const resolved = savedSelection.resolve(editor.state.doc);
               insertionPosition = tableCellInsertionPosition(resolved);
@@ -923,7 +987,9 @@ export function AssignmentEditor({
           const chain = editor.chain().focus();
           if (kind === 'image') {
             const content = imageBlockContent(assetId);
-            if (insertionPosition !== null) {
+            if (appendPosition !== null) {
+              chain.insertContentAt(appendPosition, content).run();
+            } else if (insertionPosition !== null) {
               chain.insertContentAt(insertionPosition, content).run();
             } else {
               chain.insertContent(content).run();
@@ -933,7 +999,9 @@ export function AssignmentEditor({
               type: 'assetVideo',
               attrs: { assetId, caption: '' },
             };
-            if (insertionPosition !== null) {
+            if (appendPosition !== null) {
+              chain.insertContentAt(appendPosition, content).run();
+            } else if (insertionPosition !== null) {
               chain.insertContentAt(insertionPosition, content).run();
             } else {
               chain.insertContent(content).run();
@@ -943,12 +1011,15 @@ export function AssignmentEditor({
               type: 'assetFile',
               attrs: { assetId, label: file.name, displayMode: 'attachment' },
             };
-            if (insertionPosition !== null) {
+            if (appendPosition !== null) {
+              chain.insertContentAt(appendPosition, content).run();
+            } else if (insertionPosition !== null) {
               chain.insertContentAt(insertionPosition, content).run();
             } else {
               chain.insertContent(content).run();
             }
           }
+          deselectMediaNode(editor);
         } catch (error) {
           reportError((error as { message?: string }).message || '上传失败');
         }
@@ -977,9 +1048,14 @@ export function AssignmentEditor({
           }
         }
         const chain = editor.chain().focus();
+        const appendPosition = savedSelection
+          ? mediaAppendPosition(editor, savedSelection)
+          : null;
         if (readyImages.length === 1) {
           const content = imageBlockContent(readyImages[0].assetId);
-          if (insertionPosition !== null) {
+          if (appendPosition !== null) {
+            chain.insertContentAt(appendPosition, content).run();
+          } else if (insertionPosition !== null) {
             chain.insertContentAt(insertionPosition, content).run();
           } else {
             chain.insertContent(content).run();
@@ -990,12 +1066,15 @@ export function AssignmentEditor({
             attrs: { align: 'center' },
             content: chunk.map((item) => imageBlockContent(item.assetId)),
           }));
-          if (insertionPosition !== null) {
+          if (appendPosition !== null) {
+            chain.insertContentAt(appendPosition, rows).run();
+          } else if (insertionPosition !== null) {
             chain.insertContentAt(insertionPosition, rows).run();
           } else {
             chain.insertContent(rows).run();
           }
         }
+        deselectMediaNode(editor);
       }
     },
     [
@@ -1033,7 +1112,11 @@ export function AssignmentEditor({
           removeAssetNodesFromDoc(editor, removed.assetId);
         }
       } catch (error) {
-        toast.error((error as { message?: string }).message || '删除失败');
+        if (error instanceof ApiError && error.code === 'MEDIA_ASSET_BUSY') {
+          toast.error('媒体正在处理中，请先取消后再移除。');
+        } else {
+          toast.error((error as { message?: string }).message || '删除失败');
+        }
       }
     },
     [uploadsApi, editor]
@@ -1433,10 +1516,15 @@ export function AssignmentEditor({
               (1024 * 1024)
             ).toFixed(1);
             return (
-              <p className="text-muted-foreground pt-1 text-xs">
-                本次已上传 {active.length} 个 / {totalMb} MB（上限{' '}
-                {ASSIGNMENT_MEDIA_MAX_COUNT} 个 / 1 GB；删除后立即释放）
-              </p>
+              <>
+                <p className="text-muted-foreground pt-1 text-xs">
+                  本次已上传 {active.length} 个 / {totalMb} MB（上限{' '}
+                  {ASSIGNMENT_MEDIA_MAX_COUNT} 个 / 1 GB；删除后立即释放）
+                </p>
+                <p className="text-muted-foreground pt-0.5 text-xs">
+                  仅正文中引用的媒体会随作业提交。
+                </p>
+              </>
             );
           })()}
         </div>
@@ -1532,6 +1620,16 @@ function UploadRow({
           <span className="text-destructive max-w-40 truncate">
             {item.message}
           </span>
+          {item.assetId && item.scope ? (
+            <button
+              type="button"
+              aria-label="取消处理"
+              onClick={onCancelProcessing}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              取消
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label="重试"
@@ -1544,7 +1642,8 @@ function UploadRow({
       ) : null}
       {item.status === 'uploading' ||
       item.status === 'error' ||
-      item.status === 'ready' ? (
+      item.status === 'ready' ||
+      item.status === 'cancelled' ? (
         <button
           type="button"
           aria-label="移除"

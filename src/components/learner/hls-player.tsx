@@ -12,6 +12,10 @@ import {
   type PlaybackAuthorization,
   type ProgressSaveOptions,
 } from '@/lib/learner-academy';
+import { m } from '@/paraglide/messages.js';
+
+/** R7：播放器「正在准备视频」阶段的状态级看门狗（SPC R7）。 */
+const VIDEO_PREPARE_TIMEOUT_MS = 30_000;
 
 type PlaybackState =
   | 'authorizing'
@@ -128,6 +132,16 @@ export function HlsLessonPlayer({
       setAuthorization(null);
     };
   }, [authorize, lessonId]);
+
+  // R7：authorizing 阶段超过 30s 未就绪 → 进入失败态并提供重试。
+  useEffect(() => {
+    if (state !== 'authorizing') return;
+    const timer = setTimeout(() => {
+      setState('error');
+      setMessage(m['learner.player.prepare_timeout']());
+    }, VIDEO_PREPARE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
 
   useEffect(() => {
     if (hasPlaybackStartedRef.current) return;
@@ -285,7 +299,9 @@ export function HlsLessonPlayer({
           >
             <span className="flex items-center gap-2">
               <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
-              {state === 'renewing' ? '正在重新授权' : '正在准备视频'}
+              {state === 'renewing'
+                ? m['learner.player.renewing']()
+                : m['learner.player.preparing']()}
             </span>
           </div>
         ) : null}
@@ -298,6 +314,15 @@ export function HlsLessonPlayer({
             <p className="mt-3 max-w-md text-sm leading-6 break-words text-[var(--learner-body)]">
               {message}
             </p>
+            {state === 'error' ? (
+              <button
+                type="button"
+                onClick={() => void authorize(false)}
+                className="mt-4 inline-flex items-center gap-1 rounded-md border border-[var(--learner-border)] px-3 py-1.5 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)]"
+              >
+                <RotateCcw className="size-3" /> {m['learner.player.retry']()}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

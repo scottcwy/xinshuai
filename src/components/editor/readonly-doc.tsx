@@ -142,12 +142,10 @@ function AssetBlock({
           <>
             <a
               href={state.url}
-              onClick={(event) => {
-                event.preventDefault();
-                download();
-              }}
-              aria-label="下载视频"
-              title="下载视频"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="预览视频"
+              title="预览视频"
               className="block cursor-pointer overflow-hidden rounded border bg-black"
             >
               <video
@@ -160,7 +158,7 @@ function AssetBlock({
                 }}
               >
                 <source src={state.url} />
-                当前浏览器无法加载该视频，请点击下载后查看。
+                若无法预览，请使用下方下载按钮。
               </video>
             </a>
             <div className="text-muted-foreground mt-1 flex items-center justify-between text-xs">

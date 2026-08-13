@@ -22,6 +22,7 @@ import {
   type LearnerLessonDetail,
   type LessonProgress,
 } from '@/lib/learner-academy';
+import { m } from '@/paraglide/messages.js';
 import { useAllLearnerCourses } from '@/hooks/use-learner-courses';
 import { useLearnerPreviewPermission } from '@/hooks/use-learner-preview';
 import { AssignmentWorkspace } from '@/components/learner/assignment-workspace';
@@ -31,6 +32,14 @@ import {
   LearnerLoading,
   LearnerQueryError,
 } from '@/components/learner/query-state';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Drawer,
   DrawerContent,
@@ -55,6 +64,7 @@ function LearnerLessonPage() {
   const queryClient = useQueryClient();
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const [uncompleteOpen, setUncompleteOpen] = useState(false);
   const { preview } = useLearnerPreviewPermission();
   const coursesQuery = useAllLearnerCourses();
   const summary = coursesQuery.data?.items.find(
@@ -116,7 +126,7 @@ function LearnerLessonPage() {
   });
 
   const progressMutation = useMutation({
-    mutationFn: (body: { completed?: true; positionSeconds?: number }) =>
+    mutationFn: (body: { completed?: boolean; positionSeconds?: number }) =>
       apiPut<LessonProgress>(`/api/me/lessons/${lessonId}/progress`, body),
     onSuccess: () => {
       setSyncError('');
@@ -390,6 +400,15 @@ function LearnerLessonPage() {
                 <Check className="size-4" />
                 {current.state === 'completed' ? '已完成' : '标记为已完成'}
               </button>
+              {current.state === 'completed' ? (
+                <button
+                  type="button"
+                  onClick={() => setUncompleteOpen(true)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--learner-border)] px-4 text-sm font-semibold text-[var(--learner-ink)] hover:bg-[var(--learner-surface-raised)]"
+                >
+                  {m['learner.lesson.uncomplete']()}
+                </button>
+              ) : null}
               {current.completedAt ? (
                 <span className="text-xs text-[var(--learner-muted)]">
                   完成于 {formatChinaDate(current.completedAt)}
@@ -488,6 +507,40 @@ function LearnerLessonPage() {
           )}
         </nav>
       </div>
+
+      <Dialog open={uncompleteOpen} onOpenChange={setUncompleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{m['learner.lesson.uncomplete_title']()}</DialogTitle>
+            <DialogDescription>
+              {m['learner.lesson.uncomplete_description']()}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setUncompleteOpen(false)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--learner-border)] px-4 text-sm text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)]"
+            >
+              {m['learner.common.cancel']()}
+            </button>
+            <button
+              type="button"
+              disabled={progressMutation.isPending}
+              onClick={() => {
+                setUncompleteOpen(false);
+                progressMutation.mutate({
+                  completed: false,
+                  positionSeconds: current.positionSeconds,
+                });
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--learner-accent)] px-4 text-sm font-semibold text-[var(--primary-foreground)] hover:bg-[var(--learner-accent-hover)] disabled:pointer-events-none disabled:opacity-50"
+            >
+              {m['learner.common.confirm']()}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

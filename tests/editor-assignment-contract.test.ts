@@ -152,18 +152,32 @@ test('assignment media uploads keep the scoped image, video, and attachment endp
   assert.match(editorSource, /\/media\/\$\{assetId\}\/access/);
 });
 
-test('video poster is static and click downloads instead of playing', () => {
-  // Editor: clicking the video downloads via the access route; the poster is
-  // the loaded inline preview (no playback controls, no poster attribute).
+test('read-only video poster is static, click opens inline preview, download stays separate', () => {
+  // Editor: download uses the access route; preview anchor opens inline.
   assert.match(editorSource, /getMediaUrl\(assetId, 'download'\)/);
-  assert.match(editorSource, /aria-label="下载视频"/);
   assert.match(editorSource, /preload="metadata"/);
   assert.doesNotMatch(editorSource, /window\.open\(previewUrl/);
-  // Read-only: clicking the poster downloads the original file.
-  assert.match(
+  // Read-only: clicking the poster opens the inline URL in a new tab;
+  // the download button requests the download disposition separately (R4).
+  assert.match(readOnlySource, /href=\{state\.url\}/);
+  assert.match(readOnlySource, /target="_blank"/);
+  assert.match(readOnlySource, /aria-label="预览视频"/);
+  assert.match(readOnlySource, /getMediaUrl\(assetId, 'download'\)/);
+  assert.doesNotMatch(
     readOnlySource,
-    /href=\{state\.url\}[\s\S]*event\.preventDefault\(\);\s*download\(\)/
+    /event\.preventDefault\(\);\s*download\(\)/
   );
-  assert.match(readOnlySource, /aria-label="下载视频"/);
   assert.doesNotMatch(readOnlySource, /poster=/);
+});
+
+test('media insertion appends after selected media nodes instead of silently replacing (R1)', () => {
+  // R1 anchors: append semantics for media-node selections, deselection after
+  // insertion, and the upload-list annotation that only body-referenced media
+  // are submitted.
+  assert.match(editorSource, /MEDIA_NODE_NAMES[\s\S]*assetImageRow/);
+  assert.match(editorSource, /function mediaAppendPosition/);
+  assert.match(editorSource, /function deselectMediaNode/);
+  assert.match(editorSource, /insertContentAt\(appendPosition, content\)/);
+  assert.match(editorSource, /deselectMediaNode\(editor\)/);
+  assert.match(editorSource, /仅正文中引用的媒体会随作业提交/);
 });

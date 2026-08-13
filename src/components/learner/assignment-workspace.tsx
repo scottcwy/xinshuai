@@ -16,6 +16,7 @@ import {
   type SubmissionAttachment,
   type SubmissionReview,
 } from '@/lib/learner-academy';
+import { m } from '@/paraglide/messages.js';
 import {
   AssignmentEditor,
   buildDefaultMediaContext,
@@ -23,6 +24,14 @@ import {
 } from '@/components/editor/assignment-editor';
 import { ASSIGNMENT_DOC_SCHEMA_VERSION } from '@/components/editor/media-upload';
 import { ReadonlyDoc } from '@/components/editor/readonly-doc';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 import {
   LearnerLoading,
@@ -53,6 +62,11 @@ export function AssignmentWorkspace({
   const [editorRevision, setEditorRevision] = useState(0);
   const [doc, setDoc] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mediaSummary, setMediaSummary] = useState<{
+    pending: number;
+    failed: number;
+  }>({ pending: 0, failed: 0 });
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [lastSubmitted, setLastSubmitted] =
     useState<AssignmentSubmission | null>(null);
@@ -115,27 +129,44 @@ export function AssignmentWorkspace({
     },
   });
 
-  function submit() {
-    setSubmitError('');
+  function buildSubmission() {
     if (!assignment?.versionId) {
       setSubmitError('作业版本尚未加载，请刷新后重试。');
-      return;
+      return null;
     }
     if (!doc || !editorDocHasText(doc)) {
       setSubmitError('请先填写提交正文。');
-      return;
+      return null;
     }
     if (busy) {
       setSubmitError('仍有媒体上传未完成，请等待或取消后重试。');
-      return;
+      return null;
     }
-    submitMutation.mutate({
+    return {
       contentDoc: doc,
       expectedAssignmentVersionId: assignment.versionId,
       courseVersionId,
       lessonId,
       documentSchemaVersion: ASSIGNMENT_DOC_SCHEMA_VERSION,
-    });
+    };
+  }
+
+  /** R9：提交前先做本地校验，通过后弹二次确认。 */
+  function requestSubmit() {
+    setSubmitError('');
+    if (buildSubmission()) {
+      setConfirmOpen(true);
+    }
+  }
+
+  /** R9：确认弹窗内确认后真正提交（重新校验，防止弹窗期间状态变化）。 */
+  function confirmSubmit() {
+    setConfirmOpen(false);
+    setSubmitError('');
+    const values = buildSubmission();
+    if (values) {
+      submitMutation.mutate(values);
+    }
   }
 
   return (
@@ -230,7 +261,7 @@ export function AssignmentWorkspace({
           className="learner-page__surface-muted mt-6 p-4 sm:p-5"
           onSubmit={(event) => {
             event.preventDefault();
-            submit();
+            requestSubmit();
           }}
         >
           <label className="block text-sm font-medium text-[var(--learner-ink)]">
@@ -249,6 +280,7 @@ export function AssignmentWorkspace({
               placeholder="输入你的回答…"
               media={mediaContext}
               onBusyChange={setBusy}
+              onMediaSummaryChange={setMediaSummary}
               disabled={submitMutation.isPending}
             />
           </div>
@@ -260,7 +292,12 @@ export function AssignmentWorkspace({
           <div className="mt-4 flex items-center gap-3">
             <button
               type="submit"
-              disabled={submitMutation.isPending || busy}
+              disabled={
+                submitMutation.isPending ||
+                busy ||
+                !doc ||
+                !editorDocHasText(doc)
+              }
               className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[var(--learner-accent)] px-5 text-sm font-semibold text-[var(--primary-foreground)] transition-colors hover:bg-[var(--learner-accent-hover)] disabled:pointer-events-none disabled:opacity-50"
             >
               {submitMutation.isPending ? (
@@ -270,14 +307,62 @@ export function AssignmentWorkspace({
               )}
               {submitMutation.isPending ? '提交中' : '提交作业'}
             </button>
-            {busy ? (
+            {mediaSummary.failed > 0 ? (
+              <span
+                role="alert"
+                className="text-sm text-[var(--learner-muted)]"
+              >
+                {m['learner.assignment.media_failed']({
+                  count: mediaSummary.failed,
+                })}
+              </span>
+            ) : mediaSummary.pending > 0 ? (
               <span className="text-sm text-[var(--learner-muted)]">
-                媒体上传进行中，暂不能提交。
+                {m['learner.assignment.media_pending']({
+                  count: mediaSummary.pending,
+                })}
+              </span>
+            ) : !doc || !editorDocHasText(doc) ? (
+              <span className="text-sm text-[var(--learner-muted)]">
+                {m['learner.assignment.empty_body_hint']()}
               </span>
             ) : null}
           </div>
         </form>
       )}
+
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{m['learner.assignment.confirm_title']()}</DialogTitle>
+            <DialogDescription>
+              {m['learner.assignment.confirm_description']()}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(false)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--learner-border)] px-4 text-sm text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)]"
+            >
+              {m['learner.assignment.confirm_cancel']()}
+            </button>
+            <button
+              type="button"
+              onClick={confirmSubmit}
+              disabled={submitMutation.isPending}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--learner-accent)] px-4 text-sm font-semibold text-[var(--primary-foreground)] hover:bg-[var(--learner-accent-hover)] disabled:pointer-events-none disabled:opacity-50"
+            >
+              {submitMutation.isPending ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <Send className="size-4" />
+              )}
+              {m['learner.assignment.confirm_submit']()}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <SubmissionHistory
         assignmentId={assignmentId}

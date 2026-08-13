@@ -1,6 +1,6 @@
 # 媒体处理中任务取消规格 v1
 
-> 状态：`FROZEN`（实现：`PLANNED`；2026-08-10 冻结意图，待批准后实施并同步状态）
+> 状态：`FROZEN`（实现：`IMPLEMENTED`；2026-08-10 冻结意图，2026-08-13 核对实现现状后同步——管理端/作业端取消接口、Worker 租约中止、前端取消入口均已存在并经 `learner-side-stability-fixes-v1.md` R2 增量验证）
 >
 > 关联规格：`docs/specs/media-worker-size-budget-v1.md`（单任务最长 4h）、`docs/specs/video-media-cos-direct-upload-v1.md`（上传会话与 Worker 任务）、`docs/specs/media-upload-limits-v2.md`（管理端视频 ≤5GB、作业媒体 100 个/1GB）。
 
