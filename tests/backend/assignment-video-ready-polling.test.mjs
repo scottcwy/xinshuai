@@ -134,7 +134,7 @@ test('status routes exist for learner and admin scopes with GET', async () => {
   assert.match(service, /createdBy === input\.userId/);
 });
 
-test('editor waits for ready after confirm and renders click-to-download', async () => {
+test('editor waits for ready after confirm; read-only preview opens inline with separate download (R4)', async () => {
   const [upload, editor, readonly] = await Promise.all([
     read('src/components/editor/media-upload.ts'),
     read('src/components/editor/assignment-editor.tsx'),
@@ -146,12 +146,14 @@ test('editor waits for ready after confirm and renders click-to-download', async
     /await waitForAssignmentVideoReady\(scope, confirmResult\.assetId/
   );
   assert.match(upload, /status: 'ready'/);
+  // 编辑器节点视图保留独立下载入口
   assert.match(editor, /getMediaUrl\(assetId, 'download'\)/);
   assert.match(editor, /aria-label="下载视频"/);
-  assert.match(
-    readonly,
-    /onClick=\{\(event\) => \{\s*event\.preventDefault\(\);\s*download\(\);/
-  );
+  // 只读正文：点击首帧打开 inline 播放 URL（新标签），下载按钮独立
+  assert.match(readonly, /href=\{state\.url\}/);
+  assert.match(readonly, /target="_blank"/);
+  assert.match(readonly, /aria-label="预览视频"/);
+  assert.doesNotMatch(readonly, /event\.preventDefault\(\);\s*download\(\)/);
 });
 
 test('waitForAssignmentVideoReady stops immediately on MEDIA_JOB_CANCELLED', async () => {
@@ -228,7 +230,12 @@ test('editor marks video processing right after confirm so cancel stays reachabl
   assert.match(source, /if \(!item\.scope\) \{/);
   assert.match(source, /item\.scope\.scope === 'learner'/);
   assert.match(source, /item\.scope\.scope === 'admin'/);
-  assert.match(source, /item\.status !== 'processing' \|\| !item\.assetId/);
+  // R2-b：取消守卫放宽到 error 项（有 assetId 即可尝试，结果以服务端状态为准）
+  assert.match(source, /if \(!item \|\| !item\.assetId\)/);
+  assert.match(
+    source,
+    /item\.status !== 'processing' && item\.status !== 'error'/
+  );
 });
 
 test('UploadRow renders the cancelled label and shows cancel for any scoped processing upload', async () => {
