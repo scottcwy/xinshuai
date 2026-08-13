@@ -58,18 +58,24 @@ const CASES = [
     file: 'src/routes/api/me/assignment-version-attachments/$attachmentId/access.ts',
     key: 'attachment-access',
     limit: 30,
+    limitPattern:
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
   },
   {
     label: '学员附件授权（assignment media）',
     file: 'src/routes/api/me/assignments/$assignmentId/media/$assetId/access.ts',
     key: 'attachment-access',
     limit: 30,
+    limitPattern:
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
   },
   {
     label: '学员附件授权（submission attachments）',
     file: 'src/routes/api/me/submission-attachments/$attachmentId/download-token.ts',
     key: 'attachment-access',
     limit: 30,
+    limitPattern:
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
   },
 ];
 
@@ -87,7 +93,7 @@ for (const c of CASES) {
     assert.match(source, keyPattern, `${c.file} key 不匹配`);
     assert.match(
       source,
-      new RegExp(`limit: ${c.limit}`),
+      c.limitPattern ?? new RegExp(`limit: ${c.limit}`),
       `${c.file} limit 不匹配`
     );
     assert.match(

@@ -132,17 +132,18 @@ export function AcademyPageBlock() {
             role="status"
             aria-label="正在加载课程"
           >
-            {[0, 1, 2].map((index) => (
+            {[0, 1, 2, 3, 4, 5].map((index) => (
               <article key={index}>
                 <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-xs" />
                 <div className="staraigc-skeleton staraigc-skeleton-media" />
-                <div>
+                <div className="staraigc-skeleton-body">
                   <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
                   <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-md" />
                   <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
                 </div>
               </article>
             ))}
+            <div className="staraigc-skeleton-pagination" aria-hidden="true" />
           </div>
         ) : coursesQuery.isError ? (
           <AcademyCatalogState

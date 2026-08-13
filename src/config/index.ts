@@ -105,6 +105,10 @@ export const envConfigs: Record<string, string> = {
   media_playback_secret: procEnv.MEDIA_PLAYBACK_SECRET ?? '',
   media_ffmpeg_path: procEnv.MEDIA_FFMPEG_PATH ?? 'ffmpeg',
   media_ffprobe_path: procEnv.MEDIA_FFPROBE_PATH ?? 'ffprobe',
+  // Learner assignment media access rate limit (per user, per hour);
+  // e2e raises it via env so the parallel suite cannot exhaust the budget.
+  assignment_media_access_rate_limit:
+    procEnv.ASSIGNMENT_MEDIA_ACCESS_RATE_LIMIT ?? '',
 
   // COS direct video upload (assignment media; browser slice upload with STS)
   cos_bucket: procEnv.COS_BUCKET ?? '',
