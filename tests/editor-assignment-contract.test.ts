@@ -18,6 +18,10 @@ const readOnlySource = await readFile(
   new URL('../src/components/editor/readonly-doc.tsx', import.meta.url),
   'utf8'
 );
+const markdownSource = await readFile(
+  new URL('../src/components/markdown-content.tsx', import.meta.url),
+  'utf8'
+);
 
 test('assignment editor registers every persisted asset node', () => {
   assert.match(editorSource, /assetNodeSpec\('assetImage'\)/);
@@ -180,4 +184,11 @@ test('media insertion appends after selected media nodes instead of silently rep
   assert.match(editorSource, /insertContentAt\(appendPosition, content\)/);
   assert.match(editorSource, /deselectMediaNode\(editor\)/);
   assert.match(editorSource, /仅正文中引用的媒体会随作业提交/);
+});
+
+test('table uses Word-like fixed layout with resizable columns (2026-08-13)', () => {
+  assert.match(editorSource, /Table\.configure\(\{ resizable: true \}\)/);
+  assert.match(markdownSource, /\[&_table\]:table-fixed/);
+  assert.match(markdownSource, /\[&_td_video\]:max-w-full/);
+  assert.doesNotMatch(markdownSource, /supports-\[selector\(:has\(\*\)\)\]/);
 });

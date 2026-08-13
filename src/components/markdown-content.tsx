@@ -59,11 +59,12 @@ export const markdownStyles = cn(
   '[&_pre]:my-4 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-border [&_pre]:bg-muted [&_pre]:p-4 [&_pre_code]:bg-transparent [&_pre_code]:p-0',
   '[&_hr]:my-8 [&_hr]:border-border',
   '[&_img]:my-4 [&_img]:rounded-xl',
-  // 表格内媒体（视频/图片）不得以固有尺寸撑宽列：含媒体的表格在支持 :has 的浏览器里
-  // 等分列宽（table-layout: fixed），video/img 自动适配列宽；纯文字表格保持 auto。
-  '[&_table]:my-4 [&_table]:w-full [&_table]:border-collapse' +
-    ' supports-[selector(:has(*))]:[&_table:has(video)]:table-fixed supports-[selector(:has(*))]:[&_table:has(img)]:table-fixed' +
-    ' [&_th]:border [&_th]:border-border [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-2'
+  // Word 风格固定表格布局（2026-08-13）：table-layout: fixed + 100% 宽，
+  // 列宽由 colwidth 决定（编辑器列拖拽写入）；单元格内容换行，媒体等比缩放不撑列。
+  '[&_table]:my-4 [&_table]:w-full [&_table]:table-fixed [&_table]:border-collapse' +
+    ' [&_th]:border [&_th]:border-border [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold [&_th]:break-words' +
+    ' [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-2 [&_td]:break-words [&_td]:align-top' +
+    ' [&_td_video]:max-w-full [&_td_img]:max-w-full [&_td_video]:h-auto [&_td_img]:h-auto'
 );
 
 export function MarkdownContent({

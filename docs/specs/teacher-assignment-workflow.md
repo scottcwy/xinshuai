@@ -230,6 +230,12 @@ table
 
 保存时服务端遍历规范化后的 `content_doc`，按首次出现顺序提取并去重 `assetId`。客户端提交的附件列表不是安全真源；服务端提取结果才决定版本或 Submission 的资产绑定。
 
+表格布局（2026-08-13 修订，随表格 MVP 落地）：
+
+- 编辑与渲染统一 `table-layout: fixed`、宽 100%；列宽由 `colwidth` 持久化（编辑器列拖拽写入，服务端 sanitizer 已保留 `colwidth`）。
+- 单元格内容自动换行；视频/图片在单元格内 `max-width:100%` 等比缩放，不撑列。
+- 行高随内容自动。节点结构仍为官方 Table 扩展的 `table/tableRow/tableHeader/tableCell`，不新增节点类型；显式表宽 attr（px/%）为后续评审项，不在本批。
+
 ## 7. 发布端与学员端复用边界
 
 客户端共享：

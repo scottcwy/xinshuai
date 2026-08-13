@@ -530,7 +530,7 @@ function buildExtensions(input: { allowStrike: boolean; placeholder: string }) {
       underline: false,
       ...(input.allowStrike ? {} : { strike: false }),
     }),
-    Table.configure({ resizable: false }),
+    Table.configure({ resizable: true }),
     TableRow,
     TableHeader,
     TableCell,
