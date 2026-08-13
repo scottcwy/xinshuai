@@ -72,19 +72,22 @@ export function PortfolioPageBlock() {
       />
       <div ref={stable.ref} style={stable.style}>
         {portfolio.isPending ? (
-          <ul
-            className="staraigc-portfolio-grid"
-            role="status"
-            aria-label="正在加载公开案例"
-          >
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <li key={index}>
-                <div className="staraigc-skeleton staraigc-skeleton-media" />
-                <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
-                <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-lg" />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul
+              className="staraigc-portfolio-grid"
+              role="status"
+              aria-label="正在加载公开案例"
+            >
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <li key={index}>
+                  <div className="staraigc-skeleton staraigc-skeleton-media" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-sm" />
+                  <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-lg" />
+                </li>
+              ))}
+            </ul>
+            <div className="staraigc-skeleton-pagination" aria-hidden="true" />
+          </>
         ) : portfolio.isError ? (
           <div className="staraigc-empty" role="alert">
             <h2>案例暂时无法加载</h2>
