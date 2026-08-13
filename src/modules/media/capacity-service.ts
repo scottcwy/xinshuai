@@ -110,20 +110,22 @@ export async function collectStorageCapacitySnapshot(input?: {
   const listCapacityObjects =
     input?.listCapacityObjects || defaultListCapacityObjects;
   try {
-    const [publicAssets, courseMedia, attachments, backups] = await Promise.all(
-      [
+    // 作业域媒体源对象位于 assignment-media/ 前缀（视频/图片/附件），必须计入课程媒体容量；
+    // 其转码后的 HLS 分片在 media/hls/ 下，由 media/ 前缀覆盖，两者不重叠、不会重复统计。
+    const [publicAssets, courseMedia, assignmentMedia, attachments, backups] =
+      await Promise.all([
         listCapacityObjects('public-assets', ''),
         listCapacityObjects('private-business', 'media/'),
+        listCapacityObjects('private-business', 'assignment-media/'),
         listCapacityObjects('private-business', 'attachments/'),
         listCapacityObjects('backup', 'postgres/'),
-      ]
-    );
+      ]);
     const publicAssetsBytes = assertSafeBytes(
       publicAssets.totalBytes,
       'publicAssetsBytes'
     );
     const courseMediaBytes = assertSafeBytes(
-      courseMedia.totalBytes,
+      Number(courseMedia.totalBytes) + Number(assignmentMedia.totalBytes),
       'courseMediaBytes'
     );
     const attachmentsBytes = assertSafeBytes(

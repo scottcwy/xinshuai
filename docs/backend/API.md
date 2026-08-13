@@ -983,7 +983,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ### 对象存储容量运维
 
-生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过公开或教师可见接口暴露，仅由管理员系统状态监控接口 `GET /api/admin/operations/status` 只读展示最近一条，不作为媒体上传前置条件。
+生产环境可由外部 scheduler 每 30 分钟调用一次性 `storage:capacity` 命令，分页执行对象存储 `ListObjectsV2`，按三个 Bucket 及 `media/、assignment-media/、attachments/、postgres/` 前缀汇总后新增一条 `storage_capacity_snapshot`。采集失败不得写入零值或覆盖旧快照，只生成或更新脱敏 `capacity_threshold` 告警。容量快照不通过公开或教师可见接口暴露，仅由管理员系统状态监控接口 `GET /api/admin/operations/status` 只读展示最近一条，不作为媒体上传前置条件。
 
 ### 系统状态监控
 
