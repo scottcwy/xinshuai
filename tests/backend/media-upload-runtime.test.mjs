@@ -234,3 +234,40 @@ test('multipart enforces total bytes, part count, and field count', async () => 
     await rm(tempDir, { recursive: true, force: true });
   }
 });
+
+test('multipart upload recovers UTF-8 Chinese filenames from real browser bytes', async () => {
+  const boundary = '----codex-media-cn-boundary';
+  const chineseFilename = '截屏2026-08-13 21.03.05.png';
+  const fileBytes = Buffer.from('PNG-like bytes with a Chinese filename');
+  // 真实浏览器行为：multipart 头按 UTF-8 字节写入中文文件名。
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="`,
+      'utf8'
+    ),
+    Buffer.from(chineseFilename, 'utf8'),
+    Buffer.from(`"\r\nContent-Type: image/png\r\n\r\n`, 'utf8'),
+    fileBytes,
+    Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+  ]);
+  const tempDir = await mkdtemp(join(tmpdir(), 'staraigc-multipart-'));
+  let hookFilename = null;
+
+  try {
+    const upload = await parseMultipartUpload(
+      requestFor(body, boundary, [1, 2, 3, 5, 8]),
+      {
+        tempDir,
+        maxFileBytes: 1024,
+        beforeFile: async ({ filename }) => {
+          hookFilename = filename;
+        },
+      }
+    );
+    assert.equal(upload.file.filename, chineseFilename);
+    assert.equal(hookFilename, chineseFilename);
+    await rm(upload.file.tempPath, { force: true });
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});

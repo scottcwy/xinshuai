@@ -39,6 +39,18 @@ function parseHeaders(raw: Buffer) {
   return headers;
 }
 
+export function decodeMultipartFilename(raw: string): string {
+  if ([...raw].some((char) => char.codePointAt(0)! > 0xff)) return raw;
+  const bytes = Buffer.from(raw, 'latin1');
+  let decoded: string;
+  try {
+    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return raw;
+  }
+  return decoded === raw ? raw : decoded;
+}
+
 function parseContentDisposition(value: string) {
   const name = value.match(/(?:^|;)\s*name="([^"]*)"/i)?.[1];
   const filename = value.match(/(?:^|;)\s*filename="([^"]*)"/i)?.[1];
@@ -47,10 +59,12 @@ function parseContentDisposition(value: string) {
   return {
     name,
     filename: filename
-      ? filename
-          .replace(/^.*[\\/]/, '')
-          .replace(/[\r\n]/g, '')
-          .slice(0, 255)
+      ? decodeMultipartFilename(
+          filename
+            .replace(/^.*[\\/]/, '')
+            .replace(/[\r\n]/g, '')
+            .slice(0, 255)
+        )
       : null,
   };
 }
