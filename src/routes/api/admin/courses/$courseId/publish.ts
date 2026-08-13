@@ -34,6 +34,7 @@ async function POST({
         expectedDraftVersion,
         actorId: current.user.id,
         auditContext: requestAuditContext(request),
+        signal: request.signal,
       })
     );
   } catch (error) {

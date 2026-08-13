@@ -438,6 +438,14 @@ function MediaPage() {
       header: '素材',
       cell: (asset) => (
         <div className="max-w-[320px] min-w-[180px]">
+          {asset.kind === 'image' && asset.publicUrl ? (
+            <img
+              src={asset.publicUrl}
+              alt={asset.title}
+              loading="lazy"
+              className="h-12 w-12 rounded border object-cover"
+            />
+          ) : null}
           <p className="font-medium break-words">{asset.title}</p>
           <p className="text-muted-foreground mt-1 text-xs break-all">
             {asset.originalName}

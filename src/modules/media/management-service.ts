@@ -220,7 +220,8 @@ export async function reconcileReadyVideoAsset(
       key: string;
     }) => Promise<string>;
   },
-  transaction?: any
+  transaction?: any,
+  signal?: AbortSignal
 ) {
   if (!isManagedReadyVideo(asset)) {
     return asset;
@@ -232,6 +233,7 @@ export async function reconcileReadyVideoAsset(
       sourceKey: asset.sourceKey,
       manifestKey: asset.manifestKey,
       objectStore,
+      signal,
     });
     return asset;
   } catch (error) {
@@ -282,11 +284,19 @@ export async function reconcileReadyVideoAssetForList(
   }
 }
 
-export const MEDIA_ASSET_VERIFY_CONCURRENCY = 2;
+// 发布/列表就绪验证提速：30 视频×分片 HEAD 在 8 并发下约 10–20s，
+// 120s 发布超时覆盖最坏情况。
+export const MEDIA_ASSET_VERIFY_CONCURRENCY = 8;
 
 export async function reconcileReadyVideoAssets(
   assets: any[],
-  reconcile: (asset: any) => Promise<any> = reconcileReadyVideoAsset
+  reconcile: (
+    asset: any,
+    objectStore?: any,
+    transaction?: any,
+    signal?: AbortSignal
+  ) => Promise<any> = reconcileReadyVideoAsset,
+  signal?: AbortSignal
 ) {
   const reconciled: any[] = [];
   for (
@@ -298,7 +308,7 @@ export async function reconcileReadyVideoAssets(
       ...(await Promise.all(
         assets
           .slice(offset, offset + MEDIA_ASSET_VERIFY_CONCURRENCY)
-          .map((asset) => reconcile(asset))
+          .map((asset) => reconcile(asset, undefined, undefined, signal))
       ))
     );
   }

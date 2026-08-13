@@ -581,7 +581,10 @@ function CourseDetailPage() {
     mutationFn: () =>
       apiPost<unknown>(
         `/api/admin/courses/${encodeURIComponent(courseId)}/publish`,
-        { expectedDraftVersion: courseQuery.data?.draftVersion }
+        { expectedDraftVersion: courseQuery.data?.draftVersion },
+        // 发布前会校验课程全部 ready 视频（30 个 × HLS 分片 HEAD），
+        // 默认 30s 不够用；120s 覆盖最坏情况。
+        { timeoutMs: 120_000 }
       ),
     onSuccess: () => {
       toast.success('课程已发布');

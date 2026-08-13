@@ -111,6 +111,23 @@ test('media bucket and state policies are closed and transition-safe', () => {
   );
 });
 
+test('ready video verification runs at 8-way asset concurrency and threads abort signals', async () => {
+  const service = await read('src/modules/media/management-service.ts');
+  assert.match(service, /MEDIA_ASSET_VERIFY_CONCURRENCY = 8/);
+  const assetBody = service.slice(
+    service.indexOf('export async function reconcileReadyVideoAsset'),
+    service.indexOf('export async function reconcileReadyVideoAssetForList')
+  );
+  assert.match(assetBody, /signal\?: AbortSignal/);
+  assert.match(assetBody, /signal,/);
+  const batchBody = service.slice(
+    service.indexOf('export async function reconcileReadyVideoAssets'),
+    service.indexOf('export async function loadVerifiedMediaAssetPage')
+  );
+  assert.match(batchBody, /signal\?: AbortSignal/);
+  assert.match(batchBody, /reconcile\(asset, undefined, undefined, signal\)/);
+});
+
 test('media job automatic retry uses a 30s/2min/5min exponential backoff', () => {
   assert.deepEqual(
     [...MEDIA_JOB_RETRY_BACKOFF_MS],

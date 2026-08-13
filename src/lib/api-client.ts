@@ -8,7 +8,9 @@
 //   is layered here on purpose.
 // - Every request carries a default deadline (30s; 10min for FormData
 //   uploads). Callers may pass `init.signal` to cancel earlier — it is merged
-//   with the deadline via AbortSignal.any. Deadline hits throw
+//   with the deadline via AbortSignal.any, or `init.timeoutMs` to override the
+//   deadline for one request (course publish uses 120s because it verifies
+//   every ready HLS asset before writing). Deadline hits throw
 //   ApiError('TIMEOUT', ...).
 
 export type ApiErrorCode = string | number;
@@ -58,9 +60,15 @@ export interface PageParams {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 600_000;
 
-function deadlineSignal(init?: RequestInit): AbortSignal {
+// RequestInit plus an optional per-request deadline override. Callers that
+// need a longer (or shorter) window than the defaults pass `timeoutMs`; it
+// takes precedence over the FormData/JSON defaults in deadlineSignal().
+export type ApiRequestInit = RequestInit & { timeoutMs?: number };
+
+function deadlineSignal(init?: ApiRequestInit): AbortSignal {
   const timeout = AbortSignal.timeout(
-    init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS
+    init?.timeoutMs ??
+      (init?.body instanceof FormData ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS)
   );
   return init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
 }
@@ -75,7 +83,7 @@ function toRequestError(error: unknown): ApiError {
   );
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+async function request<T>(url: string, init?: ApiRequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -107,13 +115,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return json.data as T;
 }
 
-export const apiGet = <T>(url: string, init?: RequestInit) =>
+export const apiGet = <T>(url: string, init?: ApiRequestInit) =>
   request<T>(url, init);
 
 export const apiPost = <T = void>(
   url: string,
   body?: unknown,
-  options?: Omit<RequestInit, 'method' | 'body'>
+  options?: Omit<ApiRequestInit, 'method' | 'body'>
 ) =>
   request<T>(url, {
     ...options,

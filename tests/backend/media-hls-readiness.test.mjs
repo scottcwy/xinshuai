@@ -165,10 +165,11 @@ test('HLS object verification bounds concurrent segment HEAD requests', async ()
   assert.ok(maximum <= 8, `segment HEAD concurrency was ${maximum}`);
 });
 
-test('asset reconciliation uses a low bounded concurrency', async () => {
-  const { reconcileReadyVideoAssets } =
+test('asset reconciliation uses the documented bounded concurrency', async () => {
+  const { MEDIA_ASSET_VERIFY_CONCURRENCY, reconcileReadyVideoAssets } =
     await import('../../src/modules/media/management-service.ts');
   assert.equal(typeof reconcileReadyVideoAssets, 'function');
+  assert.equal(MEDIA_ASSET_VERIFY_CONCURRENCY, 8);
   let active = 0;
   let maximum = 0;
   const assets = Array.from({ length: 7 }, (_, index) => ({ id: index }));
@@ -187,7 +188,10 @@ test('asset reconciliation uses a low bounded concurrency', async () => {
 
   assert.deepEqual(reconciled, assets);
   assert.ok(maximum > 1);
-  assert.ok(maximum <= 2, `asset reconciliation concurrency was ${maximum}`);
+  assert.ok(
+    maximum <= MEDIA_ASSET_VERIFY_CONCURRENCY,
+    `asset reconciliation concurrency was ${maximum}`
+  );
 });
 
 test('ready pagination refills a page after stale assets are downgraded', async () => {
