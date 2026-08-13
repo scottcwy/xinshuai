@@ -298,7 +298,7 @@ export function AssignmentWorkspace({
                 !doc ||
                 !editorDocHasText(doc)
               }
-              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[var(--learner-accent-strong)] px-5 text-sm font-semibold text-[var(--primary-foreground)] transition-colors hover:bg-[var(--learner-accent-strong-hover)] disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[var(--learner-accent)] px-5 text-sm font-semibold text-[var(--primary-foreground)] transition-colors hover:bg-[var(--learner-accent-hover)] disabled:pointer-events-none disabled:opacity-50"
             >
               {submitMutation.isPending ? (
                 <LoaderCircle className="size-4 animate-spin" />
@@ -351,7 +351,7 @@ export function AssignmentWorkspace({
               type="button"
               onClick={confirmSubmit}
               disabled={submitMutation.isPending}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--learner-accent-strong)] px-4 text-sm font-semibold text-[var(--primary-foreground)] hover:bg-[var(--learner-accent-strong-hover)] disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--learner-accent)] px-4 text-sm font-semibold text-[var(--primary-foreground)] hover:bg-[var(--learner-accent-hover)] disabled:pointer-events-none disabled:opacity-50"
             >
               {submitMutation.isPending ? (
                 <LoaderCircle className="size-4 animate-spin" />
