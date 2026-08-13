@@ -4065,7 +4065,8 @@
 }
 
 /* Learner area: a dark Material You surface system around near-black video. */
-.learner-page {
+.learner-page,
+.learner-dialog {
   --learner-bg: #151824;
   --learner-header: #1b2030;
   --learner-brand: #22283a;

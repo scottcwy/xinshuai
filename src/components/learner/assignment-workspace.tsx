@@ -332,7 +332,7 @@ export function AssignmentWorkspace({
       )}
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent>
+        <DialogContent className="learner-dialog">
           <DialogHeader>
             <DialogTitle>{m['learner.assignment.confirm_title']()}</DialogTitle>
             <DialogDescription>

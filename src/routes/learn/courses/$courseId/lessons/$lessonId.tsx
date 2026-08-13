@@ -509,7 +509,7 @@ function LearnerLessonPage() {
       </div>
 
       <Dialog open={uncompleteOpen} onOpenChange={setUncompleteOpen}>
-        <DialogContent>
+        <DialogContent className="learner-dialog">
           <DialogHeader>
             <DialogTitle>{m['learner.lesson.uncomplete_title']()}</DialogTitle>
             <DialogDescription>
