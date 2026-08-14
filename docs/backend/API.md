@@ -801,7 +801,7 @@ Assignment 归属单一 Course。所有管理端作业端点通过 `requireCours
 批量媒体签发：`POST /api/me/assignments/:assignmentId/media-access`（active Cookie Session、同源 Origin；`email_verification_enabled=true` 时要求已验证邮箱）一次返回作业页全部媒体凭证，响应 `Cache-Control: no-store`，独立限流 key `assignment-media-batch:{userId}` 300 次/小时（不与 `attachment-access` 共享计数）。响应 `{ code: 0, data: { media: [...], attachments: [...] } }`，两项均为 `{ id, kind, mimeType, inlineUrl, downloadUrl, expiresAt }`，`kind` 三值 `image|video|attachment`，URL 有效期 10 分钟（inline 与 download 同 TTL）：
 
 - `media[]`：本作业已发布版本引用的资产 ∪ 本人全部提交引用的资产，按 `assetId` 去重（先版本后提交）；过滤 `status='ready'`、`deletedAt IS NULL`、`bucketClass='private-business'`；未引用的孤儿资产不进批量（不做 `ownerUserId` 放行）；单作业超过 500 项时截断（分页 P2 另行实现）。
-- `attachments[]`：当前用户可见的作业版本附件（复用单附件 access 的可见性判定：当前可见 / 本人历史提交 / 章节解锁），章节未解锁附件不进批量。
+- `attachments[]`：当前用户可见的作业版本附件（复用单附件 access 的可见性判定：当前可见 / 本人历史提交 / 章节解锁），章节未解锁附件不进批量；`attachments[]` 是 `media[]` 的行级视图——同一资产会以 `assetId`（`media[]`）与附件行 id（`attachments[]`）各出现一次，两个 id 空间用途不同（正文按 assetId、附件列表按行 id），凭证同 TTL。
 - 错误码与单媒体 access 对齐：`401 UNAUTHORIZED`、`403 COURSE_ACCESS_REQUIRED`、`404 NOT_FOUND`、`409 ASSIGNMENT_NOT_AVAILABLE` / `ASSIGNMENT_NOT_PUBLISHED`、`429 RATE_LIMITED`、`500 INTERNAL_ERROR`。
 - 批量端点内逐个签发，任一项失败即整体失败（不产生部分凭证），前端整体重试；前端作业页以 `['assignment-media-access', assignmentId]` 缓存，`staleTime` = 最小 `expiresAt` − 60s，提交成功后 invalidate；cache-miss / 批量失败回退单媒体 access 或单附件 access。
 

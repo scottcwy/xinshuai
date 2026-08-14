@@ -421,7 +421,8 @@ export async function issueLearnerAssignmentMediaBatch(input: {
     }
 
     // §5：上限 500 截断（P2 分页另行实现）。
-    const boundedAssetIds = assetIds.slice(0, ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS);
+    // 先按 ready/deleted/bucket 过滤出有效资产、再截断，避免截断发生在过滤之前
+    // 导致有效资产被静默丢弃、isTruncated 信号失真（审核 P2-1）。
     let media: Array<{
       id: string;
       kind: string;
@@ -430,7 +431,7 @@ export async function issueLearnerAssignmentMediaBatch(input: {
       downloadUrl: string;
       expiresAt: string;
     }> = [];
-    if (boundedAssetIds.length > 0) {
+    if (assetIds.length > 0) {
       const assets: Array<{
         id: string;
         bucketClass: string;
@@ -456,22 +457,23 @@ export async function issueLearnerAssignmentMediaBatch(input: {
         .from(mediaAsset)
         .where(
           and(
-            inArray(mediaAsset.id, boundedAssetIds),
+            inArray(mediaAsset.id, assetIds),
             eq(mediaAsset.status, 'ready'),
             isNull(mediaAsset.deletedAt),
             eq(mediaAsset.bucketClass, 'private-business')
           )
         );
       const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+      const boundedAssetIds = assetIds
+        .filter((assetId) => assetsById.has(assetId))
+        .slice(0, ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS);
       media = await Promise.all(
-        boundedAssetIds
-          .filter((assetId) => assetsById.has(assetId))
-          .map(async (assetId) => ({
-            id: assetId,
-            ...(await signAssignmentMediaUrls({
-              asset: assetsById.get(assetId)!,
-            })),
-          }))
+        boundedAssetIds.map(async (assetId) => ({
+          id: assetId,
+          ...(await signAssignmentMediaUrls({
+            asset: assetsById.get(assetId)!,
+          })),
+        }))
       );
     }
 

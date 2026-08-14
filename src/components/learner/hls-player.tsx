@@ -52,7 +52,9 @@ export function HlsLessonPlayer({
     staleTime: (q) => {
       const data = q.state.data as PlaybackAuthorization | undefined;
       if (!data?.expiresAt) return 0;
-      return Math.max(0, Date.parse(data.expiresAt) - Date.now() - 60_000);
+      const expires = Date.parse(data.expiresAt);
+      if (!Number.isFinite(expires)) return 0;
+      return Math.max(0, expires - Date.now() - 60_000);
     },
     retry: false,
   });
@@ -153,8 +155,17 @@ export function HlsLessonPlayer({
   }, [lessonId]);
 
   // 初始授权由 React Query 缓存驱动：命中缓存直接使用，过期/未命中自动 refetch。
+  // 有数据优先：已有 token 时后台 refetch 失败不得把播放中的视频盖成错误态
+  // （TanStack Query 在 hasData 时 refetch 失败仍置 isError，审核 P1-2）；
+  // manifestUrl 未变化时保留旧授权对象，避免成功 refetch 重建播放器打断播放。
   useEffect(() => {
-    if (playbackQuery.isPending) {
+    if (playbackQuery.data) {
+      setAuthorization((current) =>
+        current && current.manifestUrl === playbackQuery.data.manifestUrl
+          ? current
+          : playbackQuery.data
+      );
+    } else if (playbackQuery.isPending) {
       setState('authorizing');
       setMessage('');
     } else if (playbackQuery.isError) {
@@ -167,8 +178,6 @@ export function HlsLessonPlayer({
             ? '当前课程访问资格已结束。'
             : '暂时无法获取视频播放授权。'
       );
-    } else if (playbackQuery.data) {
-      setAuthorization(playbackQuery.data);
     }
   }, [
     playbackQuery.isPending,

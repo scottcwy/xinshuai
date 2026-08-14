@@ -478,10 +478,14 @@ export async function listLearnerAssignmentAttachmentsForBatch(input: {
     .limit(1);
   const hasOwnHistoricalSubmission = Boolean(ownHistoricalSubmission);
 
+  // 与单端点 canReadCurrentAssignmentAttachment 对齐：free 策略不做解锁检查
+  // （单端点 free 分支直接放行且 chapterUnlockDay 为 null），只有 restricted 且
+  // 当前有效资格的章节才判解锁（审核 P1-1）。
   const chapterCheckRequired =
     isCurrent &&
     chapterUnlockDay !== null &&
-    (accessPolicy === 'free' || hasActiveAccess);
+    accessPolicy === 'restricted' &&
+    hasActiveAccess;
   const elapsedDays = chapterCheckRequired
     ? await getCourseElapsedDays(
         input.tx,

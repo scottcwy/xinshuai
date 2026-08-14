@@ -325,6 +325,23 @@ export function AssignmentWorkspace({
           项，其余请刷新或通过提交历史查看。
         </p>
       ) : null}
+      {!readOnly && mediaBatch.query.isError ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--learner-muted)]">
+          <span>
+            {mediaBatch.query.error instanceof ApiError &&
+            mediaBatch.query.error.code === 'RATE_LIMITED'
+              ? '批量媒体凭证请求过于频繁，已回退逐项加载，请稍后再试。'
+              : '批量媒体凭证加载失败，已回退逐项加载。'}
+          </span>
+          <button
+            type="button"
+            onClick={() => void mediaBatch.query.refetch()}
+            className="border border-[var(--learner-border)] px-2 py-0.5 hover:bg-[var(--learner-surface-raised)]"
+          >
+            重试
+          </button>
+        </div>
+      ) : null}
 
       {assignment &&
       !readOnly &&

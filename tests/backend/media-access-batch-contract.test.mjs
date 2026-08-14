@@ -102,7 +102,11 @@ test('media[] 过滤 ready / 未删除 / private-business，且按 assetId 返�
   // 响应项 id = assetId，并带 kind 三值（image|video|attachment）。
   assert.match(source, /id: assetId/);
   assert.match(source, /ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS = 500/);
-  assert.match(source, /\.slice\(0, ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS\)/);
+  assert.match(
+    source,
+    /\.filter\(\(assetId\) => assetsById\.has\(assetId\)\)\n\s*\.slice\(0, ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS\)/,
+    '应先按 ready/deleted/bucket 过滤出有效资产、再截断（审核 P2-1）'
+  );
   // attachments[] 复用附件可见性判定。
   assert.match(source, /listLearnerAssignmentAttachmentsForBatch/);
 });
@@ -137,6 +141,12 @@ test('批量 attachments[] 可见性：当前可见 / 本人历史提交 / 章�
     source,
     /listLearnerAssignmentAttachmentsForBatch[\s\S]{0,80}LESSON_LOCKED/,
     '批量附件枚举不得抛出 LESSON_LOCKED'
+  );
+  // 与单端点对齐：free 课程不做章节解锁检查（审核 P1-1 回归守卫）。
+  assert.match(
+    source,
+    /accessPolicy === 'restricted' &&\n\s*hasActiveAccess/,
+    '批量章节解锁检查只对 restricted 有效资格生效'
   );
   // 与单端点共用判定：单端点仍抛 COURSE_ACCESS_REQUIRED / LESSON_LOCKED。
   assert.match(source, /downloadError\('COURSE_ACCESS_REQUIRED'/);
@@ -176,6 +186,33 @@ test('迁移 0020：rate_limit_event created_at 索引 + journal 登记', async 
   assert.match(
     schema,
     /index\('idx_rate_limit_event_created'\)\.on\(table\.createdAt\)/
+  );
+});
+
+test('hls-player 播放 token 缓存：data-first、manifestUrl 不变不重建、staleTime 守卫', async () => {
+  const source = await read('src/components/learner/hls-player.tsx');
+  assert.match(source, /queryKey: \['learner-playback-token', lessonId\]/);
+  assert.match(
+    source,
+    /setQueryData\(\['learner-playback-token', lessonId\], next\)/
+  );
+  assert.match(source, /Number\.isFinite\(expires\)/);
+  assert.match(
+    source,
+    /current && current\.manifestUrl === playbackQuery\.data\.manifestUrl/
+  );
+  // data-first：已有 token 时后台 refetch 失败不得盖错误态（审核 P1-2）。
+  assert.match(source, /if \(playbackQuery\.data\) \{/);
+});
+
+test('作业页批量失败/429 有可见重试条（spec §2.1-2，审核 P2-3）', async () => {
+  const source = await read('src/components/learner/assignment-workspace.tsx');
+  assert.match(source, /mediaBatch\.query\.isError/);
+  assert.match(source, /code === 'RATE_LIMITED'/);
+  assert.match(source, /mediaBatch\.query\.refetch\(\)/);
+  assert.match(
+    source,
+    /invalidateQueries\(\{\n\s*queryKey: \['assignment-media-access', assignmentId\]/
   );
 });
 
