@@ -95,10 +95,16 @@ for (const route of UPLOAD_ROUTES) {
       /import \{ logMediaUploadFailure \} from '@\/modules\/media\/upload-failure-log'/,
       '缺少 helper 导入'
     );
+    // log 调用必须在 catch 块内、第一个 return 之前（claimed 分支也必须带日志）。
     assert.match(
       source,
-      /catch \(error\) \{[\s\S]*?logMediaUploadFailure\(\{/,
-      'catch 块内必须先调用 logMediaUploadFailure'
+      /catch \(error\) \{((?!return)[\s\S])*?logMediaUploadFailure\(\{/,
+      'catch 块内 log 调用必须出现在第一个 return 之前'
+    );
+    assert.equal(
+      (source.match(/logMediaUploadFailure\(\{/g) ?? []).length,
+      1,
+      '每个路由文件必须恰好一次 logMediaUploadFailure 调用'
     );
     assert.match(
       source,
@@ -115,84 +121,95 @@ for (const route of UPLOAD_ROUTES) {
 
 test('本地 MIME 不匹配上传 → MEDIA_MIME_MISMATCH 且日志输出一行 JSON', async () => {
   const tempDir = await mkdtemp(join(tmpdir(), 'media-upload-fail-'));
+  const previousEnv = {
+    MEDIA_TEMP_DIR: process.env.MEDIA_TEMP_DIR,
+    MEDIA_CLAMAV_HOST: process.env.MEDIA_CLAMAV_HOST,
+    MEDIA_CLAMAV_PORT: process.env.MEDIA_CLAMAV_PORT,
+  };
   process.env.MEDIA_TEMP_DIR = tempDir;
   process.env.MEDIA_CLAMAV_HOST = '';
   process.env.MEDIA_CLAMAV_PORT = '0';
-
-  const { validateAndUploadMedia } =
-    await import('../src/modules/media/upload-service.ts');
-  const { logMediaUploadFailure } =
-    await import('../src/modules/media/upload-failure-log.ts');
-
-  const file = join(tempDir, 'mismatch.png');
-  // 真实内容为 JPEG 头，声明 image/png → MEDIA_MIME_MISMATCH（对象存储/DB 之前即失败）。
-  await writeFile(
-    file,
-    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46])
-  );
-
-  let error;
   try {
-    await validateAndUploadMedia({
-      actorId: '11111111-1111-4111-8111-111111111111',
-      endpointScope: 'me-images',
-      kind: 'image',
-      title: 'mismatch',
-      uploadRequestId: '22222222-2222-4222-8222-222222222222',
-      parsed: {
-        fields: { kind: 'image', title: 'mismatch' },
-        file: {
-          filename: 'photo.png',
-          mimeType: 'image/png',
-          sha256: 'a'.repeat(64),
-          sizeBytes: 10,
-          tempPath: file,
+    const { validateAndUploadMedia } =
+      await import('../src/modules/media/upload-service.ts');
+    const { logMediaUploadFailure } =
+      await import('../src/modules/media/upload-failure-log.ts');
+
+    const file = join(tempDir, 'mismatch.png');
+    // 真实内容为 JPEG 头，声明 image/png → MEDIA_MIME_MISMATCH（对象存储/DB 之前即失败）。
+    await writeFile(
+      file,
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46])
+    );
+
+    let error;
+    try {
+      await validateAndUploadMedia({
+        actorId: '11111111-1111-4111-8111-111111111111',
+        endpointScope: 'me-images',
+        kind: 'image',
+        title: 'mismatch',
+        uploadRequestId: '22222222-2222-4222-8222-222222222222',
+        parsed: {
+          fields: { kind: 'image', title: 'mismatch' },
+          file: {
+            filename: 'photo.png',
+            mimeType: 'image/png',
+            sha256: 'a'.repeat(64),
+            sizeBytes: 10,
+            tempPath: file,
+          },
         },
-      },
-    });
-  } catch (caught) {
-    error = caught;
-  }
-  assert.ok(error, 'MIME 不匹配上传应抛出错误');
-  assert.equal(error.code, 'MEDIA_MIME_MISMATCH');
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    assert.ok(error, 'MIME 不匹配上传应抛出错误');
+    assert.equal(error.code, 'MEDIA_MIME_MISMATCH');
 
-  const lines = [];
-  const original = console.error;
-  console.error = (...args) => lines.push(args.join(' '));
-  try {
-    logMediaUploadFailure({
-      error,
-      endpointScope: 'me-images',
-      filename: 'photo.png',
-      sizeBytes: 10,
-      actorId: '11111111-1111-4111-8111-111111111111',
-    });
+    const lines = [];
+    const original = console.error;
+    console.error = (...args) => lines.push(args.join(' '));
+    try {
+      logMediaUploadFailure({
+        error,
+        endpointScope: 'me-images',
+        filename: 'photo.png',
+        sizeBytes: 10,
+        actorId: '11111111-1111-4111-8111-111111111111',
+      });
+    } finally {
+      console.error = original;
+    }
+
+    assert.equal(lines.length, 1, '每个失败请求只输出一行日志');
+    const parsed = JSON.parse(lines[0]);
+    assert.equal(parsed.event, 'media.upload.failed');
+    assert.equal(parsed.code, 'MEDIA_MIME_MISMATCH');
+    assert.equal(parsed.endpointScope, 'me-images');
+    assert.equal(parsed.filename, 'photo.png');
+    assert.equal(parsed.sizeBytes, 10);
+    assert.equal(parsed.actorId, '11111111-1111-4111-8111-111111111111');
+    assert.deepEqual(
+      Object.keys(parsed).sort(),
+      [
+        'actorId',
+        'code',
+        'endpointScope',
+        'event',
+        'filename',
+        'message',
+        'sizeBytes',
+      ],
+      '日志只含白名单字段'
+    );
   } finally {
-    console.error = original;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(tempDir, { recursive: true, force: true });
   }
-
-  assert.equal(lines.length, 1, '每个失败请求只输出一行日志');
-  const parsed = JSON.parse(lines[0]);
-  assert.equal(parsed.event, 'media.upload.failed');
-  assert.equal(parsed.code, 'MEDIA_MIME_MISMATCH');
-  assert.equal(parsed.endpointScope, 'me-images');
-  assert.equal(parsed.filename, 'photo.png');
-  assert.equal(parsed.sizeBytes, 10);
-  assert.equal(parsed.actorId, '11111111-1111-4111-8111-111111111111');
-  assert.deepEqual(
-    Object.keys(parsed).sort(),
-    [
-      'actorId',
-      'code',
-      'endpointScope',
-      'event',
-      'filename',
-      'message',
-      'sizeBytes',
-    ],
-    '日志只含白名单字段'
-  );
-  await rm(tempDir, { recursive: true, force: true });
 });
 
 test('超长 message/filename 被截断', async () => {

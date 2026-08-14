@@ -28,7 +28,7 @@
      "event": "media.upload.failed",
      "code": "MEDIA_*",
      "message": "...",
-     "endpointScope": "admin|me-images|assignment",
+     "endpointScope": "admin-media-assets|me-images|assignment",
      "filename": "...",
      "sizeBytes": 123,
      "actorId": "..."
@@ -61,6 +61,7 @@
 - 日志量：仅失败时输出，量极小；message/filename 截断防日志膨胀；
 - 敏感信息：严格只输出清单字段，任何扩展字段需审查；
 - 与 `media_upload_request.response_json=null` 现状共存：本日志只进 stdout，不改落库字段（如需落库错误码另行评估）。
+- 已知边界：缺 `Idempotency-Key` 等 try 内提前 `return` 的客户端错误不经过 catch，不产生本日志；与「catch 集中处理点」范围一致。
 
 ## 5. 实施顺序
 
