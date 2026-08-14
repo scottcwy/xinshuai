@@ -57,25 +57,25 @@ const CASES = [
     label: '学员附件授权（assignment-version-attachments）',
     file: 'src/routes/api/me/assignment-version-attachments/$attachmentId/access.ts',
     key: 'attachment-access',
-    limit: 30,
+    limit: 300,
     limitPattern:
-      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
   },
   {
     label: '学员附件授权（assignment media）',
     file: 'src/routes/api/me/assignments/$assignmentId/media/$assetId/access.ts',
     key: 'attachment-access',
-    limit: 30,
+    limit: 300,
     limitPattern:
-      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
   },
   {
     label: '学员附件授权（submission attachments）',
     file: 'src/routes/api/me/submission-attachments/$attachmentId/download-token.ts',
     key: 'attachment-access',
-    limit: 30,
+    limit: 300,
     limitPattern:
-      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
   },
 ];
 

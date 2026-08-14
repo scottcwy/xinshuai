@@ -14,6 +14,7 @@ import {
 import { cn } from '@/lib/utils';
 
 import {
+  isAttachmentAccessExpired,
   useAttachmentAccess,
   type AttachmentAccessPayload,
 } from './attachment-access';
@@ -71,6 +72,7 @@ export function AttachmentCard({
 }) {
   const [previewItem, setPreviewItem] = useState<MediaPreviewItem | null>(null);
   const [videoThumbFailed, setVideoThumbFailed] = useState(false);
+  const [imageThumbFailed, setImageThumbFailed] = useState(false);
 
   const initialKind = resolveKind(attachment);
   const accessQuery = useAttachmentAccess({
@@ -85,7 +87,8 @@ export function AttachmentCard({
   const kind = resolveKind(attachment, data);
 
   async function ensureAccess() {
-    if (data) return data;
+    // 凭证过期（含安全余量）必须重新签发，不能复用已失效签名 URL。
+    if (data && !isAttachmentAccessExpired(data.expiresAt)) return data;
     const result = await accessQuery.refetch();
     return result.data;
   }
@@ -107,8 +110,10 @@ export function AttachmentCard({
 
   async function download() {
     const result = await ensureAccess();
+    // 用 location.assign 而非异步后的 window.open：带 attachment 头会直接触发
+    // 下载不离开页面，且不会被弹窗拦截。
     if (result?.downloadUrl) {
-      window.open(result.downloadUrl, '_blank', 'noopener');
+      window.location.assign(result.downloadUrl);
     }
   }
 
@@ -119,7 +124,9 @@ export function AttachmentCard({
   const mimeType = data?.mimeType ?? attachment.assetMimeType ?? null;
   const showThumb =
     !accessQuery.isError &&
-    (kind === 'image' || (kind === 'video' && !videoThumbFailed));
+    (kind === 'image'
+      ? !imageThumbFailed
+      : kind === 'video' && !videoThumbFailed);
 
   return (
     <>
@@ -143,6 +150,7 @@ export function AttachmentCard({
                 src={data.inlineUrl}
                 alt={label}
                 className="size-full object-cover transition-transform group-hover:scale-[1.03]"
+                onError={() => setImageThumbFailed(true)}
               />
             ) : (
               <>
@@ -217,6 +225,7 @@ export function AttachmentCard({
         onOpenChange={(open) => {
           if (!open) setPreviewItem(null);
         }}
+        dialogClassName={mode === 'learner' ? 'learner-dialog' : undefined}
       />
     </>
   );

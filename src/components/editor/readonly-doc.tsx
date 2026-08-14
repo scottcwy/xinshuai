@@ -281,6 +281,9 @@ export function ReadonlyDoc({
         onOpenChange={(open) => {
           if (!open) setPreview(null);
         }}
+        dialogClassName={
+          media?.scope.scope === 'learner' ? 'learner-dialog' : undefined
+        }
         onDownload={
           preview?.assetId && media
             ? (item) => {

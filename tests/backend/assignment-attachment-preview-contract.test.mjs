@@ -66,6 +66,27 @@ test('学员端单附件 access 路由沿用权限校验并返回扩展结构', 
   assert.match(service, /COURSE_ACCESS_REQUIRED/);
 });
 
+test('attachment-access 三端点默认阈值统一 300/h（与 B2 契约一致，env 覆盖保留）', async () => {
+  const routes = [
+    'src/routes/api/me/assignment-version-attachments/$attachmentId/access.ts',
+    'src/routes/api/me/assignments/$assignmentId/media/$assetId/access.ts',
+    'src/routes/api/me/submission-attachments/$attachmentId/download-token.ts',
+  ];
+  for (const path of routes) {
+    const source = await read(path);
+    assert.match(
+      source,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
+      path
+    );
+    assert.match(
+      source,
+      /key: `attachment-access:\$\{current\.user\.id\}`/,
+      path
+    );
+  }
+});
+
 test('管理端新路由存在：requireCoursePermission(assignments.read) + 限流 attachment-access 300/h', async () => {
   await exists(ADMIN_ACCESS_ROUTE);
   const route = await read(ADMIN_ACCESS_ROUTE);
@@ -86,17 +107,28 @@ test('管理端新路由存在：requireCoursePermission(assignments.read) + 限
   assert.match(route, /attachmentId: params\.attachmentId/);
 });
 
-test('管理端服务：附件归属课程作业 + asset ready/未删，无章节/availableFrom 校验', async () => {
+test('管理端服务：附件归属课程作业 + asset ready/未删 + 已删作业/课程过滤，无章节/availableFrom 校验', async () => {
   const service = await read('src/modules/media/download-service.ts');
+  const route = await read(ADMIN_ACCESS_ROUTE);
 
   assert.match(service, /issueAdminAssignmentAttachmentAccess/);
   assert.match(service, /options\.assignmentId/);
   assert.match(service, /eq\(assignment\.id, options\.assignmentId\)/);
   assert.match(service, /eq\(assignment\.courseId, options\.courseId\)/);
   assert.match(service, /isNull\(mediaAsset\.deletedAt\)/);
+  assert.match(service, /isNull\(assignment\.deletedAt\)/);
+  assert.match(service, /isNull\(course\.deletedAt\)/);
   assert.match(service, /context\.asset\.status !== 'ready'/);
   // 管理端签发复用同一双 URL 签名。
   assert.match(service, /return signAttachmentAccess\(context\);/);
+  // 管理端路径不得引入章节/availableFrom 逻辑（教师管理视角）。
+  assert.doesNotMatch(route, /LESSON_LOCKED/);
+  assert.doesNotMatch(route, /availableFrom/);
+  const adminSection = service.slice(
+    service.indexOf('issueAdminAssignmentAttachmentAccess')
+  );
+  assert.doesNotMatch(adminSection, /LESSON_LOCKED/);
+  assert.doesNotMatch(adminSection, /availableFrom/);
 });
 
 test('LearnerAssignmentAttachment.type 包含 attachment（fallback 不再只有 image|video）', async () => {
@@ -109,6 +141,8 @@ test('前端模式无关：批量缓存键 + 单端点兜底 + 降级重试/下�
   const card = await read('src/components/media/attachment-card.tsx');
 
   assert.match(accessModule, /\['assignment-media-access', assignmentId\]/);
+  assert.match(accessModule, /isAttachmentAccessExpired/);
+  assert.match(card, /isAttachmentAccessExpired\(data\.expiresAt\)/);
   assert.match(accessModule, /api\/me\/assignment-version-attachments/);
   assert.match(
     accessModule,

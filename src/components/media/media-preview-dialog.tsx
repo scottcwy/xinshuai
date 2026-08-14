@@ -1,7 +1,9 @@
 'use client';
 
-import { Download, FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, FileText, Image as ImageIcon } from 'lucide-react';
 
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -38,13 +40,22 @@ export function MediaPreviewDialog({
   item,
   onOpenChange,
   onDownload,
+  dialogClassName,
 }: {
   item: MediaPreviewItem | null;
   onOpenChange: (open: boolean) => void;
   onDownload?: (item: MediaPreviewItem) => void;
+  /** 追加到 DialogContent 的 className（如学员端传入 learner-dialog 启用暗色主题）。 */
+  dialogClassName?: string;
 }) {
+  const [imageFailed, setImageFailed] = useState(false);
   const open = Boolean(item);
   const label = item ? previewLabel(item) : '媒体预览';
+
+  // 切换/重新打开媒体时复位图片失败态，避免上次失败误伤本次预览。
+  useEffect(() => {
+    setImageFailed(false);
+  }, [item?.inlineUrl]);
 
   function handleDownload() {
     if (!item) return;
@@ -62,18 +73,34 @@ export function MediaPreviewDialog({
         if (!next) onOpenChange(false);
       }}
     >
-      <DialogContent className="max-w-[min(56rem,calc(100%-1.5rem))] p-4 sm:max-w-3xl">
+      <DialogContent
+        className={cn(
+          'max-w-[min(56rem,calc(100%-1.5rem))] p-4 sm:max-w-3xl',
+          dialogClassName
+        )}
+      >
         <DialogHeader className="pr-8">
           <DialogTitle className="truncate text-base">{label}</DialogTitle>
           <DialogDescription className="sr-only">媒体预览</DialogDescription>
         </DialogHeader>
         <div className="flex max-h-[min(68vh,42rem)] min-h-40 items-center justify-center overflow-auto">
-          {item?.kind === 'image' && item.inlineUrl ? (
+          {item?.kind === 'image' && item.inlineUrl && !imageFailed ? (
             <img
               src={item.inlineUrl}
               alt={label}
               className="max-h-[min(68vh,42rem)] max-w-full rounded object-contain"
+              onError={() => setImageFailed(true)}
             />
+          ) : item?.kind === 'image' && item.inlineUrl && imageFailed ? (
+            <div className="border-border bg-muted/40 flex items-center gap-3 rounded border px-5 py-4 text-sm">
+              <ImageIcon className="text-muted-foreground size-8" />
+              <div className="min-w-0">
+                <p className="font-medium">图片加载失败</p>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  凭证可能已过期，请关闭后重新打开，或使用下方下载按钮。
+                </p>
+              </div>
+            </div>
           ) : item?.kind === 'video' && item.inlineUrl ? (
             <video
               key={item.inlineUrl}

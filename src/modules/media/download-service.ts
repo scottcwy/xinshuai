@@ -226,6 +226,7 @@ async function getAssignmentAttachmentContext(
       eq(assignmentVersion.id, assignmentVersionAttachment.assignmentVersionId)
     )
     .innerJoin(assignment, eq(assignment.id, assignmentVersion.assignmentId))
+    .innerJoin(course, eq(course.id, assignment.courseId))
     .innerJoin(
       mediaAsset,
       eq(mediaAsset.id, assignmentVersionAttachment.assetId)
@@ -239,6 +240,8 @@ async function getAssignmentAttachmentContext(
         ...(options.courseId
           ? [eq(assignment.courseId, options.courseId)]
           : []),
+        isNull(assignment.deletedAt),
+        isNull(course.deletedAt),
         isNull(mediaAsset.deletedAt)
       )
     )

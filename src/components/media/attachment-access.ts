@@ -38,7 +38,22 @@ export const assignmentMediaAccessKey = (assignmentId: string) =>
   ['assignment-media-access', assignmentId] as const;
 
 /**
- * 模式无关：批量缓存命中直接返回该附件；miss 返回 null，由调用方走单端点。
+ * 凭证是否已过期（含安全余量）。无法解析的 expiresAt 视为过期，
+ * 走单端点兜底重新签发，避免复用已失效的签名 URL（R2 403）。
+ */
+export function isAttachmentAccessExpired(
+  expiresAt: string,
+  now = Date.now(),
+  safetyMs = 60_000
+) {
+  const expires = Date.parse(expiresAt);
+  if (!Number.isFinite(expires)) return true;
+  return expires - safetyMs <= now;
+}
+
+/**
+ * 模式无关：批量缓存命中且未过期直接返回该附件；miss 或已过期返回 null，
+ * 由调用方走单端点重新签发。
  */
 export function readAttachmentFromBatchCache(
   queryClient: QueryClient,
@@ -48,10 +63,10 @@ export function readAttachmentFromBatchCache(
   const batch = queryClient.getQueryData<
     AssignmentMediaAccessItem[] | AssignmentMediaAccessBatch
   >(assignmentMediaAccessKey(assignmentId));
-  if (Array.isArray(batch)) {
-    return batch.find((entry) => entry.id === attachmentId) ?? null;
-  }
-  return batch?.attachments?.find((entry) => entry.id === attachmentId) ?? null;
+  const entries = Array.isArray(batch) ? batch : (batch?.attachments ?? []);
+  const item = entries.find((entry) => entry.id === attachmentId);
+  if (!item || isAttachmentAccessExpired(item.expiresAt)) return null;
+  return item;
 }
 
 export function useAttachmentAccess(input: {
