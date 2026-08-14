@@ -129,7 +129,8 @@ export interface SubmissionReview {
 
 export interface LearnerAssignmentAttachment {
   id: string;
-  type: 'image' | 'video';
+  /** 兼容旧字段（image|video|attachment）；渲染以 access 响应 kind（asset.kind）为准。 */
+  type: 'image' | 'video' | 'attachment';
   title: string | null;
   sortOrder: number;
 }

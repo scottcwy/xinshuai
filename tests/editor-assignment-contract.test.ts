@@ -156,22 +156,29 @@ test('assignment media uploads keep the scoped image, video, and attachment endp
   assert.match(editorSource, /\/media\/\$\{assetId\}\/access/);
 });
 
-test('read-only video poster is static, click opens inline preview, download stays separate', () => {
+test('read-only video poster is static, click opens in-app preview, download stays separate', () => {
   // Editor: download uses the access route; preview anchor opens inline.
   assert.match(editorSource, /getMediaUrl\(assetId, 'download'\)/);
   assert.match(editorSource, /preload="metadata"/);
   assert.doesNotMatch(editorSource, /window\.open\(previewUrl/);
-  // Read-only: clicking the poster opens the inline URL in a new tab;
-  // the download button requests the download disposition separately (R4).
-  assert.match(readOnlySource, /href=\{state\.url\}/);
-  assert.match(readOnlySource, /target="_blank"/);
-  assert.match(readOnlySource, /aria-label="预览视频"/);
+  // Read-only (assignment-attachment-preview-v1): clicking the poster opens the
+  // in-app MediaPreviewDialog instead of a new tab; the download button requests
+  // the download disposition separately.
+  assert.match(readOnlySource, /MediaPreviewDialog/);
+  assert.match(readOnlySource, /onOpenPreview\?\.\(\{\s*kind: 'video'/);
+  assert.match(readOnlySource, /aria-label=\{`播放/);
+  assert.match(readOnlySource, /preload="metadata"/);
   assert.match(readOnlySource, /getMediaUrl\(assetId, 'download'\)/);
+  assert.doesNotMatch(readOnlySource, /poster=/);
+  const videoSection = readOnlySource.slice(
+    readOnlySource.indexOf("node.type === 'assetVideo'")
+  );
+  assert.doesNotMatch(videoSection, /href=\{state\.url\}/);
+  assert.doesNotMatch(videoSection, /target="_blank"/);
   assert.doesNotMatch(
-    readOnlySource,
+    videoSection,
     /event\.preventDefault\(\);\s*download\(\)/
   );
-  assert.doesNotMatch(readOnlySource, /poster=/);
 });
 
 test('media insertion appends after selected media nodes instead of silently replacing (R1)', () => {

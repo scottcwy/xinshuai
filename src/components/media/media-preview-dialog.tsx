@@ -1,0 +1,112 @@
+'use client';
+
+import { Download, FileText } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+export type MediaPreviewItem = {
+  kind: 'image' | 'video' | 'attachment';
+  title: string | null;
+  inlineUrl?: string;
+  downloadUrl?: string;
+  mimeType?: string | null;
+  /** 正文媒体场景：下载 URL 可懒取时由宿主通过 onDownload 提供。 */
+  assetId?: string;
+};
+
+function previewLabel(item: MediaPreviewItem) {
+  if (item.title) return item.title;
+  if (item.kind === 'image') return '图片预览';
+  if (item.kind === 'video') return '视频播放';
+  return '附件预览';
+}
+
+/**
+ * 统一媒体预览弹窗（作业案例附件 + 正文媒体，学员端/管理端复用）。
+ * 复用 ui/dialog（Base UI）：焦点管理、aria、Esc、遮罩关闭、移动端适配由 Dialog 保证。
+ * 视频不自动播放（无 autoPlay），preload 仅 metadata；弹窗内保留下载。
+ */
+export function MediaPreviewDialog({
+  item,
+  onOpenChange,
+  onDownload,
+}: {
+  item: MediaPreviewItem | null;
+  onOpenChange: (open: boolean) => void;
+  onDownload?: (item: MediaPreviewItem) => void;
+}) {
+  const open = Boolean(item);
+  const label = item ? previewLabel(item) : '媒体预览';
+
+  function handleDownload() {
+    if (!item) return;
+    if (item.downloadUrl) {
+      window.open(item.downloadUrl, '_blank', 'noopener');
+      return;
+    }
+    onDownload?.(item);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onOpenChange(false);
+      }}
+    >
+      <DialogContent className="max-w-[min(56rem,calc(100%-1.5rem))] p-4 sm:max-w-3xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle className="truncate text-base">{label}</DialogTitle>
+          <DialogDescription className="sr-only">媒体预览</DialogDescription>
+        </DialogHeader>
+        <div className="flex max-h-[min(68vh,42rem)] min-h-40 items-center justify-center overflow-auto">
+          {item?.kind === 'image' && item.inlineUrl ? (
+            <img
+              src={item.inlineUrl}
+              alt={label}
+              className="max-h-[min(68vh,42rem)] max-w-full rounded object-contain"
+            />
+          ) : item?.kind === 'video' && item.inlineUrl ? (
+            <video
+              key={item.inlineUrl}
+              controls
+              playsInline
+              preload="metadata"
+              src={item.inlineUrl}
+              className="max-h-[min(68vh,42rem)] w-full rounded bg-black object-contain"
+            />
+          ) : (
+            <div className="border-border bg-muted/40 flex items-center gap-3 rounded border px-5 py-4 text-sm">
+              <FileText className="text-muted-foreground size-8" />
+              <div className="min-w-0">
+                <p className="max-w-72 truncate font-medium">{label}</p>
+                {item?.mimeType ? (
+                  <p className="text-muted-foreground mt-0.5 text-xs">
+                    {item.mimeType}
+                  </p>
+                ) : null}
+                <p className="text-muted-foreground mt-1 text-xs">
+                  该类型暂不支持在线预览，请下载后查看。
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={handleDownload}>
+            <Download data-icon="inline-start" />
+            下载
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

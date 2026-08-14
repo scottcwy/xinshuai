@@ -24,6 +24,7 @@ import {
 } from '@/components/editor/assignment-editor';
 import { ASSIGNMENT_DOC_SCHEMA_VERSION } from '@/components/editor/media-upload';
 import { ReadonlyDoc } from '@/components/editor/readonly-doc';
+import { AttachmentCard } from '@/components/media/attachment-card';
 import {
   Dialog,
   DialogContent,
@@ -113,6 +114,9 @@ export function AssignmentWorkspace({
       setSubmitError('');
       queryClient.invalidateQueries({
         queryKey: ['learner-assignment-submissions', assignmentId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['assignment-media-access', assignmentId],
       });
     },
     onError: (error: Error) => {
@@ -204,7 +208,15 @@ export function AssignmentWorkspace({
         <ul className="mt-4 flex flex-wrap gap-2" aria-label="作业附件">
           {assignment.attachments.map((attachment) => (
             <li key={attachment.id}>
-              <AssignmentAttachmentAccess attachment={attachment} />
+              <AttachmentCard
+                attachment={{
+                  id: attachment.id,
+                  type: attachment.type,
+                  title: attachment.title,
+                }}
+                mode="learner"
+                assignmentId={assignmentId}
+              />
             </li>
           ))}
         </ul>
@@ -578,38 +590,6 @@ function ReviewCard({
         批改人：{review.reviewerName}
       </p>
     </div>
-  );
-}
-
-function AssignmentAttachmentAccess({
-  attachment,
-}: {
-  attachment: LearnerAssignmentAttachment;
-}) {
-  const mutation = useMutation({
-    mutationFn: () =>
-      apiPost<{ downloadUrl: string; expiresAt: string; type: string }>(
-        `/api/me/assignment-version-attachments/${attachment.id}/access`
-      ),
-    onSuccess: ({ downloadUrl }) => window.location.assign(downloadUrl),
-  });
-  return (
-    <button
-      type="button"
-      disabled={mutation.isPending}
-      onClick={() => mutation.mutate()}
-      className="inline-flex min-h-9 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2.5 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
-    >
-      {mutation.isPending ? (
-        <LoaderCircle className="size-3 animate-spin" />
-      ) : (
-        <Download className="size-3" />
-      )}
-      <span className="max-w-52 truncate">
-        {attachment.title ||
-          (attachment.type === 'image' ? '图片附件' : '视频附件')}
-      </span>
-    </button>
   );
 }
 

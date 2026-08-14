@@ -106,6 +106,43 @@ async function signAttachment(context: any) {
   return { downloadUrl, expiresAt: expiresAt.toISOString() };
 }
 
+/**
+ * 作业案例附件双 URL 签发（assignment-attachment-preview-v1）：
+ * inlineUrl 无 attachment 头（浏览器内联/播放，支持 Range）；downloadUrl
+ * 保留 attachment 头。两者同 TTL、同签发，expiresAt/mimeType/kind 一并返回；
+ * type 保留（deprecated，兼容既有 API 文档与旧客户端），新增 kind 以 asset.kind 为准。
+ */
+async function signAttachmentAccess(context: any) {
+  const filename = safeDownloadName(
+    context.attachment.title || context.asset.originalName
+  );
+  const expiresAt = new Date(
+    Date.now() + ATTACHMENT_DOWNLOAD_TTL_SECONDS * 1000
+  );
+  const [inlineUrl, downloadUrl] = await Promise.all([
+    createR2SignedGetUrl({
+      bucketClass: 'private-business',
+      key: context.asset.sourceKey,
+      expiresInSeconds: ATTACHMENT_DOWNLOAD_TTL_SECONDS,
+    }),
+    createR2SignedGetUrl({
+      bucketClass: 'private-business',
+      key: context.asset.sourceKey,
+      expiresInSeconds: ATTACHMENT_DOWNLOAD_TTL_SECONDS,
+      responseContentDisposition: contentDisposition(filename),
+    }),
+  ]);
+  return {
+    inlineUrl,
+    downloadUrl,
+    expiresAt: expiresAt.toISOString(),
+    mimeType: context.asset.mimeType,
+    kind: context.asset.kind,
+    // deprecated：旧契约字段，保留兼容；新增字段统一以 kind 为准。
+    type: context.attachment.type,
+  };
+}
+
 export async function getSubmissionAttachmentCourseId(attachmentId: string) {
   return db().transaction(async (tx: any) => {
     const context = await getAttachmentContext(tx, attachmentId);
@@ -170,7 +207,11 @@ export async function issueAdminAttachmentDownloadToken(attachmentId: string) {
   });
 }
 
-async function getAssignmentAttachmentContext(tx: any, attachmentId: string) {
+async function getAssignmentAttachmentContext(
+  tx: any,
+  attachmentId: string,
+  options: { assignmentId?: string; courseId?: string } = {}
+) {
   const [context] = await tx
     .select({
       attachment: assignmentVersionAttachment,
@@ -192,6 +233,12 @@ async function getAssignmentAttachmentContext(tx: any, attachmentId: string) {
     .where(
       and(
         eq(assignmentVersionAttachment.id, attachmentId),
+        ...(options.assignmentId
+          ? [eq(assignment.id, options.assignmentId)]
+          : []),
+        ...(options.courseId
+          ? [eq(assignment.courseId, options.courseId)]
+          : []),
         isNull(mediaAsset.deletedAt)
       )
     )
@@ -296,22 +343,27 @@ export async function issueLearnerAssignmentAttachmentAccess(
       }
     }
 
-    const filename = safeDownloadName(
-      context.attachment.title || context.asset.originalName
+    return signAttachmentAccess(context);
+  });
+}
+
+/**
+ * 管理端作业案例附件 access（assignment-attachment-preview-v1）：
+ * requireCoursePermission(assignments.read) 由路由层负责；这里校验附件属于
+ * 该课程作业（assignmentId + courseId），asset 必须 ready 且未删除。
+ * 不受章节解锁/availableFrom 限制——教师管理视角可直接预览/播放/下载。
+ */
+export async function issueAdminAssignmentAttachmentAccess(input: {
+  courseId: string;
+  assignmentId: string;
+  attachmentId: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const context = await getAssignmentAttachmentContext(
+      tx,
+      input.attachmentId,
+      { assignmentId: input.assignmentId, courseId: input.courseId }
     );
-    const expiresAt = new Date(
-      Date.now() + ATTACHMENT_DOWNLOAD_TTL_SECONDS * 1000
-    );
-    const downloadUrl = await createR2SignedGetUrl({
-      bucketClass: 'private-business',
-      key: context.asset.sourceKey,
-      expiresInSeconds: ATTACHMENT_DOWNLOAD_TTL_SECONDS,
-      responseContentDisposition: contentDisposition(filename),
-    });
-    return {
-      downloadUrl,
-      expiresAt: expiresAt.toISOString(),
-      type: context.attachment.type,
-    };
+    return signAttachmentAccess(context);
   });
 }

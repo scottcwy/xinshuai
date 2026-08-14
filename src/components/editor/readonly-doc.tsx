@@ -10,6 +10,10 @@ import {
 
 import { cn } from '@/lib/utils';
 import { markdownStyles } from '@/components/markdown-content';
+import {
+  MediaPreviewDialog,
+  type MediaPreviewItem,
+} from '@/components/media/media-preview-dialog';
 
 import type { AssignmentEditorMediaContext } from './assignment-editor';
 
@@ -46,9 +50,11 @@ function MarkText({ node }: { node: DocNode }) {
 function AssetBlock({
   node,
   media,
+  onOpenPreview,
 }: {
   node: DocNode;
   media?: AssignmentEditorMediaContext | null;
+  onOpenPreview?: (preview: MediaPreviewItem) => void;
 }) {
   const assetId = String(node.attrs?.assetId || '');
   const caption = String(node.attrs?.caption || node.attrs?.alt || '');
@@ -91,11 +97,26 @@ function AssetBlock({
     return (
       <figure className="my-2">
         {state.status === 'ready' && state.url ? (
-          <img
-            src={state.url}
-            alt={caption || '图片'}
-            className="max-h-[480px] max-w-full rounded border"
-          />
+          <button
+            type="button"
+            onClick={() =>
+              onOpenPreview?.({
+                kind: 'image',
+                title: caption || '图片',
+                inlineUrl: state.url,
+                assetId,
+              })
+            }
+            aria-label={`放大${caption || '图片'}`}
+            title="点击放大"
+            className="focus-visible:ring-ring block w-fit max-w-full cursor-zoom-in rounded border focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <img
+              src={state.url}
+              alt={caption || '图片'}
+              className="max-h-[480px] max-w-full rounded border"
+            />
+          </button>
         ) : state.status === 'error' ? (
           <div className="border-border bg-muted/40 text-muted-foreground flex items-center gap-2 rounded border p-3 text-sm">
             <ImageIcon className="size-4" /> 图片加载失败
@@ -140,13 +161,19 @@ function AssetBlock({
       <figure className="my-2">
         {state.status === 'ready' && state.url ? (
           <>
-            <a
-              href={state.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="预览视频"
-              title="预览视频"
-              className="block cursor-pointer overflow-hidden rounded border bg-black"
+            <button
+              type="button"
+              onClick={() =>
+                onOpenPreview?.({
+                  kind: 'video',
+                  title: caption || '视频',
+                  inlineUrl: state.url,
+                  assetId,
+                })
+              }
+              aria-label={`播放${caption || '视频'}`}
+              title="点击播放"
+              className="focus-visible:ring-ring block w-full cursor-pointer overflow-hidden rounded border bg-black focus-visible:ring-2 focus-visible:outline-none"
             >
               <video
                 muted
@@ -158,9 +185,9 @@ function AssetBlock({
                 }}
               >
                 <source src={state.url} />
-                若无法预览，请使用下方下载按钮。
+                若无法预览，请点击后使用播放器或下方下载按钮。
               </video>
-            </a>
+            </button>
             <div className="text-muted-foreground mt-1 flex items-center justify-between text-xs">
               <span>{caption || '视频'}</span>
               <button
@@ -229,6 +256,7 @@ export function ReadonlyDoc({
   className?: string;
   allowStrike?: boolean;
 }) {
+  const [preview, setPreview] = useState<MediaPreviewItem | null>(null);
   const node = doc as DocNode | null;
   if (!node || node.type !== 'doc') {
     return (
@@ -245,8 +273,28 @@ export function ReadonlyDoc({
           node={child}
           media={media}
           allowStrike={allowStrike}
+          onOpenPreview={setPreview}
         />
       ))}
+      <MediaPreviewDialog
+        item={preview}
+        onOpenChange={(open) => {
+          if (!open) setPreview(null);
+        }}
+        onDownload={
+          preview?.assetId && media
+            ? (item) => {
+                if (!item.assetId) return;
+                media
+                  .getMediaUrl(item.assetId, 'download')
+                  .then((url) => window.open(url, '_blank', 'noopener'))
+                  .catch(() => {
+                    // 下载授权失败保持弹窗可见，不打断预览。
+                  });
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -255,10 +303,12 @@ function Block({
   node,
   media,
   allowStrike,
+  onOpenPreview,
 }: {
   node: DocNode;
   media?: AssignmentEditorMediaContext | null;
   allowStrike: boolean;
+  onOpenPreview?: (preview: MediaPreviewItem) => void;
 }) {
   switch (node.type) {
     case 'paragraph':
@@ -276,7 +326,12 @@ function Block({
         <ul>
           {node.content?.map((child, i) => (
             <li key={i}>
-              <Block node={child} media={media} allowStrike={allowStrike} />
+              <Block
+                node={child}
+                media={media}
+                allowStrike={allowStrike}
+                onOpenPreview={onOpenPreview}
+              />
             </li>
           ))}
         </ul>
@@ -286,7 +341,12 @@ function Block({
         <ol start={Number(node.attrs?.start || 1)}>
           {node.content?.map((child, i) => (
             <li key={i}>
-              <Block node={child} media={media} allowStrike={allowStrike} />
+              <Block
+                node={child}
+                media={media}
+                allowStrike={allowStrike}
+                onOpenPreview={onOpenPreview}
+              />
             </li>
           ))}
         </ol>
@@ -300,6 +360,7 @@ function Block({
               node={child}
               media={media}
               allowStrike={allowStrike}
+              onOpenPreview={onOpenPreview}
             />
           ))}
         </blockquote>
@@ -330,6 +391,7 @@ function Block({
                             node={child}
                             media={media}
                             allowStrike={allowStrike}
+                            onOpenPreview={onOpenPreview}
                           />
                         ))}
                       </th>
@@ -341,6 +403,7 @@ function Block({
                             node={child}
                             media={media}
                             allowStrike={allowStrike}
+                            onOpenPreview={onOpenPreview}
                           />
                         ))}
                       </td>
@@ -361,6 +424,7 @@ function Block({
               node={child}
               media={media}
               allowStrike={allowStrike}
+              onOpenPreview={onOpenPreview}
             />
           ))}
         </div>
@@ -368,7 +432,9 @@ function Block({
     case 'assetImage':
     case 'assetVideo':
     case 'assetFile':
-      return <AssetBlock node={node} media={media} />;
+      return (
+        <AssetBlock node={node} media={media} onOpenPreview={onOpenPreview} />
+      );
     default:
       return null;
   }
