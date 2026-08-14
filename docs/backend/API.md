@@ -856,6 +856,7 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 - `POST /api/admin/media-assets/:assetId/playback-token`
 - `GET /api/admin/media-playback/:playbackToken/manifest.m3u8`
 - `POST /api/me/assignment-version-attachments/:attachmentId/access`
+- `POST /api/admin/courses/:courseId/assignments/:assignmentId/assignment-version-attachments/:attachmentId/access`
 - `POST /api/me/submission-attachments/:attachmentId/download-token`
 - `POST /api/admin/submission-attachments/:attachmentId/download-token`
 
@@ -929,11 +930,32 @@ Worker 状态：`FROZEN / IMPLEMENTED`；HLS 和播放 API 状态：`FROZEN / IM
 
 ### 学员附件
 
-`POST /api/me/assignment-version-attachments/:attachmentId/access` 用于读取作业版本附件。请求体为空，要求 active Cookie Session、同源 Origin；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可按课程授权读取。成功返回 `{ downloadUrl, expiresAt, type }`，R2 签名地址有效期 10 分钟。
+`POST /api/me/assignment-version-attachments/:attachmentId/access` 用于读取作业版本附件。请求体为空，要求 active Cookie Session、同源 Origin；当 `email_verification_enabled=true` 时还要求已验证邮箱，关闭时 active 未验证用户也可按课程授权读取。成功返回双 URL（作业案例附件预览与播放规格 v1）：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "inlineUrl": "…",
+    "downloadUrl": "…",
+    "expiresAt": "…",
+    "mimeType": "video/mp4",
+    "kind": "video",
+    "type": "video"
+  }
+}
+```
+
+- `inlineUrl`：COS 预签名、无 `Content-Disposition: attachment` 头，浏览器内联/播放，支持 Range；`downloadUrl`：保留 `attachment` 头，触发下载。两者同 TTL（10 分钟）、同签发。
+- `kind`：以 `media_asset.kind` 为准（`image|video|attachment`）；`type` 为旧契约字段（值为 `assignmentVersionAttachment.type`，`image|video|attachment`），**保留但已标记 deprecated**（兼容既有 API.md/TS 类型），新增字段统一以 `kind` 为准。`mimeType` 来自 `media_asset.mime_type`。
 
 - 当前发布版本附件：免费课程用户，或持有有效 restricted 课程资格的用户可访问。
 - 历史版本附件：只有当前用户存在绑定同一 `assignmentVersionId` 的历史提交时可访问，资格失效后仍保留该历史读取语义。
 - 草稿版本、他人提交和不属于当前发布课程的附件统一拒绝；不得返回永久 R2 URL，也不得提供裸 `media_asset` 查询/下载接口。
+
+### 管理端作业附件预览
+
+`POST /api/admin/courses/:courseId/assignments/:assignmentId/assignment-version-attachments/:attachmentId/access` 用于管理端/教师预览、播放与下载作业案例附件。要求 `assignments.read` + 课程对象权限、同源 Origin；附件必须属于该课程作业，且 asset `status='ready'`、未删除。管理端**不受章节解锁/`availableFrom` 限制**（教师管理视角，与学员端 LESSON_LOCKED 语义不同）。限流 key `attachment-access:{userId}`，默认 300 次/小时（可通过 `ASSIGNMENT_MEDIA_ACCESS_RATE_LIMIT` 覆盖）。成功返回结构与学员端单附件 access 一致（双 URL + `expiresAt/mimeType/kind` + deprecated `type`），R2 地址有效期 10 分钟。
 
 `POST /api/me/submission-attachments/:attachmentId/download-token` 和 `POST /api/admin/submission-attachments/:attachmentId/download-token` 请求体为空，成功返回 `{ downloadUrl, expiresAt }`，R2 URL 有效期 10 分钟并设置安全的下载文件名。`/api/me` 只允许 submission 所有者下载，资格结束后仍按历史提交读取语义允许；`/api/admin` 需要 `submissions.read`，管理员可全局访问，教师必须仍负责对应课程。不得提供裸 `media_asset` 通用下载接口。
 

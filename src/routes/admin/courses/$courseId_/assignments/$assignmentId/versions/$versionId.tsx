@@ -13,6 +13,7 @@ import {
   type AssignmentEditorMediaContext,
 } from '@/components/editor/assignment-editor';
 import { ReadonlyDoc } from '@/components/editor/readonly-doc';
+import { AttachmentCard } from '@/components/media/attachment-card';
 
 type VersionDetail = {
   id: string;
@@ -24,6 +25,8 @@ type VersionDetail = {
     id: string;
     assetId: string;
     type: string;
+    title: string | null;
+    assetKind: string | null;
     assetMimeType: string | null;
     assetOriginalName: string | null;
     assetSizeBytes: number | null;
@@ -98,6 +101,32 @@ function ReadonlyAssignmentVersionPage() {
       <div className="mt-6">
         <ReadonlyDoc doc={version.contentDoc} media={media} />
       </div>
+      {version.attachments.length ? (
+        <section className="mt-6" aria-label="作业附件">
+          <h2 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            作业附件
+          </h2>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {version.attachments.map((attachment) => (
+              <li key={attachment.id}>
+                <AttachmentCard
+                  attachment={{
+                    id: attachment.id,
+                    type: attachment.type,
+                    title: attachment.title,
+                    assetKind: attachment.assetKind,
+                    assetMimeType: attachment.assetMimeType,
+                    assetOriginalName: attachment.assetOriginalName,
+                  }}
+                  mode="admin"
+                  assignmentId={assignmentId}
+                  courseId={courseId}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }
