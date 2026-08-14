@@ -190,6 +190,20 @@ export interface UploadedAttachment {
   pendingExpiresAt: string;
 }
 
+export interface AssignmentMediaAccessItem {
+  id: string;
+  kind: 'image' | 'video' | 'attachment';
+  mimeType: string | null;
+  inlineUrl: string;
+  downloadUrl: string;
+  expiresAt: string;
+}
+
+export interface AssignmentMediaAccessBatch {
+  media: AssignmentMediaAccessItem[];
+  attachments: AssignmentMediaAccessItem[];
+}
+
 export interface PlaybackAuthorization {
   playbackToken: string;
   manifestUrl: string;

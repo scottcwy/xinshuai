@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Hls from 'hls.js';
 import { AlertTriangle, LoaderCircle, RotateCcw } from 'lucide-react';
 
@@ -39,6 +40,24 @@ export function HlsLessonPlayer({
   onSyncError?: (error: unknown) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const queryClient = useQueryClient();
+  // 播放 token 缓存（spec §2.1-3）：key ['learner-playback-token', lessonId]，
+  // staleTime = token 过期前 60s，页面重挂载命中缓存不再重复请求。
+  const playbackQuery = useQuery({
+    queryKey: ['learner-playback-token', lessonId],
+    queryFn: () =>
+      apiPost<PlaybackAuthorization>(
+        `/api/me/lessons/${lessonId}/playback-token`
+      ),
+    staleTime: (q) => {
+      const data = q.state.data as PlaybackAuthorization | undefined;
+      if (!data?.expiresAt) return 0;
+      const expires = Date.parse(data.expiresAt);
+      if (!Number.isFinite(expires)) return 0;
+      return Math.max(0, expires - Date.now() - 60_000);
+    },
+    retry: false,
+  });
   const onSavePositionRef = useRef(onSavePosition);
   onSavePositionRef.current = onSavePosition;
   const onSyncErrorRef = useRef(onSyncError);
@@ -102,6 +121,8 @@ export function HlsLessonPlayer({
           `/api/me/lessons/${lessonId}/playback-token`
         );
         if (requestId !== requestIdRef.current) return;
+        // renewal / 手动重试结果写回缓存（spec §2.1-3）。
+        queryClient.setQueryData(['learner-playback-token', lessonId], next);
         setAuthorization(next);
       } catch (error) {
         if (requestId !== requestIdRef.current) return;
@@ -116,7 +137,7 @@ export function HlsLessonPlayer({
         );
       }
     },
-    [lessonId]
+    [lessonId, queryClient]
   );
 
   useEffect(() => {
@@ -126,12 +147,44 @@ export function HlsLessonPlayer({
     lastSavedAtRef.current = null;
     lastKeepalivePositionRef.current = null;
     setAuthorization(null);
-    void authorize(false);
     return () => {
       requestIdRef.current += 1;
       setAuthorization(null);
     };
-  }, [authorize, lessonId]);
+    // 仅随 lessonId 重置（与旧 authorize 依赖等价）；initialPosition 变化不打断播放。
+  }, [lessonId]);
+
+  // 初始授权由 React Query 缓存驱动：命中缓存直接使用，过期/未命中自动 refetch。
+  // 有数据优先：已有 token 时后台 refetch 失败不得把播放中的视频盖成错误态
+  // （TanStack Query 在 hasData 时 refetch 失败仍置 isError，审核 P1-2）；
+  // manifestUrl 未变化时保留旧授权对象，避免成功 refetch 重建播放器打断播放。
+  useEffect(() => {
+    if (playbackQuery.data) {
+      setAuthorization((current) =>
+        current && current.manifestUrl === playbackQuery.data.manifestUrl
+          ? current
+          : playbackQuery.data
+      );
+    } else if (playbackQuery.isPending) {
+      setState('authorizing');
+      setMessage('');
+    } else if (playbackQuery.isError) {
+      setState('error');
+      const error = playbackQuery.error;
+      setMessage(
+        error instanceof ApiError && error.code === 'MEDIA_NOT_READY'
+          ? '视频正在准备，请稍后再试。'
+          : error instanceof ApiError && error.code === 'COURSE_ACCESS_REQUIRED'
+            ? '当前课程访问资格已结束。'
+            : '暂时无法获取视频播放授权。'
+      );
+    }
+  }, [
+    playbackQuery.isPending,
+    playbackQuery.isError,
+    playbackQuery.error,
+    playbackQuery.data,
+  ]);
 
   // R7：authorizing 阶段超过 30s 未就绪 → 进入失败态并提供重试。
   useEffect(() => {
