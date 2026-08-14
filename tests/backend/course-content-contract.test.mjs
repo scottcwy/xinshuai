@@ -110,7 +110,7 @@ test('course publish reconciles storage before opening its publishing transactio
     service.indexOf('export async function unpublishCourse')
   );
   const reconciliation = publishBody.indexOf(
-    'await reconcileCourseReadyVideoAssets(input.courseId)'
+    'await reconcileCourseReadyVideoAssets(input.courseId'
   );
   const transaction = publishBody.indexOf('return db().transaction');
 
