@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { requireActiveSessionUser } from '@/core/auth/session';
 import { envConfigs } from '@/config';
+import { logMediaUploadFailure } from '@/modules/media/upload-failure-log';
 import {
   claimMediaUploadRequest,
   failMediaUploadRequest,
@@ -60,8 +61,10 @@ async function POST({ request }: { request: Request }) {
   let parsed: ParsedUpload | null = null;
   let claimed: { requestId: string } | null = null;
   let preflightState: { requestId: string; requestHash: string } | null = null;
+  let actorId: string | null = null;
   try {
     const current = await requireActiveSessionUser(request);
+    actorId = current.user.id;
     requireSafeMutationOrigin(request, envConfigs.app_url);
     const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
     if (!idempotencyKey) return respErr('IDEMPOTENCY_CONFLICT');
@@ -136,6 +139,13 @@ async function POST({ request }: { request: Request }) {
     });
     return respData(result.responseData, { status: result.responseStatus });
   } catch (error) {
+    logMediaUploadFailure({
+      error,
+      endpointScope: 'me-images',
+      filename: parsed?.file.filename ?? null,
+      sizeBytes: parsed?.file.sizeBytes ?? null,
+      actorId,
+    });
     if (claimed) {
       const response = uploadErrorResponse(error);
       await failMediaUploadRequest({

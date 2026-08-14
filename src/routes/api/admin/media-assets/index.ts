@@ -4,6 +4,7 @@ import { requireAnyPermission, requirePermission } from '@/core/auth/session';
 import { envConfigs } from '@/config';
 import { mediaManagementErrorResponse } from '@/modules/media/http';
 import { listAdminMediaAssets } from '@/modules/media/management-service';
+import { logMediaUploadFailure } from '@/modules/media/upload-failure-log';
 import {
   claimMediaUploadRequest,
   failMediaUploadRequest,
@@ -76,11 +77,13 @@ async function POST({ request }: { request: Request }) {
   let parsed: ParsedUpload | null = null;
   let claimed: { requestId: string } | null = null;
   let preflightState: { requestId: string; requestHash: string } | null = null;
+  let actorId: string | null = null;
   try {
     const current = await requireAnyPermission(request, [
       'media.write',
       'site-content.write',
     ]);
+    actorId = current.user.id;
     const canWriteMedia = await hasPermission(current.user.id, 'media.write');
     requireSafeMutationOrigin(request, envConfigs.app_url);
 
@@ -197,6 +200,13 @@ async function POST({ request }: { request: Request }) {
     });
     return respData(result.responseData, { status: result.responseStatus });
   } catch (error) {
+    logMediaUploadFailure({
+      error,
+      endpointScope: 'admin-media-assets',
+      filename: parsed?.file.filename ?? null,
+      sizeBytes: parsed?.file.sizeBytes ?? null,
+      actorId,
+    });
     if (claimed) {
       const response = uploadErrorResponse(error);
       await failMediaUploadRequest({
