@@ -255,63 +255,261 @@ async function canReadCurrentAssignmentAttachment(
   }
 }
 
+async function assertLearnerAttachmentVisibility(
+  tx: any,
+  userId: string,
+  context: AssignmentAttachmentContext
+) {
+  const current = await canReadCurrentAssignmentAttachment(tx, userId, context);
+  let allowed = current.allowed;
+  if (!allowed) {
+    const [ownHistoricalSubmission] = await tx
+      .select({ id: submission.id })
+      .from(submission)
+      .where(
+        and(
+          eq(submission.userId, userId),
+          eq(submission.assignmentId, context.assignmentId),
+          eq(submission.assignmentVersionId, context.version.id)
+        )
+      )
+      .limit(1);
+    allowed = Boolean(ownHistoricalSubmission);
+  }
+  if (!allowed) {
+    throw downloadError('COURSE_ACCESS_REQUIRED', '当前无权访问该作业附件');
+  }
+  if (current.allowed && current.chapterUnlockDay !== null) {
+    const elapsedDays = await getCourseElapsedDays(
+      tx,
+      userId,
+      context.courseId,
+      new Date()
+    );
+    if (!isCourseChapterUnlocked(current.chapterUnlockDay, elapsedDays)) {
+      throw downloadError('LESSON_LOCKED', '章节尚未解锁');
+    }
+  }
+}
+
+async function signAssignmentAttachmentUrls(
+  context: AssignmentAttachmentContext
+) {
+  const filename = safeDownloadName(
+    context.attachment.title || context.asset.originalName
+  );
+  const expiresAt = new Date(
+    Date.now() + ATTACHMENT_DOWNLOAD_TTL_SECONDS * 1000
+  );
+  const base = {
+    bucketClass: 'private-business' as const,
+    key: context.asset.sourceKey,
+    expiresInSeconds: ATTACHMENT_DOWNLOAD_TTL_SECONDS,
+  };
+  // inline 与 download 同 TTL、同签发，仅 Content-Disposition 不同
+  // （assignment-attachment-preview-v1 §2.1-1）。
+  const [inlineUrl, downloadUrl] = await Promise.all([
+    createR2SignedGetUrl(base),
+    createR2SignedGetUrl({
+      ...base,
+      responseContentDisposition: contentDisposition(filename),
+    }),
+  ]);
+  return {
+    inlineUrl,
+    downloadUrl,
+    expiresAt: expiresAt.toISOString(),
+    mimeType: context.asset.mimeType,
+    kind: context.asset.kind,
+  };
+}
+
 export async function issueLearnerAssignmentAttachmentAccess(
   userId: string,
   attachmentId: string
 ) {
   return db().transaction(async (tx: any) => {
     const context = await getAssignmentAttachmentContext(tx, attachmentId);
-    const current = await canReadCurrentAssignmentAttachment(
-      tx,
-      userId,
-      context
-    );
-    let allowed = current.allowed;
-    if (!allowed) {
-      const [ownHistoricalSubmission] = await tx
-        .select({ id: submission.id })
-        .from(submission)
-        .where(
-          and(
-            eq(submission.userId, userId),
-            eq(submission.assignmentId, context.assignmentId),
-            eq(submission.assignmentVersionId, context.version.id)
-          )
-        )
-        .limit(1);
-      allowed = Boolean(ownHistoricalSubmission);
-    }
-    if (!allowed) {
-      throw downloadError('COURSE_ACCESS_REQUIRED', '当前无权访问该作业附件');
-    }
-    if (current.allowed && current.chapterUnlockDay !== null) {
-      const elapsedDays = await getCourseElapsedDays(
-        tx,
-        userId,
-        context.courseId,
-        new Date()
-      );
-      if (!isCourseChapterUnlocked(current.chapterUnlockDay, elapsedDays)) {
-        throw downloadError('LESSON_LOCKED', '章节尚未解锁');
-      }
-    }
-
-    const filename = safeDownloadName(
-      context.attachment.title || context.asset.originalName
-    );
-    const expiresAt = new Date(
-      Date.now() + ATTACHMENT_DOWNLOAD_TTL_SECONDS * 1000
-    );
-    const downloadUrl = await createR2SignedGetUrl({
-      bucketClass: 'private-business',
-      key: context.asset.sourceKey,
-      expiresInSeconds: ATTACHMENT_DOWNLOAD_TTL_SECONDS,
-      responseContentDisposition: contentDisposition(filename),
-    });
+    await assertLearnerAttachmentVisibility(tx, userId, context);
     return {
-      downloadUrl,
-      expiresAt: expiresAt.toISOString(),
+      ...(await signAssignmentAttachmentUrls(context)),
+      // 兼容既有契约：type 字段保留（deprecated），新调用方以 kind/mimeType 为准。
       type: context.attachment.type,
     };
   });
+}
+
+type AssignmentAttachmentContext = Awaited<
+  ReturnType<typeof getAssignmentAttachmentContext>
+>;
+
+/**
+ * 批量端点 attachments[] 可见性枚举（media-access-batch-and-rate-limit-v1 §2.1）：
+ * 仅返回当前用户可见的作业版本附件（当前可见 / 本人历史提交 / 章节解锁），
+ * 判定与单端点 issueLearnerAssignmentAttachmentAccess 一致；不可见项静默跳过。
+ * 任一可见项签发失败（对象存储错误）则整体抛错，不产生部分凭证。
+ */
+export async function listLearnerAssignmentAttachmentsForBatch(input: {
+  tx: any;
+  userId: string;
+  assignmentId: string;
+  versionId: string;
+}): Promise<
+  Array<{
+    id: string;
+    kind: string;
+    mimeType: string | null;
+    inlineUrl: string;
+    downloadUrl: string;
+    expiresAt: string;
+  }>
+> {
+  const [assignmentRow] = await input.tx
+    .select({
+      courseId: assignment.courseId,
+      publishedVersionId: assignment.publishedVersionId,
+    })
+    .from(assignment)
+    .where(eq(assignment.id, input.assignmentId))
+    .limit(1);
+  if (!assignmentRow || assignmentRow.publishedVersionId !== input.versionId) {
+    throw downloadError('ASSIGNMENT_NOT_PUBLISHED', '作业尚未发布');
+  }
+
+  const rows: AssignmentAttachmentContext[] = await input.tx
+    .select({
+      attachment: assignmentVersionAttachment,
+      version: assignmentVersion,
+      assignmentId: assignment.id,
+      courseId: assignment.courseId,
+      asset: mediaAsset,
+    })
+    .from(assignmentVersionAttachment)
+    .innerJoin(
+      assignmentVersion,
+      eq(assignmentVersion.id, assignmentVersionAttachment.assignmentVersionId)
+    )
+    .innerJoin(assignment, eq(assignment.id, assignmentVersion.assignmentId))
+    .innerJoin(
+      mediaAsset,
+      eq(mediaAsset.id, assignmentVersionAttachment.assetId)
+    )
+    .where(
+      and(
+        eq(assignment.id, input.assignmentId),
+        eq(assignmentVersion.id, input.versionId),
+        isNull(mediaAsset.deletedAt)
+      )
+    )
+    .orderBy(
+      asc(assignmentVersionAttachment.sortOrder),
+      asc(assignmentVersionAttachment.id)
+    );
+  const contexts = rows.filter(
+    (row): row is AssignmentAttachmentContext =>
+      (row.attachment.type === 'image' ||
+        row.attachment.type === 'video' ||
+        row.attachment.type === 'attachment') &&
+      (row.asset.kind === 'image' ||
+        row.asset.kind === 'video' ||
+        row.asset.kind === 'attachment') &&
+      row.asset.bucketClass === 'private-business' &&
+      row.asset.status === 'ready' &&
+      typeof row.asset.sourceKey === 'string'
+  );
+  if (contexts.length === 0) return [];
+
+  let published;
+  try {
+    published = await loadPublishedCourseSnapshot(
+      input.tx,
+      assignmentRow.courseId
+    );
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'NOT_FOUND' || code === 'COURSE_NOT_PUBLISHED') return [];
+    throw error;
+  }
+
+  let chapterUnlockDay: number | null = null;
+  const isCurrent = published.snapshot.chapters.some((publishedChapter) =>
+    publishedChapter.lessons.some((publishedLesson) =>
+      publishedLesson.assignments.some(
+        (binding) =>
+          binding.assignmentId === input.assignmentId &&
+          binding.assignmentVersionId === input.versionId
+      )
+    )
+  );
+  if (isCurrent) {
+    const chapter = published.snapshot.chapters.find((publishedChapter) =>
+      publishedChapter.lessons.some((publishedLesson) =>
+        publishedLesson.assignments.some(
+          (binding) =>
+            binding.assignmentId === input.assignmentId &&
+            binding.assignmentVersionId === input.versionId
+        )
+      )
+    );
+    chapterUnlockDay = chapter?.unlockDay ?? null;
+  }
+
+  const accessPolicy = published.snapshot.accessPolicy;
+  const hasActiveAccess =
+    accessPolicy === 'free' ||
+    (accessPolicy === 'restricted' &&
+      (await hasActiveCourseAccess(
+        input.userId,
+        assignmentRow.courseId,
+        new Date(),
+        input.tx
+      )));
+
+  const [ownHistoricalSubmission] = await input.tx
+    .select({ id: submission.id })
+    .from(submission)
+    .where(
+      and(
+        eq(submission.userId, input.userId),
+        eq(submission.assignmentId, input.assignmentId),
+        eq(submission.assignmentVersionId, input.versionId)
+      )
+    )
+    .limit(1);
+  const hasOwnHistoricalSubmission = Boolean(ownHistoricalSubmission);
+
+  const chapterCheckRequired =
+    isCurrent &&
+    chapterUnlockDay !== null &&
+    (accessPolicy === 'free' || hasActiveAccess);
+  const elapsedDays = chapterCheckRequired
+    ? await getCourseElapsedDays(
+        input.tx,
+        input.userId,
+        assignmentRow.courseId,
+        new Date()
+      )
+    : 0;
+
+  const visible = contexts.filter((context) => {
+    const currentAllowed =
+      isCurrent &&
+      (accessPolicy === 'free' ||
+        (accessPolicy === 'restricted' && hasActiveAccess));
+    if (!currentAllowed && !hasOwnHistoricalSubmission) return false;
+    if (
+      chapterCheckRequired &&
+      !isCourseChapterUnlocked(chapterUnlockDay as number, elapsedDays)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  return Promise.all(
+    visible.map(async (context) => ({
+      id: context.attachment.id,
+      ...(await signAssignmentAttachmentUrls(context)),
+    }))
+  );
 }

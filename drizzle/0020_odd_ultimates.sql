@@ -1,0 +1,1 @@
+CREATE INDEX "idx_rate_limit_event_created" ON "rate_limit_event" USING btree ("created_at");

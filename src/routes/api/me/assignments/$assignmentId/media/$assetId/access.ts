@@ -21,7 +21,7 @@ async function POST({
       !(await enforceDbRateLimit({
         key: `attachment-access:${current.user.id}`,
         windowMs: 60 * 60 * 1000,
-        limit: Number(envConfigs.assignment_media_access_rate_limit) || 30,
+        limit: Number(envConfigs.assignment_media_access_rate_limit) || 300,
       }))
     ) {
       return respErr('RATE_LIMITED', '操作过于频繁，请稍后重试');

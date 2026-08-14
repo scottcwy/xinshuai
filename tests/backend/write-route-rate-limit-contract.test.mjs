@@ -1,6 +1,6 @@
 /**
- * 生产加固批次 B（B5）：写接口共享限流契约测试（静态源码断言，防回归）。
- * 覆盖 5 类端点：作业提交 / 批改 / 播放 token / CSV 导出 / 学员附件授权。
+ * 生产加固批次 B（B2/B5）：写接口共享限流契约测试（静态源码断言，防回归）。
+ * 覆盖：作业提交 / 批改 / 播放 token / CSV 导出 / 学员附件授权 / 作业媒体批量签发。
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -32,7 +32,7 @@ const CASES = [
     label: '播放 token（me）',
     file: 'src/routes/api/me/lessons/$lessonId/playback-token.ts',
     key: 'playback-token',
-    limit: 60,
+    limit: 300,
   },
   {
     label: '播放 token（admin）',
@@ -57,25 +57,31 @@ const CASES = [
     label: '学员附件授权（assignment-version-attachments）',
     file: 'src/routes/api/me/assignment-version-attachments/$attachmentId/access.ts',
     key: 'attachment-access',
-    limit: 30,
+    limit: 300,
     limitPattern:
-      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
   },
   {
     label: '学员附件授权（assignment media）',
     file: 'src/routes/api/me/assignments/$assignmentId/media/$assetId/access.ts',
     key: 'attachment-access',
-    limit: 30,
+    limit: 300,
     limitPattern:
-      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
   },
   {
     label: '学员附件授权（submission attachments）',
     file: 'src/routes/api/me/submission-attachments/$attachmentId/download-token.ts',
     key: 'attachment-access',
-    limit: 30,
+    limit: 300,
     limitPattern:
-      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 30/,
+      /limit: Number\(envConfigs\.assignment_media_access_rate_limit\) \|\| 300/,
+  },
+  {
+    label: '作业媒体批量签发（assignment-media-batch）',
+    file: 'src/routes/api/me/assignments/$assignmentId/media-access.ts',
+    key: 'assignment-media-batch',
+    limit: 300,
   },
 ];
 

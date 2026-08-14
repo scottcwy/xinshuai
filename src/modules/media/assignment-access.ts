@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import {
@@ -9,9 +9,13 @@ import {
   submission,
   submissionAttachment,
 } from '@/config/db/schema';
+import { listLearnerAssignmentAttachmentsForBatch } from '@/modules/media/download-service';
 import { createR2SignedGetUrl } from '@/modules/media/r2';
 
 export const ASSIGNMENT_MEDIA_ACCESS_TTL_SECONDS = 10 * 60;
+
+// media-access-batch-and-rate-limit-v1 §5：单作业批量 payload 上界，超出截断（P2 分页另行实现）。
+export const ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS = 500;
 
 type AssignmentAccessError = Error & { code: string };
 
@@ -142,6 +146,43 @@ async function hasAnySubmissionRef(
   return Boolean(ref);
 }
 
+async function signAssignmentMediaUrls(input: {
+  asset: {
+    bucketClass: string;
+    sourceKey: string;
+    originalName: string | null;
+    mimeType: string | null;
+    kind: string;
+    id: string;
+  };
+}) {
+  // inline 与 download 同 TTL、同签发，仅 Content-Disposition 不同
+  // （media-access-batch-and-rate-limit-v1 §2.1-1）。
+  const base = {
+    bucketClass: input.asset.bucketClass as 'private-business',
+    key: input.asset.sourceKey,
+    expiresInSeconds: ASSIGNMENT_MEDIA_ACCESS_TTL_SECONDS,
+  };
+  const [inlineUrl, downloadUrl] = await Promise.all([
+    createR2SignedGetUrl(base),
+    createR2SignedGetUrl({
+      ...base,
+      responseContentDisposition: contentDisposition(
+        input.asset.originalName || input.asset.id
+      ),
+    }),
+  ]);
+  return {
+    inlineUrl,
+    downloadUrl,
+    expiresAt: new Date(
+      Date.now() + ASSIGNMENT_MEDIA_ACCESS_TTL_SECONDS * 1000
+    ).toISOString(),
+    mimeType: input.asset.mimeType,
+    kind: input.asset.kind,
+  };
+}
+
 async function signAssignmentMediaUrl(input: {
   asset: {
     bucketClass: string;
@@ -154,26 +195,13 @@ async function signAssignmentMediaUrl(input: {
   disposition: 'inline' | 'download';
 }) {
   const disposition = input.disposition === 'download' ? 'download' : 'inline';
-  const url = await createR2SignedGetUrl({
-    bucketClass: input.asset.bucketClass as 'private-business',
-    key: input.asset.sourceKey,
-    expiresInSeconds: ASSIGNMENT_MEDIA_ACCESS_TTL_SECONDS,
-    ...(disposition === 'download'
-      ? {
-          responseContentDisposition: contentDisposition(
-            input.asset.originalName || input.asset.id
-          ),
-        }
-      : {}),
-  });
+  const urls = await signAssignmentMediaUrls(input);
   return {
-    url,
+    url: disposition === 'download' ? urls.downloadUrl : urls.inlineUrl,
     disposition,
-    expiresAt: new Date(
-      Date.now() + ASSIGNMENT_MEDIA_ACCESS_TTL_SECONDS * 1000
-    ).toISOString(),
-    mimeType: input.asset.mimeType,
-    kind: input.asset.kind,
+    expiresAt: urls.expiresAt,
+    mimeType: urls.mimeType,
+    kind: urls.kind,
   };
 }
 
@@ -321,5 +349,139 @@ export async function getAssignmentMediaStatus(input: {
         mimeType: asset.mimeType,
       },
     };
+  });
+}
+
+/**
+ * 学员端批量签发（media-access-batch-and-rate-limit-v1 §2.1-1）：
+ * media[] = 已发布版本引用 ∪ 本人提交引用（按 assetId 去重，先版本后提交），
+ * 过滤 status='ready' / deletedAt IS NULL / bucketClass='private-business'；
+ * attachments[] 复用 issueLearnerAssignmentAttachmentAccess 的可见性判定。
+ * 任一项签发失败即整体失败，不产生部分凭证。
+ */
+export async function issueLearnerAssignmentMediaBatch(input: {
+  assignmentId: string;
+  userId: string;
+  versionId: string;
+}) {
+  return db().transaction(async (tx: any) => {
+    const [assignmentRow] = await tx
+      .select({
+        publishedVersionId: assignment.publishedVersionId,
+        deletedAt: assignment.deletedAt,
+      })
+      .from(assignment)
+      .where(eq(assignment.id, input.assignmentId))
+      .limit(1);
+    if (
+      !assignmentRow ||
+      assignmentRow.deletedAt !== null ||
+      assignmentRow.publishedVersionId !== input.versionId
+    ) {
+      throw accessError('ASSIGNMENT_NOT_PUBLISHED', '作业尚未发布');
+    }
+
+    // 已发布版本引用（extractAssetReferences 已保证覆盖 contentDoc 内全部资产）。
+    const versionRefs = await tx
+      .select({ assetId: assignmentVersionAttachment.assetId })
+      .from(assignmentVersionAttachment)
+      .where(
+        eq(assignmentVersionAttachment.assignmentVersionId, input.versionId)
+      )
+      .orderBy(
+        asc(assignmentVersionAttachment.sortOrder),
+        asc(assignmentVersionAttachment.id)
+      );
+    // 本人提交引用。
+    const submissionRefs = await tx
+      .select({ assetId: submissionAttachment.assetId })
+      .from(submissionAttachment)
+      .innerJoin(
+        submission,
+        eq(submission.id, submissionAttachment.submissionId)
+      )
+      .where(
+        and(
+          eq(submission.assignmentId, input.assignmentId),
+          eq(submission.userId, input.userId)
+        )
+      )
+      .orderBy(
+        asc(submissionAttachment.createdAt),
+        asc(submissionAttachment.id)
+      );
+
+    const assetIds: string[] = [];
+    const seen = new Set<string>();
+    for (const ref of [...versionRefs, ...submissionRefs]) {
+      if (!seen.has(ref.assetId)) {
+        seen.add(ref.assetId);
+        assetIds.push(ref.assetId);
+      }
+    }
+
+    // §5：上限 500 截断（P2 分页另行实现）。
+    const boundedAssetIds = assetIds.slice(0, ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS);
+    let media: Array<{
+      id: string;
+      kind: string;
+      mimeType: string | null;
+      inlineUrl: string;
+      downloadUrl: string;
+      expiresAt: string;
+    }> = [];
+    if (boundedAssetIds.length > 0) {
+      const assets: Array<{
+        id: string;
+        bucketClass: string;
+        sourceKey: string;
+        originalName: string | null;
+        mimeType: string | null;
+        kind: string;
+        status: string;
+        ownerUserId: string | null;
+        createdBy: string | null;
+      }> = await tx
+        .select({
+          id: mediaAsset.id,
+          bucketClass: mediaAsset.bucketClass,
+          sourceKey: mediaAsset.sourceKey,
+          originalName: mediaAsset.originalName,
+          mimeType: mediaAsset.mimeType,
+          kind: mediaAsset.kind,
+          status: mediaAsset.status,
+          ownerUserId: mediaAsset.ownerUserId,
+          createdBy: mediaAsset.createdBy,
+        })
+        .from(mediaAsset)
+        .where(
+          and(
+            inArray(mediaAsset.id, boundedAssetIds),
+            eq(mediaAsset.status, 'ready'),
+            isNull(mediaAsset.deletedAt),
+            eq(mediaAsset.bucketClass, 'private-business')
+          )
+        );
+      const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+      media = await Promise.all(
+        boundedAssetIds
+          .filter((assetId) => assetsById.has(assetId))
+          .map(async (assetId) => ({
+            id: assetId,
+            ...(await signAssignmentMediaUrls({
+              asset: assetsById.get(assetId)!,
+            })),
+          }))
+      );
+    }
+
+    const attachments = await listLearnerAssignmentAttachmentsForBatch({
+      tx,
+      userId: input.userId,
+      assignmentId: input.assignmentId,
+      versionId: input.versionId,
+    });
+
+    return { media, attachments };
   });
 }

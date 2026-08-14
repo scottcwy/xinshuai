@@ -1498,6 +1498,8 @@ export const rateLimitEvent = table(
   },
   (table) => [
     index('idx_rate_limit_event_key_created').on(table.key, table.createdAt),
+    // 迁移 0020：批量清理按 created_at 分批删除，避免全表扫描（media-access-batch-and-rate-limit-v1 §2.1-5）。
+    index('idx_rate_limit_event_created').on(table.createdAt),
   ]
 );
 

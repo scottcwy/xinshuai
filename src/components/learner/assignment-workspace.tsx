@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   keepPreviousData,
   useMutation,
@@ -10,6 +10,8 @@ import { ChevronDown, Download, LoaderCircle, Send } from 'lucide-react';
 import { ApiError, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import {
   formatChinaDate,
+  type AssignmentMediaAccessBatch,
+  type AssignmentMediaAccessItem,
   type AssignmentSubmission,
   type LearnerAssignment,
   type LearnerAssignmentAttachment,
@@ -39,6 +41,97 @@ import {
   RefreshNotice,
 } from './query-state';
 import { RestrictedDoc } from './restricted-doc';
+
+/** 批量凭证缓存：min(expiresAt) - 60s 安全余量（media-access-batch spec §2.1-2）。 */
+const ASSIGNMENT_MEDIA_CACHE_MARGIN_MS = 60_000;
+const ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS = 500;
+
+function useAssignmentMediaAccess(assignmentId: string, enabled: boolean) {
+  const query = useQuery({
+    queryKey: ['assignment-media-access', assignmentId],
+    queryFn: () =>
+      apiPost<AssignmentMediaAccessBatch>(
+        `/api/me/assignments/${assignmentId}/media-access`
+      ),
+    staleTime: (q) => {
+      const data = q.state.data as AssignmentMediaAccessBatch | undefined;
+      const expires = [...(data?.media ?? []), ...(data?.attachments ?? [])]
+        .map((item) => Date.parse(item.expiresAt))
+        .filter(Number.isFinite);
+      if (expires.length === 0) return 0;
+      return Math.max(
+        0,
+        Math.min(...expires) - Date.now() - ASSIGNMENT_MEDIA_CACHE_MARGIN_MS
+      );
+    },
+    enabled,
+    // 429 不无限重试；其他瞬时错误最多重试 1 次（spec §2.1-2）。
+    retry: (failureCount, error) =>
+      failureCount < 1 &&
+      (!(error instanceof ApiError) || error.code !== 'RATE_LIMITED'),
+  });
+
+  const mediaById = useMemo(() => {
+    const map = new Map<string, AssignmentMediaAccessItem>();
+    for (const item of query.data?.media ?? []) map.set(item.id, item);
+    return map;
+  }, [query.data]);
+
+  const attachmentById = useMemo(() => {
+    const map = new Map<string, AssignmentMediaAccessItem>();
+    for (const item of query.data?.attachments ?? []) map.set(item.id, item);
+    return map;
+  }, [query.data]);
+
+  // cache-miss / 批量失败回退单媒体端点（低频，计入 attachment-access 300/h）。
+  const getMediaUrl = useCallback(
+    async (assetId: string, disposition: 'inline' | 'download' = 'inline') => {
+      const item = mediaById.get(assetId);
+      if (item) {
+        return disposition === 'download' ? item.downloadUrl : item.inlineUrl;
+      }
+      const result = await apiPost<{ url: string }>(
+        `/api/me/assignments/${assignmentId}/media/${assetId}/access`,
+        { disposition }
+      );
+      return result.url;
+    },
+    [mediaById, assignmentId]
+  );
+
+  const getAttachmentDownloadUrl = useCallback(
+    async (attachmentId: string) => {
+      const item = attachmentById.get(attachmentId);
+      if (item) return item.downloadUrl;
+      const result = await apiPost<{ downloadUrl: string }>(
+        `/api/me/assignment-version-attachments/${attachmentId}/access`
+      );
+      return result.downloadUrl;
+    },
+    [attachmentById]
+  );
+
+  const getSubmissionDownloadUrl = useCallback(
+    async (attachmentId: string, assetId: string) => {
+      const item = mediaById.get(assetId);
+      if (item) return item.downloadUrl;
+      const result = await apiPost<{ downloadUrl: string }>(
+        `/api/me/submission-attachments/${attachmentId}/download-token`
+      );
+      return result.downloadUrl;
+    },
+    [mediaById]
+  );
+
+  return {
+    query,
+    getMediaUrl,
+    getAttachmentDownloadUrl,
+    getSubmissionDownloadUrl,
+    isTruncated:
+      (query.data?.media.length ?? 0) >= ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS,
+  };
+}
 
 export function AssignmentWorkspace({
   assignmentId,
@@ -85,7 +178,7 @@ export function AssignmentWorkspace({
     (submissionsQuery.error instanceof ApiError &&
       submissionsQuery.error.code === 'COURSE_ACCESS_REQUIRED');
 
-  const mediaContext = useMemo(
+  const baseMediaContext = useMemo(
     () =>
       buildDefaultMediaContext(
         { scope: 'learner', assignmentId },
@@ -93,6 +186,16 @@ export function AssignmentWorkspace({
       ),
     [assignmentId]
   );
+  // 批量拉取 + React Query 缓存（key ['assignment-media-access', assignmentId]）；
+  // 只读预览模式不发起批量授权，沿用单端点上下文。
+  const mediaBatch = useAssignmentMediaAccess(assignmentId, !readOnly);
+  const mediaContext = useMemo(() => {
+    if (readOnly) return baseMediaContext;
+    return {
+      ...baseMediaContext,
+      getMediaUrl: mediaBatch.getMediaUrl,
+    };
+  }, [readOnly, baseMediaContext, mediaBatch.getMediaUrl]);
 
   const submitMutation = useMutation({
     mutationFn: (values: {
@@ -113,6 +216,10 @@ export function AssignmentWorkspace({
       setSubmitError('');
       queryClient.invalidateQueries({
         queryKey: ['learner-assignment-submissions', assignmentId],
+      });
+      // 本人提交新增资产进入批量缓存（spec §2.1-2）。
+      queryClient.invalidateQueries({
+        queryKey: ['assignment-media-access', assignmentId],
       });
     },
     onError: (error: Error) => {
@@ -204,10 +311,19 @@ export function AssignmentWorkspace({
         <ul className="mt-4 flex flex-wrap gap-2" aria-label="作业附件">
           {assignment.attachments.map((attachment) => (
             <li key={attachment.id}>
-              <AssignmentAttachmentAccess attachment={attachment} />
+              <AssignmentAttachmentAccess
+                assignmentId={assignmentId}
+                attachment={attachment}
+              />
             </li>
           ))}
         </ul>
+      ) : null}
+      {mediaBatch.isTruncated ? (
+        <p className="mt-2 text-xs text-[var(--learner-muted)]">
+          媒体数量较多，批量凭证仅展示前 {ASSIGNMENT_MEDIA_BATCH_MAX_ITEMS}{' '}
+          项，其余请刷新或通过提交历史查看。
+        </p>
       ) : null}
 
       {assignment &&
@@ -423,6 +539,7 @@ function SubmissionHistory({
         {items.map((submission) => (
           <SubmissionCard
             key={submission.id}
+            assignmentId={assignmentId}
             submission={submission}
             expanded={expandedId === submission.id}
             onToggle={() =>
@@ -472,12 +589,14 @@ function accessEndedQuery(
 }
 
 function SubmissionCard({
+  assignmentId,
   submission,
   expanded,
   onToggle,
   mediaContext,
   readOnly = false,
 }: {
+  assignmentId: string;
   submission: AssignmentSubmission;
   expanded: boolean;
   onToggle: () => void;
@@ -522,6 +641,7 @@ function SubmissionCard({
               {submission.attachments.map((attachment) => (
                 <AttachmentDownload
                   key={attachment.id}
+                  assignmentId={assignmentId}
                   attachment={attachment}
                 />
               ))}
@@ -582,62 +702,121 @@ function ReviewCard({
 }
 
 function AssignmentAttachmentAccess({
+  assignmentId,
   attachment,
 }: {
+  assignmentId: string;
   attachment: LearnerAssignmentAttachment;
 }) {
-  const mutation = useMutation({
-    mutationFn: () =>
-      apiPost<{ downloadUrl: string; expiresAt: string; type: string }>(
-        `/api/me/assignment-version-attachments/${attachment.id}/access`
-      ),
-    onSuccess: ({ downloadUrl }) => window.location.assign(downloadUrl),
-  });
+  const { getAttachmentDownloadUrl } = useAssignmentMediaAccess(
+    assignmentId,
+    true
+  );
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState('');
+  async function open() {
+    setDownloading(true);
+    setError('');
+    try {
+      const url = await getAttachmentDownloadUrl(attachment.id);
+      window.location.assign(url);
+    } catch (downloadError) {
+      setError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : '获取下载链接失败'
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
   return (
-    <button
-      type="button"
-      disabled={mutation.isPending}
-      onClick={() => mutation.mutate()}
-      className="inline-flex min-h-9 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2.5 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
-    >
-      {mutation.isPending ? (
-        <LoaderCircle className="size-3 animate-spin" />
-      ) : (
-        <Download className="size-3" />
-      )}
-      <span className="max-w-52 truncate">
-        {attachment.title ||
-          (attachment.type === 'image' ? '图片附件' : '视频附件')}
-      </span>
-    </button>
+    <div className="inline-flex max-w-full flex-col items-start gap-1">
+      <button
+        type="button"
+        disabled={downloading}
+        onClick={() => void open()}
+        className="inline-flex min-h-9 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2.5 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
+      >
+        {downloading ? (
+          <LoaderCircle className="size-3 animate-spin" />
+        ) : (
+          <Download className="size-3" />
+        )}
+        <span className="max-w-52 truncate">
+          {attachment.title ||
+            (attachment.type === 'image' ? '图片附件' : '视频附件')}
+        </span>
+      </button>
+      {error ? (
+        <button
+          type="button"
+          onClick={() => void open()}
+          className="text-xs text-[#f87171] hover:underline"
+        >
+          {error}（点击重试）
+        </button>
+      ) : null}
+    </div>
   );
 }
 
 function AttachmentDownload({
+  assignmentId,
   attachment,
 }: {
+  assignmentId: string;
   attachment: SubmissionAttachment;
 }) {
-  const mutation = useMutation({
-    mutationFn: () =>
-      apiPost<{ downloadUrl: string; expiresAt: string }>(
-        `/api/me/submission-attachments/${attachment.id}/download-token`
-      ),
-    onSuccess: ({ downloadUrl }) => window.location.assign(downloadUrl),
-  });
+  const { getSubmissionDownloadUrl } = useAssignmentMediaAccess(
+    assignmentId,
+    true
+  );
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState('');
+  async function open() {
+    setDownloading(true);
+    setError('');
+    try {
+      const url = await getSubmissionDownloadUrl(
+        attachment.id,
+        attachment.assetId
+      );
+      window.location.assign(url);
+    } catch (downloadError) {
+      setError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : '获取下载链接失败'
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
   return (
-    <button
-      type="button"
-      disabled={mutation.isPending}
-      onClick={() => mutation.mutate()}
-      className="inline-flex min-h-8 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
-    >
-      {mutation.isPending ? (
-        <LoaderCircle className="size-3 animate-spin" />
-      ) : (
-        <Download className="size-3" />
-      )}
-      <span className="max-w-48 truncate">{attachment.originalName}</span>
-    </button>
+    <div className="inline-flex max-w-full flex-col items-start gap-1">
+      <button
+        type="button"
+        disabled={downloading}
+        onClick={() => void open()}
+        className="inline-flex min-h-8 max-w-full items-center gap-1.5 border border-[var(--learner-border)] px-2 text-xs text-[var(--learner-body)] hover:bg-[var(--learner-surface-raised)] hover:text-[var(--learner-ink)]"
+      >
+        {downloading ? (
+          <LoaderCircle className="size-3 animate-spin" />
+        ) : (
+          <Download className="size-3" />
+        )}
+        <span className="max-w-48 truncate">{attachment.originalName}</span>
+      </button>
+      {error ? (
+        <button
+          type="button"
+          onClick={() => void open()}
+          className="text-xs text-[#f87171] hover:underline"
+        >
+          {error}（点击重试）
+        </button>
+      ) : null}
+    </div>
   );
 }
