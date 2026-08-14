@@ -51,7 +51,7 @@ export function CourseOutline({
               : []
         }
       >
-        {sortedChapters.map((chapter, chapterIndex) => {
+        {sortedChapters.map((chapter) => {
           const locked = isChapterLocked(chapter.unlockState);
           return (
             <AccordionItem
@@ -61,10 +61,7 @@ export function CourseOutline({
             >
               <AccordionTrigger className="min-h-14 px-3 text-[var(--learner-ink)] hover:bg-[var(--learner-surface-raised)] hover:no-underline">
                 <span className="min-w-0 pr-3 text-left">
-                  <span className="block text-[11px] font-semibold text-[var(--learner-muted)]">
-                    章节 {String(chapterIndex + 1).padStart(2, '0')}
-                  </span>
-                  <span className="mt-1 block text-sm leading-5 break-words">
+                  <span className="block text-sm leading-5 break-words">
                     {chapter.title}
                   </span>
                 </span>
@@ -83,7 +80,7 @@ export function CourseOutline({
                         (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
                         a.id.localeCompare(b.id)
                     )
-                    .map((lesson, lessonIndex) => {
+                    .map((lesson) => {
                       const progress = progressById.get(lesson.id);
                       const current = lesson.id === currentLessonId;
                       const content = (
@@ -104,7 +101,7 @@ export function CourseOutline({
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm leading-5 break-words">
-                              {lessonIndex + 1}. {lesson.title}
+                              {lesson.title}
                             </span>
                             <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--learner-muted)]">
                               {locked ? (
