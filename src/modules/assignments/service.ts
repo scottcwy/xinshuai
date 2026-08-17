@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm';
 
 import { db } from '@/core/db';
+import { envConfigs } from '@/config';
 import {
   assignment,
   assignmentVersion,
@@ -1087,13 +1088,22 @@ export async function updateLessonAssignments(input: {
     }
 
     const now = new Date();
+    // postgres now()/defaultNow() 存微秒精度，而 JS Date 经 toISOString() 往返只有
+    // 毫秒；比较前把库内值归一化到毫秒，否则新建小节（defaultNow）后绑定必 409。
+    // 注意：sql 模板内不能直接插值 Date（drizzle postgres-js 会原样透传导致
+    // “Received an instance of Date”），必须先 toISOString() 成字符串。
+    const updatedAtMatchesExpected =
+      envConfigs.database_provider === 'postgres' ||
+      envConfigs.database_provider === 'postgresql'
+        ? sql`date_trunc('milliseconds', ${lesson.updatedAt}) = ${expectedUpdatedAt.toISOString()}`
+        : eq(lesson.updatedAt, expectedUpdatedAt);
     const [claimed] = await tx
       .update(lesson)
       .set({ updatedAt: now })
       .where(
         and(
           eq(lesson.id, input.lessonId),
-          eq(lesson.updatedAt, expectedUpdatedAt),
+          updatedAtMatchesExpected,
           isNull(lesson.deletedAt)
         )
       )

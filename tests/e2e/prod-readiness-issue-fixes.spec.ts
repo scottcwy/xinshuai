@@ -15,7 +15,7 @@ import {
  * - P5: sitemap lists /portfolio and active case detail URLs
  * - P7: site-content publish + public read path works for schemaVersion=1
  *
- * Runs against the isolated Playwright sqlite server (e2e admin fixture).
+ * Runs against the isolated Playwright postgres server (e2e admin fixture).
  * Admin API calls use page.request so they share the signed-in cookies; write
  * calls carry the same-origin Origin header to satisfy requireSafeMutationOrigin.
  */
@@ -144,36 +144,54 @@ test.describe.serial('prod readiness issue fixes', () => {
     expect(xml).toContain(`<loc>${origin}/portfolio/${caseId}</loc>`);
 
     // ── P7: site-content publish + public read for schemaVersion=1 ──
+    // 3 个视口 project 并行共享同一 e2e postgres 库与 site-config/home-content
+    // 文档；publish 用整型 version 做乐观锁，并发后到者必然 409。这里对 409
+    // 用最新 version 有界重试，版本断言只要求严格大于读取值（并发方可能已把
+    // 版本推进超过 +1），不要求恰好 +1。
     for (const key of ['site-config', 'home-content'] as const) {
-      const adminGet = await page.request.get(`/api/admin/site-content/${key}`);
-      expect(adminGet.status()).toBe(200);
-      const document = (await adminGet.json()).data as {
-        schemaVersion: number;
-        version: number;
-      };
-      expect(document.schemaVersion).toBe(1);
+      let published: { schemaVersion: number; version: number } | undefined;
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        const adminGet = await page.request.get(
+          `/api/admin/site-content/${key}`
+        );
+        expect(adminGet.status()).toBe(200);
+        const document = (await adminGet.json()).data as {
+          schemaVersion: number;
+          version: number;
+        };
+        expect(document.schemaVersion).toBe(1);
 
-      const publish = await page.request.post(
-        `/api/admin/site-content/${key}/publish`,
-        { headers: sameOrigin, data: { version: document.version } }
-      );
-      expect(publish.status()).toBe(200);
-
-      const publicGet = await page.request.get(`/api/public/${key}`);
-      expect(publicGet.status()).toBe(200);
-      const published = (await publicGet.json()).data as {
-        schemaVersion: number;
-        version: number;
-      };
-      expect(published.schemaVersion).toBe(1);
-      expect(published.version).toBe(document.version + 1);
+        const publish = await page.request.post(
+          `/api/admin/site-content/${key}/publish`,
+          { headers: sameOrigin, data: { version: document.version } }
+        );
+        if (publish.status() === 200) {
+          const publicGet = await page.request.get(`/api/public/${key}`);
+          expect(publicGet.status()).toBe(200);
+          published = (await publicGet.json()).data as {
+            schemaVersion: number;
+            version: number;
+          };
+          expect(published.schemaVersion).toBe(1);
+          expect(published.version).toBeGreaterThan(document.version);
+          break;
+        }
+        expect(
+          publish.status(),
+          `site-content ${key} publish 返回非 200（第 ${attempt} 次尝试）`
+        ).toBe(409);
+      }
+      expect(
+        published,
+        `site-content ${key} publish 重试 5 次后仍未成功`
+      ).toBeDefined();
     }
   });
 
   test('团队列表桌面 3 列每页 3 条分页 + 详情页作品集 3 列翻页', async ({
     page,
   }, testInfo) => {
-    // 该契约针对桌面布局；移动/平板 project 并行写同一 sqlite 会造成团队数据
+    // 该契约针对桌面布局；移动/平板 project 并行写同一 e2e postgres 库会造成团队数据
     // 交叉，且列数断言不适用于窄视口，因此只在 desktop-1440 运行。
     test.skip(
       testInfo.project.name !== 'desktop-1440',
