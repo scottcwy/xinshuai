@@ -2766,9 +2766,16 @@
     to bottom,
     transparent 0%,
     black 30%,
-    black 100%
+    black 80%,
+    transparent 100%
   );
-  mask-image: linear-gradient(to bottom, transparent 0%, black 30%, black 100%);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 30%,
+    black 80%,
+    transparent 100%
+  );
   animation: mee-about-drift-x var(--cloud-drift-duration) linear infinite;
   pointer-events: none;
   transform: translateZ(0);
