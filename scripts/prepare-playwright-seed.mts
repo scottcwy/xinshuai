@@ -1,6 +1,6 @@
 /**
- * Playwright sqlite seed: creates the teacher + learner accounts used by the
- * assignment full-flow spec. The admin account and admin/teacher roles are
+ * Playwright PostgreSQL seed: creates the teacher + learner accounts used by
+ * the assignment full-flow spec. The admin account and admin/teacher roles are
  * created beforehand by `pnpm rbac:init --admin-email=... --admin-password=...`
  * (wired into the playwright.config.ts webServer command).
  *
@@ -9,16 +9,21 @@
  */
 import { hashPassword } from 'better-auth/crypto';
 import { and, eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
 import { v4 as uuidv4 } from 'uuid';
 
 import * as schema from '../src/config/db/schema';
 import { E2E_EMAILS, E2E_PASSWORD } from './playwright-fixture.mjs';
 
 async function main() {
-  const { createClient } = await import('@libsql/client');
-  const { drizzle } = await import('drizzle-orm/libsql');
-  const url = process.env.DATABASE_URL || 'file:data/playwright.db';
-  const client = createClient({ url });
+  const url = process.env.DATABASE_URL || '';
+  if (!url) {
+    throw new Error(
+      'DATABASE_URL is required for the Playwright PostgreSQL seed'
+    );
+  }
+  const client = postgres(url);
   const database = drizzle({ client });
 
   const roles = await database
@@ -81,7 +86,7 @@ async function main() {
     console.log(`  + ${label}: ${email}`);
   }
   console.log('Playwright auth seed ready.');
-  client.close();
+  await client.end();
 }
 
 main().catch((error) => {

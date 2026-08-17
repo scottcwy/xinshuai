@@ -24,6 +24,22 @@ jobs:
     timeout-minutes: 20
     env:
       CI: true
+      E2E_DATABASE_URL: postgres://staraigc@127.0.0.1:5432/staraigc_e2e
+    services:
+      postgres:
+        image: postgres:16.10-alpine@sha256:ab8380566c3ea09690a9ecaa85a59d82bfc6eb86744151a2a54335866c83a3e9
+        env:
+          POSTGRES_DB: staraigc_e2e
+          POSTGRES_USER: staraigc
+          # 测试容器专用：trust 认证，连接串不含密码（避免凭据入库）
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U staraigc -d staraigc_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Set up pnpm
@@ -59,6 +75,22 @@ jobs:
     timeout-minutes: 20
     env:
       CI: true
+      E2E_DATABASE_URL: postgres://staraigc@127.0.0.1:5432/staraigc_e2e
+    services:
+      postgres:
+        image: postgres:16.10-alpine@sha256:ab8380566c3ea09690a9ecaa85a59d82bfc6eb86744151a2a54335866c83a3e9
+        env:
+          POSTGRES_DB: staraigc_e2e
+          POSTGRES_USER: staraigc
+          # 测试容器专用：trust 认证，连接串不含密码（避免凭据入库）
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U staraigc -d staraigc_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Set up pnpm
@@ -74,7 +106,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       # Isolated spec: creates portfolio cases and publishes site-content, so it
-      # must run on its own sqlite db to avoid CLS/state pollution in public-pages.
+      # must run on its own postgres e2e db (prepared fresh by the webServer) to
+      # avoid CLS/state pollution in public-pages.
       - run: pnpm exec playwright test --grep "prod readiness issue fixes"
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
