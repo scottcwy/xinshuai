@@ -184,6 +184,13 @@ test.describe('会话作用域查询缓存稳定性', () => {
     // 计数必须从 reload 前快照中扣除，只断言新页面加载内的增量。
     const counts = trackPublicQueryResponses(page);
     await signIn(page, E2E_EMAILS.learner, E2E_PASSWORD, /\/learn/);
+    // 登录触发的 anonymous -> user 重挂载会重发一次 runtime-config，等网络
+    // 收敛后再快照，避免 in-flight 响应落入 reload 计数（CI 间歇假红）。
+    // 注：登录走 window.location.assign 硬跳转（sign-in.tsx），探针随文档
+    // 重置，无法观测旧文档内的重挂载；DECIDED 2（真实切换仍重建）由
+    // tests/admin-boundary.test.ts 的 scope/key/三元逻辑锁兜底。
+    await page.waitForLoadState('networkidle');
+
     const beforeReload = new Map(counts);
 
     // 重新整页加载，验证 SSR 阶段解析出 user scope 后首屏即稳定。
@@ -203,6 +210,54 @@ test.describe('会话作用域查询缓存稳定性', () => {
     assertAnimationsOncePerElement(probe.anims);
 
     // reload 会重建查询缓存，整页重新请求是预期行为；出现第二次才是第二轮。
+    for (const [path, count] of counts) {
+      const delta = count - (beforeReload.get(path) ?? 0);
+      expect(
+        delta,
+        `public 查询 ${path} 在 reload 后不得出现第二波请求`
+      ).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('登出后整页加载稳定：无整树重挂载、动效一次、查询一轮', async ({
+    page,
+  }) => {
+    installProbe(page);
+    const counts = trackPublicQueryResponses(page);
+    await signIn(page, E2E_EMAILS.learner, E2E_PASSWORD, /\/learn/);
+
+    // 登出走真实 UI 路径（与 auth-flow 一致）：user -> anonymous 翻转。
+    const isMobile = (page.viewportSize()?.width ?? 1440) < 768;
+    if (isMobile) {
+      const openNav = page.getByRole('button', { name: '打开导航' });
+      await expect(openNav).toBeVisible();
+      await openNav.click();
+      await page.getByRole('button', { name: '退出登录' }).click();
+    } else {
+      const logoutButton = page.locator(
+        'nav[aria-label="学员导航"] button[aria-label="退出登录"]'
+      );
+      await expect(logoutButton).toBeVisible();
+      await logoutButton.click();
+    }
+    await expect(page).toHaveURL(/\/academy/);
+    await page.waitForLoadState('networkidle');
+
+    const beforeReload = new Map(counts);
+    await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().includes('/api/auth/get-session')
+      ),
+      page.reload(),
+    ]);
+    await page.waitForTimeout(2000);
+
+    const probe = await readProbe(page);
+    expect(
+      probe.bodyReplacements,
+      'body 首节点不得被替换（无整树重挂载）'
+    ).toBe(0);
+    assertAnimationsOncePerElement(probe.anims);
     for (const [path, count] of counts) {
       const delta = count - (beforeReload.get(path) ?? 0);
       expect(

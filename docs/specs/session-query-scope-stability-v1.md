@@ -53,7 +53,9 @@
 - REQUIRED：SSR 首屏与客户端 hydration 一致，不引入 hydration mismatch。
 - 实现方向（已定案）：root loader 在 SSR 阶段通过服务端 session 校验解析初始用户身份（`getInitialSessionUserId` server fn → `getSessionUserId(request)`），RootComponent 在 `useSession` pending 期间使用该初始身份计算 scope，首屏即持有最终身份。
 - `authQueryScope` 契约调整：移除 `sessionPending` 参数，scope 纯由身份派生（`'anonymous' | 'user:<id>'`）。`tests/admin-boundary.test.ts` 与本文档已同 commit 同步。真实用户切换仍走 scope 变化 → `key={queryScope}` 重建 + 整树重挂载。
-- 退化路径（接受项）：服务端 session 解析失败时 `initialSessionUserId` 为 `null`，已登录用户首屏回退 `'anonymous'`，随后仍可能翻转一次——行为与修复前一致，仅在该异常路径出现。
+- 退化路径（接受项）：
+  - 服务端 session 解析异常（`getAuthConfigs()` / `api.getSession()` 抛错）时 handler 捕获并返回 `null`，已登录用户首屏回退 `'anonymous'`，随后仍可能翻转一次——行为与修复前一致，仅在该异常路径出现；
+  - 客户端 `get-session` 瞬时失败（better-auth 首请求失败即 `isPending:false`、`data:null`、无自动重试）同样会使 scope 从 SSR 身份翻到 `'anonymous'` 并重挂载一次，与修复前一致（非回归）；不做「失败时继续信任初始身份」的兜底，避免登出后身份失真。
 
 ## 5. 验收（可验证条目）
 

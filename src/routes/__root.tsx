@@ -64,8 +64,15 @@ const getInitialSessionUserId = createServerFn()
     }),
   ])
   .handler(async ({ context }) => {
-    const { getSessionUserId } = await import('@/core/auth/session');
-    return getSessionUserId(context.request);
+    try {
+      const { getSessionUserId } = await import('@/core/auth/session');
+      return await getSessionUserId(context.request);
+    } catch (error) {
+      // 服务端 session 解析失败（如 DB 故障）时回退匿名身份而非整页 500；
+      // 已登录用户随后由 useSession 解析时仍会翻转一次（与修复前一致）。
+      console.error('[query-scope] 初始身份解析失败，回退 anonymous', error);
+      return null;
+    }
   });
 
 export const Route = createRootRoute({
