@@ -12,7 +12,6 @@ import { Pagination } from '@/components/staraigc/pagination';
 import { StarPublicShell } from './public-shell';
 
 const TEAM_PAGE_SIZE = 3;
-const MEMBER_CASE_PAGE_SIZE = 3;
 
 export function TeamPageBlock() {
   const team = usePublicTeam();
@@ -127,15 +126,6 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
     ['专业', member.education],
     ['荣誉', member.honors],
   ].filter((item): item is string[] => Boolean(item[1]));
-  const [casePage, setCasePage] = useState(1);
-  const casePageCount = Math.ceil(
-    member.portfolioCases.length / MEMBER_CASE_PAGE_SIZE
-  );
-  const currentCasePage = Math.min(casePage, casePageCount);
-  const visibleCases = member.portfolioCases.slice(
-    (currentCasePage - 1) * MEMBER_CASE_PAGE_SIZE,
-    currentCasePage * MEMBER_CASE_PAGE_SIZE
-  );
   return (
     <StarPublicShell
       eyebrow="团队详情"
@@ -183,7 +173,7 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
         <section className="staraigc-subsection">
           <h2>作品集</h2>
           <div className="staraigc-work-grid">
-            {visibleCases.map((work) => (
+            {member.portfolioCases.map((work) => (
               <article key={work.id}>
                 <MediaFrame
                   media={{
@@ -200,12 +190,6 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
               </article>
             ))}
           </div>
-          <Pagination
-            page={currentCasePage}
-            pageCount={casePageCount}
-            ariaLabel="作品集翻页"
-            onPageChange={setCasePage}
-          />
         </section>
       ) : null}
     </StarPublicShell>
