@@ -2738,15 +2738,15 @@
   background-image:
     linear-gradient(rgba(9, 6, 14, 0.45) 0%, rgba(9, 6, 14, 0.68) 100%),
     url('/meeai-index2/hero-stars.jpg');
-  background-position: center;
-  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-repeat: repeat-x;
   background-size: cover;
   -webkit-mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
   mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
-  animation: mee-about-stars-drift 80s ease-in-out infinite alternate;
+  animation: mee-about-stars-flow var(--cloud-drift-duration) linear infinite;
   pointer-events: none;
   transform: translateZ(0);
-  will-change: transform;
+  will-change: background-position;
 }
 
 .mee-about-ocean-drift {
@@ -3351,12 +3351,9 @@
     background-position: -2000px 0;
   }
 }
-@keyframes mee-about-stars-drift {
-  from {
-    transform: scale(1.08) translateX(0);
-  }
+@keyframes mee-about-stars-flow {
   to {
-    transform: scale(1.14) translateX(-3%);
+    background-position: -100vw 0;
   }
 }
 @keyframes mee-about-drift-x {
