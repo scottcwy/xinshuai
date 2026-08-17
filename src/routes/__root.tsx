@@ -9,7 +9,7 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from '@tanstack/react-router';
-import { createServerFn } from '@tanstack/react-start';
+import { createMiddleware, createServerFn } from '@tanstack/react-start';
 import { ThemeProvider } from 'next-themes';
 
 import { useSession } from '@/core/auth/client';
@@ -53,8 +53,36 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
   };
 });
 
+// Resolve the initial session identity server-side so the root query scope is
+// final from the very first render. Without this, useSession flips
+// pending -> resolved after get-session returns, which changes the scope key
+// and remounts the whole tree (animations replay, queries re-run).
+const getInitialSessionUserId = createServerFn()
+  .middleware([
+    createMiddleware({ type: 'request' }).server(async ({ request, next }) => {
+      return next({ context: { request } });
+    }),
+  ])
+  .handler(async ({ context }) => {
+    try {
+      const { getSessionUserId } = await import('@/core/auth/session');
+      return await getSessionUserId(context.request);
+    } catch (error) {
+      // 服务端 session 解析失败（如 DB 故障）时回退匿名身份而非整页 500；
+      // 已登录用户随后由 useSession 解析时仍会翻转一次（与修复前一致）。
+      console.error('[query-scope] 初始身份解析失败，回退 anonymous', error);
+      return null;
+    }
+  });
+
 export const Route = createRootRoute({
-  loader: () => getAnalyticsConfigs(),
+  loader: async () => {
+    const [analytics, initialSessionUserId] = await Promise.all([
+      getAnalyticsConfigs(),
+      getInitialSessionUserId(),
+    ]);
+    return { analytics, initialSessionUserId };
+  },
   head: () => {
     // head() runs on the SSR server AND again on the client during hydration.
     // On the client, app_url falls back to the localhost dev default when
@@ -106,9 +134,16 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-  const analytics = Route.useLoaderData();
+  const { analytics, initialSessionUserId } = Route.useLoaderData();
   const { data: session, isPending: sessionPending } = useSession();
-  const queryScope = authQueryScope(session?.user?.id, sessionPending);
+  // While useSession is still pending, trust the SSR-resolved identity so the
+  // scope (and the QueryClient key) is final on the first render. Once the
+  // session resolves, a genuine identity change still swaps the scope and
+  // rebuilds the client as before.
+  const userId = sessionPending
+    ? initialSessionUserId
+    : (session?.user?.id ?? null);
+  const queryScope = authQueryScope(userId);
 
   return (
     <QueryClientProvider client={getQueryClient(queryScope)} key={queryScope}>

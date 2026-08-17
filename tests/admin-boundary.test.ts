@@ -4,16 +4,13 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 
-test('query cache scope changes whenever the authenticated user changes', async () => {
+test('query cache scope is derived from the authenticated user identity', async () => {
   const { authQueryScope } = await import('../src/lib/query-client');
 
-  assert.equal(authQueryScope(undefined, true), 'session-pending');
-  assert.equal(authQueryScope(null, false), 'anonymous');
-  assert.equal(authQueryScope('admin-1', false), 'user:admin-1');
-  assert.notEqual(
-    authQueryScope('admin-1', false),
-    authQueryScope('student-1', false)
-  );
+  assert.equal(authQueryScope(undefined), 'anonymous');
+  assert.equal(authQueryScope(null), 'anonymous');
+  assert.equal(authQueryScope('admin-1'), 'user:admin-1');
+  assert.notEqual(authQueryScope('admin-1'), authQueryScope('student-1'));
 });
 
 test('root query provider is keyed by the authenticated user scope', async () => {
@@ -23,6 +20,13 @@ test('root query provider is keyed by the authenticated user scope', async () =>
   );
 
   assert.match(rootRoute, /useSession/);
+  assert.match(rootRoute, /initialSessionUserId/);
+  // 核心三元逻辑锁：pending 期间用 SSR 初始身份，resolved 后用会话身份，
+  // 防止未来误改成 initialSessionUserId ?? session.user.id 破坏切换隔离。
+  assert.match(
+    rootRoute,
+    /sessionPending\s*\?\s*initialSessionUserId\s*:\s*\(?session\?\.user\?\.id/
+  );
   assert.match(rootRoute, /authQueryScope\(/);
   assert.match(rootRoute, /getQueryClient\(queryScope\)/);
   assert.match(rootRoute, /key=\{queryScope\}/);

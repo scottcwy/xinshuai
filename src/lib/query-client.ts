@@ -12,11 +12,10 @@ export function makeQueryClient() {
   });
 }
 
-export function authQueryScope(
-  userId: string | null | undefined,
-  sessionPending: boolean
-) {
-  if (sessionPending) return 'session-pending';
+// Scope is derived purely from the current known identity. The root route
+// supplies the SSR-resolved initial identity while useSession is pending, so a
+// page load never renders under a temporary pending scope.
+export function authQueryScope(userId: string | null | undefined) {
   return userId ? `user:${userId}` : 'anonymous';
 }
 
