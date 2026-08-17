@@ -651,7 +651,7 @@ manifest 路径是 playback token 出现在 URL 中的唯一协议例外。Web �
 
 人工资格请求体为 `{ userId, days, reason }`。`days` 为正整数，`reason` 为必填且最多 2000 个字符；每次人工赠送生成独立 `sourceType=manual` 记录。新记录的 `startsAt` 为 `max(now, 当前用户该课程未撤销资格的最晚 expiresAt)`，`expiresAt` 为起点顺延 `days` 天。
 
-资格响应包含 `id, courseId, userId, sourceType, sourceId, startsAt, expiresAt, grantedBy, reason, revokedAt, revokedBy, revokeReason, createdAt`。资格列表使用通用 `{ items, total, page, pageSize }` 分页，按 `createdAt DESC, id DESC` 稳定排序，后台读取包含已撤销历史。学员接口始终强制当前 Session `userId` 条件；传入 `courseId` 时再追加课程条件，不传时保持本人全部资格历史行为。`courseId` 只接受 `1..128` 位 ASCII 字母、数字、`_` 和 `-`；重复 query 参数或非法字符返回 `400 COURSE_ACCESS_GRANT_INVALID`。
+资格响应包含 `id, courseId, userId, sourceType, sourceId, startsAt, expiresAt, grantedBy, reason, revokedAt, revokedBy, revokeReason, createdAt`；管理端列表额外返回被赠送用户的 `userName, userEmail`（按 `user_id` join `user` 表，学员端接口不返回）。资格列表使用通用 `{ items, total, page, pageSize }` 分页，按 `createdAt DESC, id DESC` 稳定排序，后台读取包含已撤销历史。学员接口始终强制当前 Session `userId` 条件；传入 `courseId` 时再追加课程条件，不传时保持本人全部资格历史行为。`courseId` 只接受 `1..128` 位 ASCII 字母、数字、`_` 和 `-`；重复 query 参数或非法字符返回 `400 COURSE_ACCESS_GRANT_INVALID`。
 
 撤销请求体为 `{ reason, currentPassword }`。撤销只写入 `revokedAt, revokedBy, revokeReason`，不删除进度、提交或其他资格，并在同一事务内写审计。重复撤销返回 `409 ACCESS_GRANT_STATE_CONFLICT`；无效参数返回 `400 COURSE_ACCESS_GRANT_INVALID`。
 
