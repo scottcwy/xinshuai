@@ -259,6 +259,14 @@ test('admin 建课→建作业→发布→列表/编辑', async ({ page }) => {
   await grantDialog.locator('#reason').fill('E2E 全链路测试');
   await grantDialog.getByRole('button', { name: '创建资格' }).click();
   await expect(page.getByText('课程访问资格已创建').first()).toBeVisible();
+
+  // 赠送流水表格展示被赠送用户名与邮箱（接收人身份回归覆盖）
+  await expect(page.getByText('E2E Learner').first()).toBeVisible();
+  await expect(page.getByText(E2E_EMAILS.learner).first()).toBeVisible();
+  // 撤销入口存在；弹窗需要当前密码，这里只验证入口不提交撤销
+  await expect(
+    page.getByRole('button', { name: '撤销当前课程访问资格' }).first()
+  ).toBeVisible();
 });
 
 test('learner 访问课程→打开作业→提交内容', async ({ page }) => {
@@ -271,6 +279,22 @@ test('learner 访问课程→打开作业→提交内容', async ({ page }) => {
   const courseUrl = new URL(page.url());
   courseVersionId = courseUrl.searchParams.get('courseVersionId') || '';
   expect(courseVersionId).toBeTruthy();
+
+  // 课程目录不渲染排序序号（fix(learner): 课程目录不显示排序序号）：
+  // 课时标题原样展示，无 "1. " 前缀；章节无 "章节 01" 编号。
+  const outlineNav = page.getByRole('navigation', { name: '课程目录' });
+  await expect(outlineNav).toBeVisible();
+  await expect(
+    outlineNav.getByText(LESSON_TITLE, { exact: true }).first()
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      new RegExp(
+        `^\\d+\\. ${LESSON_TITLE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`
+      )
+    )
+  ).toHaveCount(0);
+  await expect(page.getByText(/^章节 \d{2}$/)).toHaveCount(0);
 
   const courseAssignmentLink = page
     .getByRole('link', { name: new RegExp(ASSIGNMENT_NAME) })

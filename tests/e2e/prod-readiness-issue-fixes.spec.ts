@@ -169,4 +169,112 @@ test.describe.serial('prod readiness issue fixes', () => {
       expect(published.version).toBe(document.version + 1);
     }
   });
+
+  test('团队列表桌面 3 列每页 3 条分页 + 详情页作品集 3 列翻页', async ({
+    page,
+  }, testInfo) => {
+    // 该契约针对桌面布局；移动/平板 project 并行写同一 sqlite 会造成团队数据
+    // 交叉，且列数断言不适用于窄视口，因此只在 desktop-1440 运行。
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      '团队桌面布局与分页只在桌面视口断言'
+    );
+    await signIn(page, E2E_EMAILS.admin, E2E_PASSWORD, /\/admin(?:$|\/)/);
+
+    const origin = 'http://127.0.0.1:4173';
+    const sameOrigin = { Origin: origin };
+    const suffix = uniqueSuffix();
+
+    // 建 1 个公开作品集案例 + 4 名团队成员（第 1 名关联该案例）：
+    // 列表 4 条 → 分两页，验证每页 3 条与翻页；详情页作品集桌面 3 列、每页 3 条、带翻页。
+    const caseTitle = `E2E 团队案例 ${suffix}`;
+    const caseResponse = await page.request.post('/api/admin/portfolio/', {
+      headers: sameOrigin,
+      data: {
+        category: '商业影像',
+        classification: 'E2E 分类',
+        title: caseTitle,
+        client: '',
+        completedMonth: '2026-08',
+        lead: '',
+        coverImageAssetId: null,
+        videoAssetId: null,
+        overview: 'E2E 团队案例概述文本，用于详情页作品集展示。',
+        sections: [],
+        sortOrder: 0,
+        isActive: true,
+      },
+    });
+    expect(caseResponse.status()).toBe(201);
+    const caseId = ((await caseResponse.json()).data as { id: string }).id;
+
+    const memberSeed = Array.from({ length: 4 }, (_, index) => {
+      const sort = index + 1;
+      return {
+        name: `E2E 成员 ${suffix} ${sort}`,
+        role: `E2E 职位 ${sort}`,
+        location: '上海',
+        experience: '5 年',
+        education: '本科',
+        honors: '',
+        bio: `E2E 团队成员简介 ${sort}`,
+        experienceItems: [],
+        portraitImageAssetId: null,
+        portfolioCaseIds: sort === 1 ? [caseId] : [],
+        sortOrder: sort,
+        isActive: true,
+      };
+    });
+    const memberIds: string[] = [];
+    for (const member of memberSeed) {
+      const createResponse = await page.request.post('/api/admin/team/', {
+        headers: sameOrigin,
+        data: member,
+      });
+      expect(
+        createResponse.status(),
+        `create team member ${member.name}: ${await createResponse.text()}`
+      ).toBe(201);
+      memberIds.push(((await createResponse.json()).data as { id: string }).id);
+    }
+    const detailMemberId = memberIds[0]!;
+    const fourthMemberName = memberSeed[3]!.name;
+
+    // ── 团队列表：桌面 3 列 + 每页 3 条分页 ──
+    await page.goto('/team');
+    const teamGrid = page.locator('.staraigc-team-grid');
+    await expect(teamGrid).toBeVisible();
+    const teamColumns = await teamGrid.evaluate((element) => {
+      const computed = getComputedStyle(element);
+      return computed.gridTemplateColumns.split(' ').filter(Boolean).length;
+    });
+    expect(teamColumns).toBe(3);
+    expect(await teamGrid.locator('.staraigc-person').count()).toBe(3);
+    await expect(page.getByText(memberSeed[0]!.name).first()).toBeVisible();
+    await expect(page.getByText(memberSeed[1]!.name).first()).toBeVisible();
+    await expect(page.getByText(memberSeed[2]!.name).first()).toBeVisible();
+    await expect(page.getByText(fourthMemberName)).toHaveCount(0);
+
+    const teamPagination = page.getByRole('navigation', {
+      name: '团队成员翻页',
+    });
+    await expect(teamPagination).toBeVisible();
+    await teamPagination.getByRole('button', { name: '第 2 页' }).click();
+    await expect(page.getByText(fourthMemberName).first()).toBeVisible();
+
+    // ── 团队详情：作品集桌面 3 列、每页 3 条、带翻页 ──
+    await page.goto(`/team/${detailMemberId}`);
+    const workGrid = page.locator('.staraigc-work-grid');
+    await expect(workGrid).toBeVisible();
+    const workColumns = await workGrid.evaluate((element) => {
+      const computed = getComputedStyle(element);
+      return computed.gridTemplateColumns.split(' ').filter(Boolean).length;
+    });
+    expect(workColumns).toBe(3);
+    await expect(page.getByText(caseTitle).first()).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: '作品集翻页' })
+    ).toBeVisible();
+    expect(await workGrid.locator('article').count()).toBe(1);
+  });
 });
