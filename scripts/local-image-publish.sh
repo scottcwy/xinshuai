@@ -27,8 +27,15 @@ PNPM_VERSION="10.30.0"
 PNPM_REGISTRY="https://registry.npmjs.org"
 VITE_APP_URL="https://sseeaai.com"
 TARGETS=(runner worker tools)
+# GHCR package suffix per Dockerfile target (matches .github/workflows/backend-quality.yml image-publish matrix).
+image_suffix() {
+  case "$1" in
+    runner) echo app ;;
+    *) echo "$1" ;;
+  esac
+}
 
-echo "==> 发布目标: $REGISTRY/$REPO-{runner,worker,tools}:sha-$FULL_SHA + main"
+echo "==> 发布目标: $REGISTRY/$REPO-{app,worker,tools}:sha-$FULL_SHA + main"
 echo "==> BUILD_REVISION=$REV (main=$FULL_SHA)"
 
 # 1) 可选：amd64 逻辑验证（tools 镜像内跑 build + test，缺的目录只读挂载）
@@ -75,10 +82,11 @@ done
 
 # 4) tag + push（CI metadata: sha-<full> + main）
 for target in "${TARGETS[@]}"; do
-  docker tag "staraigc-$target:amd64-$REV" "$REGISTRY/$REPO-$target:sha-$FULL_SHA"
-  docker tag "staraigc-$target:amd64-$REV" "$REGISTRY/$REPO-$target:main"
-  echo "==> push $REGISTRY/$REPO-$target (sha-$FULL_SHA + main)"
-  docker push "$REGISTRY/$REPO-$target" --all-tags
+  suffix="$(image_suffix "$target")"
+  docker tag "staraigc-$target:amd64-$REV" "$REGISTRY/$REPO-$suffix:sha-$FULL_SHA"
+  docker tag "staraigc-$target:amd64-$REV" "$REGISTRY/$REPO-$suffix:main"
+  echo "==> push $REGISTRY/$REPO-$suffix (sha-$FULL_SHA + main)"
+  docker push "$REGISTRY/$REPO-$suffix" --all-tags
 done
 
-echo "==> 完成: $REGISTRY/$REPO-{runner,worker,tools}:sha-$FULL_SHA + main"
+echo "==> 完成: $REGISTRY/$REPO-{app,worker,tools}:sha-$FULL_SHA + main"
