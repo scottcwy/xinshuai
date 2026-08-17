@@ -12,6 +12,7 @@ import { Pagination } from '@/components/staraigc/pagination';
 import { StarPublicShell } from './public-shell';
 
 const TEAM_PAGE_SIZE = 3;
+const WORK_PAGE_SIZE = 3;
 
 export function TeamPageBlock() {
   const team = usePublicTeam();
@@ -104,7 +105,7 @@ export function PublicTeamDetailPage({ memberId }: { memberId: string }) {
   if (team.isError || !member) {
     return <TeamDetailState title="团队成员不存在或暂时无法加载" />;
   }
-  return <TeamDetailBlock member={member} />;
+  return <TeamDetailBlock key={member.id} member={member} />;
 }
 
 function TeamDetailState({ title }: { title: string }) {
@@ -119,6 +120,7 @@ function TeamDetailState({ title }: { title: string }) {
 }
 
 function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
+  const [workPage, setWorkPage] = useState(1);
   const details = [
     ['所在地', member.location],
     ['职位', member.role],
@@ -170,28 +172,60 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
         ))}
       </section>
       {member.portfolioCases.length ? (
-        <section className="staraigc-subsection">
-          <h2>作品集</h2>
-          <div className="staraigc-work-grid">
-            {member.portfolioCases.map((work) => (
-              <article key={work.id}>
-                <MediaFrame
-                  media={{
-                    src: work.coverImage?.url,
-                    alt: work.title,
-                    kind: work.coverImage ? 'image' : 'placeholder',
-                    width: 16,
-                    height: 10,
-                  }}
-                />
-                <h3>
-                  <Link href={`/portfolio/${work.id}`}>{work.title}</Link>
-                </h3>
-              </article>
-            ))}
-          </div>
-        </section>
+        <MemberWorkGrid
+          member={member}
+          page={workPage}
+          onPageChange={setWorkPage}
+        />
       ) : null}
     </StarPublicShell>
+  );
+}
+
+function MemberWorkGrid({
+  member,
+  page,
+  onPageChange,
+}: {
+  member: PublicTeamMember;
+  page: number;
+  onPageChange: (page: number) => void;
+}) {
+  const works = member.portfolioCases;
+  const pageCount = Math.ceil(works.length / WORK_PAGE_SIZE);
+  const currentPage = Math.min(page, pageCount);
+  const visibleWorks = works.slice(
+    (currentPage - 1) * WORK_PAGE_SIZE,
+    currentPage * WORK_PAGE_SIZE
+  );
+
+  return (
+    <section className="staraigc-subsection">
+      <h2>作品集</h2>
+      <div className="staraigc-work-grid">
+        {visibleWorks.map((work) => (
+          <article key={work.id}>
+            <MediaFrame
+              media={{
+                src: work.coverImage?.url,
+                alt: work.title,
+                kind: work.coverImage ? 'image' : 'placeholder',
+                width: 16,
+                height: 10,
+              }}
+            />
+            <h3>
+              <Link href={`/portfolio/${work.id}`}>{work.title}</Link>
+            </h3>
+          </article>
+        ))}
+      </div>
+      <Pagination
+        page={currentPage}
+        pageCount={pageCount}
+        ariaLabel="作品集翻页"
+        onPageChange={onPageChange}
+      />
+    </section>
   );
 }
