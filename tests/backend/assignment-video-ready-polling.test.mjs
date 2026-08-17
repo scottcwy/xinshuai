@@ -135,10 +135,11 @@ test('status routes exist for learner and admin scopes with GET', async () => {
 });
 
 test('editor waits for ready after confirm; read-only preview opens inline with separate download (R4)', async () => {
-  const [upload, editor, readonly] = await Promise.all([
+  const [upload, editor, readonly, previewDialog] = await Promise.all([
     read('src/components/editor/media-upload.ts'),
     read('src/components/editor/assignment-editor.tsx'),
     read('src/components/editor/readonly-doc.tsx'),
+    read('src/components/media/media-preview-dialog.tsx'),
   ]);
   assert.match(upload, /waitForAssignmentVideoReady/);
   assert.match(
@@ -149,11 +150,23 @@ test('editor waits for ready after confirm; read-only preview opens inline with 
   // 编辑器节点视图保留独立下载入口
   assert.match(editor, /getMediaUrl\(assetId, 'download'\)/);
   assert.match(editor, /aria-label="下载视频"/);
-  // 只读正文：点击首帧打开 inline 播放 URL（新标签），下载按钮独立
-  assert.match(readonly, /href=\{state\.url\}/);
-  assert.match(readonly, /target="_blank"/);
-  assert.match(readonly, /aria-label="预览视频"/);
-  assert.doesNotMatch(readonly, /event\.preventDefault\(\);\s*download\(\)/);
+  // 只读正文（B3 契约 docs/specs/assignment-attachment-preview-v1.md）：
+  // 点击首帧/图片打开统一 MediaPreviewDialog 应用内预览（inlineUrl），不再新标签页；
+  // 下载仍为独立入口（getMediaUrl download + window.open）。
+  assert.match(readonly, /MediaPreviewDialog/);
+  assert.match(readonly, /onOpenPreview\?\.\(\{/);
+  assert.match(readonly, /inlineUrl: state\.url/);
+  assert.match(readonly, /aria-label=\{`播放\$\{caption \|\| '视频'\}`\}/);
+  assert.match(readonly, /getMediaUrl\(assetId, 'download'\)/);
+  assert.match(readonly, /window\.open\(url, '_blank', 'noopener'\)/);
+  assert.doesNotMatch(readonly, /href=\{state\.url\}/);
+  assert.doesNotMatch(readonly, /event\.preventDefault\(\)\;\s*download\(\)/);
+  // 弹窗内保留独立下载（downloadUrl 直开；懒取场景由宿主 onDownload 兜底）
+  assert.match(
+    previewDialog,
+    /window\.open\(item\.downloadUrl, '_blank', 'noopener'\)/
+  );
+  assert.match(previewDialog, /onDownload\?\.\(item\)/);
 });
 
 test('waitForAssignmentVideoReady stops immediately on MEDIA_JOB_CANCELLED', async () => {
