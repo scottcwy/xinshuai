@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 
 import { Link } from '@/core/i18n/navigation';
@@ -6,11 +7,16 @@ import {
   type PublicTeamMember,
 } from '@/lib/staraigc-public-content';
 import { MediaFrame } from '@/components/staraigc/media-frame';
+import { Pagination } from '@/components/staraigc/pagination';
 
 import { StarPublicShell } from './public-shell';
 
+const TEAM_PAGE_SIZE = 3;
+const MEMBER_CASE_PAGE_SIZE = 3;
+
 export function TeamPageBlock() {
   const team = usePublicTeam();
+  const [page, setPage] = useState(1);
 
   return (
     <StarPublicShell
@@ -31,30 +37,63 @@ export function TeamPageBlock() {
           <h2>团队信息正在整理中</h2>
         </div>
       ) : (
-        <div className="staraigc-team-grid">
-          {team.data.map((member, index) => (
-            <Link
-              key={member.id}
-              href={`/team/${member.id}`}
-              className={`staraigc-person ${index % 3 === 1 ? 'is-offset' : ''}`}
-            >
-              <MediaFrame
-                media={{
-                  src: member.portraitImage?.url,
-                  alt: `${member.name}，团队成员`,
-                  kind: member.portraitImage ? 'image' : 'placeholder',
-                  width: 900,
-                  height: 1120,
-                }}
-              />
-              <span>{member.role}</span>
-              <h2>{member.name}</h2>
-              <ArrowUpRight />
-            </Link>
-          ))}
-        </div>
+        <TeamMemberGrid
+          members={team.data}
+          page={page}
+          onPageChange={setPage}
+        />
       )}
     </StarPublicShell>
+  );
+}
+
+function TeamMemberGrid({
+  members,
+  page,
+  onPageChange,
+}: {
+  members: readonly PublicTeamMember[];
+  page: number;
+  onPageChange: (page: number) => void;
+}) {
+  const pageCount = Math.ceil(members.length / TEAM_PAGE_SIZE);
+  const currentPage = Math.min(page, pageCount);
+  const visibleMembers = members.slice(
+    (currentPage - 1) * TEAM_PAGE_SIZE,
+    currentPage * TEAM_PAGE_SIZE
+  );
+
+  return (
+    <>
+      <div className="staraigc-team-grid">
+        {visibleMembers.map((member) => (
+          <Link
+            key={member.id}
+            href={`/team/${member.id}`}
+            className="staraigc-person"
+          >
+            <MediaFrame
+              media={{
+                src: member.portraitImage?.url,
+                alt: `${member.name}，团队成员`,
+                kind: member.portraitImage ? 'image' : 'placeholder',
+                width: 900,
+                height: 1120,
+              }}
+            />
+            <span>{member.role}</span>
+            <h2>{member.name}</h2>
+            <ArrowUpRight />
+          </Link>
+        ))}
+      </div>
+      <Pagination
+        page={currentPage}
+        pageCount={pageCount}
+        ariaLabel="团队成员翻页"
+        onPageChange={onPageChange}
+      />
+    </>
   );
 }
 
@@ -88,6 +127,15 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
     ['专业', member.education],
     ['荣誉', member.honors],
   ].filter((item): item is string[] => Boolean(item[1]));
+  const [casePage, setCasePage] = useState(1);
+  const casePageCount = Math.ceil(
+    member.portfolioCases.length / MEMBER_CASE_PAGE_SIZE
+  );
+  const currentCasePage = Math.min(casePage, casePageCount);
+  const visibleCases = member.portfolioCases.slice(
+    (currentCasePage - 1) * MEMBER_CASE_PAGE_SIZE,
+    currentCasePage * MEMBER_CASE_PAGE_SIZE
+  );
   return (
     <StarPublicShell
       eyebrow="团队详情"
@@ -135,7 +183,7 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
         <section className="staraigc-subsection">
           <h2>作品集</h2>
           <div className="staraigc-work-grid">
-            {member.portfolioCases.map((work) => (
+            {visibleCases.map((work) => (
               <article key={work.id}>
                 <MediaFrame
                   media={{
@@ -152,6 +200,12 @@ function TeamDetailBlock({ member }: { member: PublicTeamMember }) {
               </article>
             ))}
           </div>
+          <Pagination
+            page={currentCasePage}
+            pageCount={casePageCount}
+            ariaLabel="作品集翻页"
+            onPageChange={setCasePage}
+          />
         </section>
       ) : null}
     </StarPublicShell>
