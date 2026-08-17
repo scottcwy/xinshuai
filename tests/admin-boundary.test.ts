@@ -4,16 +4,13 @@ import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
 
-test('query cache scope changes whenever the authenticated user changes', async () => {
+test('query cache scope is derived from the authenticated user identity', async () => {
   const { authQueryScope } = await import('../src/lib/query-client');
 
-  assert.equal(authQueryScope(undefined, true), 'session-pending');
-  assert.equal(authQueryScope(null, false), 'anonymous');
-  assert.equal(authQueryScope('admin-1', false), 'user:admin-1');
-  assert.notEqual(
-    authQueryScope('admin-1', false),
-    authQueryScope('student-1', false)
-  );
+  assert.equal(authQueryScope(undefined), 'anonymous');
+  assert.equal(authQueryScope(null), 'anonymous');
+  assert.equal(authQueryScope('admin-1'), 'user:admin-1');
+  assert.notEqual(authQueryScope('admin-1'), authQueryScope('student-1'));
 });
 
 test('root query provider is keyed by the authenticated user scope', async () => {
@@ -23,6 +20,7 @@ test('root query provider is keyed by the authenticated user scope', async () =>
   );
 
   assert.match(rootRoute, /useSession/);
+  assert.match(rootRoute, /initialSessionUserId/);
   assert.match(rootRoute, /authQueryScope\(/);
   assert.match(rootRoute, /getQueryClient\(queryScope\)/);
   assert.match(rootRoute, /key=\{queryScope\}/);

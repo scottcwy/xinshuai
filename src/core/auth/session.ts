@@ -27,6 +27,17 @@ function authError(code: string, message: string): AuthError {
   return error;
 }
 
+/** Resolve only the authenticated user id from a request (no extra DB checks). */
+export async function getSessionUserId(
+  request: Request
+): Promise<string | null> {
+  const configs = await getAuthConfigs();
+  const session = await getAuth(configs).api.getSession({
+    headers: request.headers,
+  });
+  return session?.user?.id ?? null;
+}
+
 export async function requireActiveSessionUser(request: Request) {
   const configs = await getAuthConfigs();
   const requireEmailVerification = isEmailVerificationEnabled(configs);
