@@ -37,9 +37,19 @@ test('course access page renders the historical fields and server pagination', a
   ]) {
     assert.match(source, new RegExp(field));
   }
-  assert.match(source, /PageResult<CourseAccessGrant>/);
+  assert.match(source, /PageResult<CourseAccessGrantWithUser>/);
   assert.match(source, /pageSize: String\(PAGE_SIZE\)/);
   assert.match(source, /tableLabel="课程访问资格流水"/);
+});
+
+test('course access page renders the gifted recipient user identity', async () => {
+  const source = await read();
+
+  assert.match(source, /被赠送用户/);
+  assert.match(source, /userName/);
+  assert.match(source, /userEmail/);
+  assert.match(source, /revokingGrant\.userName/);
+  assert.doesNotMatch(source, /当前课程用户/);
 });
 
 test('course access selector reads every course page before filtering restricted courses', async () => {

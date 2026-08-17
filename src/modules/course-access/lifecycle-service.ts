@@ -231,8 +231,25 @@ export async function listCourseAccessGrants(input: {
       .from(courseAccessGrant)
       .where(eq(courseAccessGrant.courseId, input.courseId));
     const items = await tx
-      .select()
+      .select({
+        id: courseAccessGrant.id,
+        courseId: courseAccessGrant.courseId,
+        userId: courseAccessGrant.userId,
+        sourceType: courseAccessGrant.sourceType,
+        sourceId: courseAccessGrant.sourceId,
+        startsAt: courseAccessGrant.startsAt,
+        expiresAt: courseAccessGrant.expiresAt,
+        grantedBy: courseAccessGrant.grantedBy,
+        reason: courseAccessGrant.reason,
+        revokedAt: courseAccessGrant.revokedAt,
+        revokedBy: courseAccessGrant.revokedBy,
+        revokeReason: courseAccessGrant.revokeReason,
+        createdAt: courseAccessGrant.createdAt,
+        userName: user.name,
+        userEmail: user.email,
+      })
       .from(courseAccessGrant)
+      .leftJoin(user, eq(courseAccessGrant.userId, user.id))
       .where(eq(courseAccessGrant.courseId, input.courseId))
       .orderBy(desc(courseAccessGrant.createdAt), desc(courseAccessGrant.id))
       .limit(input.pageSize)
