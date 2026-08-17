@@ -16,6 +16,8 @@ import { OrbBackground } from '@/components/visuals/orb-background';
 
 import { StarPublicShell } from './public-shell';
 
+const PORTFOLIO_PAGE_SIZE = 3;
+
 export function PortfolioPageBlock() {
   const stable = useStableHeight();
   const portfolio = usePublicPortfolio();
@@ -29,9 +31,12 @@ export function PortfolioPageBlock() {
     category === '全部'
       ? portfolio.data || []
       : (portfolio.data || []).filter((item) => item.category === category);
-  const pageCount = Math.ceil(filteredItems.length / 6);
+  const pageCount = Math.ceil(filteredItems.length / PORTFOLIO_PAGE_SIZE);
   const page = pageCount ? Math.min(requestedPage, pageCount) : 1;
-  const items = filteredItems.slice((page - 1) * 6, page * 6);
+  const items = filteredItems.slice(
+    (page - 1) * PORTFOLIO_PAGE_SIZE,
+    page * PORTFOLIO_PAGE_SIZE
+  );
 
   const changeCategory = (nextCategory: string) => {
     setCategory(nextCategory);
