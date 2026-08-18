@@ -11,7 +11,7 @@ import { Pagination } from '@/components/staraigc/pagination';
 
 import { StarPublicShell } from './public-shell';
 
-const TEAM_PAGE_SIZE = 3;
+const TEAM_PAGE_SIZE = 6;
 const WORK_PAGE_SIZE = 3;
 
 export function TeamPageBlock() {

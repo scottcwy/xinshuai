@@ -204,7 +204,7 @@ test.describe.serial('prod readiness issue fixes', () => {
     const suffix = uniqueSuffix();
 
     // 建 1 个公开作品集案例 + 4 名团队成员（第 1 名关联该案例）：
-    // 列表 4 条 → 分两页，验证每页 3 条与翻页；详情页作品集桌面 3 列、每页 3 条、带翻页。
+    // 列表 7 条 → 分两页，验证每页 6 条与翻页；详情页作品集桌面 3 列、每页 3 条、带翻页。
     const caseTitle = `E2E 团队案例 ${suffix}`;
     const caseResponse = await page.request.post('/api/admin/portfolio/', {
       headers: sameOrigin,
@@ -226,7 +226,7 @@ test.describe.serial('prod readiness issue fixes', () => {
     expect(caseResponse.status()).toBe(201);
     const caseId = ((await caseResponse.json()).data as { id: string }).id;
 
-    const memberSeed = Array.from({ length: 4 }, (_, index) => {
+    const memberSeed = Array.from({ length: 7 }, (_, index) => {
       const sort = index + 1;
       return {
         name: `E2E 成员 ${suffix} ${sort}`,
@@ -256,9 +256,9 @@ test.describe.serial('prod readiness issue fixes', () => {
       memberIds.push(((await createResponse.json()).data as { id: string }).id);
     }
     const detailMemberId = memberIds[0]!;
-    const fourthMemberName = memberSeed[3]!.name;
+    const seventhMemberName = memberSeed[6]!.name;
 
-    // ── 团队列表：桌面 3 列 + 每页 3 条分页 ──
+    // ── 团队列表：桌面 3 列 + 每页 6 条分页 ──
     await page.goto('/team');
     const teamGrid = page.locator('.staraigc-team-grid');
     await expect(teamGrid).toBeVisible();
@@ -267,18 +267,21 @@ test.describe.serial('prod readiness issue fixes', () => {
       return computed.gridTemplateColumns.split(' ').filter(Boolean).length;
     });
     expect(teamColumns).toBe(3);
-    expect(await teamGrid.locator('.staraigc-person').count()).toBe(3);
+    expect(await teamGrid.locator('.staraigc-person').count()).toBe(6);
     await expect(page.getByText(memberSeed[0]!.name).first()).toBeVisible();
     await expect(page.getByText(memberSeed[1]!.name).first()).toBeVisible();
     await expect(page.getByText(memberSeed[2]!.name).first()).toBeVisible();
-    await expect(page.getByText(fourthMemberName)).toHaveCount(0);
+    await expect(page.getByText(memberSeed[3]!.name).first()).toBeVisible();
+    await expect(page.getByText(memberSeed[4]!.name).first()).toBeVisible();
+    await expect(page.getByText(memberSeed[5]!.name).first()).toBeVisible();
+    await expect(page.getByText(seventhMemberName)).toHaveCount(0);
 
     const teamPagination = page.getByRole('navigation', {
       name: '团队成员翻页',
     });
     await expect(teamPagination).toBeVisible();
     await teamPagination.getByRole('button', { name: '第 2 页' }).click();
-    await expect(page.getByText(fourthMemberName).first()).toBeVisible();
+    await expect(page.getByText(seventhMemberName).first()).toBeVisible();
 
     // ── 团队详情：作品集桌面 3 列、每页 3 条、带翻页 ──
     await page.goto(`/team/${detailMemberId}`);
