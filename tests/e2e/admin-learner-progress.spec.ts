@@ -391,3 +391,54 @@ test('权限边界：教师只能读取自己绑定的课程，无访问事实�
   );
   expect(unrelatedResponse.status()).toBe(404);
 });
+
+test('历史学员后台仍可见并可看详情；未登录访问明细接口返回 401', async ({
+  page,
+  request,
+}) => {
+  await adminLogin(page);
+
+  // 撤销 learner 的课程资格，使其变为历史学员（accessState=historical）。
+  const grantsResponse = await page.request.get(
+    `/api/admin/courses/${courseId}/access-grants?page=1&pageSize=100`
+  );
+  expect(grantsResponse.status()).toBe(200);
+  const grantsBody = (await grantsResponse.json()) as {
+    data: {
+      items: Array<{ id: string; userId: string; revokedAt: string | null }>;
+    };
+  };
+  const activeGrant = grantsBody.data.items.find(
+    (grant) => grant.userId === learnerId && grant.revokedAt === null
+  );
+  expect(activeGrant).toBeTruthy();
+  const origin = new URL(page.url()).origin;
+  const revokeResponse = await page.request.post(
+    `/api/admin/access-grants/${activeGrant!.id}/revoke`,
+    {
+      headers: { origin },
+      data: { reason: 'E2E 历史学员测试', currentPassword: E2E_PASSWORD },
+    }
+  );
+  expect(revokeResponse.status()).toBe(200);
+
+  // 后台列表仍显示该学员，访问状态为「仅历史」。
+  await page.goto('/admin/learner-progress');
+  await page.getByRole('combobox', { name: '课程筛选' }).click();
+  await page.getByRole('option', { name: new RegExp(COURSE_TITLE) }).click();
+  await expect(page.getByText(E2E_EMAILS.learner).first()).toBeVisible();
+  await expect(page.getByText('仅历史', { exact: true }).first()).toBeVisible();
+
+  // 历史学员详情仍可打开，进度数据保留。
+  await page.getByRole('button', { name: '查看详情' }).first().click();
+  const dialog = page.getByRole('dialog').filter({ hasText: '观看进度明细' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(LESSON_1_TITLE, { exact: true })).toBeVisible();
+  await expect(dialog.getByText('50 秒 / 50%', { exact: true })).toBeVisible();
+
+  // 未登录（独立 request context，无会话 cookie）访问明细接口返回 401。
+  const unauthenticatedResponse = await request.get(
+    `/api/admin/learner-progress/${learnerId}?courseId=${courseId}&page=1&pageSize=20`
+  );
+  expect(unauthenticatedResponse.status()).toBe(401);
+});

@@ -192,7 +192,7 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 查询参数为 `courseId, page, pageSize`；`courseId` 必填。分页使用标准 envelope（`respPage`），`page` 默认 1、`pageSize` 默认 20、上限 100；响应设置 `Cache-Control: no-store`。
 
-返回**全部已发布小节**（含未观看小节，未观看时 `lastActivityAt` 为 `null`），排序固定为 `chapter.sortOrder ASC, lesson.sortOrder ASC, lesson.id ASC`。小节集合取自已发布快照，不读取未发布草稿；`total` 与已发布小节数一致。每项固定返回 `lessonId, title, isRequired, completed, completedAt, positionSeconds, durationSeconds, watchPercent, lastActivityAt, videoUpdatedAt, chapterId, chapterTitle`：
+返回**全部已发布小节**（含未观看小节，未观看时 `lastActivityAt` 为 `null`），排序固定为 `chapter.sortOrder ASC, lesson.sortOrder ASC, lesson.id ASC`。小节集合取自已发布快照，不读取未发布草稿；`total` 与已发布小节数一致，已发布后被软删的章节/小节不返回。每项固定返回 `lessonId, title, isRequired, completed, completedAt, positionSeconds, durationSeconds, watchPercent, lastActivityAt, videoUpdatedAt, chapterId, chapterTitle`：
 
 - `positionSeconds` 取自 `video_progress`；`durationSeconds` 取自 `media_asset.durationSeconds`（与学员端 `listCourseProgress` 同源）。
 - `watchPercent` 公式：`durationSeconds > 0 ? min(100, round(positionSeconds / durationSeconds * 100)) : null`；未观看为 0，时长未知为 `null`（UI 显示「0 秒 / 未知%」）。
