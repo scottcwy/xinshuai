@@ -36,9 +36,13 @@ test('TV starfield hero plays the packaged video behind the preserved mask', asy
   ]);
 
   assert.match(drift, /variant === 'stars'/);
+  assert.match(drift, /ref=\{videoRef\}/);
   assert.match(drift, /mee-about-stars-drift-media/);
   assert.match(drift, /mee-about-stars-drift-overlay/);
   assert.match(drift, /portfolio-hero\.mp4/);
+  assert.doesNotMatch(drift, /\bloop\b/);
+  assert.match(drift, /video\.currentTime - elapsed/);
+  assert.match(drift, /reverse = true;\s*video\.pause\(\)/);
 
   assert.match(
     styles,
