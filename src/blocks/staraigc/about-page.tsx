@@ -5,12 +5,15 @@ import { Link } from '@/core/i18n/navigation';
 import { usePublicTeam } from '@/lib/staraigc-public-content';
 import { Reveal, usePointerGlow } from '@/components/motion/reveal';
 import { CloudHero } from '@/components/staraigc/cloud-hero';
+import { Pagination } from '@/components/staraigc/pagination';
 import { OrbBackground } from '@/components/visuals/orb-background';
 import { capabilities } from '@/content/staraigc/site';
 
 import { ContactCTA, StarAIGCFooter } from './conversion';
 import { StarEcosystemMarquee } from './ecosystem-marquee';
 import { StarNavigation } from './navigation-hero';
+
+const TEAM_PAGE_SIZE = 3;
 
 const milestones = [
   {
@@ -98,9 +101,17 @@ const awards = [
 
 export function AboutPageBlock() {
   const [activeAward, setActiveAward] = useState(0);
+  const [page, setPage] = useState(1);
   const shouldReduceMotion = useReducedMotion();
   const award = awards[activeAward];
   const team = usePublicTeam();
+  const members = team.data || [];
+  const pageCount = Math.max(1, Math.ceil(members.length / TEAM_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visibleMembers = members.slice(
+    (currentPage - 1) * TEAM_PAGE_SIZE,
+    currentPage * TEAM_PAGE_SIZE
+  );
 
   return (
     <div className="staraigc-page mee-about isolate min-h-screen">
@@ -230,7 +241,7 @@ export function AboutPageBlock() {
               copy="来自营销、影像、内容与教育现场的专业成员，共同把技术能力转化为清晰、有质感的交付。"
             />
             <Reveal className="mee-about-team-grid">
-              {(team.data || []).slice(0, 3).map((member) => (
+              {visibleMembers.map((member) => (
                 <Link key={member.id} href={`/team/${member.id}`}>
                   <div className="mee-about-team-image">
                     {member.portraitImage ? (
@@ -254,6 +265,14 @@ export function AboutPageBlock() {
                 </Link>
               ))}
             </Reveal>
+            {pageCount > 1 ? (
+              <Pagination
+                page={currentPage}
+                pageCount={pageCount}
+                ariaLabel="团队分页"
+                onPageChange={setPage}
+              />
+            ) : null}
           </div>
         </section>
 
