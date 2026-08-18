@@ -36,17 +36,18 @@ test('TV starfield hero plays the packaged video behind the preserved mask', asy
   ]);
 
   assert.match(drift, /variant === 'stars'/);
-  assert.match(drift, /ref=\{videoRef\}/);
+  assert.match(drift, /videoARef/);
+  assert.match(drift, /videoBRef/);
   assert.match(drift, /mee-about-stars-drift-media/);
   assert.match(drift, /mee-about-stars-drift-overlay/);
   assert.match(drift, /portfolio-hero\.mp4/);
-  // video 标签不使用 loop 属性（素材首尾非无缝，硬切会跳变）。
-  assert.doesNotMatch(drift, /<video[^>]*\bloop\b/);
-  assert.match(drift, /preload="auto"/);
-  assert.match(drift, /FRAME_MS/);
-  assert.match(drift, /reverseTarget/);
-  assert.match(drift, /video\.currentTime = reverseTarget/);
-  assert.match(drift, /reverse = true;\s*video\.pause\(\)/);
+  // 双 video 交叉淡入淡出：全程零随机 seek（仅把待命视频重置回 0 顺播）。
+  assert.match(drift, /CROSSFADE_SECONDS/);
+  assert.match(drift, /idle\.currentTime = 0/);
+  assert.match(drift, /classList\.add\('is-active'\)/);
+  assert.match(drift, /classList\.remove\('is-active'\)/);
+  assert.doesNotMatch(drift, /video\.currentTime = reverseTarget/);
+  assert.doesNotMatch(drift, /\.playbackRate\s*=/);
 
   assert.match(
     styles,
@@ -55,6 +56,10 @@ test('TV starfield hero plays the packaged video behind the preserved mask', asy
   assert.match(
     styles,
     /\.mee-about-stars-drift-media\s*\{[^}]*object-fit:\s*cover/s
+  );
+  assert.match(
+    styles,
+    /\.mee-about-stars-drift-media\.is-active\s*\{\s*opacity: 1/s
   );
   assert.match(
     styles,
