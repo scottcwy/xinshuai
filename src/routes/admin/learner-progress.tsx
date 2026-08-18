@@ -16,6 +16,7 @@ import {
 } from '@/components/admin/admin-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Select,
@@ -25,12 +26,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
+import { LearnerProgressDetailDialog } from './-learner-progress-detail-dialog';
 import type {
+  AdminLearnerLessonProgressItem,
   AdminLearnerProgress,
   AdminLearnerProgressStatus,
 } from './-learner-progress-types';
 
 const PAGE_SIZE = 20;
+const DETAIL_PAGE_SIZE = 20;
 const COURSE_PAGE_SIZE = 100;
 
 interface CourseOption {
@@ -126,6 +130,34 @@ function LearnerProgressPage() {
     retry: false,
   });
 
+  const [detailLearner, setDetailLearner] =
+    useState<AdminLearnerProgress | null>(null);
+  const [detailPage, setDetailPage] = useState(1);
+  const [detailPageSize, setDetailPageSize] = useState(DETAIL_PAGE_SIZE);
+
+  const detailQuery = useQuery({
+    queryKey: [
+      'admin-learner-lesson-progress',
+      detailLearner?.userId,
+      detailLearner?.courseId,
+      detailPage,
+      detailPageSize,
+    ],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        courseId: detailLearner!.courseId,
+        page: String(detailPage),
+        pageSize: String(detailPageSize),
+      });
+      return apiGet<PageResult<AdminLearnerLessonProgressItem>>(
+        `/api/admin/learner-progress/${encodeURIComponent(detailLearner!.userId)}?${params}`
+      );
+    },
+    enabled: Boolean(detailLearner),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
   const columns: Column<AdminLearnerProgress>[] = [
     {
       id: 'learner',
@@ -174,6 +206,25 @@ function LearnerProgressPage() {
       header: '最近活动',
       className: 'min-w-[180px] whitespace-nowrap',
       cell: (item) => formatDate(item.lastActivityAt),
+    },
+    {
+      id: 'actions',
+      header: '操作',
+      enableHiding: false,
+      className: 'w-[96px]',
+      cell: (item) => (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setDetailLearner(item);
+            setDetailPage(1);
+            setDetailPageSize(DETAIL_PAGE_SIZE);
+          }}
+        >
+          查看详情
+        </Button>
+      ),
     },
   ];
 
@@ -286,6 +337,22 @@ function LearnerProgressPage() {
           </CardContent>
         </Card>
       )}
+
+      <LearnerProgressDetailDialog
+        open={detailLearner !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailLearner(null);
+        }}
+        learner={detailLearner}
+        page={detailPage}
+        onPageChange={setDetailPage}
+        pageSize={detailPageSize}
+        onPageSizeChange={(nextPageSize) => {
+          setDetailPageSize(nextPageSize);
+          setDetailPage(1);
+        }}
+        detailQuery={detailQuery}
+      />
     </div>
   );
 }
