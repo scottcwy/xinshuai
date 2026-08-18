@@ -10,6 +10,8 @@ const DRIFT_CLASS: Record<DriftVariant, string> = {
   ocean: 'mee-about-ocean-drift',
 };
 
+const PORTFOLIO_VIDEO_SOURCE = '/meeai-index2/portfolio-hero.mp4';
+
 type CloudDriftProps = {
   className?: string;
   duration?: number;
@@ -36,6 +38,22 @@ export function CloudDrift({
       aria-hidden="true"
       className={cn(DRIFT_CLASS[variant], className)}
       style={style}
-    />
+    >
+      {variant === 'stars' ? (
+        <>
+          <video
+            className="mee-about-stars-drift-media"
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+          >
+            <source src={PORTFOLIO_VIDEO_SOURCE} type="video/mp4" />
+          </video>
+          <div className="mee-about-stars-drift-overlay" />
+        </>
+      ) : null}
+    </div>
   );
 }
