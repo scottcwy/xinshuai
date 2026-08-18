@@ -113,8 +113,6 @@ export function ContactCTA({
 
 // 配置未加载完成（SSR 首屏或接口失败）时先用静态内容兜底，避免页脚变成空栏。
 const fallbackSiteConfig = {
-  brandName: '浮光AIGC',
-  logoImage: null,
   footerText: '浮光AIGC',
   contactEmail: 'hello@staraigc.cn',
   address: null,
@@ -137,16 +135,7 @@ export function StarAIGCFooter() {
         <div className="staraigc-container">
           <div className="grid gap-12 lg:grid-cols-[1.25fr_.7fr_.8fr_1fr]">
             <div>
-              {site.logoImage ? (
-                <img
-                  src={site.logoImage.url}
-                  alt={site.brandName}
-                  className="h-20 w-64 object-contain object-left"
-                />
-              ) : (
-                <strong className="text-xl text-white">{site.brandName}</strong>
-              )}
-              <p className="mt-6 max-w-sm leading-7 text-[#b9b9cc]">
+              <p className="max-w-sm leading-7 text-[#b9b9cc]">
                 {site.footerText}
               </p>
               {site.contactEmail ? (

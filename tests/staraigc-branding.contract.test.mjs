@@ -81,7 +81,9 @@ test('runtime logos and hero image consume published public content with static 
   assert.match(authShell, /usePublicSiteConfig/);
   assert.match(authShell, configured);
   assert.match(footer, /usePublicSiteConfig/);
-  assert.match(footer, /src=\{site\.logoImage\.url\}/);
+  // 方案A：页脚左下角不再渲染站点 logo（导航/登录/学员端仍由 siteConfig 驱动）。
+  assert.doesNotMatch(footer, /site\.logoImage\.url/);
+  assert.match(footer, /\{site\.footerText\}/);
   assert.match(footer, /social\.logoImage \? \(/);
   assert.match(footer, /src=\{social\.logoImage\.url\}/);
   assert.match(contact, /xiaohongshu\.logoImage \? \(/);
