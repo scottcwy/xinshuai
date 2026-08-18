@@ -13,7 +13,7 @@ import { ContactCTA, StarAIGCFooter } from './conversion';
 import { StarEcosystemMarquee } from './ecosystem-marquee';
 import { StarNavigation } from './navigation-hero';
 
-const TEAM_PAGE_SIZE = 3;
+const TEAM_PAGE_SIZE = 6;
 
 const milestones = [
   {
