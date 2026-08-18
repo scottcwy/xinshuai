@@ -17,3 +17,18 @@ export interface AdminLearnerProgress {
   pendingAssignments: number;
   lastActivityAt: string | null;
 }
+
+export interface AdminLearnerLessonProgressItem {
+  lessonId: string;
+  title: string;
+  isRequired: boolean;
+  completed: boolean;
+  completedAt: string | null;
+  positionSeconds: number;
+  durationSeconds: number | null;
+  watchPercent: number | null;
+  lastActivityAt: string | null;
+  videoUpdatedAt: string | null;
+  chapterId: string;
+  chapterTitle: string;
+}

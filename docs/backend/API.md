@@ -186,6 +186,19 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 `accessState` 为 `available | historical`。状态只由 `course_access_grant, lesson_progress, video_progress, submission, submission_review` 与已发布快照推导，不新增可写状态列；撤回的批改不计为有效批改。
 
+### 管理端学员逐节观看进度明细
+
+`GET /api/admin/learner-progress/:userId?courseId=&page=&pageSize=` 状态：`FROZEN / IMPLEMENTED`。要求 `progress.read`，并复用课程对象权限：管理员可读全部课程，教师只能读取自己的 `course_teacher` 绑定课程；目标学员必须存在该课程的访问资格或学习/提交活动事实（沿用列表接口 `candidate` 表达式），无访问事实的 `userId` 返回 404，禁止按任意 `userId` 枚举其他学员。
+
+查询参数为 `courseId, page, pageSize`；`courseId` 必填。分页使用标准 envelope（`respPage`），`page` 默认 1、`pageSize` 默认 20、上限 100；响应设置 `Cache-Control: no-store`。
+
+返回**全部已发布小节**（含未观看小节，未观看时 `lastActivityAt` 为 `null`），排序固定为 `chapter.sortOrder ASC, lesson.sortOrder ASC, lesson.id ASC`。小节集合取自已发布快照，不读取未发布草稿；`total` 与已发布小节数一致。每项固定返回 `lessonId, title, isRequired, completed, completedAt, positionSeconds, durationSeconds, watchPercent, lastActivityAt, videoUpdatedAt, chapterId, chapterTitle`：
+
+- `positionSeconds` 取自 `video_progress`；`durationSeconds` 取自 `media_asset.durationSeconds`（与学员端 `listCourseProgress` 同源）。
+- `watchPercent` 公式：`durationSeconds > 0 ? min(100, round(positionSeconds / durationSeconds * 100)) : null`；未观看为 0，时长未知为 `null`（UI 显示「0 秒 / 未知%」）。
+- `completed` 仍以 `lesson_progress.completed` 为准；`lastActivityAt` 取 `lesson_progress.lastActivityAt`，为空时回退 `video_progress.updatedAt`。
+- 汇总信息（`status / accessState / requiredLessons / completedRequiredLessons / pendingAssignments / lastActivityAt`）继续复用列表接口 `GET /api/admin/learner-progress`，本明细接口不重复返回。
+
 ## 公开内容与留言
 
 当前剩余内容字段契约已经冻结；实现不得增加兼容字段、通用媒体查询接口或第二套发布模型。

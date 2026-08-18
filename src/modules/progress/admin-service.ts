@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  inArray,
   isNull,
   or,
   sql,
@@ -12,10 +13,13 @@ import {
 
 import { db } from '@/core/db';
 import {
+  chapter,
   course,
   courseAccessGrant,
   courseVersion,
+  lesson,
   lessonProgress,
+  mediaAsset,
   submission,
   submissionReview,
   user,
@@ -249,6 +253,150 @@ export async function listAdminLearnerProgress(input: {
       completedRequiredLessons: Number(row.completedRequiredLessons || 0),
       pendingAssignments: Number(row.pendingAssignments || 0),
     })),
+    total: Number(totalRow?.value || 0),
+  };
+}
+
+export type AdminLearnerLessonProgressItem = {
+  lessonId: string;
+  title: string;
+  isRequired: boolean;
+  completed: boolean;
+  completedAt: Date | null;
+  positionSeconds: number;
+  durationSeconds: number | null;
+  watchPercent: number | null;
+  lastActivityAt: Date | null;
+  videoUpdatedAt: Date | null;
+  chapterId: string;
+  chapterTitle: string;
+};
+
+export function lessonProgressDetailItem(input: {
+  lessonId: string;
+  title: string;
+  isRequired: boolean;
+  completed: boolean | null;
+  completedAt: Date | null;
+  positionSeconds: number | null;
+  durationSeconds: number | null;
+  lastActivityAt: Date | null;
+  videoUpdatedAt: Date | null;
+  chapterId: string;
+  chapterTitle: string;
+}): AdminLearnerLessonProgressItem {
+  const positionSeconds = input.positionSeconds ?? 0;
+  const watchPercent =
+    input.durationSeconds !== null && input.durationSeconds > 0
+      ? Math.min(
+          100,
+          Math.round((positionSeconds / input.durationSeconds) * 100)
+        )
+      : null;
+  return {
+    lessonId: input.lessonId,
+    title: input.title,
+    isRequired: input.isRequired,
+    completed: input.completed ?? false,
+    completedAt: input.completedAt,
+    positionSeconds,
+    durationSeconds: input.durationSeconds,
+    watchPercent,
+    lastActivityAt: input.lastActivityAt ?? input.videoUpdatedAt,
+    videoUpdatedAt: input.videoUpdatedAt,
+    chapterId: input.chapterId,
+    chapterTitle: input.chapterTitle,
+  };
+}
+
+/**
+ * 后台按学员查看某已发布课程的逐节观看明细（只读）。
+ * 小节集合取自课程已发布快照，未观看小节同样返回；排序固定为
+ * chapter.sortOrder / lesson.sortOrder / lesson.id。
+ */
+export async function listAdminLearnerLessonProgress(input: {
+  userId: string;
+  courseId: string;
+  page: number;
+  pageSize: number;
+  now?: Date;
+}) {
+  const targetCourse = await getPublishedCourseForProgress(input.courseId);
+  const facts = publishedFacts(targetCourse.snapshot);
+  const expressions = learnerExpressions({
+    courseId: input.courseId,
+    accessPolicy: targetCourse.snapshot.accessPolicy,
+    ...facts,
+    now: progressQueryTimestamp(input.now || new Date()),
+  });
+
+  // 沿用列表接口的 candidate 表达式：目标学员必须存在该课程的访问资格或
+  // 学习/提交活动事实，否则视为不可枚举，返回 404。
+  const [candidate] = await db()
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.id, input.userId), expressions.candidate))
+    .limit(1);
+  if (!candidate) {
+    throw progressError('NOT_FOUND', '学员不存在或没有该课程的访问事实');
+  }
+
+  if (facts.publishedLessonIds.length === 0) {
+    return { items: [], total: 0 };
+  }
+  const lessonScope = and(
+    eq(chapter.courseId, input.courseId),
+    inArray(lesson.id, facts.publishedLessonIds),
+    isNull(chapter.deletedAt),
+    isNull(lesson.deletedAt)
+  );
+
+  const [totalRow] = await db()
+    .select({ value: count() })
+    .from(lesson)
+    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
+    .where(lessonScope);
+  const rows = await db()
+    .select({
+      lessonId: lesson.id,
+      title: lesson.title,
+      isRequired: lesson.isRequired,
+      completed: lessonProgress.completed,
+      completedAt: lessonProgress.completedAt,
+      positionSeconds: videoProgress.positionSeconds,
+      durationSeconds: mediaAsset.durationSeconds,
+      lastActivityAt: lessonProgress.lastActivityAt,
+      videoUpdatedAt: videoProgress.updatedAt,
+      chapterId: chapter.id,
+      chapterTitle: chapter.title,
+    })
+    .from(lesson)
+    .innerJoin(chapter, eq(chapter.id, lesson.chapterId))
+    .leftJoin(
+      lessonProgress,
+      and(
+        eq(lessonProgress.lessonId, lesson.id),
+        eq(lessonProgress.userId, input.userId)
+      )
+    )
+    .leftJoin(
+      videoProgress,
+      and(
+        eq(videoProgress.lessonId, lesson.id),
+        eq(videoProgress.userId, input.userId)
+      )
+    )
+    .leftJoin(
+      mediaAsset,
+      and(eq(mediaAsset.id, lesson.videoAssetId), isNull(mediaAsset.deletedAt))
+    )
+    .where(lessonScope)
+    .orderBy(asc(chapter.sortOrder), asc(lesson.sortOrder), asc(lesson.id))
+    .limit(input.pageSize)
+    .offset((input.page - 1) * input.pageSize);
+
+  return {
+    items: rows.map((row: any) => lessonProgressDetailItem(row)),
     total: Number(totalRow?.value || 0),
   };
 }

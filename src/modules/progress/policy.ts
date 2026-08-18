@@ -60,3 +60,13 @@ export function parseAdminProgressFilters(searchParams: URLSearchParams): {
     status: rawStatus ? (rawStatus as AdminProgressStatus) : null,
   };
 }
+
+export function parseAdminLearnerLessonProgressParams(
+  searchParams: URLSearchParams
+): { courseId: string } {
+  const courseId = (searchParams.get('courseId') || '').trim();
+  if (!courseId || courseId.length > 191) {
+    throw progressError('courseId 必填且长度不能超过 191');
+  }
+  return { courseId };
+}
