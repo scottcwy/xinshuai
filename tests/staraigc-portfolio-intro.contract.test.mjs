@@ -40,8 +40,12 @@ test('TV starfield hero plays the packaged video behind the preserved mask', asy
   assert.match(drift, /mee-about-stars-drift-media/);
   assert.match(drift, /mee-about-stars-drift-overlay/);
   assert.match(drift, /portfolio-hero\.mp4/);
-  assert.doesNotMatch(drift, /\bloop\b/);
-  assert.match(drift, /video\.currentTime - elapsed/);
+  // video 标签不使用 loop 属性（素材首尾非无缝，硬切会跳变）。
+  assert.doesNotMatch(drift, /<video[^>]*\bloop\b/);
+  assert.match(drift, /preload="auto"/);
+  assert.match(drift, /FRAME_MS/);
+  assert.match(drift, /reverseTarget/);
+  assert.match(drift, /video\.currentTime = reverseTarget/);
   assert.match(drift, /reverse = true;\s*video\.pause\(\)/);
 
   assert.match(
