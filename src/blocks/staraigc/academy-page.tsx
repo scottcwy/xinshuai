@@ -28,7 +28,7 @@ export interface PublicAcademyCourse {
   accessPolicy: 'free' | 'restricted';
 }
 
-const ACADEMY_PAGE_SIZE = 6;
+const ACADEMY_PAGE_SIZE = 3;
 
 function AcademyCatalogState({
   kind,
@@ -132,7 +132,7 @@ export function AcademyPageBlock() {
             role="status"
             aria-label="正在加载课程"
           >
-            {[0, 1, 2, 3, 4, 5].map((index) => (
+            {[0, 1, 2].map((index) => (
               <article key={index}>
                 <span className="staraigc-skeleton staraigc-skeleton-line staraigc-skeleton-line-xs" />
                 <div className="staraigc-skeleton staraigc-skeleton-media" />

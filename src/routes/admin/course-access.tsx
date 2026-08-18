@@ -75,6 +75,11 @@ interface CourseAccessGrant {
   createdAt: string;
 }
 
+interface CourseAccessGrantWithUser extends CourseAccessGrant {
+  userName: string | null;
+  userEmail: string | null;
+}
+
 const PAGE_SIZE = 20;
 const COURSE_PAGE_SIZE = 100;
 
@@ -180,9 +185,8 @@ function CourseAccessPage() {
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [page, setPage] = useState(1);
   const [grantOpen, setGrantOpen] = useState(false);
-  const [revokingGrant, setRevokingGrant] = useState<CourseAccessGrant | null>(
-    null
-  );
+  const [revokingGrant, setRevokingGrant] =
+    useState<CourseAccessGrantWithUser | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [revokePassword, setRevokePassword] = useState('');
 
@@ -223,7 +227,7 @@ function CourseAccessPage() {
   const grantsQuery = useQuery({
     queryKey: ['admin-course-access-grants', selectedCourseId, page],
     queryFn: () =>
-      apiGet<PageResult<CourseAccessGrant>>(
+      apiGet<PageResult<CourseAccessGrantWithUser>>(
         buildGrantQuery(selectedCourseId, page)
       ),
     enabled: Boolean(selectedCourseId),
@@ -298,7 +302,7 @@ function CourseAccessPage() {
     setGrantOpen(false);
   }
 
-  function openRevokeDialog(grant: CourseAccessGrant) {
+  function openRevokeDialog(grant: CourseAccessGrantWithUser) {
     revokeMutation.reset();
     setRevokeReason('');
     setRevokePassword('');
@@ -318,7 +322,22 @@ function CourseAccessPage() {
     void grantsQuery.refetch();
   }
 
-  const columns: Column<CourseAccessGrant>[] = [
+  const columns: Column<CourseAccessGrantWithUser>[] = [
+    {
+      id: 'recipient',
+      header: '被赠送用户',
+      className: 'min-w-[180px]',
+      cell: (grant) => (
+        <div className="min-w-0">
+          <p className="truncate">{grant.userName || grant.userEmail || '—'}</p>
+          {grant.userName && grant.userEmail ? (
+            <p className="text-muted-foreground truncate text-xs">
+              {grant.userEmail}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
     {
       id: 'source',
       header: '来源',
@@ -652,7 +671,16 @@ function CourseAccessPage() {
               <AlertTriangle className="text-destructive mt-0.5 size-4 shrink-0" />
               <dl className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[88px_1fr]">
                 <dt className="text-muted-foreground">目标用户</dt>
-                <dd>当前课程用户</dd>
+                <dd className="min-w-0 break-words">
+                  <p className="truncate">
+                    {revokingGrant.userName || revokingGrant.userEmail || '—'}
+                  </p>
+                  {revokingGrant.userName && revokingGrant.userEmail ? (
+                    <p className="text-muted-foreground truncate text-xs">
+                      {revokingGrant.userEmail}
+                    </p>
+                  ) : null}
+                </dd>
                 <dt className="text-muted-foreground">来源</dt>
                 <dd>{sourceLabel(revokingGrant.sourceType)}</dd>
                 <dt className="text-muted-foreground">生效区间</dt>

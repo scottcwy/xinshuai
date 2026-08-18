@@ -3,7 +3,8 @@
 | 文件 | 用途 | 来源 | 分辨率 |
 |---|---|---|---|
 | hero-ocean.jpg | academy 页海洋背景 | [Pexels 34155535 – Dark Ocean Waves with Reflective Light Patterns](https://www.pexels.com/photo/dark-ocean-waves-with-reflective-light-patterns-34155535/) | 3840×2160 |
-| hero-stars.jpg | portfolio 页星空背景 | [Pexels 5338522 – A Starry Sky](https://www.pexels.com/photo/a-starry-sky-5338522/) | 3840×2161 |
+| hero-stars.jpg | portfolio 页星空背景 | 包图网 197633894（震撼银河移动月亮升起自然风光延时 · 主图1.jpg） | 3840×2160 |
 
-授权：Pexels License —— 个人/商用免费、可修改、无需署名；不得原样转售或暗示背书。
-参考：https://help.pexels.com/hc/en-us/articles/360042295174
+授权：
+- hero-ocean.jpg：Pexels License —— 个人/商用免费、可修改、无需署名；不得原样转售或暗示背书。参考：https://help.pexels.com/hc/en-us/articles/360042295174
+- hero-stars.jpg：包图网图片版权协议 V2.0（授权文档：【版权协议文档】图片版权协议V2.0-ibaotu.doc）。
