@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { extname, resolve } from 'node:path';
@@ -9,6 +10,11 @@ const clamAvPort = Number(process.env.MEDIA_CLAMAV_PORT || 3310);
 const privateBucket = process.env.R2_PRIVATE_BUCKET || 'playwright-private';
 const mediaRoot = resolve(
   process.env.PLAYWRIGHT_MEDIA_ROOT || 'data/playwright-media'
+);
+// E2E ready 视频种子对象（scripts/prepare-playwright-seed.mts 写入），
+// 在清空媒体根目录后拷贝回测试桶，供媒体就绪校验读取。
+const mediaSeedRoot = resolve(
+  process.env.PLAYWRIGHT_MEDIA_SEED_ROOT || 'data/playwright-media-seed'
 );
 
 const contentTypes = {
@@ -171,6 +177,9 @@ function close(server) {
 
 await rm(mediaRoot, { recursive: true, force: true });
 await mkdir(mediaRoot, { recursive: true });
+if (existsSync(mediaSeedRoot)) {
+  await cp(mediaSeedRoot, mediaRoot, { recursive: true });
+}
 await listen(objectServer, objectPort);
 await listen(clamAvServer, clamAvPort);
 

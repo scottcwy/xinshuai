@@ -1059,6 +1059,24 @@
     content: '';
     pointer-events: none;
   }
+  .staraigc-contact-hero::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+    height: 260px;
+    background: linear-gradient(
+      to top,
+      rgba(9, 6, 14, 0.92) 0%,
+      rgba(9, 6, 14, 0.55) 55%,
+      transparent 100%
+    );
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+    content: '';
+    pointer-events: none;
+  }
   .staraigc-contact-hero > .staraigc-container {
     position: relative;
     z-index: 1;
@@ -2054,6 +2072,14 @@
     overflow: hidden;
     padding: 0;
   }
+  .staraigc-cta-skeleton {
+    min-height: 36rem;
+  }
+  @media (max-width: 767px) {
+    .staraigc-cta-skeleton {
+      min-height: 24rem;
+    }
+  }
 
   .staraigc-cta-card::before {
     position: absolute;
@@ -2736,18 +2762,53 @@
   z-index: 1;
   width: 100%;
   height: 100%;
+  /* hero-stars.jpg 保留为视频未加载/减少动态时的静态回退 */
   background-image:
     linear-gradient(rgba(9, 6, 14, 0.45) 0%, rgba(9, 6, 14, 0.68) 100%),
     url('/meeai-index2/hero-stars.jpg');
   background-position: 0 0;
-  background-repeat: repeat-x;
+  background-repeat: no-repeat;
   background-size: cover;
-  -webkit-mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
-  mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
-  animation: mee-about-stars-flow var(--cloud-drift-duration) linear infinite;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 55%,
+    black 70%,
+    black 85%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 55%,
+    black 70%,
+    black 85%,
+    transparent 100%
+  );
   pointer-events: none;
   transform: translateZ(0);
-  will-change: background-position;
+}
+
+.mee-about-stars-drift-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.mee-about-stars-drift-media.is-active {
+  opacity: 1;
+}
+
+.mee-about-stars-drift-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    rgba(9, 6, 14, 0.45) 0%,
+    rgba(9, 6, 14, 0.68) 100%
+  );
 }
 
 .mee-about-ocean-drift {
@@ -3359,11 +3420,6 @@
     background-position: -2000px 0;
   }
 }
-@keyframes mee-about-stars-flow {
-  to {
-    background-position: -100vw 0;
-  }
-}
 @keyframes mee-about-drift-x {
   to {
     transform: translateX(-50%);
@@ -3550,10 +3606,14 @@
   }
 
   .mee-about-cloud-drift,
-  .mee-about-stars-drift,
   .mee-about-ocean-drift {
     animation: none;
     will-change: auto;
+  }
+
+  .mee-about-stars-drift-media,
+  .mee-about-stars-drift-overlay {
+    display: none;
   }
 
   .mee-about-year,

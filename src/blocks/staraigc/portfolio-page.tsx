@@ -16,7 +16,7 @@ import { OrbBackground } from '@/components/visuals/orb-background';
 
 import { StarPublicShell } from './public-shell';
 
-const PORTFOLIO_PAGE_SIZE = 3;
+const PORTFOLIO_PAGE_SIZE = 6;
 
 export function PortfolioPageBlock() {
   const stable = useStableHeight();

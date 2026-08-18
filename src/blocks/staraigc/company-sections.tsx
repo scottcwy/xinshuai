@@ -173,7 +173,7 @@ export function FeaturedCasesSection({
   section: PublicHomeContent['featuredCases'];
 }) {
   const portfolio = usePublicPortfolio();
-  const featuredCases = portfolio.data?.slice(0, 3) || [];
+  const featuredCases = portfolio.data?.slice(0, 6) || [];
 
   return (
     <section
