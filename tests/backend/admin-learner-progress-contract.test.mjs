@@ -46,10 +46,13 @@ test('admin learner progress is course-scoped, paginated, and snapshot-based', a
   assert.match(service, /limit\(input\.pageSize\)/);
   assert.match(service, /offset\(\(input\.page - 1\) \* input\.pageSize\)/);
   assert.match(service, /lastActivityAt/);
+  assert.match(service, /AT TIME ZONE 'UTC'/);
+  assert.match(service, /courseWatchPercent/);
   assert.match(service, /asc\(user\.id\)/);
   assert.doesNotMatch(service, /insert\(|update\(|delete\(/);
 
   assert.match(api, /GET \/api\/admin\/learner-progress/);
+  assert.match(api, /courseWatchPercent/);
   assert.match(api, /courseId.*必填/s);
   assert.match(api, /not_started/);
   assert.match(api, /review_pending/);

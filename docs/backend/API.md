@@ -177,7 +177,9 @@ better-auth 负责邮箱注册、可配置的邮箱验证、登录、退出、�
 
 查询参数为 `courseId, page, pageSize, search?, status?`。`courseId` 必填；`search` trim 后最大 100 字符，只匹配学员姓名或邮箱；`status` 只允许 `not_started, learning, completed, review_pending`。排序固定为最近活动非空优先、`lastActivityAt DESC, userId ASC`，响应使用标准分页 envelope。
 
-每项固定返回 `userId, learnerName, learnerEmail, courseId, courseTitle, status, accessState, requiredLessons, completedRequiredLessons, pendingAssignments, lastActivityAt`。必修小节和作业集合来自课程的已发布快照，不读取未发布草稿结构：
+每项固定返回 `userId, learnerName, learnerEmail, courseId, courseTitle, status, accessState, requiredLessons, completedRequiredLessons, pendingAssignments, courseWatchPercent, lastActivityAt`。必修小节和作业集合来自课程的已发布快照，不读取未发布草稿结构：
+
+- `courseWatchPercent`：课程级观看总进度，公式为 `durationSeconds 总和 > 0 ? min(100, round(累计 positionSeconds ÷ 累计 durationSeconds × 100)) : null`；只统计已发布快照中绑定了视频资产且时长已知的小节，未观看小节的 `positionSeconds` 按 0 计入，无视频小节（或全部时长未知）的课程返回 `null`。`lastActivityAt` 统一输出带时区时间（UTC），与逐节明细接口同源，前端按同一时区渲染。
 
 - `review_pending`：学员至少一份当前最新作业提交没有有效批改；优先级高于其他状态。
 - `not_started`：有课程资格历史，但没有小节、视频或提交活动。

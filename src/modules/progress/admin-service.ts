@@ -145,7 +145,7 @@ function learnerExpressions(input: {
       )
   )`;
   const lastActivityAt = sql<Date | null>`(
-    SELECT MAX(progress_activity.activity_at) FROM (
+    SELECT MAX(progress_activity.activity_at) AT TIME ZONE 'UTC' FROM (
       SELECT lp.last_activity_at AS activity_at FROM ${lessonProgress} lp
         WHERE lp.user_id = ${user.id} AND lp.lesson_id IN (${lessonIds})
       UNION ALL
@@ -155,6 +155,32 @@ function learnerExpressions(input: {
       SELECT s.submitted_at AS activity_at FROM ${submission} s
         WHERE s.user_id = ${user.id} AND s.assignment_id IN (${assignmentIds})
     ) progress_activity
+  )`;
+  // 课程级观看总进度：只统计已发布快照中绑定了视频资产且时长已知的小节，
+  // 未观看小节 position 按 0 计入，结果为「累计观看位置 ÷ 累计视频时长」。
+  const courseWatchPercent = sql<number | null>`(
+    SELECT
+      CASE
+        WHEN SUM(course_asset.duration_seconds) > 0 THEN
+          LEAST(
+            100,
+            ROUND(
+              SUM(COALESCE(course_vp.position_seconds, 0)) * 100.0
+                / SUM(course_asset.duration_seconds)
+            )::int
+          )
+        ELSE NULL
+      END
+    FROM ${lesson} course_lesson
+    INNER JOIN ${chapter} course_chapter ON course_chapter.id = course_lesson.chapter_id
+    INNER JOIN ${mediaAsset} course_asset ON course_asset.id = course_lesson.video_asset_id
+    LEFT JOIN ${videoProgress} course_vp
+      ON course_vp.lesson_id = course_lesson.id AND course_vp.user_id = "user"."id"
+    WHERE course_lesson.id IN (${lessonIds})
+      AND course_chapter.course_id = ${input.courseId}
+      AND course_lesson.deleted_at IS NULL
+      AND course_asset.deleted_at IS NULL
+      AND course_asset.duration_seconds > 0
   )`;
   const status = sql<AdminProgressStatus>`CASE
     WHEN ${pendingAssignments} > 0 THEN 'review_pending'
@@ -180,6 +206,7 @@ function learnerExpressions(input: {
 
   return {
     candidate: sql`(${hasAccessFact} OR ${hasActivity})`,
+    courseWatchPercent,
     completedRequiredLessons,
     pendingAssignments,
     lastActivityAt,
@@ -229,6 +256,7 @@ export async function listAdminLearnerProgress(input: {
       completedRequiredLessons: expressions.completedRequiredLessons,
       pendingAssignments: expressions.pendingAssignments,
       lastActivityAt: expressions.lastActivityAt,
+      courseWatchPercent: expressions.courseWatchPercent,
       status: expressions.status,
       accessState: expressions.accessState,
     })
@@ -252,6 +280,10 @@ export async function listAdminLearnerProgress(input: {
       requiredLessons: facts.requiredLessonIds.length,
       completedRequiredLessons: Number(row.completedRequiredLessons || 0),
       pendingAssignments: Number(row.pendingAssignments || 0),
+      courseWatchPercent:
+        row.courseWatchPercent === null || row.courseWatchPercent === undefined
+          ? null
+          : Number(row.courseWatchPercent),
     })),
     total: Number(totalRow?.value || 0),
   };

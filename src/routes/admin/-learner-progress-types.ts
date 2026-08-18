@@ -15,6 +15,7 @@ export interface AdminLearnerProgress {
   requiredLessons: number;
   completedRequiredLessons: number;
   pendingAssignments: number;
+  courseWatchPercent: number | null;
   lastActivityAt: string | null;
 }
 

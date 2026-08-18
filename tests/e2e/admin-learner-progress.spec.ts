@@ -289,6 +289,18 @@ test('后台查看详情：百分比 + 完成标记 + 未观看 + pageSize=2 跨
   await page.getByRole('option', { name: new RegExp(COURSE_TITLE) }).click();
   await expect(page.getByText(E2E_EMAILS.learner).first()).toBeVisible();
 
+  // 列表展示课程级总进度列（进度条），且「状态 / 最近活动」合并为单列。
+  await expect(
+    page.getByRole('columnheader', { name: '课程进度' })
+  ).toBeVisible();
+  await expect(page.getByRole('progressbar').first()).toBeVisible();
+  await expect(
+    page.getByRole('columnheader', { name: '状态 / 最近活动' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('columnheader', { name: '最近活动' })
+  ).toHaveCount(0);
+
   await page.getByRole('button', { name: '查看详情' }).first().click();
   const dialog = page.getByRole('dialog').filter({ hasText: '观看进度明细' });
   await expect(dialog).toBeVisible();

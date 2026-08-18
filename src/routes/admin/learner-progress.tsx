@@ -18,6 +18,7 @@ import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import {
   Select,
   SelectContent,
@@ -89,6 +90,24 @@ function statusBadge(status: AdminLearnerProgressStatus) {
     },
   }[status];
   return <Badge variant={config.variant}>{config.label}</Badge>;
+}
+
+function courseProgressCell(item: AdminLearnerProgress) {
+  if (item.courseWatchPercent === null) {
+    return <span className="text-muted-foreground text-sm">—</span>;
+  }
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Progress
+        value={item.courseWatchPercent}
+        className="min-w-0 flex-1"
+        aria-label={`课程总进度 ${item.courseWatchPercent}%`}
+      />
+      <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+        {item.courseWatchPercent}%
+      </span>
+    </div>
+  );
 }
 
 function LearnerProgressPage() {
@@ -173,9 +192,23 @@ function LearnerProgressPage() {
       ),
     },
     {
+      id: 'courseProgress',
+      header: '课程进度',
+      className: 'min-w-[200px]',
+      cell: courseProgressCell,
+    },
+    {
       id: 'status',
-      header: '状态',
-      cell: (item) => statusBadge(item.status),
+      header: '状态 / 最近活动',
+      className: 'min-w-[200px]',
+      cell: (item) => (
+        <div className="flex flex-col items-start gap-1">
+          {statusBadge(item.status)}
+          <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+            {formatDate(item.lastActivityAt)}
+          </span>
+        </div>
+      ),
     },
     {
       id: 'lessons',
@@ -200,12 +233,6 @@ function LearnerProgressPage() {
           {item.accessState === 'available' ? '可学习' : '仅历史'}
         </Badge>
       ),
-    },
-    {
-      id: 'lastActivityAt',
-      header: '最近活动',
-      className: 'min-w-[180px] whitespace-nowrap',
-      cell: (item) => formatDate(item.lastActivityAt),
     },
     {
       id: 'actions',
@@ -249,91 +276,83 @@ function LearnerProgressPage() {
           description="课程首次发布后，学员进度会按该发布快照统计。"
         />
       )}
-      {!coursesQuery.isError && publishedCourses.length > 0 && !courseId && (
-        <AdminEmptyState
-          title="请选择课程"
-          description="先选择一门课程，即可查看该课程学员的学习进度。"
-        />
-      )}
-
       {!coursesQuery.isError && publishedCourses.length > 0 && (
         <Card>
-          <CardContent>
-            <DataTable
-              columns={columns}
-              data={progressQuery.data?.items ?? []}
-              total={progressQuery.data?.total ?? 0}
-              page={page}
-              pageSize={PAGE_SIZE}
-              onPageChange={setPage}
-              search={search}
-              onSearchChange={(value) => {
-                setSearch(value);
-                setPage(1);
-              }}
-              searchPlaceholder="搜索学员姓名或邮箱"
-              toolbar={
-                <>
-                  <Select
-                    value={courseId || undefined}
-                    onValueChange={(value) => {
-                      setCourseId(value ?? '');
-                      setPage(1);
-                    }}
-                  >
-                    <SelectTrigger
-                      className="w-full sm:w-64"
-                      aria-label="课程筛选"
-                    >
-                      <SelectValue placeholder="选择课程" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {publishedCourses.map((course) => (
-                        <SelectItem key={course.id} value={course.id}>
-                          {course.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={status}
-                    items={STATUS_OPTIONS}
-                    onValueChange={(value) => {
-                      setStatus(
-                        (value ?? 'all') as AdminLearnerProgressStatus | 'all'
-                      );
-                      setPage(1);
-                    }}
-                  >
-                    <SelectTrigger
-                      className="w-full sm:w-40"
-                      aria-label="进度状态筛选"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {STATUS_OPTIONS.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </>
-              }
-              rowKey={(item) => `${item.courseId}:${item.userId}`}
-              columnPreferenceKey="learner-progress"
-              tableLabel="学员课程进度"
-              emptyText={
-                courseId
-                  ? '当前筛选下没有学员进度。'
-                  : '选择课程后展示学员进度。'
-              }
-              labels={adminTableLabels}
-              onRefresh={courseId ? () => progressQuery.refetch() : undefined}
-              loading={coursesQuery.isPending || progressQuery.isFetching}
-              error={progressQuery.error}
-            />
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Select
+                value={courseId || undefined}
+                onValueChange={(value) => {
+                  setCourseId(value ?? '');
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-64" aria-label="课程筛选">
+                  <SelectValue placeholder="选择课程" />
+                </SelectTrigger>
+                <SelectContent>
+                  {publishedCourses.map((course) => (
+                    <SelectItem key={course.id} value={course.id}>
+                      {course.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={status}
+                items={STATUS_OPTIONS}
+                onValueChange={(value) => {
+                  setStatus(
+                    (value ?? 'all') as AdminLearnerProgressStatus | 'all'
+                  );
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger
+                  className="w-full sm:w-40"
+                  aria-label="进度状态筛选"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {courseId ? (
+              <DataTable
+                columns={columns}
+                data={progressQuery.data?.items ?? []}
+                total={progressQuery.data?.total ?? 0}
+                page={page}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPage}
+                search={search}
+                onSearchChange={(value) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                searchPlaceholder="搜索学员姓名或邮箱"
+                rowKey={(item) => `${item.courseId}:${item.userId}`}
+                columnPreferenceKey="learner-progress"
+                tableLabel="学员课程进度"
+                emptyText="当前筛选下没有学员进度。"
+                labels={adminTableLabels}
+                onRefresh={() => progressQuery.refetch()}
+                loading={progressQuery.isFetching}
+                error={progressQuery.error}
+              />
+            ) : (
+              <AdminEmptyState
+                title="请选择课程"
+                description="先选择一门课程，即可查看该课程学员的学习进度。"
+              />
+            )}
           </CardContent>
         </Card>
       )}
