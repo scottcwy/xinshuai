@@ -1059,6 +1059,24 @@
     content: '';
     pointer-events: none;
   }
+  .staraigc-contact-hero::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+    height: 260px;
+    background: linear-gradient(
+      to top,
+      rgba(9, 6, 14, 0.92) 0%,
+      rgba(9, 6, 14, 0.55) 55%,
+      transparent 100%
+    );
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+    content: '';
+    pointer-events: none;
+  }
   .staraigc-contact-hero > .staraigc-container {
     position: relative;
     z-index: 1;
