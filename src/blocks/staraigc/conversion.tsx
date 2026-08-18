@@ -64,6 +64,19 @@ export function ContactCTA({
   const content = suppliedContent || home.data?.cta || fallbackCtaContent;
   if (!content) return null;
 
+  // 数据未就绪时渲染同高骨架，而不是 fallback 内容：fallback 与后台真实
+  // 内容高度不同，切换会产生可见跳动（/team 等页面加载期 CTA 高度突变）。
+  // 骨架与真实内容高度一致，数据到达后视觉无跳动；请求失败才回退 fallback。
+  if (!suppliedContent && home.isPending) {
+    return (
+      <section className="staraigc-section pt-10" aria-hidden="true">
+        <div className="staraigc-container">
+          <div className="staraigc-glass staraigc-cta-card staraigc-cta-skeleton" />
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       className="staraigc-section pt-10"

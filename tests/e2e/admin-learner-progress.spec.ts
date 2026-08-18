@@ -297,8 +297,9 @@ test('后台查看详情：百分比 + 完成标记 + 未观看 + pageSize=2 跨
   await expect(
     page.getByRole('columnheader', { name: '状态 / 最近活动' })
   ).toBeVisible();
+  // 「最近活动」独立列已并入「状态 / 最近活动」（exact 避免子串匹配到合并列）。
   await expect(
-    page.getByRole('columnheader', { name: '最近活动' })
+    page.getByRole('columnheader', { name: '最近活动', exact: true })
   ).toHaveCount(0);
 
   await page.getByRole('button', { name: '查看详情' }).first().click();

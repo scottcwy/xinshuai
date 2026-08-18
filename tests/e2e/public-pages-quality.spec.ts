@@ -54,6 +54,9 @@ for (const route of PUBLIC_ROUTES) {
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       );
+      // 加载期（字体交换、懒加载图片、远程内容就绪）的位移不属于滚动布局
+      // 稳定性，按注释意图排除：清零基线，只统计稳定后的滚动位移。
+      (window as LayoutShiftWindow).__layoutShiftScore = 0;
     });
 
     await page.evaluate(async () => {

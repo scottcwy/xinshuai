@@ -2072,6 +2072,14 @@
     overflow: hidden;
     padding: 0;
   }
+  .staraigc-cta-skeleton {
+    min-height: 36rem;
+  }
+  @media (max-width: 767px) {
+    .staraigc-cta-skeleton {
+      min-height: 24rem;
+    }
+  }
 
   .staraigc-cta-card::before {
     position: absolute;
