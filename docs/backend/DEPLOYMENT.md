@@ -201,7 +201,9 @@ cos:AbortMultipartUpload
 
 ## 容器镜像构建
 
-`.github/workflows/backend-quality.yml` 是唯一 CI 和镜像构建 Workflow。它固定使用
+仓库级 GitHub Actions 当前已停用（2026-12-01 回读 `enabled=false`）。因此 push、定时与手动 Workflow 都不会执行，推送代码不会自动构建或发布 GHCR 镜像。Workflow 文件保留，仅描述重新启用后的预定执行流程；不能把文件存在当作门禁通过。当前交付边界见 [交付基线](../specs/delivery-baseline-v1.md)。
+
+`.github/workflows/backend-quality.yml` 定义 CI 和镜像构建流程；另有 Playwright 和生产验收 Workflow。它固定使用
 Node `22.22.0`、pnpm `10.30.0` 和 PostgreSQL `16.10`，第三方 Action 固定到具体
 commit SHA。Docker 构建显式传入 `DATABASE_PROVIDER=postgres`，使镜像中的 Drizzle
 Schema 与生产 PostgreSQL 一致。
@@ -229,8 +231,8 @@ App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Too
 发布镜像不携带仓库源码，`docs/specs/server-source-isolation-v1.md` 是这条契约的
 权威规格：`worker` 只运行构建期打包的 `dist/worker/media.mjs`（`scripts/build-worker.mjs`），
 `tools` 只保留 `drizzle/` 迁移文件、`drizzle.config.prod.mjs`、备份客户端与独立运维脚本，
-两者都不含 `src/`、`tests/`、`tsconfig.json`。需要完整源码的本地/CI 质量门禁改用 `quality`
-target（`--target quality`）：该 target 只在本机使用，发布路径只推送 `runner`/`worker`/`tools`。
+两者都不含 `src/`、`tests/`、`tsconfig.json`。Dockerfile 已提供包含完整源码的 `quality`
+target（`--target quality`），不作为发布镜像推送；但 `compose.prodlike.yml` 的 migrate 仍构建 `tools`，`scripts/backend-test.mjs` 仍依赖其中的源码与 TS 脚本，两者尚未适配。不能将生产 Tools 作为完整源码测试容器，也不能直接用其执行 `pnpm rbac:init`、`pnpm ai-hot:sync` 或源码版 `pnpm db:migrate`；迁移应使用其默认 CMD 与 `drizzle.config.prod.mjs`。
 `scripts/verify-image-no-source.mjs` 是发布门禁，扫描镜像内非 `node_modules` 的
 `.ts`/`.tsx`/`.mts` 与 `src/`、`tests/`、`docs/`，命中即失败；
 `scripts/local-image-publish.sh` 在推送前强制执行该门禁。App 镜像内置 `/health/live` Docker healthcheck；
@@ -291,7 +293,7 @@ target（`--target quality`）：该 target 只在本机使用，发布路径只
 `pnpm audit --audit-level=high` 阻断 high/critical 漏洞。剩余 low/moderate
 报告仍需持续跟踪，不通过降低审计等级或忽略 lockfile 解决。
 
-当前 CI 按固定顺序分阶段执行：
+Workflow 定义以下分阶段流程（仓库 Actions 停用期间不执行）：
 
 1. 在临时 PostgreSQL 16 Service 上执行 `pnpm db:verify`，随后执行 `pnpm rbac:init`。
 2. 执行 PostgreSQL 生产构建 `pnpm build`。

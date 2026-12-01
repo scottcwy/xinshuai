@@ -1,6 +1,10 @@
 # 后台学员课程观看进度明细 V1
 
-> 状态：`ACTIVE`（2026-08-18 冻结：方案 A + E2E + 组件位置 + 分页弹窗；同日按审查修订：补 E2E ready 视频种子前置、时长未知边界、FRONTEND.md 免同步。同日二次修订：列表新增课程级总进度 `courseWatchPercent`，「状态」与「最近活动」合并为单列，未选课程不再渲染空表格，列表 `lastActivityAt` 统一输出带时区时间）
+> 决策：DECIDED
+> 实现：IMPLEMENTED
+> 规格：FROZEN
+>
+> 当前代码包含逐节明细接口、分页弹窗、课程总观看进度、历史学员查询及相应契约/E2E 测试。测试文件存在不等于当前浏览器验收通过；下方清单是验收要求，不代表已全部验证。原定 2026-08-18 的行为边界保持不变。
 
 ## 目标
 
@@ -31,7 +35,7 @@
 - 不新增学员端采集：继续使用现有 `PUT /api/me/lessons/{lessonId}/progress`（12s 节流 + keepalive）与 `video_progress` 表。
 - 不改变完成判定：`completed` 仍以 `lesson_progress.completed` 为准；「看完视频自动完成」不在本期。
 - 不新增导出 CSV、趋势图、实时观看、异常告警。
-- 不修改现有 `GET /api/admin/learner-progress` 列表接口、字段与分页语义。
+- 列表接口仅增加本规格定义的 `courseWatchPercent` 并统一 `lastActivityAt` 时区表达；既有分页语义保持不变。
 - 不引入新依赖、新状态管理、新图表库、新全局样式。
 - 不通过修改管理 API 或放宽媒体就绪校验来「制造」ready 视频资产；E2E 就绪资产只由测试种子提供。
 
