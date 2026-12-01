@@ -38,9 +38,9 @@ image_suffix() {
 echo "==> 发布目标: $REGISTRY/$REPO-{app,worker,tools}:sha-$FULL_SHA + main"
 echo "==> BUILD_REVISION=$REV (main=$FULL_SHA)"
 
-# 1) 可选：amd64 逻辑验证（tools 镜像内跑 build + test，缺的目录只读挂载）
+# 1) 可选：amd64 逻辑验证（quality 镜像内跑 build + test；该镜像含源码，不发布）
 if [ "$VERIFY" = "1" ]; then
-  echo "==> 构建 tools 镜像（amd64）用于验证..."
+  echo "==> 构建 quality 镜像（amd64）用于验证..."
   docker build --platform linux/amd64 \
     --build-arg NODE_IMAGE="$NODE_IMAGE" \
     --build-arg PNPM_VERSION="$PNPM_VERSION" \
@@ -48,8 +48,8 @@ if [ "$VERIFY" = "1" ]; then
     --build-arg PNPM_REGISTRY="$PNPM_REGISTRY" \
     --build-arg BUILD_REVISION="$REV" \
     --build-arg VITE_APP_URL="$VITE_APP_URL" \
-    --target tools -t "staraigc-tools:amd64-$REV" .
-  echo "==> 在 amd64 tools 镜像内跑 pnpm build + pnpm test ..."
+    --target quality -t "staraigc-quality:amd64-$REV" .
+  echo "==> 在 amd64 quality 镜像内跑 pnpm build + pnpm test ..."
   docker run --platform linux/amd64 --rm \
     -v "$(pwd)/.github:/app/.github:ro" \
     -v "$(pwd)/docs:/app/docs:ro" \
@@ -57,7 +57,7 @@ if [ "$VERIFY" = "1" ]; then
     -v "$(pwd)/.claude:/app/.claude:ro" \
     -v "$(pwd)/.env.example:/app/.env.example:ro" \
     -v "$(pwd)/src/paraglide:/app/src/paraglide:ro" \
-    "staraigc-tools:amd64-$REV" sh -c 'cd /app && pnpm build >/dev/null && pnpm test 2>&1 | grep -E "^# (tests|pass|fail)"'
+    "staraigc-quality:amd64-$REV" sh -c 'cd /app && pnpm build >/dev/null && pnpm test 2>&1 | grep -E "^# (tests|pass|fail)"'
 fi
 
 # 2) 构建三个 amd64 生产镜像（CI image-publish 同参数）
@@ -79,6 +79,13 @@ for target in "${TARGETS[@]}"; do
     sh -c 'test "$(node -p process.arch)" = "x64"'
   echo "==> smoke OK: $target arch=x64"
 done
+
+# 3.5) 发布门禁：镜像不得携带可还原源码
+echo "==> 验证镜像不含源码..."
+node scripts/verify-image-no-source.mjs \
+  "staraigc-runner:amd64-$REV" \
+  "staraigc-worker:amd64-$REV" \
+  "staraigc-tools:amd64-$REV"
 
 # 4) tag + push（CI metadata: sha-<full> + main）
 for target in "${TARGETS[@]}"; do

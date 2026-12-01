@@ -49,27 +49,33 @@ RUN test -n "$BUILD_REVISION" && test -n "$VITE_APP_URL"
 
 COPY . .
 RUN pnpm build
+# Bundle the worker entry so the runtime image ships compiled output only.
+RUN node scripts/build-worker.mjs
 
-# Operational image used for one-shot migrations. It deliberately contains the
-# migration files and build-time tooling, but no runtime secrets.
+# Operational image used for one-shot migrations. Ships the migration files and
+# the backup clients, but no TypeScript sources: the release image must not
+# carry a restorable copy of the repository.
 FROM deps AS tools
 WORKDIR /app
 
-# Contract tests need git metadata; backup jobs need the PostgreSQL client and
-# AWS CLI for S3-compatible storage such as Tencent COS.
-RUN apk add --no-cache git postgresql16-client aws-cli
-# The repo is mounted into /app from the host at runtime; trust that path
-# so git metadata commands inside the container work regardless of host uid.
-RUN git config --global --add safe.directory /app
+# Backup jobs need the PostgreSQL client and AWS CLI for S3-compatible storage
+# such as Tencent COS.
+RUN apk add --no-cache postgresql16-client aws-cli
 
 ARG BUILD_REVISION
 ENV NODE_ENV=production
 RUN test -n "$BUILD_REVISION"
 
-COPY . .
-RUN node scripts/db-setup.mjs
+# `deps` copied a few .ts install inputs (schema templates, vite config); drop
+# them so this stage carries no sources at all.
+RUN rm -rf /app/src /app/vite.config.ts /app/scripts/db-setup.mjs
 
-CMD ["pnpm", "db:migrate"]
+COPY drizzle ./drizzle
+COPY drizzle.config.prod.mjs ./drizzle.config.prod.mjs
+COPY scripts/backup-postgres.mjs scripts/restore-check.mjs ./scripts/
+COPY scripts/cleanup-rate-limit-events.mjs scripts/integration-smoke.mjs ./scripts/
+
+CMD ["pnpm", "exec", "drizzle-kit", "migrate", "--config=drizzle.config.prod.mjs"]
 
 # FFprobe is required by the web upload path and FFmpeg by the media worker.
 # Keep the OS layer shared while preserving separate final process images.
@@ -106,17 +112,34 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 CMD ["node", ".output/server/index.mjs"]
 
-# The worker receives the TypeScript runtime and source, but runs a distinct
-# entrypoint and cannot accidentally start the web server.
+# The worker runs a pre-bundled entry: compiled output only, no sources.
 FROM media-runtime AS worker
 
 COPY --from=tools --chown=appuser:nodejs /app/node_modules ./node_modules
 COPY --from=tools --chown=appuser:nodejs /app/package.json ./package.json
-COPY --from=tools --chown=appuser:nodejs /app/tsconfig.json ./tsconfig.json
-COPY --from=tools --chown=appuser:nodejs /app/src ./src
+COPY --from=builder --chown=appuser:nodejs /app/dist/worker ./dist/worker
 
 USER appuser
 
 ENV NODE_ENV=production
 
-CMD ["node", "--import", "tsx", "src/workers/media.ts"]
+CMD ["node", "dist/worker/media.mjs"]
+
+# Local/CI verification image: carries the full source tree so the quality gate
+# (build + test) can run inside an amd64 container. The release path only ever
+# pushes runner/worker/tools, so this stage never reaches a registry.
+FROM deps AS quality
+
+WORKDIR /app
+
+RUN apk add --no-cache git postgresql16-client aws-cli
+RUN git config --global --add safe.directory /app
+
+ARG BUILD_REVISION
+ENV NODE_ENV=production
+RUN test -n "$BUILD_REVISION"
+
+COPY . .
+RUN node scripts/db-setup.mjs
+
+CMD ["pnpm", "test"]

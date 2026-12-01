@@ -224,7 +224,16 @@ Schema 与生产 PostgreSQL 一致。
 生产环境文件只能由部署主机或 Compose 运行环境提供。
 
 App 镜像只运行 Nitro Web 输出；Worker 镜像只运行 Media Worker；Tools 镜像只执行
-一次性 Drizzle migration。App 镜像内置 `/health/live` Docker healthcheck；
+一次性 Drizzle migration。
+
+发布镜像不携带仓库源码，`docs/specs/server-source-isolation-v1.md` 是这条契约的
+权威规格：`worker` 只运行构建期打包的 `dist/worker/media.mjs`（`scripts/build-worker.mjs`），
+`tools` 只保留 `drizzle/` 迁移文件、`drizzle.config.prod.mjs`、备份客户端与独立运维脚本，
+两者都不含 `src/`、`tests/`、`tsconfig.json`。需要完整源码的本地/CI 质量门禁改用 `quality`
+target（`--target quality`）：该 target 只在本机使用，发布路径只推送 `runner`/`worker`/`tools`。
+`scripts/verify-image-no-source.mjs` 是发布门禁，扫描镜像内非 `node_modules` 的
+`.ts`/`.tsx`/`.mts` 与 `src/`、`tests/`、`docs/`，命中即失败；
+`scripts/local-image-publish.sh` 在推送前强制执行该门禁。App 镜像内置 `/health/live` Docker healthcheck；
 `/health/ready` 仍必须由部署流程在注入真实运行时配置后检查。
 
 ## 网络与安全组
